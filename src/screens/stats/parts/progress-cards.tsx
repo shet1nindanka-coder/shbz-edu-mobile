@@ -1,6 +1,6 @@
 import { useWindowDimensions, View } from 'react-native';
 
-import { makeStyles } from '@/theme';
+import { WIDE_TABLET_MIN_WIDTH, makeStyles } from '@/theme';
 import { Card, Text, useTextScale, widthForText } from '@/ui';
 
 import type { ProgressCardView } from '../logic';
@@ -8,8 +8,6 @@ import { TrendLine } from './trend-line';
 
 export type ProgressCardsProps = { cards: readonly ProgressCardView[] };
 
-/** From this window on the panel of a tablet is wide enough for three cards with their own padding; an upright iPad is not. */
-const ROOMY_MIN_WINDOW = 1000;
 /** The least window whose card holds three figures in a row: a narrower one would tear «Занимались». */
 const THREE_MIN_WINDOW = 375;
 
@@ -22,8 +20,9 @@ export function ProgressCards({ cards }: ProgressCardsProps) {
   const styles = useStyles();
   const { width, fontScale } = useWindowDimensions();
   const { large } = useTextScale();
-  const wrapped = width < THREE_MIN_WINDOW || (large && width < ROOMY_MIN_WINDOW);
-  const roomy = width >= widthForText(ROOMY_MIN_WINDOW, fontScale);
+  const wrapped = width < THREE_MIN_WINDOW || (large && width < WIDE_TABLET_MIN_WIDTH);
+  // The panel of a wide tablet has the room for three cards with their own padding; an upright iPad has not.
+  const roomy = width >= widthForText(WIDE_TABLET_MIN_WIDTH, fontScale);
   return (
     <View style={[styles.cards, wrapped ? styles.wrap : null]} testID="stats-progress-cards">
       {cards.map((card, index) => (

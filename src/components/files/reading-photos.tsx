@@ -15,6 +15,13 @@ import { photoGridPositions, photoPlaceLabel } from './photo-label';
 
 export type ReadingPhotosProps = {
   photos: PhotoGridItem[];
+  /**
+   * That many pages in a row, whole and of one width, as large as the place allows (the photos' own column of a wide sheet). One photo
+   * alone keeps its frame unless a page as wide as the place is asked for (`1`). Default: two on a tablet, up to three on a phone.
+   */
+  columns?: number;
+  /** On a tablet the frame of a phone: 240 high, up to three in a row — where the photos stand beside the marks and not above them. */
+  compact?: boolean;
   /** Opens photo `index` full screen. */
   onOpen?: (index: number) => void;
   testID?: string;
@@ -27,17 +34,20 @@ const PAGE = 3 / 4;
 const GAP = 8;
 
 /** In a row: two pages on a tablet; on a phone two as high as one alone, or three. */
-function columnsOf(count: number, tablet: boolean): number {
-  return tablet ? 2 : Math.min(count, 3);
+function columnsOf(count: number, large: boolean): number {
+  return large ? 2 : Math.min(count, 3);
 }
 
-export function ReadingPhotos({ photos, onOpen, testID, style }: ReadingPhotosProps) {
+export function ReadingPhotos({ photos, columns, compact = false, onOpen, testID, style }: ReadingPhotosProps) {
   const theme = useTheme();
   const styles = useStyles();
-  const height = FRAME_HEIGHT[theme.tablet ? 'tablet' : 'phone'];
+  const large = theme.tablet && !compact;
+  const height = FRAME_HEIGHT[large ? 'tablet' : 'phone'];
   const positions = photoGridPositions(photos);
-  const single = photos.length === 1;
-  const share = `${100 / columnsOf(photos.length, theme.tablet)}%` as const;
+  const single = photos.length === 1 && columns !== 1;
+  const share = `${100 / Math.max(1, columns ?? columnsOf(photos.length, large))}%` as const;
+  // Never higher than one photo alone: in a wide panel two pages stand at its left edge and do not fill two screens.
+  const cell: ViewStyle = columns === undefined ? { width: share, maxWidth: Math.round(height * PAGE) + GAP } : { width: share };
   const frames = photos.map((photo, index) => (
     <ReadingPhoto
       key={photo.key}
@@ -57,8 +67,7 @@ export function ReadingPhotos({ photos, onOpen, testID, style }: ReadingPhotosPr
   return (
     <View testID={testID} style={[styles.row, style]}>
       {frames.map((frame) => (
-        // Never higher than one photo alone: in a wide panel two pages stand at its left edge and do not fill two screens.
-        <View key={frame.key} style={[styles.cell, { width: share, maxWidth: Math.round(height * PAGE) + GAP }]}>
+        <View key={frame.key} style={[styles.cell, cell]}>
           {frame}
         </View>
       ))}

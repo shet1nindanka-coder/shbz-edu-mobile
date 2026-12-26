@@ -88,7 +88,7 @@ export function HomeworkCheckFollower() {
   return told.map((assignmentId) => <CheckRecordKeeper key={assignmentId} assignmentId={assignmentId} />);
 }
 
-/** Writes down every check of a homework as it ends, from the page that is kept; asks nothing. */
+/** Writes down every check of a homework as it ends, from the page that is kept; asks for nothing but a mark it cannot tell the age of. */
 function CheckRecordKeeper({ assignmentId }: { assignmentId: string }) {
   const api = useApi();
   const page = useQuery({

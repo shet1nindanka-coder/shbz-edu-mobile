@@ -27,7 +27,10 @@ const PHOTO = { uri: 'file:///data/user/0/cache/ImagePicker/solution.jpg', name:
 const plain = (text: string) => text.replaceAll('\u00a0', ' ');
 const textIn = (app: AppHandle, testID: string) => plain(textOf(byTestId(app, testID) as HostNode));
 /** The line of a check, its parts joined as in the bell: on the page each has a line of its own. */
-const resultIn = (app: AppHandle) => textIn(app, 'homework-check-result').replaceAll('\n', ' · ');
+const resultIn = (app: AppHandle) =>
+  all(byTestId(app, 'homework-check-result') as HostNode, (node) => node.type === 'Text' && typeof node.children[0] === 'string')
+    .map((node) => plain(textOf(node)))
+    .join(' · ');
 const named = (app: AppHandle, name: RegExp) => pressables(root(app)).filter((node) => name.test(String(node.props.accessibilityLabel ?? '')) && !isHidden(node));
 
 /** One photo from the gallery through the sheet that is open, uploaded. */

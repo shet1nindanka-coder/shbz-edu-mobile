@@ -2,8 +2,8 @@
 // modal with pinch-zoom / pan"). Gestures run on the UI thread (gesture-handler + reanimated); the parent
 // pager is told when the picture is zoomed so it can stop paging.
 import { Image } from 'expo-image';
-import { useEffect } from 'react';
-import { View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { View, type LayoutChangeEvent } from 'react-native';
 import {
   GestureDetector,
   usePanGesture,
@@ -14,7 +14,7 @@ import {
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { FREE_HAND, dragMoved, holdEdges, pinchMoved, type Hand, type ZoomLimits } from '@/domain/pinch-zoom';
+import { FREE_HAND, dragMoved, holdEdges, pinchMoved, turnedView, type Hand, type ZoomLimits } from '@/domain/pinch-zoom';
 import { makeStyles } from '@/theme';
 
 const MAX_SCALE = 4;
@@ -30,6 +30,9 @@ function clamp(value: number, min: number, max: number): number {
 
 /** How far the picture may go while the fingers hold it. */
 const UNDER_FINGERS: ZoomLimits = { min: RUBBER, max: MAX_SCALE / RUBBER };
+const AT_REST: ZoomLimits = { min: 1, max: MAX_SCALE };
+/** From here on the picture counts as zoomed. */
+const ZOOMED_FROM = 1.01;
 
 export type ZoomableImageProps = {
   source: { uri: string; headers?: Record<string, string> };
@@ -64,6 +67,29 @@ export function ZoomableImage({
 
   const reportZoom = (value: boolean) => onZoomChange?.(value);
 
+  // The picture's own size: how it is fitted into a window is known only with it.
+  const picture = useRef<{ width: number; height: number } | null>(null);
+
+  const onLayout = (event: LayoutChangeEvent) => {
+    const { width: nextWidth, height: nextHeight } = event.nativeEvent.layout;
+    const before = { width: width.get(), height: height.get() };
+    const after = { width: nextWidth, height: nextHeight };
+    if (before.width === after.width && before.height === after.height) return;
+    width.set(after.width);
+    height.set(after.height);
+    // Turned with a line of the notebook in the middle, the tablet shows that very line.
+    if (scale.get() <= ZOOMED_FROM) return;
+    const view = turnedView({ scale: scale.get(), x: translateX.get(), y: translateY.get() }, picture.current, before, after, AT_REST);
+    hand.set(FREE_HAND);
+    scale.set(view.scale);
+    translateX.set(view.x);
+    translateY.set(view.y);
+    const isZoomed = view.scale > ZOOMED_FROM;
+    if (zoomed.get() === isZoomed) return;
+    zoomed.set(isZoomed);
+    reportZoom(isZoomed);
+  };
+
   useEffect(() => {
     if (active) return;
     scale.set(1);
@@ -94,7 +120,7 @@ export function ZoomableImage({
     onDeactivate: () => {
       hand.set(FREE_HAND);
       const target = clamp(scale.get(), 1, MAX_SCALE);
-      const isZoomed = target > 1.01;
+      const isZoomed = target > ZOOMED_FROM;
       // Back from past the limit, the middle of what is seen stays in the middle.
       const back = target / scale.get();
       const settled = holdEdges({ scale: target, x: translateX.get() * back, y: translateY.get() * back }, { width: width.get(), height: height.get() });
@@ -125,7 +151,7 @@ export function ZoomableImage({
   const doubleTap = useTapGesture({
     numberOfTaps: 2,
     onActivate: (event) => {
-      if (scale.get() > 1.01) {
+      if (scale.get() > ZOOMED_FROM) {
         scale.set(withTiming(1, { duration }));
         translateX.set(withTiming(0, { duration }));
         translateY.set(withTiming(0, { duration }));
@@ -153,13 +179,7 @@ export function ZoomableImage({
 
   return (
     <GestureDetector gesture={gesture}>
-      <View
-        style={styles.viewport}
-        onLayout={(event) => {
-          width.set(event.nativeEvent.layout.width);
-          height.set(event.nativeEvent.layout.height);
-        }}
-      >
+      <View style={styles.viewport} onLayout={onLayout}>
         <Animated.View style={[styles.content, animatedStyle]}>
           <Image
             source={source}
@@ -167,7 +187,10 @@ export function ZoomableImage({
             transition={150}
             accessibilityRole="image"
             accessibilityLabel={accessibilityLabel}
-            onLoad={onLoad}
+            onLoad={(event) => {
+              picture.current = { width: event.source.width, height: event.source.height };
+              onLoad?.();
+            }}
             onError={onError}
             style={styles.image}
           />

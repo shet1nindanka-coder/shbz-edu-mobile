@@ -10,6 +10,9 @@ export const BOARD_SKELETON = lightColors.skeleton;
 export const BOARD_GRID_LINE = '#e3e8ef';
 /** `.wb-card`: the condition card's edge. */
 export const BOARD_CARD_EDGE = '#dde3ea';
+/** [MOBILE] The place of a picture that has not come (yet): on the white sheet, so the light theme's tones in both themes. */
+export const BOARD_PICTURE_PLACE = lightColors.softBg;
+export const BOARD_PICTURE_WORDS = lightColors.textMuted;
 /** `.wb-selection`, `.wb-handle`, `.wb-marquee`. */
 export const BOARD_SELECT = '#1e66f5';
 export const BOARD_SELECT_FILL = 'rgba(30, 102, 245, 0.08)';

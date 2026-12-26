@@ -4,6 +4,15 @@
 // (docs/spec/08-design-system.md §2), so they live here; colours and radii still come from the theme.
 export const MATH_FONT_SIZE = 15;
 export const MATH_LINE_HEIGHT = 28;
+/**
+ * How large a statement is set. `large` — for a tablet that lies on a desk while its owner writes in a notebook beside it: at 15 he bent
+ * down to every line. Both sizes are of the app's type scale; the gaps stay.
+ */
+export const MATH_SIZES = {
+  normal: { fontSize: MATH_FONT_SIZE, lineHeight: MATH_LINE_HEIGHT },
+  large: { fontSize: 20, lineHeight: 36 },
+} as const;
+export type MathSize = keyof typeof MATH_SIZES;
 export const MATH_BLOCK_GAP = 16;
 export const MATH_NODE_GAP = 8;
 export const MATH_ITEM_GAP_X = 28;

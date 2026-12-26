@@ -32,6 +32,11 @@ export type ClassRowView = {
    * lesson that is over, «7 номеров» before the lesson — on the right a bare «7» said nothing.
    */
   facts: string[];
+  /**
+   * «номеров пока нет», in place of the topic: the signal of the row speaks of something else — «не в классе 10 мин» —, and who was let in
+   * late looked like a student with his work before him. Null — he has numbers, or the signal says it.
+   */
+  noNumbers: string | null;
   /** The figure on the right: marked / solved of all; null — no numbers, or the lesson is still ahead. */
   figure: string | null;
   /** The figure counts solved numbers (a finished lesson): the check of «решено» stands before it. */
@@ -136,6 +141,10 @@ export function useBoardSignals() {
     // The topic alone is a line that is cut; with something beside it nothing is.
     const alone = topics !== null && facts.length === 1;
 
+    // Nothing to give to who the teacher has marked as absent, and while the AI selects the row spins.
+    const saysNumbers = signal?.kind === 'noNumbers' || signal?.kind === 'planFailed' || signal?.kind === 'planPending' || signal?.kind === 'away';
+    const noNumbers = live && row.total === 0 && !saysNumbers ? overview.noNumbers : null;
+
     const solved = [...row.main, ...row.extra].filter((segment) => segment === 'SOLVED' || segment === 'PARTIAL').length;
     const done = live ? row.marked : solved;
     const figure = row.total > 0 && (live || finished) ? `${done}/${row.total}` : null;
@@ -155,6 +164,7 @@ export function useBoardSignals() {
     return {
       topic: alone ? topics : null,
       facts: alone ? [] : facts,
+      noNumbers,
       figure,
       solved: finished && figure !== null,
       signal: lost ?? view,
@@ -165,6 +175,7 @@ export function useBoardSignals() {
         view?.text ?? null,
         presence,
         absentNote ? [absentNote, ...row.topics].join(', ') : row.topics.join(', ') || null,
+        noNumbers,
         figureText,
         (live || finished) && row.total > 0 ? describeSegments(row, (segment) => segmentLabel(segment, namesOf(row.studentName))) : null,
       ].flatMap((part) => (part ? [part] : [])),

@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 
 import { failedActionText, hasErrorCode, isNetworkError, qk, useApi, type GetLessonResponse, type SubmitBoardRegionResult } from '@/api';
+import type { LessonSubmissionDto } from '@/api/types';
 import type { Box } from '@/domain/whiteboard';
 import { format, useI18n } from '@/i18n';
 import { mergeQueryData } from '@/services/query';
@@ -37,11 +38,11 @@ export type BoardSubmit = {
   closeChoice: () => void;
 };
 
-export function useBoardSubmit(input: { lessonId: string; engine: BoardEngine; onToast: (text: string) => void; onHandedIn: () => void }): BoardSubmit {
+export function useBoardSubmit(input: { lessonId: string; engine: BoardEngine; onToast: (text: string) => void; onHandedIn: (submission: LessonSubmissionDto) => void }): BoardSubmit {
   const { lessonId, engine, onToast, onHandedIn } = input;
   const api = useApi();
   const queryClient = useQueryClient();
-  const { dict } = useI18n();
+  const { dict, m } = useI18n();
   const t = dict.whiteboard.submit;
   const [area, setArea] = useState<BoardSubmitArea | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
@@ -69,8 +70,8 @@ export function useBoardSubmit(input: { lessonId: string; engine: BoardEngine; o
         return;
       }
       clear();
-      onHandedIn();
-      onToast(format(result.submission.checkSkipped ? t.doneUnchecked : t.done, { number: format(dict.common.numberSign, { n: result.number }) }));
+      onHandedIn(result.submission);
+      onToast(format(result.submission.checkSkipped ? t.doneUnchecked : m.board.submit.done, { number: format(dict.common.numberSign, { n: result.number }) }));
       // The tab «Занятие» under the board learns of the hand-in at once, not from the read that follows: it turns to this
       // number while the student is still here, and he comes back to its check (`latestHandIn` in the student's work).
       const { submission } = result;

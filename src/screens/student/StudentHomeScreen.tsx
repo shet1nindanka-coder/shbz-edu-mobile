@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
-import type { HomeworkSummaryDto, ScheduleLessonDto } from '@/api/types';
+import type { HomeworkSummaryDto, ScheduleLessonDto, StudentProgressTopicDto } from '@/api/types';
 import { useScheduleChangeRefresh } from '@/components/schedule-refresh';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { pickNextLesson } from '@/domain/schedule-view';
@@ -25,11 +25,14 @@ import { ScheduleNextUp } from './study/schedule-next-up';
 import { ScheduleRequests } from './study/schedule-requests';
 import { StarterCard } from './study/starter-card';
 import { useLessonSheet } from './study/use-lesson-sheet';
+import { useTopicSheet } from './study/use-topic-sheet';
 import { WeekCard } from './study/week-card';
 import { HomeworkCard } from './work/homework-card';
 
 /** The clock of the next-up card (site `TICK_MS`): «Перейти к занятию» appears without a refetch. */
 const TICK_MS = 20_000;
+
+const NO_TOPICS: readonly StudentProgressTopicDto[] = [];
 
 /**
  * `student.home` — «Обзор» (93-sync-student S1; layout: docs/design/glass-over-paper.md, the text diet of §1a).
@@ -73,6 +76,11 @@ export function StudentHomeScreen() {
     queryFn: ({ signal }) => api.studentStudy.getProgressTopics({ signal }),
   });
   const lessonSheet = useLessonSheet();
+  const topicSheet = useTopicSheet({
+    topics: progress.data?.topics ?? NO_TOPICS,
+    onOpenNumber: (number) => navigation.open({ screen: 'student.number', number }),
+    testID: 'home-progress-sheet',
+  });
   const news = useHomeworkNews();
   const streak = useStudentStreak();
   // The same day the streak is counted on everywhere in the shell.
@@ -184,11 +192,7 @@ export function StudentHomeScreen() {
   ) : null;
   const weekCard = streak.data ? <WeekCard streak={streak.data} today={streakToday} testID="home-streak" /> : streakFailure;
   const progressCard = progress.data ? (
-    <ProgressCard
-      topics={progress.data.topics}
-      onOpenNumber={(number) => navigation.open({ screen: 'student.number', number })}
-      testID="home-progress"
-    />
+    <ProgressCard topics={progress.data.topics} onOpenTopic={topicSheet.open} testID="home-progress" />
   ) : isLoadFailed(progress) ? (
     <Notice
       tone="error"
@@ -201,9 +205,10 @@ export function StudentHomeScreen() {
   const refreshError = refreshFailure ? <RefreshError error={refreshFailure.error} testID="home-refresh-error" /> : null;
 
   // A tablet keeps one width from the first frame: a header that jumps when the data comes is worse than a wide skeleton.
-  if (isLoadFailed(homeworks) && !homeworks.data) {
-    return (
-      <Screen testID="student-home-screen" header={header} maxWidth={theme.tablet ? 'full' : undefined} refreshing={refreshing} onRefresh={refresh}>
+  const wide = theme.tablet ? 'full' : undefined;
+  const page =
+    isLoadFailed(homeworks) && !homeworks.data ? (
+      <Screen testID="student-home-screen" header={header} maxWidth={wide} refreshing={refreshing} onRefresh={refresh}>
         {/* No «На главную» here: this is the home screen. «Попробовать снова» re-reads everything. */}
         <LoadFailure
           query={{
@@ -217,21 +222,13 @@ export function StudentHomeScreen() {
           testID="home-error"
         />
       </Screen>
-    );
-  }
-
-  if (!settled) {
-    return (
-      <Screen testID="student-home-screen" header={header} maxWidth={theme.tablet ? 'full' : undefined}>
+    ) : !settled ? (
+      <Screen testID="student-home-screen" header={header} maxWidth={wide}>
         <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} testID="student-home-skeleton" />
       </Screen>
-    );
-  }
-
-  // Tablet (design §1 rule 7): the next lesson and the homeworks on the left, the week and the topics on the
-  // right, both panels down to the dock. The month of the old tablet home is gone: «Расписание» owns it.
-  if (theme.tablet) {
-    return (
+    ) : theme.tablet ? (
+      // Tablet (design §1 rule 7): the next lesson and the homeworks on the left, the week and the topics on the
+      // right, both panels down to the dock. The month of the old tablet home is gone: «Расписание» owns it.
       <Screen testID="student-home-screen" header={header} scroll={false} maxWidth="full">
         {refreshError}
         {starter ? (
@@ -256,29 +253,33 @@ export function StudentHomeScreen() {
             </Panel>
           </Panels>
         )}
-        {lessonSheet.sheet}
+      </Screen>
+    ) : (
+      <Screen testID="student-home-screen" header={header} refreshing={refreshing} onRefresh={refresh}>
+        {refreshError}
+        {nextUp}
+        {starter ? (
+          starterCard
+        ) : (
+          <>
+            <ListCard accessibilityLabel={dict.student.upcoming.title} testID="home-upcoming">
+              {homeworkRows()}
+              {allHomeworks()}
+            </ListCard>
+            {weekCard}
+            {progressCard}
+          </>
+        )}
       </Screen>
     );
-  }
 
   return (
-    <Screen testID="student-home-screen" header={header} refreshing={refreshing} onRefresh={refresh}>
-      {refreshError}
-      {nextUp}
-      {starter ? (
-        starterCard
-      ) : (
-        <>
-          <ListCard accessibilityLabel={dict.student.upcoming.title} testID="home-upcoming">
-            {homeworkRows()}
-            {allHomeworks()}
-          </ListCard>
-          {weekCard}
-          {progressCard}
-        </>
-      )}
+    <>
+      {page}
+      {/* Beside the page and not in it: a tablet that is split has another page, and a window open over the old one was gone with it. */}
       {lessonSheet.sheet}
-    </Screen>
+      {topicSheet.sheet}
+    </>
   );
 }
 

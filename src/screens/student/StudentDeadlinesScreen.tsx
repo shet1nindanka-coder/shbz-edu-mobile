@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { View, type ScrollViewInstance, type ViewInstance } from 'react-native';
+import { useWindowDimensions, View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 
 import { qk, useApi } from '@/api';
 import type { ScheduleLessonDto } from '@/api/types';
@@ -10,13 +10,13 @@ import { useScheduleChangeRefresh } from '@/components/schedule-refresh';
 import { jumpDay } from '@/domain/schedule-days';
 import { correctedNow } from '@/domain/server-clock';
 import { zonedDayKey } from '@/domain/time-zone';
-import { useI18n } from '@/i18n';
+import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, useTabAgain, type ScreenParams } from '@/navigation';
 import { ShellAppBar, screenTitle } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { ListCard, ListRow, Panel, Panels, Screen, useDockInset, useEventAnnouncement, useRowInset } from '@/ui';
+import { Icon, ListCard, ListRow, Panel, Panels, PressableScale, Screen, Text, useDockInset, useEventAnnouncement, useRowInset } from '@/ui';
 
 import { CalendarSkeleton } from './study/calendar-skeleton';
 import { toDeadlineItems, type DeadlineItem } from './study/deadline-model';
@@ -36,7 +36,9 @@ import {
   type ScheduleMonth,
 } from './study/schedule-model';
 import { ScheduleNextUp, hasNextUp } from './study/schedule-next-up';
+import { useDayRoom } from './study/use-day-room';
 import { useHomeworkStates } from './study/use-homework-states';
+import { useKeptPlace } from './study/use-kept-place';
 import { useLessonSheet } from './study/use-lesson-sheet';
 import { useScrollTo, useShowUnder } from './work/use-scroll-to';
 
@@ -64,10 +66,12 @@ export type StudentDeadlinesScreenProps = NonNullable<ScreenParams['student.dead
  * With no lessons of one's own ahead the open ones stand above the month, whole (owner, 09.12.2026; a tablet has them in the
  * right panel anyway) — and stay there for the visit: signing up for one must not turn the page over under the finger. That nothing is ahead is said once: by the card on top or, without one, by one line under the month.
  *
+ * With a lesson of his own the list goes under the month, and one line over it leads there: «Можно записаться · 9».
+ *
  * There is deliberately no «Календарь | Занятия» switch: the design allows one segment row per screen and
  * the site shows everything on one page. A tablet puts the month and the day on the left and the rest on
- * the right, both panels down to the dock. On a phone the day lies under the grid, past the edge, so a tap on a day
- * scrolls its panel into view (95-sync-student §2.6 item 5).
+ * the right, both panels down to the dock. The day lies under the grid, past the edge of a phone and of a panel, so a tap on a day
+ * scrolls its panel into view (95-sync-student §2.6 item 5); on a phone the grid stays where it is from the second tap on (`useDayRoom`).
  *
  * Reads `getSchedule` + `getHomeworkDeadlines`; `schedule-changed` and the deadline events invalidate them
  * (shell realtime), a refetch on focus and pull-to-refresh are the fallbacks. The list of «дз» is read for what its rows say of a
@@ -128,17 +132,45 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
   const openFirst = visit?.openFirst ?? opensFirst(sections);
   const nextUpShown = comesUp && !(visit?.openFirst && !visit.nextUp && !theme.tablet);
   const layout = useMemo(
-    () => studentScheduleLayout(sections, openKey, zone, { nextUpShown, openFirst, texts: dict.schedule.sections }),
-    [sections, openKey, zone, nextUpShown, openFirst, dict],
+    () =>
+      studentScheduleLayout(sections, openKey, zone, { nextUpShown, openFirst, texts: { ...dict.schedule.sections, canSignUp: m.student.schedule.canSignUp } }),
+    [sections, openKey, zone, nextUpShown, openFirst, dict, m],
   );
   const lessonsByDay = useMemo(() => bucketByDay(lessons, (lesson) => lesson.startsAt, zone), [lessons, zone]);
   const deadlinesByDay = useMemo(() => bucketByDay(items, (item) => item.deadlineAt, zone), [items, zone]);
 
-  const { scrollRef, dayPanelRef, onDayPanelLayout, reveal } = useDayPanelReveal();
+  // On a phone the page scrolls, on a tablet the panel of the month: `scrollRef` is of the one that has the calendar.
+  const { scrollRef, dayPanelRef, onDayPanelLayout, reveal } = useDayPanelReveal({ inPanel: theme.tablet });
+  const dockInset = useDockInset();
+  const windowSize = useWindowDimensions();
+  const under = layout.openFirst || !layout.list ? 0 : (layout.list.own.length + layout.list.other.length) * theme.sizes.row;
+  const { room, onHeight, forget } = useDayRoom(openKey, { off: theme.tablet, inFront: focused, under });
+  // A day has been shown whole on this visit: the grid keeps its place under the finger from then on.
+  const settled = useRef(false);
+  useEffect(() => {
+    if (!focused) settled.current = false;
+  }, [focused]);
+  const unsettle = () => {
+    settled.current = false;
+    forget();
+  };
+  // Held here and not in the parts: a tablet that is split draws them anew, as a page in the place of two panels.
+  const [overOpen, setOverOpen] = useState(false);
+  const [pastShown, setPastShown] = useState(0);
   const pickDay = (dayKey: string) => {
     setPickedKey(dayKey);
-    // A tablet panel scrolls by itself and shows the day next to the lists.
-    if (!theme.tablet) reveal();
+    // Another day and today again: folded again.
+    if (dayKey !== selectedKey) setOverOpen(false);
+    const panel = dayPanelRef.current;
+    if (theme.tablet || !settled.current || !panel) {
+      settled.current = true;
+      reveal();
+      return;
+    }
+    // Pressing one day after another: the page moves only when the name of the day and its first row are out of sight.
+    panel.measureInWindow((_x, top) => {
+      if (top + 2 * theme.sizes.row > windowSize.height - dockInset) reveal();
+    });
   };
   // «Ближайшее — …» may lead to another month.
   const jumpToDay = (dayKey: string) => {
@@ -148,9 +180,13 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
   const goToday = () => {
     setPickedKey(null);
     setChosenMonth(null);
+    if (selectedKey !== todayKey) setOverOpen(false);
   };
   // «расписание» pressed once more: the page goes to its top by itself, the month to today.
-  useTabAgain(goToday);
+  useTabAgain(() => {
+    goToday();
+    unsettle();
+  });
   const pressLesson = (lesson: ScheduleLessonDto) => openLesson(lesson.id);
   // The link is followed once, when the schedule has come and the page is in front; then its params go, so the same lesson can be
   // asked for again.
@@ -171,8 +207,8 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
   }
   const scrollTo = useScrollTo(scrollRef, { underStatusBar: true });
   const listsRef = useRef<ScrollViewInstance>(null);
-  const monthRef = useRef<ScrollViewInstance>(null);
   const openRef = useRef<ViewInstance>(null);
+  const pastRef = useRef<ViewInstance>(null);
   const scrollListsTo = useScrollTo(listsRef, { underStatusBar: false });
   const announce = useEventAnnouncement();
   const canSignUp = layout.parts.other;
@@ -181,11 +217,38 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
     (theme.tablet ? scrollListsTo : scrollTo)(layout.noneOwn ? 'top' : (openRef.current ?? 'top'));
     if (openRef.current && canSignUp) announce(canSignUp);
   };
+  useKeptPlace({
+    scrollers: theme.tablet
+      ? [
+          { scrollRef: listsRef, parts: { signUp: openRef, past: pastRef } },
+          { scrollRef, parts: { day: dayPanelRef } },
+        ]
+      : [{ scrollRef, parts: { day: dayPanelRef, signUp: openRef, past: pastRef } }],
+    dayTouched: pickedKey !== null || overOpen,
+    onRestore: (part) => {
+      // Beside the lists the month stands at its beginning with the head of the day under it: led to the end of the day, the panel had
+      // neither the name of the month nor the picked day in it, and nobody had pressed anything (Даша).
+      if (part === 'day') {
+        if (!theme.tablet) reveal();
+        return;
+      }
+      (theme.tablet ? scrollListsTo : scrollTo)((part === 'signUp' ? openRef : pastRef).current);
+    },
+  });
+  // The list is not at the top of the page: with a lesson of his own it is his next one that stands there (owner 09.12.2026).
+  // As many as stand under that title: «· 5» over four rows and «Сегодня — слева» sent him to look for the fifth (Артём, Кирилл). The line itself
+  // stays when the picked day has them all: the month under it must not move.
+  const rowsToSignUp = layout.list?.other.filter((row) => row.kind === 'lesson').length ?? 0;
+  const isListLower = theme.tablet ? sections.mine.length > 0 : !layout.openFirst;
+  const toSignUp =
+    canSignUp && isListLower && sections.open.length > 0 ? (
+      <ToSignUp text={rowsToSignUp > 0 ? format(m.student.schedule.toSignUp, { title: canSignUp, n: rowsToSignUp }) : canSignUp} inPanel={theme.tablet} onPress={showSignUp} />
+    ) : null;
   const follow = useRef<() => void>(() => undefined);
   useEffect(() => {
     follow.current = () => {
       if (linkedSignUp) showSignUp();
-      else if (!theme.tablet) reveal();
+      else reveal();
     };
   });
   useEffect(() => {
@@ -200,8 +263,7 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
 
   // «Прошедшие занятия» is the last row: without this only its arrow turned, and the lessons were under the edge.
   const showPast = useShowUnder(theme.tablet ? listsRef : scrollRef, { underStatusBar: !theme.tablet });
-  const showOver = useShowUnder(theme.tablet ? monthRef : scrollRef, { underStatusBar: !theme.tablet });
-  const dockInset = useDockInset();
+  const showOver = useShowUnder(scrollRef, { underStatusBar: !theme.tablet });
   const openHomework = (item: DeadlineItem) => navigation.open({ screen: 'student.homework', assignmentId: item.assignmentId });
 
   const title = screenTitle('student.deadlines', m.shell.tabs);
@@ -230,7 +292,10 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
       month={month}
       todayKey={todayKey}
       selectedKey={selectedKey}
-      onChangeMonth={(delta) => setChosenMonth(shiftScheduleMonth(month, delta))}
+      onChangeMonth={(delta) => {
+        setChosenMonth(shiftScheduleMonth(month, delta));
+        unsettle();
+      }}
       onSelectDay={pickDay}
       dayPanelRef={dayPanelRef}
       onDayPanelLayout={onDayPanelLayout}
@@ -240,12 +305,13 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
           : () => {
               goToday();
               // As a tap on that day: at the top of the page nothing seemed to have happened (Илья).
-              if (!theme.tablet) reveal();
+              reveal();
             }
       }
       dayPanel={
         openKey !== null ? (
           <ScheduleDayPanel
+            key={openKey}
             dayKey={openKey}
             lessons={lessonsByDay.get(openKey) ?? []}
             deadlines={deadlinesByDay.get(openKey) ?? []}
@@ -255,7 +321,10 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
             onJump={jumpToDay}
             onOpenLesson={pressLesson}
             onOpenHomework={openHomework}
+            overOpen={overOpen}
+            onToggleOver={() => setOverOpen(!overOpen)}
             onUnfoldOver={(rows, toggle) => showOver(rows, toggle, theme.tablet ? 0 : dockInset)}
+            onHeight={onHeight}
           />
         ) : theme.tablet ? (
           // The soft floor under the grid stays, empty.
@@ -275,57 +344,100 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
   ) : layout.empty ? (
     <NothingAhead text={dict.schedule.empty.student} />
   ) : null;
-  const past = <SchedulePastLessons {...rowsProps} rows={layout.past} total={sections.past.length} onUnfold={(rows, toggle) => showPast(rows, toggle, theme.tablet ? 0 : dockInset)} />;
+  const past = (
+    <SchedulePastLessons
+      {...rowsProps}
+      rows={layout.past}
+      total={sections.past.length}
+      shown={pastShown}
+      onShown={setPastShown}
+      topRef={pastRef}
+      onUnfold={(rows, toggle) => showPast(rows, toggle, theme.tablet ? 0 : dockInset)}
+    />
+  );
 
-  if (theme.tablet && loaded) {
-    return (
+  const page =
+    theme.tablet && loaded ? (
       <Screen testID="student-deadlines-screen" header={<ShellAppBar title={title} />} scroll={false} maxWidth="full">
         {refreshNotice}
         <Panels>
           {/* Two equal panels, as on the staff's «Расписание»: on an upright iPad each is as wide as a phone, and the title
               of an open lesson keeps its topic. No strip of the card's colour under the soft floor of the day. */}
-          <Panel padded={false} contentStyle={styles.month} scrollRef={monthRef} refreshing={refreshing} onRefresh={refresh} testID="schedule-month-panel">
+          <Panel
+            padded={false}
+            floor="soft"
+            contentStyle={styles.month}
+            scrollRef={scrollRef}
+            refreshing={refreshing}
+            onRefresh={refresh}
+            testID="schedule-month-panel"
+          >
             {calendar(true)}
           </Panel>
           <Panel contentStyle={styles.lists} scrollRef={listsRef} testID="schedule-lists-panel">
+            {toSignUp}
             {nextUp}
             {list}
             {past}
           </Panel>
         </Panels>
-        {sheet}
+      </Screen>
+    ) : (
+      <Screen
+        testID="student-deadlines-screen"
+        header={<ShellAppBar title={title} />}
+        // A tablet gets here while loading and after a failure: the header stands as over the panels.
+        maxWidth={theme.tablet ? 'full' : undefined}
+        // The skeleton of a tablet is the two panels down to the dock.
+        scroll={!theme.tablet || failed !== null}
+        scrollRef={scrollRef}
+        refreshing={refreshing}
+        onRefresh={refresh}
+      >
+        {loaded ? (
+          <>
+            {refreshNotice}
+            {nextUpShown ? nextUp : null}
+            {layout.openFirst ? list : null}
+            {toSignUp}
+            {calendar(false)}
+            {layout.openFirst ? null : list}
+            {past}
+            {room > 0 ? <View style={{ height: room }} testID="schedule-day-room" /> : null}
+          </>
+        ) : failed ? (
+          <LoadFailure query={failed} testID="deadlines-error" />
+        ) : (
+          <CalendarSkeleton />
+        )}
       </Screen>
     );
-  }
 
   return (
-    <Screen
-      testID="student-deadlines-screen"
-      header={<ShellAppBar title={title} />}
-      // A tablet gets here while loading and after a failure: the header stands as over the panels.
-      maxWidth={theme.tablet ? 'full' : undefined}
-      // The skeleton of a tablet is the two panels down to the dock.
-      scroll={!theme.tablet || failed !== null}
-      scrollRef={scrollRef}
-      refreshing={refreshing}
-      onRefresh={refresh}
-    >
-      {loaded ? (
-        <>
-          {refreshNotice}
-          {nextUpShown ? nextUp : null}
-          {layout.openFirst ? list : null}
-          {calendar(false)}
-          {layout.openFirst ? null : list}
-          {past}
-        </>
-      ) : failed ? (
-        <LoadFailure query={failed} testID="deadlines-error" />
-      ) : (
-        <CalendarSkeleton />
-      )}
+    <>
+      {page}
+      {/* Beside the page and not in it: with another width there is another page, and the question «Отменить запись?» was gone with the old one. */}
       {sheet}
-    </Screen>
+    </>
+  );
+}
+
+/** «Можно записаться · 9», over the month: the list stands under it, and nothing said that it is there (Тимур, Софья). */
+function ToSignUp({ text, inPanel, onPress }: { text: string; inPanel: boolean; onPress: () => void }) {
+  const theme = useTheme();
+  const styles = useStyles();
+  return (
+    <PressableScale
+      accessibilityRole="button"
+      onPress={onPress}
+      scaleTo={1}
+      style={[styles.toSignUp, inPanel ? styles.toSignUpInPanel : null]}
+      pressedStyle={styles.pressed}
+      testID="schedule-to-sign-up"
+    >
+      <Text variant="smallStrong">{text}</Text>
+      <Icon name="chevronDown" size={theme.sizes.icon.sm} color="textStrong" />
+    </PressableScale>
   );
 }
 
@@ -343,4 +455,8 @@ const useStyles = makeStyles((t) => ({
   month: { paddingBottom: 0 },
   // The cards on top and the flat list under them stand as far apart as the cards themselves.
   lists: { gap: t.space.block },
+  // A line of information over the card, level with the text of its rows, as «Просрочено: 1» of «дз».
+  toSignUp: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: t.space.xxs, minHeight: t.sizes.minTouch, paddingHorizontal: t.space.card, marginBottom: -t.space.sm },
+  toSignUpInPanel: { paddingHorizontal: 0, marginTop: -t.space.md, marginBottom: -t.space.md },
+  pressed: { opacity: 0.6 },
 }));

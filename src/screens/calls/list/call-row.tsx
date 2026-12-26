@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { View, type LayoutChangeEvent } from 'react-native';
+import { useEffect, type Ref } from 'react';
+import { View, type LayoutChangeEvent, type ViewInstance } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import type { ParentCallStudentOverview } from '@/api/types';
@@ -25,6 +25,8 @@ export type CallRowProps = {
   onPress: (student: ParentCallStudentOverview) => void;
   /** Where the row sits in the list, for scrolling to it. */
   onLayout?: (studentId: string, y: number) => void;
+  /** Of the row the page scrolls to (`useChosenRow`). */
+  rowRef?: Ref<ViewInstance>;
 };
 
 /**
@@ -34,7 +36,7 @@ export type CallRowProps = {
  * whole row is pressed; the form and the history are behind it, the dates are in the row's spoken name. Two
  * students of one name have their logins there instead of the days.
  */
-export function CallRow({ student, canRecord, highlighted, namesake, unsaved, selected, divider, onPress, onLayout }: CallRowProps) {
+export function CallRow({ student, canRecord, highlighted, namesake, unsaved, selected, divider, onPress, onLayout, rowRef }: CallRowProps) {
   const styles = useStyles();
   const theme = useTheme();
   const reducedMotion = useReducedMotion();
@@ -63,6 +65,8 @@ export function CallRow({ student, canRecord, highlighted, namesake, unsaved, se
 
   return (
     <View
+      ref={rowRef}
+      collapsable={false}
       onLayout={onLayout ? (event: LayoutChangeEvent) => onLayout(id, event.nativeEvent.layout.y) : undefined}
       testID={`call-row-${id}`}
     >

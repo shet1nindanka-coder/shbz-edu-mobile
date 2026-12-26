@@ -8,7 +8,7 @@ import type { SheetPlace } from './board-places';
 
 export type BoardMemory = {
   page: number;
-  /** By page: the middle of the window and the scale. */
+  /** By page: what was seen of it and at which scale. */
   places: ReadonlyMap<number, SheetPlace>;
   /** A student goes with the teacher; false — he had moved the board himself. */
   following: boolean;

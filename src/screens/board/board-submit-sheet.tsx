@@ -4,21 +4,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { format, useI18n } from '@/i18n';
+import { useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
-import { BottomSheet, ListRow, Spinner, Text } from '@/ui';
+import { BottomSheet, Text } from '@/ui';
 
 import type { HandInRow } from './board-hand-in';
-import { BoardStatement } from './board-statement';
+import { BoardNumberRow } from './board-number-row';
 
 /** The finger that has pressed «Сдать» is still there: a row that slides under it must not be the answer. */
 const SETTLE_MS = 400;
 const STATEMENT_LINES = 2;
 
 const useStyles = makeStyles((t) => ({ body: { gap: t.space.sm } }));
-
-const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 export type BoardSubmitSheetProps = {
   /** null — closed. */
@@ -32,7 +30,6 @@ export function BoardSubmitSheet({ rows, busy, onPick, onClose }: BoardSubmitShe
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.whiteboard.submit;
-  const { results, verdicts } = dict.student.lessonView;
   const [picked, setPicked] = useState<string | null>(null);
   // The rows stay while the sheet leaves the screen.
   const [shown, setShown] = useState<readonly HandInRow[]>([]);
@@ -53,20 +50,15 @@ export function BoardSubmitSheet({ rows, busy, onPick, onClose }: BoardSubmitShe
         </Hint>
         <View>
           {shown.map((row, index) => {
-            const { itemId, isExtra, condition, note, why } = row;
-            const number = format(dict.common.numberSign, { n: row.number });
-            const state = why ? m.board.submit.row[why] : note === 'teacher' ? lowerFirst(verdicts.UNCERTAIN) : note === 'redo' ? lowerFirst(results.NOT_SOLVED) : null;
-            const statement = condition?.trim() ?? '';
+            const { itemId } = row;
             return (
-              <ListRow
+              <BoardNumberRow
                 key={itemId ?? row.number}
-                title={number}
-                accessibilityLabel={[number, isExtra ? t.extra : null, state, statement || null].filter(Boolean).join(', ')}
-                meta={isExtra ? t.extra : undefined}
-                right={busy && picked === itemId ? <Spinner size={20} /> : undefined}
+                row={row}
+                lines={STATEMENT_LINES}
+                busy={busy && picked === itemId}
                 disabled={busy || itemId === null}
                 divider={index < shown.length - 1}
-                inset={0}
                 onPress={
                   itemId === null
                     ? undefined
@@ -75,17 +67,6 @@ export function BoardSubmitSheet({ rows, busy, onPick, onClose }: BoardSubmitShe
                         setPicked(itemId);
                         onPick(itemId);
                       }
-                }
-                subtitleNode={
-                  statement || state ? (
-                    <BoardStatement value={statement} lines={STATEMENT_LINES}>
-                      {state ? (
-                        <Text variant="small" color="textMuted">
-                          {state}
-                        </Text>
-                      ) : null}
-                    </BoardStatement>
-                  ) : null
                 }
                 testID={`board-submit-number-${row.number}`}
               />

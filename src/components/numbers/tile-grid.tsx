@@ -10,17 +10,21 @@ export type TileGridProps = {
    * is at least `widthForText(FOUR_TILES_WIDTH, fontScale)` wide, or the numbers are shorter.
    */
   columns?: 2 | 3 | 4;
+  /** Three in a grid narrower than `THREE_TILES_WIDTH`: no air inside the tiles, or a six-digit number beside its mark is cut («✓ 010…»). */
+  dense?: boolean;
   children: ReactNode;
 };
 
 /** Four six-digit numbers with their marks, whole, need this much: a card of a phone of 390, a bare page of one of 360. */
 export const FOUR_TILES_WIDTH = 318;
+/** … and three of them with the usual air inside. The preview beside a list of an upright iPad has 254. */
+export const THREE_TILES_WIDTH = 286;
 
 /**
  * The number tiles of one set. A full row ends exactly on the edge on which the statement and the buttons under it end, at
  * any width of the sheet or the panel; a tile of the last row is as wide as the others.
  */
-export function TileGrid({ columns = 3, children }: TileGridProps) {
+export function TileGrid({ columns = 3, dense = columns === 4, children }: TileGridProps) {
   const styles = useStyles();
   const grid = (
     <View style={styles.grid}>
@@ -29,7 +33,7 @@ export function TileGrid({ columns = 3, children }: TileGridProps) {
       ))}
     </View>
   );
-  return columns === 4 ? <DenseTiles>{grid}</DenseTiles> : grid;
+  return dense ? <DenseTiles>{grid}</DenseTiles> : grid;
 }
 
 const useStyles = makeStyles((t) => ({

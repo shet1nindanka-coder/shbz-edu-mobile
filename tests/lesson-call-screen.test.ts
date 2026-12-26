@@ -14,8 +14,10 @@ import {
   joinBlocked,
   joinButton,
   mainTileOf,
+  pressedTile,
   qualityPlan,
   shortNames,
+  smallTiles,
   weakNow,
   windowTileOf,
 } from "@/screens/lesson-call/logic";
@@ -61,6 +63,29 @@ const snapshot = (patch: Partial<CallSnapshot> = {}): CallSnapshot => ({
   can: { shareScreen: false, pickAudioRoute: false },
   demo: true,
   ...patch,
+});
+
+// Артём, round 6: he pressed «Анна», Полина had just come to that place, and it was Полина who was pinned.
+describe("the small tiles", () => {
+  const POLINA = tile("polina");
+  it("a pupil has the teacher first, whoever is large; a teacher has the pupils as they came in", () => {
+    const tiles = [POLINA, KIRILL, ANNA, ME];
+    assert.deepEqual(smallTiles(tiles, null, "student"), [ANNA, POLINA, KIRILL]);
+    assert.deepEqual(smallTiles(tiles, ANNA.key, "student"), [POLINA, KIRILL]);
+    assert.deepEqual(smallTiles(tiles, POLINA.key, "leader"), [KIRILL, ANNA]);
+  });
+  it("right after another speaker has become large a press is for who stood there before", () => {
+    const inCall = [ANNA.key, POLINA.key, ME.key];
+    const press = (now: number, patch: Partial<Parameters<typeof pressedTile>[0]> = {}) => pressedTile({ index: 0, keys: [POLINA.key], before: { at: 1000, keys: [ANNA.key] }, inCall, now, ...patch });
+    assert.equal(press(1200), ANNA.key);
+    assert.equal(press(1699), ANNA.key);
+    assert.equal(press(1700), POLINA.key);
+    // He has left the call meanwhile, nobody stood there, nothing has changed yet.
+    assert.equal(press(1200, { inCall: [POLINA.key, ME.key] }), POLINA.key);
+    assert.equal(press(1200, { before: { at: 1000, keys: [] } }), POLINA.key);
+    assert.equal(press(1200, { before: null }), POLINA.key);
+    assert.equal(press(1200, { index: 3 }), null);
+  });
 });
 
 describe("the page of a call", () => {

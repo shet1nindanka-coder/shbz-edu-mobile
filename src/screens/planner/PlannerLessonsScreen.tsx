@@ -1,10 +1,11 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { View, type ScrollViewInstance } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { LessonListItem } from '@/api/types';
-import { ActionSheet, MoreButton } from '@/components/action-sheet';
+import { ActionSheet } from '@/components/action-sheet';
+import { useChosenRow } from '@/components/chosen-row';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { LessonRow } from '@/components/lesson-row';
 import { useListPage } from '@/components/list-portions';
@@ -24,10 +25,12 @@ import { makeStyles, useTheme } from '@/theme';
 import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen } from '@/ui';
 
 import { LessonDetail } from './lessons/lesson-detail';
+import { LessonPreview } from './lessons/lesson-preview';
 import { groupLessons, hasScheduleAdvanced, lessonListQuery, nextOnlyPast, openedLesson, pastPortion, todayHalf } from './lessons/lessons-list-logic';
 import { menuLessonOfListItem } from './shared/lesson-menu';
 import { PartFailure } from './shared/part-failure';
 import { useLatched } from './shared/use-latched';
+import { useLessonAbout } from './shared/use-lesson-about';
 import { useLessonListMenu } from './shared/use-lesson-list-menu';
 
 const NO_LESSONS: readonly LessonListItem[] = [];
@@ -43,7 +46,9 @@ const LIST = 'lessons';
  * «Прошедшие занятия (14)» and are read only when it is opened (owner 23.12.2026). Upcoming and past lessons come in portions
  * of 30; a portion that did not come says so in its own place and takes nothing off the screen.
  * «Составить» is the button of the header. A phone opens the board on a tap; a tablet shows the tapped lesson in the
- * panel next to the list, with «Открыть доску» — «Назначить время» for one without it — and «⋯», the one lesson menu (99 §6.3).
+ * panel next to the list — its class or the numbers of its student (`LessonPreview`) —, with «Открыть доску» — «Назначить время» for one
+ * without it — and «⋯», the one lesson menu (99 §6.3); a press on the row that is shown already opens it. The menu and the questions
+ * are siblings of `Screen`: a tablet that is turned or split draws another page, and an open question stays.
  */
 export function PlannerLessonsScreen() {
   const styles = useStyles();
@@ -121,7 +126,7 @@ export function PlannerLessonsScreen() {
 
   const menu = useLessonListMenu({ now, testID: 'lessons', leads: (lessonId) => data?.lessons.some((lesson) => lesson.id === lessonId) ?? true });
 
-  const open = (lesson: LessonListItem) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id });
+  const open = (lesson: LessonListItem, studentId?: string) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id, studentId });
   const compose = () => navigation.open({ screen: 'planner.lessonNew' });
 
   const pastRows = pastShown > 0 ? (sections.find((section) => section.key === 'past')?.lessons ?? []) : [];
@@ -136,8 +141,18 @@ export function PlannerLessonsScreen() {
   const ordered = listed.flatMap((section) => section.lessons);
   const byItself = ordered.find((lesson) => lesson.id === opened?.id && opened.visit === visit) ?? openedLesson(ordered, now);
   if (theme.tablet && byItself && (byItself.id !== opened?.id || opened.visit !== visit)) setOpened({ visit, id: byItself.id });
-  const selected = theme.tablet ? (ordered.find((lesson) => lesson.id === selectedId) ?? byItself) : null;
-  const pressRow = theme.tablet ? (lesson: LessonListItem) => setSelectedId(lesson.id) : open;
+  const picked = ordered.find((lesson) => lesson.id === selectedId) ?? null;
+  const selected = theme.tablet ? (picked ?? byItself) : null;
+  const listRef = useRef<ScrollViewInstance>(null);
+  const chosen = useChosenRow(picked?.id ?? null, listRef, listRef);
+  /** The row whose panel stands beside the list, or stood there before the window became narrow. */
+  const filledId = theme.tablet ? (selected?.id ?? null) : chosen.markedId;
+  const pressRow = (lesson: LessonListItem) => {
+    // Remembered in a narrow window too: the panel of the next one shows the lesson he was in.
+    chosen.unmark();
+    setSelectedId(lesson.id);
+    if (!theme.tablet || lesson.id === selected?.id) open(lesson);
+  };
 
   // One list without captions: the untimed first, then from what is on now — the row says when (98 O1). Its name is spoken.
   const current = listed.filter((section) => section.key !== 'past').flatMap((section) => section.lessons);
@@ -172,16 +187,17 @@ export function PlannerLessonsScreen() {
 
   const rowsOf = (list: readonly LessonListItem[], past = false) =>
     list.map((lesson, index) => (
-      <LessonRow
-        key={lesson.id}
-        lesson={lesson}
-        now={now}
-        past={past}
-        lost={lost.countOf(lesson.id)}
-        selected={selected?.id === lesson.id}
-        divider={index < list.length - 1}
-        onPress={pressRow}
-      />
+      <View key={lesson.id} ref={chosen.rowId === lesson.id ? chosen.rowRef : undefined} collapsable={false}>
+        <LessonRow
+          lesson={lesson}
+          now={now}
+          past={past}
+          lost={lost.countOf(lesson.id)}
+          selected={filledId === lesson.id}
+          divider={index < list.length - 1}
+          onPress={pressRow}
+        />
+      </View>
     ));
 
   const growing = (section: 'upcoming' | 'past') => grown === section && portion.growing;
@@ -236,6 +252,11 @@ export function PlannerLessonsScreen() {
   const menuLesson = useLatched(ofMenu);
   if (menuId !== null && ofMenu === null) setMenuId(null);
 
+  // The list names the only student; of several the panel has read who they are.
+  const aboutOf = useLessonAbout(now);
+  const menuClass = useQuery({ queryKey: qk('planner', 'getLessonBoard', menuLesson?.id ?? ''), queryFn: () => api.planner.getLessonBoard(menuLesson?.id ?? ''), enabled: false }).data;
+  const menuNames = menuLesson?.soloStudentName ? [menuLesson.soloStudentName] : (menuClass?.participants.map((participant) => participant.studentName) ?? []);
+
   // One line: the way out of an empty list is the header's «Составить».
   const emptyCard = <EmptyState title={m.planner.lessonsList.empty} testID="lessons-empty" />;
 
@@ -249,7 +270,7 @@ export function PlannerLessonsScreen() {
     emptyCard
   ) : theme.tablet ? (
     <Panels testID="lessons-list">
-      <Panel weight={3} padded={false} contentStyle={styles.listPanel}>
+      <Panel weight={3} padded={false} contentStyle={styles.listPanel} scrollRef={listRef}>
         {current.length > 0 ? <View accessibilityLabel={t.current}>{rowsOf(current)}</View> : null}
         {current.length > 0 ? moreOf('upcoming') : null}
         {pastToggle ? (
@@ -262,24 +283,14 @@ export function PlannerLessonsScreen() {
       </Panel>
       <Panel
         weight={2}
-        footer={
-          selected ? (
-            <View style={styles.actions}>
-              {/* The time is set on the board too: its field is the first block there. */}
-              <Button
-                label={selected.startsAt ? dict.schedule.card.openBoard : t.assignTime}
-                leftIcon={selected.startsAt ? undefined : 'calendar'}
-                rightIcon={selected.startsAt ? 'forward' : undefined}
-                onPress={() => open(selected)}
-                style={styles.open}
-                testID="lesson-detail-open"
-              />
-              <MoreButton name={selected.title} onPress={() => setMenuId(selected.id)} testID="lesson-detail-menu" />
-            </View>
-          ) : undefined
-        }
+        padded={false}
+        edges
+        header={selected ? <LessonDetail lesson={selected} now={now} onOpen={() => open(selected)} onMenu={() => setMenuId(selected.id)} /> : undefined}
       >
-        {selected ? <LessonDetail lesson={selected} now={now} /> : null}
+        {selected ? (
+          // Another lesson begins at its top, and with nothing of the last one.
+          <LessonPreview key={selected.id} lesson={selected} lost={lost.countOf(selected.id)} now={now} onOpen={(studentId) => open(selected, studentId)} />
+        ) : null}
       </Panel>
     </Panels>
   ) : (
@@ -308,21 +319,24 @@ export function PlannerLessonsScreen() {
         bottomInset={false}
         scroll={!theme.tablet}
         maxWidth="full"
+        scrollRef={listRef}
         onRefresh={refresh}
         refreshing={refreshing}
       >
         {notices}
         {body}
-
-        <ActionSheet
-          visible={theme.tablet && ofMenu !== null}
-          title={menuLesson?.title ?? ''}
-          actions={menuLesson ? menu.actionsOf(menuLessonOfListItem(menuLesson, viewer.id)) : []}
-          onClose={() => setMenuId(null)}
-          testID="lesson-detail-actions"
-        />
-        {menu.questions}
       </Screen>
+
+      <ActionSheet
+        visible={ofMenu !== null}
+        // Without its day and time: they stand right under it.
+        title={menuLesson?.nameNearTime ?? ''}
+        subtitle={menuLesson ? aboutOf({ startsAt: menuLesson.startsAt, count: menuLesson.participantsCount, names: menuNames, isOpen: menuLesson.isOpen }) : undefined}
+        actions={menuLesson ? menu.actionsOf(menuLessonOfListItem(menuLesson, viewer.id)) : []}
+        onClose={() => setMenuId(null)}
+        testID="lesson-detail-actions"
+      />
+      {menu.questions}
       {menu.floating}
     </>
   );
@@ -335,6 +349,4 @@ const useStyles = makeStyles((t) => ({
   panelToggle: { paddingHorizontal: t.space.card },
   toggle: { paddingHorizontal: t.space.xxs },
   moreInPanel: { marginHorizontal: t.space.card, marginTop: t.space.sm },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
-  open: { flex: 1 },
 }));

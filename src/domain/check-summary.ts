@@ -17,15 +17,23 @@ export type CheckSummaryTexts = {
   /** Right, but the number is yellow: not on the first try. */
   counted: string;
   redo: string;
+  /** Judged wrong, and the statement itself is broken: nothing to solve again. */
+  broken: string;
   teacher: string;
   missing: string;
   /** «ещё {n}» */
   more: string;
 };
 
+/** One thing the check has said, with the colour its numbers have on the tiles; `waiting` — with the teacher, `muted` — of no mark. */
+export type CheckSummaryLine = { tone: HomeworkNumberStatus | "waiting" | "muted"; text: string };
+
 export type CheckSummary = {
   tone: "success" | "warning";
+  /** All of it in one line, as the bell has it. */
   text: string;
+  /** The same, thing by thing. */
+  lines: readonly CheckSummaryLine[];
   /** It names a yellow number: «Засчитано не с первого раза» is said already. */
   counted: boolean;
 };
@@ -34,8 +42,18 @@ export type CheckedNumber = {
   homeworkNumberId: string;
   number: string;
   verdict: "CORRECT" | "INCORRECT" | "UNCERTAIN";
-  /** UNCERTAIN alone: the mark the number had when the device first saw the verdict (`keepCheckRecord`). */
+  /** INCORRECT alone: its statement cannot be read (a formula in it is broken), so the mistake is not the student's. */
+  broken?: boolean;
+  /** UNCERTAIN alone, all of them kept by `keepCheckRecord`: the mark the number had when the device first saw the verdict. */
   markedAs?: HomeworkNumberStatus | null;
+  /** When the check that has left the number to the teacher ended. */
+  leftAt?: string;
+  /** The row of the number as it was read last while it told of no mark: when it was written, and the deadline in it. */
+  row?: { at: string | null; due: string | null };
+  /** He has marked it since: the row of the number was written after the check. */
+  looked?: boolean;
+  /** The student has had a note there since: a note writes the same row, so its time says nothing any more. */
+  noted?: boolean;
 };
 export type MarkedNumber = { homeworkNumberId: string; number: string; status: HomeworkNumberStatus | null };
 
@@ -43,11 +61,12 @@ const isCounted = (status: HomeworkNumberStatus | null) => status === "GREEN" ||
 
 /**
  * «Проверит учитель» is said until he has: a solved number waits for nobody, and a mark that has changed since the verdict is his
- * answer — «не решено» he has set means «do it again». A number that was red before and is red after his look cannot be told
- * apart: the server sends the mark alone, not when it was set.
+ * answer — «не решено» he has set means «do it again». The homework tells the mark of a number and not when it was set, so of one
+ * that was red already when the device first saw the verdict its own page is asked (`numbersToAsk`): the row was written after the
+ * check — `looked`. With a note of the student in that row it cannot be told, and the number goes on waiting.
  */
-export function waitsForVerdict(result: Pick<CheckedNumber, "verdict" | "markedAs">, status: HomeworkNumberStatus | null): boolean {
-  return result.verdict === "UNCERTAIN" && !isCounted(status) && (result.markedAs === undefined || result.markedAs === status);
+export function waitsForVerdict(result: Pick<CheckedNumber, "verdict" | "markedAs" | "looked">, status: HomeworkNumberStatus | null): boolean {
+  return result.verdict === "UNCERTAIN" && !isCounted(status) && !result.looked && (result.markedAs === undefined || result.markedAs === status);
 }
 
 /**
@@ -78,24 +97,33 @@ export function checkSummary(
   const notFound = numbers.filter((entry) => !checked.has(entry.homeworkNumberId) && !isCounted(entry.status));
   const missing = notFound.length > NUMBERS_SHOWN ? notFound.filter((entry) => entry.homeworkNumberId === askedId) : notFound;
 
-  const counted = part(withVerdict("CORRECT", (status) => status === "YELLOW"), t.counted, t.more);
-  const good = [part(withVerdict("CORRECT", (status) => status === "GREEN"), t.correct, t.more), counted];
-  const rest = [
-    part(withVerdict("INCORRECT", (status) => !isCounted(status)), t.redo, t.more),
-    part(
-      results.filter((result) => {
-        const status = statusOf.get(result.homeworkNumberId);
-        return status !== undefined && waitsForVerdict(result, status);
-      }),
-      t.teacher,
-      t.more,
-    ),
-    part(missing, t.missing, t.more),
-  ];
-  // The dot stays with the part before it: no line begins with it.
-  const text = [...good, ...rest].filter((entry) => entry !== null).join("\u00a0· ");
-  if (text === "") return null;
-  return { tone: rest.every((entry) => entry === null) ? "success" : "warning", text, counted: counted !== null };
+  const waiting = results.filter((result) => {
+    const status = statusOf.get(result.homeworkNumberId);
+    return status !== undefined && waitsForVerdict(result, status);
+  });
+  const wrong = withVerdict("INCORRECT", (status) => !isCounted(status));
+  const lines = [
+    line("GREEN", withVerdict("CORRECT", (status) => status === "GREEN"), t.correct, t.more),
+    line("YELLOW", withVerdict("CORRECT", (status) => status === "YELLOW"), t.counted, t.more),
+    line("RED", wrong.filter((result) => !result.broken), t.redo, t.more),
+    // «Перерешать: 220» stood in red over «Ошибка в условии, не у тебя» on the card of 220 (Илья, round 6).
+    line("muted", wrong.filter((result) => result.broken), t.broken, t.more),
+    line("waiting", waiting, t.teacher, t.more),
+    line("muted", missing, t.missing, t.more),
+  ].filter((entry) => entry !== null);
+  if (lines.length === 0) return null;
+  return {
+    tone: lines.every(({ tone }) => tone === "GREEN" || tone === "YELLOW") ? "success" : "warning",
+    // The dot stays with the part before it: no line begins with it.
+    text: lines.map((entry) => entry.text).join("\u00a0· "),
+    lines,
+    counted: lines.some(({ tone }) => tone === "YELLOW"),
+  };
+}
+
+function line(tone: CheckSummaryLine["tone"], entries: readonly { number: string }[], text: string, more: string): CheckSummaryLine | null {
+  const said = part(entries, text, more);
+  return said === null ? null : { tone, text: said };
 }
 
 function part(entries: readonly { number: string }[], text: string, more: string): string | null {

@@ -162,7 +162,7 @@ describe('a mark closes the photos that were before the teacher (§7.4)', () => 
     await app.advance(3000);
     await app.settle();
     const photos = 'review-photos-hw_ilya_open-group-pending';
-    expect(text(app, photos)).toMatch(/^Ждут проверки/);
+    expect(text(app, photos)).toMatch(/^ИИ не проверил · фото /);
     const { store } = app.mock.backend;
     const unread = () => store.notifications.filter((row) => row.userId === 'usr_igor' && row.params?.assignmentId === 'hw_ilya_open' && row.readAt === null).length;
     // He has opened the homework himself: his row of the bell goes out with that (round 2 of the test people), not with the mark.

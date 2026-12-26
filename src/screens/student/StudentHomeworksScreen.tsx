@@ -1,14 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { View, type ScrollViewInstance, type ViewInstance } from 'react-native';
+import { BackHandler, View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { HomeworkSummaryDto } from '@/api/types';
 import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { serverClockOffset } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
-import { useAppNavigation, useCurrentTab, type ScreenParams } from '@/navigation';
-import { ShellAppBar, screenTitle, useHomeworkNews } from '@/screens/shell';
+import { useAppNavigation, useCurrentTab, useFrontPage, useScreenFocused, useTabAgain, type ScreenParams } from '@/navigation';
+import { DetailAppBar, ShellAppBar, screenTitle, useBackTitle, useHomeworkNews } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { refreshQueries, usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
@@ -16,6 +16,9 @@ import { EmptyState, Icon, ListCard, ListCardTitle, LoadingState, Notice, Panel,
 
 import { HomeworkCard } from './work/homework-card';
 import { HomeworkDetail } from './work/homework-detail';
+import { HomeworkPage } from './work/homework-page';
+import { HomeworkPanel } from './work/homework-panel';
+import { createHomeworkParts } from './work/homework-parts';
 import { hiddenOverdue, splitHomeworks } from './work/logic';
 import { useOpenHomework } from './work/use-open-homework';
 import { useOnReturn, useScreenLive } from './work/use-screen-live';
@@ -28,7 +31,7 @@ const TAB = 'homeworks';
 
 /** Route params of `student.homeworks` (`?gone=1`, 94 §4.3). */
 export type StudentHomeworksScreenProps = NonNullable<ScreenParams['student.homeworks']> & {
-  /** Tablet: the homework a link asks for (`student.homework`), picked in the list. */
+  /** The homework a link or a row asks for (`student.homework`): its page on a phone, picked in the list of a tablet. */
   homework?: ScreenParams['student.homework'];
 };
 
@@ -48,10 +51,17 @@ export type StudentHomeworksScreenProps = NonNullable<ScreenParams['student.home
  * found under «Выполненные».
  *
  * A tablet shows both halves in the left panel as two titled parts of one list and the selected homework in the right one, so a
- * row selects instead of pushing a screen; a link to a homework shows the same with it picked. The one that was open last is
- * open again when he comes back to the section (`useOpenHomework`).
+ * row selects instead of pushing a screen; a link to a homework shows the same with it picked, and the way back it came by. The one
+ * that was open last is open again when he comes back to the section (`useOpenHomework`). The only homework there is has the whole
+ * width: a list of one row said its title a second time.
+ *
+ * A tablet that is split becomes as narrow as a phone, and wide again. The homework that was open stays open: as its page, in place of
+ * the list, whose «‹ Домашние задания» leads to the half it lies in. What he has begun in it lives in `HomeworkDetail`, beside whatever
+ * shows it. A window that was narrow from the start has the list, as a phone.
  */
 export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomeworksScreenProps = {}) {
+  // Asked by the page as it opens: by the time its data have come something may lie over it.
+  const openedFrom = useBackTitle();
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
@@ -75,7 +85,8 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
   // The notice is shown again whenever a new `gone` arrives (the param went away and came back).
   const [goneDismissed, setGoneDismissed] = useState(false);
   const [goneParam, setGoneParam] = useState(gone);
-  if (goneParam !== gone) {
+  const goneArrived = goneParam !== gone;
+  if (goneArrived) {
     setGoneParam(gone);
     setGoneDismissed(false);
   }
@@ -96,9 +107,12 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
       />
     ) : null;
 
+  // The page of one homework on a phone has no use for the list.
+  const withList = !linked || theme.tablet;
   const homeworks = useQuery({
     queryKey: qk('studentWork', 'listHomeworks'),
     queryFn: ({ signal }) => api.studentWork.listHomeworks({ signal }),
+    enabled: withList,
   });
   const data = homeworks.data;
   const { isStale } = homeworks;
@@ -107,7 +121,7 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
   // is re-read when the student comes back to it (00 §2.3 "refetch on focus").
   // A server-side change: a read already on its way (a realtime re-read) is kept, not cancelled.
   useOnReturn(live, () => {
-    if (isStale) void refreshQueries(queryClient, { queryKey: qk('studentWork', 'listHomeworks'), exact: true });
+    if (isStale && withList) void refreshQueries(queryClient, { queryKey: qk('studentWork', 'listHomeworks'), exact: true });
   });
 
   const nowMs = useServerNow(data ? serverClockOffset(data.serverNow, homeworks.dataUpdatedAt) : 0);
@@ -117,21 +131,78 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
   const { active, archived } = splitHomeworks(data?.assignments ?? [], nowMs);
   const shown = segment === 'active' ? active : archived;
 
-  // Tablet: the homework shown in the right panel — the picked one while it exists, else the first active.
-  const [pickedId, setPickedId] = useOpenHomework(linked?.assignmentId ?? null, live && theme.tablet);
+  // The homework that is shown: the picked one while it exists, else the first active.
+  const { open: picked, pick, close } = useOpenHomework(linked?.assignmentId ?? null, { live, tablet: theme.tablet });
+  const pickedId = picked?.id ?? null;
   const all = [...active, ...archived];
   // A linked homework is shown also when the list does not have it: its own request says whether it exists.
-  const known = pickedId !== null && (pickedId === linked?.assignmentId || all.some((homework) => homework.id === pickedId));
+  const known = pickedId !== null && (pickedId === linked?.assignmentId || !data || all.some((homework) => homework.id === pickedId));
   const selectedId = (known ? pickedId : null) ?? all[0]?.id ?? null;
   // The homework the screen chose itself is kept too: the order follows the clock, and a deadline that passes must not
   // swap the panel the student is working in.
-  if (theme.tablet && selectedId !== null && pickedId !== selectedId) setPickedId(selectedId);
+  if (theme.tablet && data && selectedId !== null && pickedId !== selectedId) pick({ id: selectedId, byHand: false });
+  // The window became narrow with a homework he had opened: its page stands in place of the list until he leaves it — for the list, by «дз»
+  // once more, for another section. One the page had chosen itself pops nothing up (design doc §5, «The window became wider or narrower») — but
+  // the only one there is: a tablet shows it without a list, and he was reading it (Софья).
+  const isOnly = all.length === 1 && selectedId === all[0].id;
+  const isHis = picked !== null && (picked.byHand || (isOnly && !picked.closed));
+  const front = useFrontPage();
+  const [pageId, setPageId] = useState<string | null>(null);
+  const [wasTablet, setWasTablet] = useState(theme.tablet);
+  if (wasTablet !== theme.tablet) {
+    setWasTablet(theme.tablet);
+    setPageId(!theme.tablet && !linked && front && hasHomeworks && isHis && known ? pickedId : null);
+  }
+  if (pageId !== null && (elsewhere || (goneArrived && gone))) setPageId(null);
+  const closePage = () => {
+    setSegment(archived.some((homework) => homework.id === pageId) ? 'done' : 'active');
+    setPageId(null);
+    // Closed for good: the next change of the window does not open it again.
+    close();
+  };
+  useTabAgain(() => {
+    if (pageId !== null) closePage();
+  });
+  const focused = useScreenFocused();
+  const closePageRef = useRef(closePage);
+  useEffect(() => {
+    closePageRef.current = closePage;
+  });
+  const backCloses = pageId !== null && focused;
+  useEffect(() => {
+    if (!backCloses) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      closePageRef.current();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [backCloses]);
   // The student's next step: the word about a homework that is gone has been read.
   const open = (homework: HomeworkSummaryDto) => {
     setGoneDismissed(true);
-    if (theme.tablet) setPickedId(homework.id);
+    if (theme.tablet) pick({ id: homework.id, byHand: true });
     else navigation.push({ screen: 'student.homework', assignmentId: homework.id });
   };
+  const [parts] = useState(createHomeworkParts);
+  // A link has its homework from the first frame, whatever the list says; of the section it is the picked one, or the page left of it.
+  const detailId = linked ? selectedId : theme.tablet ? (hasHomeworks ? selectedId : null) : pageId;
+  const asLinked = detailId !== null && detailId === linked?.assignmentId;
+  const detail =
+    detailId === null ? null : (
+      <HomeworkDetail
+        // What was begun in one homework is not of another. The frames beside it take the parts of the one that is there.
+        key={detailId}
+        assignmentId={detailId}
+        grid={theme.tablet}
+        checked={asLinked && linked?.checked}
+        initialNumber={asLinked ? linked?.number : undefined}
+        scrollRef={detailScrollRef}
+        parts={parts}
+        onUsed={() => {
+          if (picked && picked.id === detailId && !picked.byHand) pick({ id: detailId, byHand: true });
+        }}
+      />
+    );
   // Cached homework stays on screen when a refresh fails: say so instead of replacing it.
   const refreshFailure = data ? refreshFailureOf(homeworks) : null;
   const refreshNotice = refreshFailure ? (
@@ -168,6 +239,23 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
     </PressableScale>
   ) : null;
 
+  const section = screenTitle('student.homeworks', m.shell.tabs);
+  if (!theme.tablet && detailId !== null) {
+    return (
+      <>
+        <HomeworkPage
+          key={`page-${detailId}`}
+          assignmentId={detailId}
+          parts={parts}
+          backTitle={linked ? openedFrom : section}
+          onBack={linked ? undefined : closePage}
+          scrollRef={detailScrollRef}
+        />
+        {detail}
+      </>
+    );
+  }
+
   if (theme.tablet && data && (hasHomeworks || linked)) {
     // Unfinished homeworks alone need no title; the done ones do: their rows have no caption that says it.
     const both = active.length > 0 && archived.length > 0;
@@ -186,148 +274,129 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
         </View>
       ));
     return (
-      <Screen testID="student-homeworks-screen" header={<ShellAppBar title={screenTitle('student.homeworks', m.shell.tabs)} />} scroll={false} maxWidth="full">
-        {goneNotice}
-        {refreshNotice}
-        <Panels>
-          <Panel
-            weight={2}
-            padded={false}
-            contentStyle={styles.listPanel}
-            scrollRef={scrollRef}
-            accessibilityLabel={screenTitle('student.homeworks', m.shell.tabs)}
-            testID="homeworks-list"
-          >
-            {overdueLine}
-            {both ? (
-              <ListCardTitle first={!overdueLine} inset={theme.space.card} testID="homeworks-part-active">
-                {m.studentWork.list.active}
-              </ListCardTitle>
-            ) : null}
-            {both ? <View style={styles.underTitle} /> : null}
-            {rows(active, archived.length === 0)}
-            {archived.length > 0 ? (
-              <ListCardTitle first={!both} inset={theme.space.card} testID="homeworks-part-done">
-                {m.studentWork.list.done}
-              </ListCardTitle>
-            ) : null}
-            {archived.length > 0 ? <View style={styles.underTitle} /> : null}
-            {rows(archived, true)}
-          </Panel>
-          {selectedId ? (
-            <HomeworkDetail
-              key={selectedId}
-              assignmentId={selectedId}
-              grid
-              checked={selectedId === linked?.assignmentId && linked.checked}
-              initialNumber={selectedId === linked?.assignmentId ? linked.number : undefined}
-              scrollRef={detailScrollRef}
-            >
-              {({ title, subtitle, action, body, footer }) => (
-                <Panel
-                  weight={3}
-                  scrollRef={detailScrollRef}
-                  footer={footer}
-                  header={
-                    <View style={styles.detailHead}>
-                      <View style={styles.detailTitle}>
-                        <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={4}>
-                          {title}
-                        </Text>
-                        {subtitle ? (
-                          <Text variant="small" color="textMuted">
-                            {subtitle}
-                          </Text>
-                        ) : null}
-                      </View>
-                      {action ? <View style={styles.detailAction}>{action}</View> : null}
-                    </View>
-                  }
-                  testID="homeworks-detail"
-                >
-                  {body}
-                </Panel>
-              )}
-            </HomeworkDetail>
-          ) : null}
-        </Panels>
-      </Screen>
+      <>
+        <Screen
+          testID="student-homeworks-screen"
+          // Opened by a link it leads back to where that was: «‹ Расписание». The section itself has nowhere to go back to.
+          header={linked ? <DetailAppBar title={section} backTitle={openedFrom} /> : <ShellAppBar title={section} />}
+          scroll={false}
+          maxWidth="full"
+        >
+          {goneNotice}
+          {refreshNotice}
+          <Panels>
+            {/* The only homework there is, and it is open: its title and its deadline are on its own panel. */}
+            {isOnly ? null : (
+              <Panel
+                key="list"
+                weight={2}
+                padded={false}
+                contentStyle={styles.listPanel}
+                scrollRef={scrollRef}
+                accessibilityLabel={section}
+                testID="homeworks-list"
+              >
+                {overdueLine}
+                {both ? (
+                  <ListCardTitle first={!overdueLine} inset={theme.space.card} testID="homeworks-part-active">
+                    {m.studentWork.list.active}
+                  </ListCardTitle>
+                ) : null}
+                {both ? <View style={styles.underTitle} /> : null}
+                {rows(active, archived.length === 0)}
+                {archived.length > 0 ? (
+                  <ListCardTitle first={!both} inset={theme.space.card} testID="homeworks-part-done">
+                    {m.studentWork.list.done}
+                  </ListCardTitle>
+                ) : null}
+                {archived.length > 0 ? <View style={styles.underTitle} /> : null}
+                {rows(archived, true)}
+              </Panel>
+            )}
+            {selectedId ? <HomeworkPanel key={selectedId} assignmentId={selectedId} parts={parts} scrollRef={detailScrollRef} /> : null}
+          </Panels>
+        </Screen>
+        {detail}
+      </>
     );
   }
 
   return (
-    <Screen
-      testID="student-homeworks-screen"
-      // A tablet gets here while loading, after a failure and without homework: the header stands as over the panels.
-      maxWidth={theme.tablet ? 'full' : undefined}
-      header={
-        <ShellAppBar
-          title={screenTitle('student.homeworks', m.shell.tabs)}
-          aside={
-            hasHomeworks ? (
-              <Segmented<Segment>
-                options={[
-                  { value: 'active', label: m.studentWork.list.active },
-                  { value: 'done', label: m.studentWork.list.done },
-                ]}
-                value={segment}
-                onChange={(next) => {
-                  setSegment(next);
-                  setGoneDismissed(true);
-                }}
-                accessibilityLabel={m.studentWork.list.segmentsA11y}
-                fill
-                testID="homeworks-segments"
-              />
-            ) : undefined
-          }
-        />
-      }
-      scrollRef={scrollRef}
-      onRefresh={refresh}
-      refreshing={refreshing}
-    >
-      {goneNotice}
-      {refreshNotice}
+    <>
+      <Screen
+        testID="student-homeworks-screen"
+        // A tablet gets here while loading, after a failure and without homework: the header stands as over the panels.
+        maxWidth={theme.tablet ? 'full' : undefined}
+        header={
+          <ShellAppBar
+            title={screenTitle('student.homeworks', m.shell.tabs)}
+            aside={
+              hasHomeworks ? (
+                <Segmented<Segment>
+                  options={[
+                    { value: 'active', label: m.studentWork.list.active },
+                    { value: 'done', label: m.studentWork.list.done },
+                  ]}
+                  value={segment}
+                  onChange={(next) => {
+                    setSegment(next);
+                    setGoneDismissed(true);
+                  }}
+                  accessibilityLabel={m.studentWork.list.segmentsA11y}
+                  fill
+                  testID="homeworks-segments"
+                />
+              ) : undefined
+            }
+          />
+        }
+        scrollRef={scrollRef}
+        onRefresh={refresh}
+        refreshing={refreshing}
+      >
+        {goneNotice}
+        {refreshNotice}
 
-      {data ? (
-        !data.available ? (
-          // The homework tables are missing on the server: the section is unavailable, not broken.
-          <Notice tone="warning" text={t.migrationNotice} testID="homeworks-unavailable" />
-        ) : data.assignments.length === 0 ? (
-          // What follows is said without a button to it: the bell and this list bring it. Not a hint — the page has nothing else.
-          <EmptyState title={t.emptyTitle} hint={m.studentWork.list.emptyNext} testID="homeworks-empty" />
-        ) : shown.length === 0 ? (
-          segment === 'active' ? (
-            <Notice tone="success" text={dict.student.submissions.allDone} testID="homeworks-all-done" />
+        {data ? (
+          !data.available ? (
+            // The homework tables are missing on the server: the section is unavailable, not broken.
+            <Notice tone="warning" text={t.migrationNotice} testID="homeworks-unavailable" />
+          ) : data.assignments.length === 0 ? (
+            // What follows is said without a button to it: the bell and this list bring it. Not a hint — the page has nothing else.
+            <EmptyState title={t.emptyTitle} hint={m.studentWork.list.emptyNext} testID="homeworks-empty" />
+          ) : shown.length === 0 ? (
+            segment === 'active' ? (
+              <Notice tone="success" text={dict.student.submissions.allDone} testID="homeworks-all-done" />
+            ) : (
+              <EmptyState variant="plain" title={m.studentWork.list.doneEmpty} testID="homeworks-done-empty" />
+            )
           ) : (
-            <EmptyState variant="plain" title={m.studentWork.list.doneEmpty} testID="homeworks-done-empty" />
+            <>
+              {segment === 'active' ? overdueLine : null}
+              <ListCard testID="homeworks-list">
+                {shown.map((homework, index) => (
+                  <View key={homework.id} ref={homework.id === overdue?.[0].id ? overdueRef : undefined}>
+                    <HomeworkCard
+                      homework={homework}
+                      nowMs={nowMs}
+                      news={news.get(homework.id)}
+                      onOpen={open}
+                      lit={litIds.has(homework.id)}
+                      divider={index < shown.length - 1}
+                    />
+                  </View>
+                ))}
+              </ListCard>
+            </>
           )
+        ) : isLoadFailed(homeworks) ? (
+          <LoadFailure query={homeworks} testID="homeworks-error" />
         ) : (
-          <>
-            {segment === 'active' ? overdueLine : null}
-            <ListCard testID="homeworks-list">
-              {shown.map((homework, index) => (
-                <View key={homework.id} ref={homework.id === overdue?.[0].id ? overdueRef : undefined}>
-                  <HomeworkCard
-                    homework={homework}
-                    nowMs={nowMs}
-                    news={news.get(homework.id)}
-                    onOpen={open}
-                    lit={litIds.has(homework.id)}
-                    divider={index < shown.length - 1}
-                  />
-                </View>
-              ))}
-            </ListCard>
-          </>
-        )
-      ) : isLoadFailed(homeworks) ? (
-        <LoadFailure query={homeworks} testID="homeworks-error" />
-      ) : (
-        <LoadingState variant="list" accessibilityLabel={m.common.a11y.loading} testID="homeworks-loading" />
-      )}
-    </Screen>
+          <LoadingState variant="list" accessibilityLabel={m.common.a11y.loading} testID="homeworks-loading" />
+        )}
+      </Screen>
+      {detail}
+    </>
   );
 }
 
@@ -339,9 +408,4 @@ const useStyles = makeStyles((t) => ({
   listPanel: { gap: 0, paddingVertical: t.space.sm },
   // The fill of the selected row starts at its edge: off the title over it.
   underTitle: { height: t.space.xxs },
-  // The title stands level with the first title of the list beside it, not in the middle of the higher buttons: they reach
-  // into the padding of the panel. The height is theirs from the start, so the content does not move when they come.
-  detailHead: { minHeight: t.sizes.minTouch - t.space.sm, flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md },
-  detailAction: { marginTop: -t.space.sm },
-  detailTitle: { flex: 1, minWidth: 0 },
 }));

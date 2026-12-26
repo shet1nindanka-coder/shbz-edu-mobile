@@ -38,7 +38,7 @@ export type LessonSummaryBarProps = {
  * left; on a phone the sentence has a line of its own. The header names the lesson, so the leaders are said to
  * a screen reader here. A lesson without numbers has its time and nothing else: «до скольких это?» was asked of an empty page (Софья).
  *
- * The lock of the extra part answers a press here (`note`): a line of its own under the tiles pushed the card down.
+ * On a phone the lock of the extra part answers a press here (`note`): a line of its own under the tiles pushed the card down.
  *
  * The time left stood on the card of the number with a clock and was read as the time for that number (testers, 26.12.2026).
  */
@@ -47,7 +47,7 @@ export function LessonSummaryBar({ lesson, nowMs, serverOffsetMs, closedMain, ma
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.student.lesson;
-  const time = lessonTimeFact(lesson, nowMs, locale, zone, t);
+  const time = lessonTimeFact(lesson, nowMs, locale, zone, { timeRange: t.timeRange, liveUntil: m.studentWork.lesson.liveUntil });
   const endsAt = Date.parse(lesson.endsAt);
   const running = nowMs >= Date.parse(lesson.startsAt) && nowMs < endsAt;
   const minutesLeft = Math.ceil((endsAt - nowMs) / 60_000);
@@ -78,7 +78,7 @@ export function LessonSummaryBar({ lesson, nowMs, serverOffsetMs, closedMain, ma
     >
       {/* Under the words of the lock the line keeps its place, one row or two: nothing below it moves. */}
       <View style={[styles.bar, note ? styles.behind : null]}>
-        <Text variant="smallStrong" color="label" tabular testID="lesson-summary-time">
+        <Text variant="smallStrong" color="label" testID="lesson-summary-time">
           {time}
           {running ? <LessonTimeLeft endsAtDeviceMs={endsAt - serverOffsetMs} /> : null}
         </Text>
@@ -86,7 +86,7 @@ export function LessonSummaryBar({ lesson, nowMs, serverOffsetMs, closedMain, ma
             time and «Все номера закрыты: 7 из 7.» did, so the last number moved everything up under the finger. */}
         {/* What has not arrived stands in the place of what waits for the teacher: three facts took a second row, and the tiles went down
             under the finger. A screen reader hears both, and a tablet has the room. */}
-        {progress === null ? null : <FactLine facts={[left, left && !theme.tablet ? null : waits, progress]} tabular style={mainClosed && !theme.tablet ? styles.ownLine : null} testID="lesson-summary-progress" />}
+        {progress === null ? null : <FactLine facts={[left, left && !theme.tablet ? null : waits, progress]} style={mainClosed && !theme.tablet ? styles.ownLine : null} testID="lesson-summary-progress" />}
       </View>
       {note ? (
         <View style={styles.note}>
@@ -106,7 +106,7 @@ function LessonTimeLeft({ endsAtDeviceMs }: { endsAtDeviceMs: number }) {
   const seconds = useCountdown(endsAtDeviceMs);
   const time = seconds >= 60 ? format(dict.planner.common.minutesShort, { n: Math.ceil(seconds / 60) }) : t.lessThanMinuteShort;
   return (
-    <Text variant="small" color="textMuted" tabular testID="lesson-time-left">
+    <Text variant="small" color="textMuted" testID="lesson-time-left">
       {`\u00a0· ${keepTogether(format(t.left, { time }))}`}
     </Text>
   );

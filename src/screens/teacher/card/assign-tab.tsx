@@ -1,6 +1,6 @@
-import { FlashList } from '@shopify/flash-list';
+import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshControl, View } from 'react-native';
 
 import { errorText, failedActionText, hasErrorCode, isNetworkError, qk, useApi } from '@/api';
@@ -26,13 +26,16 @@ import {
   Button,
   DateTimeField,
   EmptyState,
+  Icon,
   IconButton,
   LoadingState,
   Notice,
+  PressableScale,
   Select,
   Text,
   TextButton,
   TextField,
+  useWideTablet,
 } from '@/ui';
 
 import { joinFacts, keepTail } from '../facts-line';
@@ -52,10 +55,14 @@ import {
   pickTopic,
   selectedByTopic,
   toggleSelection,
+  unfinishedHomeworkNumbers,
   unmarkedLessonNumbers,
+  unsolvedCount,
   withConditions,
   type AssignNumber,
+  type AssignRow,
 } from './assign-logic';
+import { peekAssignTopic, takeAssignTopic } from './assign-topic';
 import { CardScreen, type CardChrome } from './card-screen';
 import { invalidateStudentData } from './invalidate';
 import { StudentDrafts } from './student-drafts';
@@ -68,12 +75,15 @@ export type AssignTabProps = { studentId: string; chrome: CardChrome };
 type BarNotice = { tone: 'success' | 'error'; text: string; assignmentId?: string };
 
 const NO_NUMBERS: readonly AssignNumber[] = [];
+/** The numbers are laid out anew before the list is moved to the one that stood on top. */
+const LAID_OUT_MS = 60;
 
 /**
  * `teacher.student.assign` (docs/spec/04-teacher-students.md S5): one homework = numbers of one topic +
  * a deadline + an optional title. The topic is picked in a sheet, the numbers are a list of selectable
- * cards with their statements (two columns on a tablet), and the deadline, the title (a pencil button)
- * and «Выдать · N» — the button carries the count of selected numbers — stay in a bar under the list.
+ * cards with their statements (two columns on a tablet), and the deadline, the title
+ * and «Выдать · N» — the button carries the count of selected numbers — stay in a bar under the list. The title is a field of the bar on
+ * a tablet; on a phone it is typed in a sheet behind a pencil, and what is typed is read over the row of the deadline.
  * The site's three-step instruction, the field captions and «Время московское (МСК)» are not shown: the
  * bar is the instruction (docs/design/glass-over-paper.md §1a), and it is where the answer comes: «ДЗ выдано: 3 номера, до пн,
  * 28 декабря, 20:00» stands over the emptied form at once — in the head of the list it was above the fold — and so does the
@@ -81,7 +91,7 @@ const NO_NUMBERS: readonly AssignNumber[] = [];
  * number that already counts as done (solved, or with mistakes) cannot be chosen — a homework with it would be born half
  * done, and the server refuses it (98 O4): such numbers are folded after the others, their cards say why.
  *
- * The page opens on the topic the student works on (`openingTopicId`). The button at the bottom always names the next step: with
+ * The page opens on the topic the student works on (`openingTopicId`), or on the one pressed in «Не решено» of «Сводка». The button at the bottom always names the next step: with
  * numbers and no deadline it is «Поставить срок» and opens the date sheet, whose first line is the deadline of the last homework
  * given; what is set here goes with «Подобрать ИИ» into «Новое ДЗ».
  *
@@ -97,6 +107,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const t = dict.students.assign;
   const dateTimeLabels = useDateTimeLabels();
   const columns = theme.tablet ? 2 : 1;
+  const wide = useWideTablet();
 
   const board = useQuery({
     queryKey: qk('teacherStudents', 'getAssignBoard', studentId),
@@ -114,20 +125,29 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
     queryKey: qk('teacherStudents', 'listStudentLessons', studentId),
     queryFn: () => api.teacherStudents.listStudentLessons(studentId),
   });
-  useRefetchOnFocus([board, lessons]);
+  // Which of them stand in a homework that is over (`unfinishedHomeworkNumbers`). Not read — nothing is said of it.
+  const homeworks = useQuery({
+    queryKey: qk('teacherStudents', 'getStudentHomeworks', studentId),
+    queryFn: () => api.teacherStudents.getStudentHomeworks(studentId),
+  });
+  useRefetchOnFocus([board, lessons, homeworks]);
   const now = useNowTick(60_000);
   const onLessons = unmarkedLessonNumbers(lessons.data?.lessons ?? [], now);
+  const unfinished = unfinishedHomeworkNumbers(homeworks.data?.assignments ?? [], now);
   const suggestion = useDeadlineSuggestion();
 
   const form = useKeptForm(assignFormOf(studentId), { empty: EMPTY_ASSIGN_FORM, isForm: isAssignForm, isEmpty: isAssignFormEmpty });
   const { selected, title } = form.value;
   // The topic on the screen; it goes with the form once something is chosen.
-  const [topicId, setTopicId] = useState<string | null>(form.value.topicId);
+  const [topicId, setTopicId] = useState<string | null>(() => peekAssignTopic(studentId) ?? form.value.topicId);
   const change = (patch: Partial<Omit<typeof form.value, 'topicId'>>) => form.change({ topicId, ...patch });
   const [openedAt] = useState(() => Date.now());
   const deadline = liveDeadline(form.value.deadline, openedAt, zone);
   const [deadlineOpen, setDeadlineOpen] = useState(false);
   const [titleOpen, setTitleOpen] = useState(false);
+  // The window became a tablet's: the title has a field in the bar there.
+  if (theme.tablet && titleOpen) setTitleOpen(false);
+  const [draftsOpen, setDraftsOpen] = useState(false);
   const [notice, setNotice] = useState<BarNotice | null>(null);
   const [countedOpen, setCountedOpen] = useState(false);
   // «ДЗ выдано» goes when the teacher leaves the card: he has read it. One that came while he was away waits for him.
@@ -139,6 +159,14 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   }
   // Issue and cancel share one bucket: 120 / 60 s.
   const wait = useRetryWait();
+
+  // The topic of «Сводка» has done its work; what was begun earlier goes on in it.
+  const { change: changeForm, kept: begun } = form;
+  const hadBegun = useRef(begun);
+  useEffect(() => {
+    const topic = takeAssignTopic(studentId);
+    if (topic !== null && hadBegun.current) changeForm({ topicId: topic });
+  }, [changeForm, studentId]);
 
   // The drafts stand over the numbers: the page waits for their first answer, or it would jump down under the finger.
   // It waits for the overview too: the topic must not change once it is shown. Not read — the first topic, as on the site.
@@ -170,7 +198,6 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const rows = assignRows(numbers, countedOpen, columns);
   const picked = liveSelection(topics, selected);
   // A number that is gone or has been solved meanwhile leaves the form too: the tab counts by it («Выдать · 2»).
-  const { change: changeForm } = form;
   const liveKey = topics ? picked.join(' ') : null;
   const keptKey = selected.join(' ');
   useEffect(() => {
@@ -186,9 +213,10 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
       form.forget();
       // With «Открыть ДЗ» → the review scrolled to it (93 §2.9.2).
       const when = keepWhen(issuedDeadline(request.deadlineAt, Date.now(), locale, zone));
+      const forms = request.title ? m.teacher.assign.issuedNamedForms : m.teacher.assign.issuedForms;
       setNotice({
         tone: 'success',
-        text: format(plural(locale, request.homeworkNumberIds.length, m.teacher.assign.issuedForms), { when }),
+        text: format(plural(locale, request.homeworkNumberIds.length, forms), { when, title: request.title ?? '' }),
         assignmentId: result.assignmentId,
       });
       invalidateStudentData(queryClient);
@@ -234,45 +262,76 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
     if (notice?.tone === 'success') setNotice(null);
   };
 
+  // A list measured for one column stood on itself in two: another number of columns is another list, opened where the last one stood.
+  const listRef = useRef<FlashListRef<AssignRow>>(null);
+  const topRow = useRef<string | null>(null);
+  const noteTopRow = useCallback(({ viewableItems }: { viewableItems: readonly { item: AssignRow }[] }) => {
+    topRow.current = viewableItems.find(({ item }) => item.kind === 'number')?.item.key ?? null;
+  }, []);
+  const rowKeys = useRef<readonly string[]>([]);
+  useEffect(() => {
+    rowKeys.current = rows.map((row) => row.key);
+  });
+  const laidOut = useRef(columns);
+  useEffect(() => {
+    if (laidOut.current === columns) return;
+    laidOut.current = columns;
+    const index = topRow.current === null ? 0 : rowKeys.current.indexOf(topRow.current);
+    if (index <= 0) return;
+    const timer = setTimeout(() => void listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0 }), LAID_OUT_MS);
+    return () => clearTimeout(timer);
+  }, [columns]);
+
   const refreshFailure = data ? refreshFailureOf(board) : null;
+  const pickAndClear = (
+    <>
+      <TextButton label={t.pickWithAi} onPress={pickWithAi} testID="assign-pick-ai" />
+      {/* Always there: appearing with the first number it moved the grid under the finger (95 §2.8 item 4). */}
+      <TextButton
+        label={t.clearSelection}
+        // Nothing is lost by it: red is for what destroys.
+        tone="muted"
+        disabled={picked.length === 0 || issue.isPending}
+        onPress={() => change({ selected: [] })}
+        testID="assign-clear"
+      />
+    </>
+  );
   const header = (
     <View style={styles.header}>
       {refreshFailure ? <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="assign-refresh-error" /> : null}
       {data && !data.deadlinesEnabled ? <Notice tone="warning" text={t.dbOutdated} testID="assign-db-outdated" /> : null}
-      {data ? <StudentDrafts drafts={drafts} folded /> : null}
+      {data ? <StudentDrafts drafts={drafts} open={draftsOpen} onToggle={() => setDraftsOpen(!draftsOpen)} /> : null}
       {topic && topics ? (
         <>
-          <Select
-            // The value is a topic's title: the field needs no caption; the sheet and screen readers name it.
-            accessibilityLabel={t.topic}
-            sheetTitle={t.topic}
-            options={topics.map((entry) => {
-              const n = pickedByTopic.get(entry.id) ?? 0;
-              return {
-                value: entry.id,
-                label: n > 0 ? format(t.topicOptionSelected, { label: entry.title, n }) : entry.title,
-                // With a long title a phone's field would cut the count that has just changed; the button below says it.
-                shortLabel: theme.tablet ? undefined : entry.title,
-              };
-            })}
-            value={topic.id}
-            onChange={changeTopic}
-            placeholder={t.topic}
-            closeLabel={m.common.actions.close}
-            disabled={issue.isPending}
-            testID="assign-topic"
-          />
-          <View style={styles.links}>
-            <TextButton label={t.pickWithAi} onPress={pickWithAi} testID="assign-pick-ai" />
-            {/* Always there: appearing with the first number it moved the grid under the finger (95 §2.8 item 4). */}
-            <TextButton
-              label={t.clearSelection}
-              // Nothing is lost by it: red is for what destroys.
-              tone="muted"
-              disabled={picked.length === 0 || issue.isPending}
-              onPress={() => change({ selected: [] })}
-              testID="assign-clear"
-            />
+          {/* On an iPad that lies on its side the two links stand beside the field: its window is the lowest. The same boxes in both. */}
+          <View style={wide ? styles.topicRow : styles.topicColumn}>
+            <View style={wide ? styles.grow : null}>
+              <Select
+                // The value is a topic's title: the field needs no caption; the sheet and screen readers name it.
+                accessibilityLabel={t.topic}
+                sheetTitle={t.topic}
+                options={topics.map((entry) => {
+                  const n = pickedByTopic.get(entry.id) ?? 0;
+                  const unsolved = unsolvedCount(entry);
+                  const label = n > 0 ? format(t.topicOptionSelected, { label: entry.title, n }) : entry.title;
+                  return {
+                    value: entry.id,
+                    // Where there is something to give again; how much of the chosen topic, its cards show.
+                    label: unsolved > 0 ? format(m.teacher.assign.unsolved, { label, n: unsolved }) : label,
+                    // With a long title a phone's field would cut the count that has just changed; the button below says it.
+                    shortLabel: theme.tablet ? label : entry.title,
+                  };
+                })}
+                value={topic.id}
+                onChange={changeTopic}
+                placeholder={t.topic}
+                closeLabel={m.common.actions.close}
+                disabled={issue.isPending}
+                testID="assign-topic"
+              />
+            </View>
+            <View style={wide ? styles.linksBeside : styles.links}>{pickAndClear}</View>
           </View>
           {needsConditions && conditions.isError ? (
             <TopicConditionsNotice onRetry={() => void conditions.refetch()} retrying={conditions.isFetching} testID="assign-conditions-error" />
@@ -302,10 +361,17 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
     const days = dict.planner.common.days;
     const daysAgo = startsAt === undefined ? 0 : zonedDayNumber(now, zone) - zonedDayNumber(startsAt, zone);
     const day = startsAt === undefined ? null : daysAgo <= 0 ? days.today : daysAgo === 1 ? days.yesterday : shortDay(startsAt, locale, zone, now);
+    const over = unfinished.get(item.id);
     const facts = [
       day === null ? null : format(m.teacher.assign.onLesson, { when: day }),
-      // «Уже в ДЗ до 9 дек.» (`inHomeworkUntil`, 94 R13; day numeric + month short, device zone; 93 §2.9.1).
-      item.inHomeworkUntil === null ? null : format(t.alreadyAssigned, { date: shortDay(item.inHomeworkUntil, locale, zone) }),
+      // «Уже в ДЗ до 9 дек.» (`inHomeworkUntil`, 94 R13; day numeric + month short, device zone; 93 §2.9.1), or a homework that is over.
+      item.inHomeworkUntil !== null
+        ? format(t.alreadyAssigned, { date: shortDay(item.inHomeworkUntil, locale, zone) })
+        : over === undefined
+          ? null
+          : over === null
+            ? m.teacher.assign.inHomework
+            : format(m.teacher.assign.inOverdue, { date: shortDay(over, locale, zone, now) }),
     ].filter((fact) => fact !== null);
     return facts.length > 0 ? joinFacts(facts) : null;
   };
@@ -341,7 +407,26 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
           testID="assign-notice"
         />
       ) : null}
-      {/* A phone stacks the deadline row over the button; a tablet has the width for one row. */}
+      {/* What is typed is read, not only a lit pencil: a wrong title was given to the student. */}
+      {!theme.tablet && typedTitle ? (
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={format(m.teacher.assign.titleSheetOf, { title: typedTitle })}
+          disabled={issue.isPending}
+          onPress={() => setTitleOpen(true)}
+          scaleTo={1}
+          hitSlop={theme.space.sm}
+          pressedStyle={styles.pressed}
+          testID="assign-title-line"
+          style={styles.titleLine}
+        >
+          <Text variant="smallStrong" color="textStrong" numberOfLines={1} style={styles.titleText}>
+            {typedTitle}
+          </Text>
+          <Icon name="edit" size={theme.sizes.icon.sm} color="textMuted" />
+        </PressableScale>
+      ) : null}
+      {/* A phone stacks the deadline row over the button; a tablet has the width for one row, with the title in it. */}
       <View style={theme.tablet ? styles.barWide : styles.barStack}>
         <View style={[styles.barRow, theme.tablet ? styles.grow : null]}>
           <DateTimeField
@@ -359,17 +444,31 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
             onOpenChange={setDeadlineOpen}
             disabled={issue.isPending}
             testID="assign-deadline"
-            style={styles.grow}
+            style={theme.tablet ? styles.deadlineWide : styles.grow}
           />
-          {/* The optional title: a pencil, lit once a title is typed. */}
-          <IconButton
-            icon="edit"
-            accessibilityLabel={typedTitle ? format(m.teacher.assign.titleSheetOf, { title: typedTitle }) : m.teacher.assign.titleSheet}
-            active={typedTitle !== ''}
-            disabled={issue.isPending}
-            onPress={() => setTitleOpen(true)}
-            testID="assign-title-open"
-          />
+          {theme.tablet ? (
+            <TextField
+              value={title}
+              onChangeText={(next) => change({ title: next })}
+              placeholder={m.teacher.assign.titleField}
+              accessibilityLabel={m.teacher.assign.titleSheet}
+              maxLength={ASSIGN_TITLE_MAX}
+              returnKeyType="done"
+              disabled={issue.isPending}
+              testID="assign-title-field"
+              containerStyle={styles.grow}
+            />
+          ) : (
+            // The optional title: a pencil, lit once a title is typed.
+            <IconButton
+              icon="edit"
+              accessibilityLabel={typedTitle ? format(m.teacher.assign.titleSheetOf, { title: typedTitle }) : m.teacher.assign.titleSheet}
+              active={typedTitle !== ''}
+              disabled={issue.isPending}
+              onPress={() => setTitleOpen(true)}
+              testID="assign-title-open"
+            />
+          )}
         </View>
         <Button
           label={issue.isPending ? t.assigning : asksDeadline ? m.common.deadline.set : submitLabel}
@@ -396,6 +495,9 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   return (
     <CardScreen chrome={chrome} footer={footer}>
       <FlashList
+        key={`assign-${columns}`}
+        ref={listRef}
+        onViewableItemsChanged={noteTopRow}
         data={rows}
         keyExtractor={(row) => row.key}
         getItemType={(row) => row.kind}
@@ -443,7 +545,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
             </View>
           );
         }}
-        extraData={[picked, issue.isPending, columns, locale, zone, needsConditions, conditions.isPending, conditions.isError, lessons.data, now]}
+        extraData={[picked, issue.isPending, columns, locale, zone, needsConditions, conditions.isPending, conditions.isError, lessons.data, homeworks.data, now]}
         ListHeaderComponent={header}
         ListEmptyComponent={body}
         contentContainerStyle={styles.listContent}
@@ -487,6 +589,9 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
 const useStyles = makeStyles((t) => ({
   listContent: { paddingHorizontal: t.space.gutter, paddingBottom: t.space.lg },
   header: { gap: t.space.block, paddingBottom: t.space.block },
+  topicColumn: { gap: t.space.block },
+  topicRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.xl },
+  linksBeside: { flexDirection: 'row', alignItems: 'center', gap: t.space.xl },
   links: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md, minHeight: t.sizes.control.xs },
   item: { flex: 1, paddingBottom: t.space.block },
   toggle: { paddingBottom: t.space.sm },
@@ -499,4 +604,10 @@ const useStyles = makeStyles((t) => ({
   // Room for «Выдаем…» and «Выдать · 12» without the button changing its width.
   submitWide: { minWidth: t.sizes.row * 3 },
   grow: { flex: 1, minWidth: 0 },
+  // «ср, 30.12.2026, 20:00» with the glyph and the ✕; the rest of the row is the title's.
+  deadlineWide: { width: 320 },
+  // With the 8 pt around it that take a press it is 44 high.
+  titleLine: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, minHeight: t.sizes.control.xs },
+  titleText: { flexShrink: 1, minWidth: 0 },
+  pressed: { opacity: 0.6 },
 }));

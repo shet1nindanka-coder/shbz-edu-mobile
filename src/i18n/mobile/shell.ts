@@ -72,8 +72,18 @@ const ru = {
     // rows of the profile screen
     scores: "Баллы ЕГЭ и ОГЭ",
     account: "Имя и пароль",
+    // Under the name of a girl in place of the role's one form.
+    roleStudentFemale: "ученица",
+    // Under the name of the account sheet; the site's words, and in English its “Sign-in login” said one thing twice.
+    login: "Логин для входа",
+    // The button between the name and the passwords: a bare «Сохранить» was taken for the password's as well.
+    saveName: "Сохранить имя",
+    nameSaved: "Имя сохранено",
     // Under «Новый пароль», before it is typed: the rules came one by one, a press each.
     passwordRules: "От 8 символов, буквы и цифры, без имени и простых слов",
+    // Which field is empty: the site's one text for all three speaks of the new password.
+    passwordCurrentEmpty: "Впишите текущий пароль",
+    passwordRepeatEmpty: "Повторите новый пароль",
     // The site calls such a password «слишком распространён».
     passwordFromName: "В пароле есть имя или логин, нужен другой",
     // A save that did not go through; what is typed stays.
@@ -270,7 +280,13 @@ const en: typeof ru = {
   settings: {
     scores: "EGE and OGE scores",
     account: "Name and password",
-    passwordRules: "At least 8 characters, letters and digits, no name, no common words",
+    roleStudentFemale: "student",
+    login: "Login",
+    saveName: "Save name",
+    nameSaved: "Name saved",
+    passwordRules: "At least 8 characters, letters and digits, not your name or a common word",
+    passwordCurrentEmpty: "Enter your current password",
+    passwordRepeatEmpty: "Repeat the new password",
     passwordFromName: "The password contains your name or login, choose another one",
     nameNotSaved: "Name not saved",
     passwordNotChanged: "Password not changed",
@@ -298,7 +314,7 @@ const en: typeof ru = {
     cacheCleared: "Only the copies on this device were removed",
     clearCacheTitle: "Free up space?",
     clearCacheBody: "Only the copies on this device are removed.",
-    clearCacheConfirm: "Free up",
+    clearCacheConfirm: "Free up space",
     clearCacheOfflineTitle: "Free up space while offline?",
     clearCacheOfflineBody:
       "There is no connection right now, and saved data is all the app can show. After that, sections stay empty until the connection returns.",

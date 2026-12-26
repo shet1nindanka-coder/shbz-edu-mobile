@@ -98,6 +98,13 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
   // «Только этот человек» chosen in the detail sheet, applied when it has closed.
   const queuedActor = useRef<string | null>(null);
 
+  // The entry the developer has pressed goes with the window: a sheet of a narrow one, the panel of a tablet.
+  const [wasTablet, setWasTablet] = useState(theme.tablet);
+  if (theme.tablet !== wasTablet) {
+    setWasTablet(theme.tablet);
+    setDetailOpen(!theme.tablet && detail !== null && !historyOpen);
+  }
+
   const query = useMemo(() => toJournalQuery(state), [state]);
   const journal = useQuery({
     queryKey: qk('developer', 'getJournal', query),
@@ -152,7 +159,8 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
     setDetailOpen(false);
   };
   const onDetailClosed = () => {
-    setDetail(null);
+    // Closed by the window that has grown, it stands in the panel.
+    if (!theme.tablet) setDetail(null);
     const actor = queuedActor.current;
     queuedActor.current = null;
     if (actor) setState((current) => withJournalActor(current, actor));
@@ -335,40 +343,42 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
   );
 
   return (
-    <Screen
-      testID="developer-journal-screen"
-      maxWidth="full"
-      // A tablet: two panels down to the dock under a fixed header. A phone: the list is the page.
-      {...(theme.tablet ? { header: appBar, scroll: false, bottomInset: false } : LIST_PAGE)}
-    >
-      {theme.tablet ? (
-        <Panels>
-          {/* Not a `Panel`: that one scrolls its children, and this list scrolls (and virtualises) itself. */}
-          <Card padded={false} style={styles.listPanel}>
-            {list}
-          </Card>
-          {besideEntry ? (
-            <Panel weight={2} testID="journal-detail-panel">
-              <Text variant="sectionTitle" accessibilityRole="header">
-                {`${besideEntry.actorName ?? t.system} · ${besideEntry.actionLabel ?? besideEntry.action}`}
-              </Text>
-              <JournalDetailBody
-                entry={besideEntry}
-                onOpenHistory={openHistory}
-                onOnlyActor={state.actor === besideEntry.actorId ? undefined : onlyActor}
-              />
-            </Panel>
-          ) : feed || isLoadFailed(journal) ? null : (
-            // The place of the entry while the feed loads: the first panel does not shrink when it arrives.
-            <Panel weight={2}>
-              <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} />
-            </Panel>
-          )}
-        </Panels>
-      ) : (
-        list
-      )}
-
+    <>
+      <Screen
+        testID="developer-journal-screen"
+        maxWidth="full"
+        // A tablet: two panels down to the dock under a fixed header. A phone: the list is the page.
+        {...(theme.tablet ? { header: appBar, scroll: false, bottomInset: false } : LIST_PAGE)}
+      >
+        {theme.tablet ? (
+          <Panels>
+            {/* Not a `Panel`: that one scrolls its children, and this list scrolls (and virtualises) itself. */}
+            <Card padded={false} style={styles.listPanel}>
+              {list}
+            </Card>
+            {besideEntry ? (
+              <Panel weight={2} testID="journal-detail-panel">
+                <Text variant="sectionTitle" accessibilityRole="header">
+                  {`${besideEntry.actorName ?? t.system} · ${besideEntry.actionLabel ?? besideEntry.action}`}
+                </Text>
+                <JournalDetailBody
+                  entry={besideEntry}
+                  onOpenHistory={openHistory}
+                  onOnlyActor={state.actor === besideEntry.actorId ? undefined : onlyActor}
+                />
+              </Panel>
+            ) : feed || isLoadFailed(journal) ? null : (
+              // The place of the entry while the feed loads: the first panel does not shrink when it arrives.
+              <Panel weight={2}>
+                <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} />
+              </Panel>
+            )}
+          </Panels>
+        ) : (
+          list
+        )}
+      </Screen>
+      {/* Beside the screen, whose tree is another one in a narrow window: what is begun in them outlives a turn and a split. */}
       <JournalDetailSheet
         entry={detail}
         visible={detailOpen}
@@ -396,7 +406,7 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
           testID="journal-history-sheet"
         />
       ) : null}
-    </Screen>
+    </>
   );
 }
 

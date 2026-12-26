@@ -186,17 +186,19 @@ describe('the tablet', () => {
   });
 
   it('the picked lesson names who leads it, for the developer always', async () => {
+    // The panel opens on the lesson that runs: a press on the row that is shown already would open it (docs/qa/round-06.md).
+    const pickLesson = async (at: AppHandle, id: string) => {
+      if (!hasTestId(at, `lesson-detail-${id}`)) await tap(at, `#lesson-open-${id}`);
+      await at.settle();
+    };
     const app = await visit({ as: DEV, url: '/developer/lessons', arrange: onTablet });
-    await tap(app, '#lesson-open-les_live');
-    await app.settle();
+    await pickLesson(app, 'les_live');
     expect(textAt(app, 'lesson-detail-les_live')).toContain('Ведут: Анна Петрова, Игорь Соколов');
     const anna = await visit({ as: ANNA, url: '/teacher/lessons', arrange: onTablet });
-    await tap(anna, '#lesson-open-les_live');
-    await anna.settle();
+    await pickLesson(anna, 'les_live');
     expect(textAt(anna, 'lesson-detail-les_live')).toContain('Ведут: вы, Игорь Соколов');
     // She leads this one alone, and knows.
-    await tap(anna, '#lesson-open-les_dasha_soon');
-    await anna.settle();
+    await pickLesson(anna, 'les_dasha_soon');
     expect(textAt(anna, 'lesson-detail-les_dasha_soon')).not.toMatch(/Веду?т/);
   });
 });

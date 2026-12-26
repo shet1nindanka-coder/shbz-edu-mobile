@@ -5,7 +5,7 @@ import { describe, expect, it } from '@jest/globals';
 
 import { byTestId, hasTestId, visibleText, visit } from './support/drive';
 import { T0, type AppHandle } from './support/launch';
-import { all, flattenStyle, textOf, type HostNode } from './support/tree';
+import { all, textOf, type HostNode } from './support/tree';
 
 const ILYA = 'ilya@example.com';
 const DASHA = 'dasha@example.com';
@@ -68,15 +68,14 @@ describe('the page of a number', () => {
 });
 
 describe('«ЕГЭ · ОГЭ»', () => {
-  it('keeps the line under the title on the page that has nothing to say there, and does not speak it', async () => {
+  it('has nothing under its titles on either page, so they stay where they are; the level is said over the table', async () => {
     const app = await visit({ as: ILYA, url: '/student/info?exam=oge' });
-    const room = () => all(byTestId(app, 'detail-app-bar')!, (node) => node.props.accessibilityElementsHidden === true && textOf(node) === 'Профильный уровень');
-    // The height of «Профильный уровень», for no eye and no ear.
-    expect(room().map((node) => flattenStyle(node.props.style as never).opacity)).toEqual([0]);
-
+    const header = () => textOf(byTestId(app, 'detail-app-bar')!);
+    expect(header()).not.toContain('Профильный уровень');
+    const titles = header();
     await app.open('/student/info');
-    expect(visibleText(app)).toContain('Профильный уровень');
-    expect(room()).toEqual([]);
+    expect(header()).toBe(titles);
+    expect(textOf(byTestId(app, 'exam-section-scale')!)).toContain('Профильный уровень');
   });
 });
 

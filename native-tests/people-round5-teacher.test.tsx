@@ -118,7 +118,7 @@ describe('a homework that was begun', () => {
     expect(plain(textOf(tabOf(app, 'Выдать')))).toBe('Выдать · 2');
     await tap(app, '#assign-submit');
     await app.settle();
-    expect(textAt(app, 'assign-notice')).toMatch(/^ДЗ выдано: 2 номера/);
+    expect(textAt(app, 'assign-notice')).toMatch(/^ДЗ «Логарифмы к среде» выдано: 2 номера/);
     expect(plain(textOf(tabOf(app, 'Выдать')))).toBe('Выдать');
     await app.open(`${ILYA}/review`);
     await app.open(`${ILYA}/assign`);

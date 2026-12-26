@@ -217,6 +217,6 @@ describe('what was said twice, or only with the hints on (Вера, Саша)', 
     expect(textIn(app, 'settings-reminder-lessonStart')).toContain('За 10 минут до занятия и в момент начала.');
     expect(textIn(app, 'settings-reminder-homeworkDeadlines')).toContain('За сутки и за два часа до срока сдачи.');
     await app.open('/student/info');
-    expect(textIn(app, 'exam-scale-threshold')).toBe('В рамке — порог: 5 первичных, 27 тестовых');
+    expect(textIn(app, 'exam-scale-threshold')).toContain('Порог: 5 первичных → 27 тестовых, в рамке');
   });
 });

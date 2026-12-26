@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { VIEW_RESET, type VideoView } from "../src/domain/lesson-call-view";
-import { FREE_HAND, VIDEO_ZOOM, dragMoved, pinchMoved, pinchView, type Hand, type Point } from "../src/domain/pinch-zoom";
+import { FREE_HAND, VIDEO_ZOOM, dragMoved, pinchMoved, pinchView, turnedView, type Hand, type Point } from "../src/domain/pinch-zoom";
 
 const BOX = { width: 374, height: 600 };
 
@@ -116,5 +116,39 @@ describe("a photo in the viewer", () => {
     assert.deepEqual(pinchView(VIEW_RESET, 0.8, { x: 40, y: 0 }, { x: 90, y: 30 }, BOX, LIMITS), { scale: 0.8, x: 0, y: 0 });
     assert.equal(pinchView(VIEW_RESET, 0.1, { x: 0, y: 0 }, { x: 0, y: 0 }, BOX, LIMITS).scale, 0.75);
     assert.equal(pinchView(VIEW_RESET, 9, { x: 0, y: 0 }, { x: 0, y: 0 }, BOX, LIMITS).scale, 5);
+  });
+});
+
+describe("a window turned under a zoomed photo (Полина, round 6)", () => {
+  const PAGE = { width: 1200, height: 1600 };
+  const UPRIGHT = { width: 820, height: 1000 };
+  const ASIDE = { width: 1180, height: 640 };
+  const LIMITS = { min: 1, max: 4 };
+  const fit = (box: typeof UPRIGHT) => Math.min(box.width / PAGE.width, box.height / PAGE.height);
+  /** The point of the photo itself, in its own pixels from its middle, that is in the middle of the window. */
+  const middleOf = (view: VideoView, box: typeof UPRIGHT): Point => ({ x: -view.x / (view.scale * fit(box)), y: -view.y / (view.scale * fit(box)) });
+
+  it("the line in the middle stays there, as large as it was; back again, it is the same picture", () => {
+    const view = { scale: 2.5, x: 180, y: -420 };
+    const turned = turnedView(view, PAGE, UPRIGHT, ASIDE, LIMITS);
+    near(middleOf(turned, ASIDE), middleOf(view, UPRIGHT), "the line");
+    assert.ok(Math.abs(turned.scale * fit(ASIDE) - view.scale * fit(UPRIGHT)) < 1e-9, "a centimetre of the sheet");
+    const back = turnedView(turned, PAGE, ASIDE, UPRIGHT, LIMITS);
+    near(middleOf(back, UPRIGHT), middleOf(view, UPRIGHT), "turned back");
+  });
+
+  it("the limits hold the size, and the line is in the middle all the same", () => {
+    const view = { scale: 3.6, x: 200, y: 300 };
+    const turned = turnedView(view, PAGE, UPRIGHT, ASIDE, LIMITS);
+    assert.equal(turned.scale, 4);
+    near(middleOf(turned, ASIDE), middleOf(view, UPRIGHT), "the line");
+    // Into a larger window a photo that was hardly zoomed fits whole.
+    assert.deepEqual(turnedView({ scale: 1.2, x: 20, y: 10 }, PAGE, ASIDE, UPRIGHT, LIMITS), { scale: 1, x: 0, y: 0 });
+  });
+
+  it("before the size of the photo is known the box stands for it, and an unmeasured window changes nothing", () => {
+    const view = { scale: 2, x: 50, y: 50 };
+    assert.deepEqual(turnedView(view, null, { width: 0, height: 0 }, ASIDE, LIMITS), view);
+    assert.ok(turnedView(view, null, UPRIGHT, ASIDE, LIMITS).scale >= 1);
   });
 });

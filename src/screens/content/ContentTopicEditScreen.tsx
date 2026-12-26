@@ -226,80 +226,82 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
     ) : undefined;
 
   return (
-    <Screen
-      testID="content-topic-edit-screen"
-      header={
-        <View onLayout={(event) => placeFocus('header', event.nativeEvent.layout.height)}>
-          <DetailAppBar
-            // The topic is the title; the section switch and the fields say this is its editor.
-            title={topic?.title ?? t.sectionTitle}
-            // Not «Темы»: the screen below is the topic, one of its numbers or the list.
-            backTitle={m.common.back}
-            right={
-              topic ? (
-                <MoreButton variant="glass" name={topic.title} onPress={() => setActionsOpen(true)} testID="topic-actions" />
-              ) : undefined
-            }
-            aside={
-              topic ? (
-                theme.tablet ? (
-                  <View style={styles.saveBar}>
-                    {resetButton}
-                    {saveButton}
-                  </View>
-                ) : (
-                  sections
-                )
-              ) : undefined
-            }
-          />
-        </View>
-      }
-      footer={footer}
-      scrollRef={scrollRef}
-      // A tablet page does not scroll: each panel scrolls its own content down to the dock.
-      scroll={!theme.tablet}
-      maxWidth="full"
-      onRefresh={refresh}
-      refreshing={refreshing}
-    >
-      {topic ? (
-        <>
-          {/* In the order things happened: the check that could not be made, then the outcome of the save. */}
-          {form.previewError ? <Notice tone="error" text={form.previewError} testID="edit-preview-error" /> : null}
-          {notice ? (
-            <Notice tone={notice.tone} text={notice.text} onDismiss={() => setNotice(null)} dismissLabel={m.common.actions.close} testID="edit-notice" />
-          ) : null}
-          {/* The cached topic stays on screen when a refresh fails (offline): say so instead of replacing it. */}
-          {refreshFailure && !deleted ? (
-            <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="edit-refresh-error" />
-          ) : null}
-
-          <View style={theme.tablet ? styles.fill : undefined} onLayout={(event) => placeFocus('panels', event.nativeEvent.layout.y)}>
-            <Panels>
-              {theme.tablet || section === 'topic' ? (
-                <Panel weight={2}>
-                  <TopicFormSection topic={topic} form={form} onOpenFile={openFile} onNotice={setNotice} />
-                </Panel>
-              ) : null}
-              {theme.tablet ? (
-                <Panel weight={3} header={sideSections}>
-                  {side === 'answers' ? answers : importer}
-                </Panel>
-              ) : section === 'answers' ? (
-                <Panel>{answers}</Panel>
-              ) : section === 'import' ? (
-                <Panel>{importer}</Panel>
-              ) : null}
-            </Panels>
+    <>
+      <Screen
+        testID="content-topic-edit-screen"
+        header={
+          <View onLayout={(event) => placeFocus('header', event.nativeEvent.layout.height)}>
+            <DetailAppBar
+              // The topic is the title; the section switch and the fields say this is its editor.
+              title={topic?.title ?? t.sectionTitle}
+              // Not «Темы»: the screen below is the topic, one of its numbers or the list.
+              backTitle={m.common.back}
+              right={
+                topic ? (
+                  <MoreButton variant="glass" name={topic.title} onPress={() => setActionsOpen(true)} testID="topic-actions" />
+                ) : undefined
+              }
+              aside={
+                topic ? (
+                  theme.tablet ? (
+                    <View style={styles.saveBar}>
+                      {resetButton}
+                      {saveButton}
+                    </View>
+                  ) : (
+                    sections
+                  )
+                ) : undefined
+              }
+            />
           </View>
-        </>
-      ) : failure ? (
-        <LoadFailure query={detail} testID="edit-error" />
-      ) : (
-        <LoadingState variant="cards" count={2} accessibilityLabel={m.common.a11y.loading} testID="edit-loading" />
-      )}
+        }
+        footer={footer}
+        scrollRef={scrollRef}
+        // A tablet page does not scroll: each panel scrolls its own content down to the dock.
+        scroll={!theme.tablet}
+        maxWidth="full"
+        onRefresh={refresh}
+        refreshing={refreshing}
+      >
+        {topic ? (
+          <>
+            {/* In the order things happened: the check that could not be made, then the outcome of the save. */}
+            {form.previewError ? <Notice tone="error" text={form.previewError} testID="edit-preview-error" /> : null}
+            {notice ? (
+              <Notice tone={notice.tone} text={notice.text} onDismiss={() => setNotice(null)} dismissLabel={m.common.actions.close} testID="edit-notice" />
+            ) : null}
+            {/* The cached topic stays on screen when a refresh fails (offline): say so instead of replacing it. */}
+            {refreshFailure && !deleted ? (
+              <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="edit-refresh-error" />
+            ) : null}
 
+            <View style={theme.tablet ? styles.fill : undefined} onLayout={(event) => placeFocus('panels', event.nativeEvent.layout.y)}>
+              <Panels>
+                {theme.tablet || section === 'topic' ? (
+                  <Panel weight={2}>
+                    <TopicFormSection topic={topic} form={form} onOpenFile={openFile} onNotice={setNotice} />
+                  </Panel>
+                ) : null}
+                {theme.tablet ? (
+                  <Panel weight={3} header={sideSections}>
+                    {side === 'answers' ? answers : importer}
+                  </Panel>
+                ) : section === 'answers' ? (
+                  <Panel>{answers}</Panel>
+                ) : section === 'import' ? (
+                  <Panel>{importer}</Panel>
+                ) : null}
+              </Panels>
+            </View>
+          </>
+        ) : failure ? (
+          <LoadFailure query={detail} testID="edit-error" />
+        ) : (
+          <LoadingState variant="cards" count={2} accessibilityLabel={m.common.a11y.loading} testID="edit-loading" />
+        )}
+      </Screen>
+      {/* Beside the screen, whose tree is another one in a narrow window: what is begun in them outlives a turn and a split. */}
       <NumbersConfirmDialog
         plan={form.plan}
         error={form.planError}
@@ -331,7 +333,7 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
           if (stillHere()) navigation.open({ screen: 'content.topics' });
         }}
       />
-    </Screen>
+    </>
   );
 }
 

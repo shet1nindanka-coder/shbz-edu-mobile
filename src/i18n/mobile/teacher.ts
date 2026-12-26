@@ -61,6 +61,14 @@ const ru = {
     // What stands beside the figures of a homework when nothing waits for the teacher: numbers nobody has marked although there
     // are photos to mark them by, else when the last photos came, or that there are none.
     unmarkedForms: ["без отметки · {n} номер", "без отметки · {n} номера", "без отметки · {n} номеров"],
+    // The chip of what waits for the teacher's mark, here and on the overview: the site's words («Needs review» in English was read
+    // as «not good enough»).
+    toReviewForms: ["на проверку · {n} номер", "на проверку · {n} номера", "на проверку · {n} номеров"],
+    // Attached photos, by whose turn it is (the site's «Ждут проверки» is for all three): the AI reads them — nothing is asked of the
+    // teacher —, or nobody does; then how old they are. The same over the photos, with the time.
+    aiChecking: "ИИ проверяет",
+    aiCheckingSent: "ИИ проверяет · отправлены {date}",
+    aiNotChecked: "ИИ не проверил · фото {when}",
     noPhotos: "фото нет",
     // … and before all of that: marks of this homework that did not get through.
     notSavedCount: "не сохранилось: {n}",
@@ -74,6 +82,8 @@ const ru = {
     oldMarks: "Отметки — с прошлых работ по этим номерам",
     // The captions of the photo batches: who has checked them, and that a part of the numbers is still without a mark.
     checkedByAi: "Проверил ИИ · отправлены {date}",
+    // … and the mark of some number there is the teacher's by now.
+    checkedAndCorrected: "Проверил ИИ, исправил учитель · отправлены {date}",
     markedOf: "отмечено {done} из {total}",
     // A number the finished check has not seen: under the number, and in the row of that check.
     notOnPhoto: "на фото не нашли",
@@ -180,7 +190,18 @@ const ru = {
     noNumbers: "Нет номеров",
     // The answer to «Выдать», over the emptied form: how much and until when — the teacher checks that he issued the right thing.
     issuedForms: ["ДЗ выдано: {n} номер, до {when}", "ДЗ выдано: {n} номера, до {when}", "ДЗ выдано: {n} номеров, до {when}"],
+    // … and what it was called, when he has given it a title.
+    issuedNamedForms: ["ДЗ «{title}» выдано: {n} номер, до {when}", "ДЗ «{title}» выдано: {n} номера, до {when}", "ДЗ «{title}» выдано: {n} номеров, до {when}"],
+    // The field of the title in the bar of a tablet.
+    titleField: "Название",
     drafts: "Черновики ДЗ ({n})",
+    // A topic of the sheet, after its name or after «· выбрано 1».
+    unsolved: "{label} · не решено\u00a0{n}",
+    // A topic of «Не решено» on «Сводка», spoken: pressed, it opens «Выдать» on it.
+    fromUnsolved: "{topic}, не решено {n}. Выдать ДЗ",
+    // Under a number of a homework that is over and not done: the site's «Уже в ДЗ до …» looks at the deadlines ahead only.
+    inOverdue: "Уже в ДЗ до {date}, просрочено",
+    inHomework: "Уже в ДЗ",
     // Under a number of a lesson that has begun and has no result yet: issued now, it comes to the student twice.
     onLesson: "На занятии {when}, ещё без отметки"
   },
@@ -259,7 +280,11 @@ const en: typeof ru = {
     open: "Open the report"
   },
   review: {
-    unmarkedForms: ["unmarked · {n} problem", "unmarked · {n} problems"],
+    unmarkedForms: ["Unmarked · {n} problem", "Unmarked · {n} problems"],
+    toReviewForms: ["To review · {n} problem", "To review · {n} problems"],
+    aiChecking: "AI is checking",
+    aiCheckingSent: "AI is checking · sent {date}",
+    aiNotChecked: "Not checked by AI · photos {when}",
     noPhotos: "no photos",
     notSavedCount: "not saved: {n}",
     markNotSaved: "mark not saved",
@@ -268,6 +293,7 @@ const en: typeof ru = {
     noPhotosYet: "No solution photos yet",
     oldMarks: "The marks come from earlier work on these problems",
     checkedByAi: "Checked by the AI · sent {date}",
+    checkedAndCorrected: "Checked by the AI, corrected by the teacher · sent {date}",
     markedOf: "{done} of {total} marked",
     notOnPhoto: "not found in the photos",
     notOnPhotoOf: "Not found in the photos: {numbers}",
@@ -343,8 +369,14 @@ const en: typeof ru = {
     titleSheet: "Homework title",
     titleSheetOf: "Homework title: {title}",
     noNumbers: "No problems",
-    issuedForms: ["Homework issued: {n} problem, due {when}", "Homework issued: {n} problems, due {when}"],
+    issuedForms: ["Homework assigned: {n} problem, due {when}", "Homework assigned: {n} problems, due {when}"],
+    issuedNamedForms: ["“{title}” assigned: {n} problem, due {when}", "“{title}” assigned: {n} problems, due {when}"],
+    titleField: "Title",
     drafts: "Homework drafts ({n})",
+    unsolved: "{label} · {n}\u00a0not\u00a0solved",
+    fromUnsolved: "{topic}, {n} not solved. Assign homework",
+    inOverdue: "Already in homework due {date}, overdue",
+    inHomework: "Already in homework",
     onLesson: "At the lesson {when}, not marked yet"
   },
   portraitScript: {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { createContext, use, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -15,8 +15,8 @@ import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-na
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { factsOf, titleLines } from '@/domain/keep-together';
-import { makeStyles, useTheme } from '@/theme';
+import { factsOf, lineWidth, titleLines } from '@/domain/keep-together';
+import { WIDE_TABLET_MIN_WIDTH, makeStyles, useTheme } from '@/theme';
 
 import { accessibilityLabelOf } from './a11y';
 import { SurfaceScope } from './card';
@@ -45,6 +45,23 @@ export type BottomSheetProps = {
   subtitle?: string;
   /** Show the "×" button in the title row. Default: on when there is a title. */
   showClose?: boolean;
+  /**
+   * A control in the title row, to the left of the «×» and well away from it («Прочитать все»). Where the title and it do not fit one
+   * line it stands under the title, at the left edge.
+   */
+  titleAction?: ReactNode;
+  /**
+   * `wide` — in a window that lies on its side and has the width (`WIDE_TABLET_MIN_WIDTH`) the sheet is up to 960 wide, always in
+   * the middle, for two columns (`SheetSplit`, `useSheetWide`): a notebook beside its statement. In every other window it is the
+   * usual sheet. Default `card`: 520.
+   */
+  size?: 'card' | 'wide';
+  /**
+   * Where the card of a wide screen stands; a phone always has it at its bottom edge. `bottom` — above the bottom edge, near the
+   * finger that has pressed the main button there; `topRight` — under the round buttons of the header it was called from. Default
+   * `center`. A sheet that is drawn `wide` stays in the middle.
+   */
+  place?: 'center' | 'bottom' | 'topRight';
   /** `false` blocks every way of closing (a request is pending). Default `true`. */
   dismissible?: boolean;
   /**
@@ -88,10 +105,18 @@ export type BottomSheetProps = {
 const CLOSE_DISTANCE = 96;
 const CLOSE_VELOCITY = 900;
 
+const SheetWideContext = createContext(false);
+
+/** Inside a `BottomSheet size="wide"`: whether it is drawn wide now, with the room for two columns and for the marks beside «Дальше». */
+export function useSheetWide(): boolean {
+  return use(SheetWideContext);
+}
+
 /**
  * Modal bottom sheet (`.sheet`) — where the details of a screen open: full width, radius 24 24 0 0, slides
- * up in 260 ms and leaves in 160 ms. Drag the handle down to close. On wide screens it becomes a centred
- * card 520 wide. Its surface is a card: panels inside it are soft (`SurfaceScope`).
+ * up in 260 ms and leaves in 160 ms (one under the buttons of a header comes from above). Drag the handle down to close. On wide screens it becomes a card 520 wide, in the middle or
+ * where `place` says; `size="wide"` gives it two columns where the window has them. A turn of an iPad restyles the same tree: nothing
+ * in the sheet is mounted again. Its surface is a card: panels inside it are soft (`SurfaceScope`).
  */
 export function BottomSheet({
   visible,
@@ -100,6 +125,9 @@ export function BottomSheet({
   title,
   subtitle,
   showClose,
+  titleAction,
+  size = 'card',
+  place = 'center',
   dismissible = true,
   scrimGuardMs = 0,
   scroll = true,
@@ -130,6 +158,8 @@ export function BottomSheet({
   const [heldHeight, setHeldHeight] = useState<number | null>(null);
   const { sheetIn, sheetOut } = theme.motion.duration;
   const wide = window.width > theme.sizes.wideBreakpoint;
+  const twoColumns = size === 'wide' && window.width >= WIDE_TABLET_MIN_WIDTH && window.width > window.height;
+  const at = !wide ? 'edge' : twoColumns ? 'center' : place;
   // The field the sheet was opened from must not keep the keyboard over the sheet (iOS).
   useDismissKeyboardWhen(visible);
   // Leaving the screen (a reminder tap, a notification row) closes its sheet: a modal window would stay
@@ -204,18 +234,32 @@ export function BottomSheet({
   });
 
   const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.get() }));
+  const drops = at === 'topRight';
+  // Right under the round buttons of a header: its top, the row they stand in, a gap.
+  const underButtons = insets.top + theme.space.xl + theme.sizes.appBar + theme.space.sm;
+  // Its own distance from the edge has to be passed as well, or a card that stands over the edge is seen before it comes.
+  const under = at === 'bottom' ? insets.bottom + theme.space.gutter : 0;
+  // Every card slides over the edge it is nearer to, and none fades in: a transparent parent takes the blur from the glass — Safari and the
+  // system's glass while it is one, Chrome for good —, and the page was read through the bell (Софья, Илья).
+  const beyond = drops ? -underButtons : under;
   const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: (1 - progress.get()) * sheetHeight.get() + drag.get() }],
+    transform: [{ translateY: (1 - progress.get()) * (drops ? beyond - sheetHeight.get() : beyond + sheetHeight.get()) + drag.get() }],
   }));
 
   if (!mounted) return null;
 
   const steady = wide && footer !== undefined && scrollKey !== undefined;
-  const maxHeight = Math.round((window.height - insets.top) * maxHeightRatio);
+  const highest = Math.round((window.height - insets.top) * maxHeightRatio);
+  const maxHeight = drops ? Math.min(highest, window.height - underButtons - insets.bottom - theme.space.gutter) : highest;
   const closeVisible = showClose ?? Boolean(title);
-  const sheetWidth = wide ? Math.min(theme.sizes.dialogMaxWidth, window.width - 2 * theme.space.gutter) : window.width;
-  const titleRoom = sheetWidth - 2 * theme.space.card - (closeVisible ? theme.sizes.minTouch + theme.space.md : 0);
-  const heading = title ? titleLines(title, titleRoom, theme.typography.dialogTitle.fontSize * effectiveFontScale(window.fontScale)) : title;
+  const maxWidth = twoColumns ? theme.sizes.dialogWideMaxWidth : theme.sizes.dialogMaxWidth;
+  const sheetWidth = wide ? Math.min(maxWidth, window.width - 2 * theme.space.gutter) : window.width;
+  const titleGap = titleAction ? theme.space.lg : theme.space.md;
+  const titleRoom = sheetWidth - 2 * theme.space.card - (closeVisible ? theme.sizes.minTouch + titleGap : 0);
+  const titleSize = theme.typography.dialogTitle.fontSize * effectiveFontScale(window.fontScale);
+  const heading = title ? titleLines(title, titleRoom, titleSize) : title;
+  // The room the title asks for beside its action: a title that has not got it keeps the row, and the action goes under it.
+  const titleBasis = titleAction ? { flexBasis: Math.min(titleRoom, Math.ceil(lineWidth(title ?? '', titleSize))) } : null;
   // The keyboard covers the home indicator (iOS): while it is up, its inset would only leave an empty
   // strip between the sheet's last row and the keys.
   const homeInset = keyboardShown ? 0 : insets.bottom;
@@ -254,7 +298,11 @@ export function BottomSheet({
           // Under the lock cover the sheet leaves the accessibility tree; only the slot below stays reachable.
           {...coveredAccessibilityProps(covered)}
           behavior={Platform.OS === 'web' ? undefined : 'padding'}
-          style={[styles.root, wide ? styles.rootWide : styles.rootPhone, { paddingTop: insets.top + (wide ? theme.space.gutter : 0) }]}
+          style={[
+            styles.root,
+            styles[ROOT_AT[at]],
+            { paddingTop: drops ? underButtons : insets.top + (wide ? theme.space.gutter : 0) },
+          ]}
         >
           <Animated.View style={[absoluteFill, styles.backdrop, backdropStyle]}>
             <Pressable
@@ -276,7 +324,9 @@ export function BottomSheet({
             }}
             style={[
               styles.sheet,
-              wide ? styles.sheetWide : styles.sheetPhone,
+              wide ? [styles.sheetWide, { maxWidth }] : styles.sheetPhone,
+              // A margin, not a padding of the box around it: that one is the keyboard's.
+              under > 0 ? { marginBottom: keyboardShown ? theme.space.gutter : under } : null,
               theme.shadows.popover,
               { maxHeight },
               steady ? { height: maxHeight } : holdHeight && heldHeight !== null ? { height: heldHeight } : null,
@@ -288,23 +338,26 @@ export function BottomSheet({
             <GestureDetector gesture={pan}>
               <View style={styles.header}>
                 <View style={styles.grabber} />
-                {title || closeVisible ? (
-                  <View style={styles.titleRow}>
-                    <View style={styles.titles}>
-                      <Text
-                        variant="dialogTitle"
-                        numberOfLines={heading?.includes('\n') ? 3 : 2}
-                        accessibilityRole="header"
-                        // One heading for a screen reader: the line under it says what the title is about.
-                        accessibilityLabel={subtitle ? accessibilityLabelOf([title, subtitle]) : heading?.includes('\n') ? title : undefined}
-                      >
-                        {heading}
-                      </Text>
-                      {subtitle ? (
-                        <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                          <FactLine facts={factsOf(subtitle)} factLines={2} />
-                        </View>
-                      ) : null}
+                {title || closeVisible || titleAction ? (
+                  <View style={[styles.titleRow, { gap: titleGap }]}>
+                    <View style={[styles.titleBox, titleAction ? styles.titleBoxWraps : null]}>
+                      <View style={[styles.titles, titleBasis]}>
+                        <Text
+                          variant="dialogTitle"
+                          numberOfLines={heading?.includes('\n') ? 3 : 2}
+                          accessibilityRole="header"
+                          // One heading for a screen reader: the line under it says what the title is about.
+                          accessibilityLabel={subtitle ? accessibilityLabelOf([title, subtitle]) : heading?.includes('\n') ? title : undefined}
+                        >
+                          {heading}
+                        </Text>
+                        {subtitle ? (
+                          <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                            <FactLine facts={factsOf(subtitle)} factLines={2} />
+                          </View>
+                        ) : null}
+                      </View>
+                      {titleAction ? <View style={styles.titleAction}>{titleAction}</View> : null}
                     </View>
                     {closeVisible ? (
                       <IconButton
@@ -319,27 +372,29 @@ export function BottomSheet({
                 ) : null}
               </View>
             </GestureDetector>
-            {scroll ? (
-              <ScrollView
-                key={scrollKey}
-                ref={scrollRef}
-                style={[styles.scroll, wide && !footer ? styles.scrollWide : null, steady ? styles.scrollSteady : null]}
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
-                bounces={false}
-              >
-                <SurfaceScope>{body}</SurfaceScope>
-              </ScrollView>
-            ) : (
-              <View style={[styles.scroll, wide && !footer ? styles.scrollWide : null]}>
-                <SurfaceScope>{body}</SurfaceScope>
-              </View>
-            )}
-            {footer ? (
-              <View style={[styles.footer, { paddingBottom: bottomPad }]}>
-                <SurfaceScope>{footer}</SurfaceScope>
-              </View>
-            ) : null}
+            <SheetWideContext value={twoColumns}>
+              {scroll ? (
+                <ScrollView
+                  key={scrollKey}
+                  ref={scrollRef}
+                  style={[styles.scroll, wide && !footer ? styles.scrollWide : null, steady ? styles.scrollSteady : null]}
+                  keyboardShouldPersistTaps="handled"
+                  showsVerticalScrollIndicator={false}
+                  bounces={false}
+                >
+                  <SurfaceScope>{body}</SurfaceScope>
+                </ScrollView>
+              ) : (
+                <View style={[styles.scroll, wide && !footer ? styles.scrollWide : null]}>
+                  <SurfaceScope>{body}</SurfaceScope>
+                </View>
+              )}
+              {footer ? (
+                <View style={[styles.footer, { paddingBottom: bottomPad }]}>
+                  <SurfaceScope>{footer}</SurfaceScope>
+                </View>
+              ) : null}
+            </SheetWideContext>
           </Animated.View>
         </KeyboardAvoidingView>
         {/* A modal is its own native window: the app-wide cover (biometric lock) is repeated inside it. */}
@@ -349,14 +404,18 @@ export function BottomSheet({
   );
 }
 
+const ROOT_AT = { edge: 'rootPhone', center: 'rootWide', bottom: 'rootBottom', topRight: 'rootTopRight' } as const;
+
 const useStyles = makeStyles((t) => ({
   root: { flex: 1 },
   rootPhone: { justifyContent: 'flex-end' },
   rootWide: { justifyContent: 'center', alignItems: 'center', padding: t.space.gutter },
+  rootBottom: { justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: t.space.gutter },
+  rootTopRight: { justifyContent: 'flex-start', alignItems: 'flex-end', paddingHorizontal: t.space.gutter },
   backdrop: { backgroundColor: t.colors.overlay },
   sheet: { flexShrink: 1 },
   sheetPhone: { alignSelf: 'stretch', borderTopLeftRadius: t.radii.xl, borderTopRightRadius: t.radii.xl },
-  sheetWide: { width: '100%', maxWidth: t.sizes.dialogMaxWidth, borderRadius: t.radii.xl },
+  sheetWide: { width: '100%', borderRadius: t.radii.xl },
   glassWide: { ...absoluteFill },
   glassPhone: { ...absoluteFill, bottom: -t.radii.xl },
   header: { paddingTop: 8, paddingBottom: 4 },
@@ -370,13 +429,15 @@ const useStyles = makeStyles((t) => ({
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: t.space.md,
     paddingHorizontal: t.space.card,
     paddingTop: t.space.md,
     minHeight: t.sizes.minTouch,
   },
+  titleBox: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', columnGap: t.space.lg },
+  titleBoxWraps: { flexWrap: 'wrap' },
   // The button stands level with a title of one line; a longer title and the line under it grow down and leave it there.
-  titles: { flex: 1, minWidth: 0, minHeight: t.sizes.minTouch, justifyContent: 'center', gap: t.space.xxxs },
+  titles: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, minHeight: t.sizes.minTouch, justifyContent: 'center', gap: t.space.xxxs },
+  titleAction: { flexShrink: 1, minHeight: t.sizes.minTouch, justifyContent: 'center' },
   close: { alignSelf: 'flex-start' },
   scroll: { flexShrink: 1 },
   // A centred window has round corners at the bottom too: rows that run to its edges, their hairlines and the fill of a

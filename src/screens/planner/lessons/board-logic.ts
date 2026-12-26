@@ -197,18 +197,23 @@ export type SeenSolutions = Readonly<Record<string, string>>;
 const NOTHING_SEEN: SeenSolutions = {};
 
 /**
- * A lesson is over, the number is «не решил», and its last photo was judged by nobody: the check could not read it or failed, and this
- * device has not shown it to the teacher. During the lesson such a hand-in after «не решил» takes the mark off and waits for him; the
- * closing puts it back (a rule of the site), and the finished board had a plain red tile. A new photo of the same number is unseen again.
- * One the closing leaves without a mark (`staysOpen`) is not this.
+ * A red number with a solution the teacher has not looked at. Two of them:
+ *
+ * — the lesson is over, and the last photo was judged by nobody: the check could not read it or failed. During the lesson such a hand-in
+ *   after «не решил» takes the mark off and waits for him; the closing puts it back (a rule of the site), and the finished board had a plain
+ *   red tile. One the closing leaves without a mark (`staysOpen`) is not this.
+ * — he has seen a solution of this number, the student has handed it in again, and the AI has made that one red too. Nothing waits for a
+ *   mark, and the board looked as it did before: «Она пересдала, а у меня он как был красный». The first red of the AI is not raised.
  */
 export function unseenSolution(item: Pick<LessonBoardItem, 'id' | 'result' | 'submission'>, status: DerivedLessonStatus, seen: SeenSolutions): boolean {
   const { submission } = item;
-  if (status !== 'FINISHED' || item.result !== 'NOT_SOLVED' || !submission) return false;
+  if (status === 'PLANNED' || item.result !== 'NOT_SOLVED' || !submission) return false;
   // What the closing leaves open can only have been marked by a person.
   if (staysOpen(submission)) return false;
-  const unread = submission.status === 'FAILED' || (submission.status === 'DONE' && submission.verdict === 'UNCERTAIN');
-  return unread && seen[item.id] !== submission.submittedAt;
+  const shown = seen[item.id];
+  if (shown === submission.submittedAt) return false;
+  if (submission.status === 'DONE' && submission.verdict === 'INCORRECT') return shown !== undefined;
+  return status === 'FINISHED' && (submission.status === 'FAILED' || (submission.status === 'DONE' && submission.verdict === 'UNCERTAIN'));
 }
 
 /** With what the teacher has just looked at; the same object when there is nothing new in it. */
@@ -229,6 +234,22 @@ export function boardChoice<T extends Pick<LessonBoardItem, 'result' | 'submissi
     items[0] ??
     null
   );
+}
+
+/**
+ * The number a press on a student's row opens him on: the one the row speaks of — a mark that was not saved, else a solution nobody has
+ * looked at, else one that waits for a mark; of several that wait the one he was left on stays. Nothing waits — he is where he was left: the board
+ * chose anew with every press, and the teacher looked for the number he had just closed. Null — he has not been opened in this visit, and
+ * the board chooses (`boardChoice`).
+ */
+export function numberOnPress<T extends Pick<LessonBoardItem, 'homeworkNumberId' | 'isExtra' | 'result' | 'submission'>>(
+  items: readonly T[],
+  { left, isLost, isUnseen }: { left: string | null; isLost: (item: T) => boolean; isUnseen: (item: T) => boolean },
+): T | null {
+  const stays = items.find((item) => item.homeworkNumberId === left) ?? null;
+  const called = items.find(isLost) ?? items.find(isUnseen);
+  if (called) return called;
+  return stays !== null && awaitsMark(stays) ? stays : (items.find(awaitsMark) ?? stays);
 }
 
 /**
@@ -317,8 +338,8 @@ function redoOnly(items: readonly LessonBoardItem[]): boolean {
 }
 
 /**
- * What a student's row says about him: the AI plan first, then what of a lesson that is over nobody has looked at, then the signal of the
- * class overview; null = nothing.
+ * What a student's row says about him: the AI plan first, then the signal of the class overview, and among them a solution nobody has looked
+ * at (`unseenSolution`); null = nothing.
  */
 export type BoardSignal = { kind: 'planFailed' } | { kind: 'planPending' } | { kind: 'unseen'; count: number } | ClassOverviewSignal;
 
@@ -335,9 +356,11 @@ export function boardSignal(
   if (plan.pending) return { kind: 'planPending' };
   // Before the lesson there is nothing to report: the number of problems is on the right of the row.
   if (lesson.status === 'PLANNED') return null;
-  const unseen = participant.items.filter((item) => unseenSolution(item, lesson.status, seen)).length;
-  if (unseen > 0) return { kind: 'unseen', count: unseen };
   const signal = classOverviewOf([participant], lesson, now).rows[0]?.signal ?? null;
+  const unseen = participant.items.filter((item) => unseenSolution(item, lesson.status, seen)).length;
+  // While the lesson runs what waits for a mark, and a silence that is red already, come before it.
+  const urgent = lesson.status === 'ACTIVE' && (signal?.kind === 'awaiting' || signal?.kind === 'idleAlert');
+  if (unseen > 0 && !urgent) return { kind: 'unseen', count: unseen };
   // Let in a minute ago and not here yet, he has no numbers either: the move is the teacher's, and the row was a bare name. The
   // port says it of a student in class only; the order of the rows stays the port's.
   return signal?.kind === 'noSubmissions' && participant.items.length === 0 && lesson.status === 'ACTIVE' ? { kind: 'noNumbers' } : signal;

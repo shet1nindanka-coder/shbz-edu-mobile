@@ -120,7 +120,8 @@ src/components/     Shared composites and hooks used by several areas: math (Mat
                     numbers (tiles, `TileGrid`), month-calendar (MonthCalendar — the month of every «Расписание»; each
                     area builds its own weeks), schedule-day-head (the picked day under it), day-panel-reveal (a tap on a day scrolls its panel into view),
                     lesson-number-picker (the one number grid of the platform), number-select-card, stable-list
-                    (useSeenRows / useStableGroups — rows do not jump), disclosure-row (every fold),
+                    (useSeenRows / useStableGroups — rows do not jump), chosen-row (useChosenRow — the row whose panel stood beside
+                    the list when a tablet is split), disclosure-row (every fold),
                     lesson-call-button (useLessonHeaderActions — «Доска» · «Видеозвонок» of a lesson's header),
                     lesson-row (the one row of a lesson in the staff's lists), schedule-row-time (the left column of every
                     schedule row),
@@ -229,6 +230,11 @@ Rules:
   and a `503` are silent and repeated in the background (96 R36).
   An action the person has PRESSED and that got no answer says WHAT was not done, not «нет связи»: `failedActionText` (`@/api`), and
   what a success would have changed is read again — only the answer may have been lost.
+- **A window that changes loses nothing** (round 6 of the test people, design doc §5) — an iPad is turned and split in the middle of
+  anything. What was opened by hand stays open on both sides of 768 pt, what the page opened by itself pops nothing up. Every sheet,
+  dialog, viewer and the crop is a **sibling** of `<Screen>`, at the same place in every return of the page
+  (`tests/windows-beside-screen.test.ts`); typed text, the picked row and the place live in the page. A tablet on its side is
+  `useWideTablet()` (≥ 1000 pt) — no page has a width of its own for it.
 - **What a person has made is not lost** (round 5 of the test people, `docs/foundation.md` «The fifth walk»: which memory for what) — a
   shot of a solution waits in `unsentPhotos`, a begun form in `useKeptForm`, a mark that was not taken in `keepLostMark` +
   `<LostMarksToast>`; nothing of it is sent again by itself, the person presses. Only a typed note (the student's question to a number,

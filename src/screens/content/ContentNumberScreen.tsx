@@ -12,7 +12,7 @@ import { Hint, useCurrentUser } from '@/providers';
 import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { LoadingState, Notice, Panel, Panels, Screen, Segmented, Text, TextButton } from '@/ui';
+import { Icon, LoadingState, Notice, Panel, Panels, PressableScale, Screen, Segmented, Text } from '@/ui';
 
 import { LatexEditorBlock } from './browse/latex-editor-block';
 import { NumberActionsSheet } from './browse/number-actions-sheet';
@@ -34,7 +34,8 @@ export type ContentNumberScreenProps = ScreenParams['content.number'];
  * save waits in memory (`LatexEditorBlock`). A tablet puts the two side by side.
  *
  * One way back, «‹ Назад»: the screen below is the topic, its editor or whatever the number search was opened over. Only
- * a teacher who came from the search or by a link also has «← К теме».
+ * a teacher who came from the search or by a link also has a way on, «Открыть тему ›»: the site's «← К теме» was a second arrow to the
+ * left in one row with «‹ Назад».
  */
 export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProps) {
   const styles = useStyles();
@@ -78,7 +79,7 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
   // The recorded spelling («010203») comes from the server; the route may carry another spelling of it.
   const recorded = data?.number.number ?? number;
   // The site's back link (07 §1.4b) leads a teacher to the topic and a developer to the statements-and-answers section
-  // of its editor, on the page of this number. Here it is offered only where the header's "back" does not lead there.
+  // of its editor, on the page of this number. Here it is offered only where the header's "back" does not lead there, as a way on.
   const openEditor = () => {
     requestEditorFocus(topicId, recorded);
     navigation.open({ screen: 'content.topicEdit', topicId });
@@ -97,7 +98,21 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
   const subtitle = data?.topic.title;
   const toTopic =
     data && !isDeveloper && origin === null ? (
-      <TextButton label={t.back} onPress={() => navigation.open({ screen: 'content.topic', topicId })} style={styles.toTopic} testID="number-open-topic" />
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={m.content.number.openTopic}
+        scaleTo={1}
+        hitSlop={{ top: theme.space.md, bottom: theme.space.md, left: theme.space.sm, right: theme.space.sm }}
+        onPress={() => navigation.open({ screen: 'content.topic', topicId })}
+        pressedStyle={styles.pressed}
+        testID="number-open-topic"
+        style={styles.toTopic}
+      >
+        <Text variant="link" color="accentSolid">
+          {m.content.number.openTopic}
+        </Text>
+        <Icon name="chevronRight" size={theme.sizes.icon.sm} color="accentSolid" />
+      </PressableScale>
     ) : null;
   const hasActions = isDeveloper && data !== undefined;
   // A phone has room for one editor: the switch sits in the header; a tablet shows both panels.
@@ -118,96 +133,99 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
     ) : undefined;
 
   return (
-    <Screen
-      testID="content-number-screen"
-      header={
-        <DetailAppBar
-          title={title}
-          subtitle={subtitle}
-          backTitle={m.common.back}
-          right={hasActions ? <MoreButton variant="glass" name={title} onPress={() => setActionsOpen(true)} testID="number-actions" /> : undefined}
-          aside={theme.tablet ? toTopic : parts}
-        />
-      }
-      // A tablet page does not scroll: each panel scrolls its own content down to the dock.
-      scroll={!theme.tablet}
-      maxWidth="full"
-      onRefresh={refresh}
-      refreshing={refreshing}
-    >
-      {data ? (
-        <>
-          {refreshFailure ? <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="number-refresh-error" /> : null}
+    <>
+      <Screen
+        testID="content-number-screen"
+        header={
+          <DetailAppBar
+            title={title}
+            subtitle={subtitle}
+            backTitle={m.common.back}
+            right={hasActions ? <MoreButton variant="glass" name={title} onPress={() => setActionsOpen(true)} testID="number-actions" /> : undefined}
+            aside={theme.tablet ? toTopic : parts}
+          />
+        }
+        // A tablet page does not scroll: each panel scrolls its own content down to the dock.
+        scroll={!theme.tablet}
+        maxWidth="full"
+        onRefresh={refresh}
+        refreshing={refreshing}
+      >
+        {data ? (
+          <>
+            {refreshFailure ? <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="number-refresh-error" /> : null}
 
-          {isDeveloper ? (
-            <>
-              {/* The screen's one hint: how formulas are written. */}
-              <Hint>
-                <Text variant="hint">{m.content.number.latexHint}</Text>
-              </Hint>
-              <Panels>
-                {/* Both editors stay mounted: a draft typed in one survives a look at the other. */}
-                <Panel style={!theme.tablet && part !== 'condition' ? styles.hidden : undefined} testID="latex-condition">
-                  <LatexEditorBlock
-                    // A new number (another route) must not inherit the previous draft.
-                    key={`condition-${data.number.id}`}
-                    kind="condition"
-                    topicId={topicId}
-                    entry={data.number}
-                    onChanged={(value) => applyChange({ conditionLatex: value })}
-                    confirmDelete={deleting === 'condition'}
-                    onDeleteSettled={() => setDeleting(null)}
-                    named={theme.tablet}
-                  />
+            {isDeveloper ? (
+              <>
+                {/* The screen's one hint: how formulas are written. */}
+                <Hint>
+                  <Text variant="hint">{m.content.number.latexHint}</Text>
+                </Hint>
+                <Panels>
+                  {/* Both editors stay mounted: a draft typed in one survives a look at the other. */}
+                  <Panel style={!theme.tablet && part !== 'condition' ? styles.hidden : undefined} testID="latex-condition">
+                    <LatexEditorBlock
+                      // A new number (another route) must not inherit the previous draft.
+                      key={`condition-${data.number.id}`}
+                      kind="condition"
+                      topicId={topicId}
+                      entry={data.number}
+                      onChanged={(value) => applyChange({ conditionLatex: value })}
+                      confirmDelete={deleting === 'condition'}
+                      onDeleteSettled={() => setDeleting(null)}
+                      named={theme.tablet}
+                    />
+                  </Panel>
+                  <Panel style={!theme.tablet && part !== 'answer' ? styles.hidden : undefined} testID="latex-answer">
+                    <LatexEditorBlock
+                      key={`answer-${data.number.id}`}
+                      kind="answer"
+                      topicId={topicId}
+                      entry={data.number}
+                      onChanged={(value) => applyChange({ answerLatex: value })}
+                      confirmDelete={deleting === 'answer'}
+                      onDeleteSettled={() => setDeleting(null)}
+                      secondary={theme.tablet}
+                      named={theme.tablet}
+                    />
+                  </Panel>
+                </Panels>
+              </>
+            ) : (
+              <Panels testID="number-read">
+                <Panel accessibilityLabel={m.content.number.condition}>
+                  {hasLatex(data.number.conditionLatex) ? (
+                    <MathContent value={data.number.conditionLatex ?? ''} testID="number-condition" />
+                  ) : (
+                    <Text variant="small" color="textMuted">
+                      {v.noCondition}
+                    </Text>
+                  )}
                 </Panel>
-                <Panel style={!theme.tablet && part !== 'answer' ? styles.hidden : undefined} testID="latex-answer">
-                  <LatexEditorBlock
-                    key={`answer-${data.number.id}`}
-                    kind="answer"
-                    topicId={topicId}
-                    entry={data.number}
-                    onChanged={(value) => applyChange({ answerLatex: value })}
-                    confirmDelete={deleting === 'answer'}
-                    onDeleteSettled={() => setDeleting(null)}
-                    secondary={theme.tablet}
-                    named={theme.tablet}
-                  />
+                <Panel>
+                  <Text variant="sectionTitle" accessibilityRole="header">
+                    {v.answer}
+                  </Text>
+                  {hasLatex(data.number.answerLatex) ? (
+                    <MathContent value={data.number.answerLatex ?? ''} testID="number-answer" />
+                  ) : (
+                    <Text variant="small" color="textMuted">
+                      {v.noAnswer}
+                    </Text>
+                  )}
                 </Panel>
               </Panels>
-            </>
-          ) : (
-            <Panels testID="number-read">
-              <Panel accessibilityLabel={m.content.number.condition}>
-                {hasLatex(data.number.conditionLatex) ? (
-                  <MathContent value={data.number.conditionLatex ?? ''} testID="number-condition" />
-                ) : (
-                  <Text variant="small" color="textMuted">
-                    {v.noCondition}
-                  </Text>
-                )}
-              </Panel>
-              <Panel>
-                <Text variant="sectionTitle" accessibilityRole="header">
-                  {v.answer}
-                </Text>
-                {hasLatex(data.number.answerLatex) ? (
-                  <MathContent value={data.number.answerLatex ?? ''} testID="number-answer" />
-                ) : (
-                  <Text variant="small" color="textMuted">
-                    {v.noAnswer}
-                  </Text>
-                )}
-              </Panel>
-            </Panels>
-          )}
+            )}
 
-          {theme.tablet ? null : toTopic}
-        </>
-      ) : failure ? (
-        <LoadFailure query={detail} testID="number-error" />
-      ) : (
-        <LoadingState variant="cards" count={2} accessibilityLabel={m.common.a11y.loading} testID="number-loading" />
-      )}
+            {theme.tablet ? null : toTopic}
+          </>
+        ) : failure ? (
+          <LoadFailure query={detail} testID="number-error" />
+        ) : (
+          <LoadingState variant="cards" count={2} accessibilityLabel={m.common.a11y.loading} testID="number-loading" />
+        )}
+      </Screen>
+      {/* Beside the screen, whose tree is another one in a narrow window: what is begun in them outlives a turn and a split. */}
       {isDeveloper ? (
         <NumberActionsSheet
           visible={actionsOpen}
@@ -219,11 +237,12 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
           onDelete={askDelete}
         />
       ) : null}
-    </Screen>
+    </>
   );
 }
 
 const useStyles = makeStyles((t) => ({
   hidden: { display: 'none' },
-  toTopic: { alignSelf: 'flex-start', minHeight: t.sizes.minTouch, justifyContent: 'center' },
+  toTopic: { alignSelf: 'flex-start', minHeight: t.sizes.minTouch, flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
+  pressed: { opacity: 0.6 },
 }));

@@ -3,7 +3,7 @@
 Public API of the shared layers, as reported by the agents that built them. Area screens and mock members build on these; read the section you need before writing code. The code is the final authority — if a signature here disagrees with the source, trust the source and fix this file.
 
 The section **«After the first walk of the test people»** right below lists the small shared pieces of the rounds (`docs/qa/`), its last part
-**«The fifth walk»** — what survives a lost connection and a closed app;
+**«The sixth walk»** — a tablet that is turned or split — and **«The fifth walk»** — what survives a lost connection and a closed app;
 **«Sync of 24.12.2026 (99)»** — what the latest sync (`docs/spec/99-sync-contract.md`) added to the shared layers; **«Sync of 23.12.2026, evening (98)»** after it, the sync before it; **«Sync of 23.12.2026 (96)»**, the video call's engine, provider and
 host, `ctx.submissions`, `ctx.lessonCalls`, the personal AI shares; **«December sync (94)»**, what the sync of 21.12.2026 did.
 Where an older line further down disagrees with one of them, the newer section wins.
@@ -158,6 +158,8 @@ Where an older line further down disagrees with one of them, the newer section w
   method. «Освободить место» removes the answers of the server alone: `clearServerAnswers(queryClient)` (`@/services/query`), not `queryClient.clear()`.
 - `useVisit()` (`@/navigation`) — a number that grows with every return to the page, from another one or to the app after more than a minute
   away: the reset key of what is kept «while the page is looked at» (`useStableGroups`). The focus of the navigator alone misses a locked phone.
+- `useFrontPage()` (`@/navigation`) — the person is on this page, also while a file, the bell or the whiteboard opened over it covers it: what a
+  page decides when a tablet is split asks this, not `useScreenFocused()`.
 - `useLostPicks(lessons)` (`@/components/lost-picks`) — which of the AI picks that «still run» were lost: a list and the student card are not
   told since when a pick runs, so the page of a lesson old enough is read once (`getLessonBoard`, the cache of that page). `planStateOf` lives there too.
 - A window (`useLessonSheet`) is drawn at ONE place of the tree in every state of its page: beside two different cards it began anew when
@@ -227,6 +229,50 @@ Which memory for what:
   sent and has not arrived. `FileViewer spokenTitle?` — the name of the window for a screen reader where the drawn one is short.
 - `useViewerRole()` (`@/providers/session-provider`) — the role, or null where there is no session at all (a gallery, a test): `MathContent` tells a student that a broken
   formula is not his mistake.
+
+### The sixth walk (26.12.2026)
+
+A tablet: held upright, on its side, sharing its screen. The rule of a window that changes is in `docs/design/glass-over-paper.md` §5.
+
+- **Windows beside the `Screen`** — `Screen` builds two trees for `scroll` true and false, and a page with two returns by `theme.tablet` two more: what is
+  inside is mounted anew when the window crosses 768 pt. So every sheet, dialog, action sheet, viewer and the crop is a sibling of the `Screen`, in one
+  fragment, at the same place in every return; one that a component of the page brings along counts too. `tests/windows-beside-screen.test.ts` reads
+  the source and fails otherwise; a place that may stay goes into its list with the reason why nothing is lost there.
+- **`useWideTablet()`** (`@/ui`; `WIDE_TABLET_MIN_WIDTH` = 1000 of `@/theme`) — an iPad on its side. No page has a width of its own for that. Where
+  words have to fit side by side, compare with `widthForText(WIDE_TABLET_MIN_WIDTH, fontScale)` (`ListToolbar`): a larger text needs a wider window.
+- **`Panel`** — `footerAt?: 'content'` (the button under the last field; pinned when the content is higher than the panel, and only then told to
+  `setPinnedFooterInset`), `floor?: 'soft'` (what the end of the content lies on, for the haze of the lower edge, `BottomFade`, `BOTTOM_FADE` = 56), `scroll={false}`
+  (the body scrolls itself). The haze stands while content — not the empty room after it — is hidden, and never over a footer.
+- **`BottomSheet`** — `size="wide"` (960, two columns; only from 1000 pt on and in a window wider than high), `place="bottom" | "topRight"` (a 520 card near the
+  hand; a phone knows neither; nothing fades in, or the glass has no blur), `titleAction` (a control in the title row, 16 from ✕; under a title that needs the line). `useSheetWide()` — for what
+  stands inside. `<SheetSplit head aside tail gap? />` is one tree in both forms: a turn moves the three and mounts none of them anew, which is why `aside`
+  hangs by its place and the box takes its height. `PhotoSourceSheet` stands at the bottom by itself (`place="center"` where its button is higher), `ActionSheet` takes `place` too.
+- **`usePinnedFooters()`** → `{ height, left, right }[]`, the same array while nothing changes: every button pinned over the dock, a panel's with its edges.
+  `usePinnedFooterInset()` is still the highest of them. `toastPlace({ …, footers, tablet })` — the card stands over the button it crosses; on a tablet in the lower
+  left corner, half of the window at most.
+- **`ScreenHeader`** — a title that does not fit one line on a tablet is `pageTitleLong`, 24 / 28. Pass the name as it is.
+- **`PhotoGrid size="reading"`** — `columns` (whole pages on the full width; one photo alone keeps its frame unless `1`), `compact` (the frame of a phone on a tablet).
+  `MarkFooter` puts the marks and «Дальше» in one row inside a wide sheet.
+- **`FilePane({ file, onOpenFull?, testID? })`** (`@/components/files`) — a file right in a panel, for `<Panel scroll={false}>`. The pages of the viewer it is made of are
+  `DocumentPage` and `PageMessage`.
+  A picture keeps its place through a turn; through a split too with `place={…}`, a `createPicturePlace()` the page holds.
+- **`useChosenRow(pickedId, pageRef, panelRef)`** (`@/components/chosen-row`) — a list beside its panel that becomes a list alone, and back: the row he has pressed keeps its fill on the
+  narrow page until the next press (`unmark()`), and comes into sight in both. One hook for «Ученики», «Темы», «Занятия», «Черновики ДЗ» and «Звонки».
+- **`TileGrid dense`** — three tiles in less than `THREE_TILES_WIDTH`: no air inside them, or a six-digit number beside its mark is cut.
+- **`MathContent size="large"`** — 20 / 36, text and formulas (`MATH_SIZES`; `estimateMathHeight` takes the font size as its fourth argument).
+- **`pastMomentInWords(at, now, locale, days, zone)`** (`@/domain/lesson-when`) — «сегодня, 16:30», «вчера, 16:30», «22 дек., 13:01»: a past moment that stands alone. In a feed
+  of today `formatPastMoment` leaves the day out.
+- **`useDayPanelReveal({ inPanel })`** — on a tablet pass `inPanel: theme.tablet` and give `scrollRef` to the `Panel` of the month: the band is what the panel shows, less the haze.
+- **`planner.lessonBoard`** takes `homeworkNumberId?` beside `studentId?`: on which of his numbers to open him; without the student it is dropped, also from a link.
+- **`correctedNow`** is never earlier than the answer it is corrected by: a page draws with the last tick of its clock, and for up to twenty seconds a card
+  was behind the rows. A device clock that was set back stays set back.
+- **`keepCheckRecord`** — an `UNCERTAIN` result also keeps `leftAt` (when that check ended), `looked` and `noted`. `useCheckRecords` asks `getNumberDetail` about the numbers
+  that are «не решено» now and were so when the device first saw the verdict (`numbersToAsk`): a row written after the check, with no note in it and
+  not at the time of a homework (both write the same row), and with the deadline it had when it was read last (`row`; a cancelled homework moves it and the
+  bell says nothing), is the teacher's mark — he has looked, and «Проверит учитель» is over in the homework,
+  on the page of the number and in the bell.
+- **`turnedView`** (`@/domain/pinch-zoom`) — the view of a zoomed photo in a window of another shape: the same place in the middle, as large as it was.
+- Colours: `rowSelected`; `segActiveBg` of the dark theme is lighter than its track.
 
 ## Sync of 24.12.2026 (99)
 
@@ -574,7 +620,7 @@ Changed rules every caller meets: `progress-policy` returns a cleared lesson res
 - **`useSeenRows(freshRows, keyOf, resetKey)`** → `{ rows, put(row), drop(key) }` (`@/components/stable-list`) — a portioned list whose rows
   stay while they are looked at; `put` the row a write returned, `drop` one that is gone. `useStableGroups` stays; `useStableOrder` is gone.
 - **`useDayPanelReveal()`** → `{ scrollRef, dayPanelRef, onDayPanelLayout, reveal }` (`@/components/day-panel-reveal`) with
-  `MonthCalendar`'s `dayPanelRef` / `onDayPanelLayout`: a tap on a day scrolls its panel into view (phone only).
+  `MonthCalendar`'s `dayPanelRef` / `onDayPanelLayout`: a tap on a day scrolls its panel into view — in the page of a phone, in the panel of a tablet (`inPanel`).
 - **`<ScheduleDayHead dayKey relative testID />`**, `useScheduleDayNames` (`@/components/schedule-day-head`) — «Сегодня» / «16 декабря, среда» over
   the lessons of the picked day, the same for every role.
 - **`refreshFailureOf(query)`** → `{ error } | null` (`@/components/load-failure`, R36) — every notice «не удалось обновить» over shown data
@@ -1139,7 +1185,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - Single-line control labels (buttons, tabs, chips) use a ~1.3 line box instead of the site's `line-height: 1`, to avoid clipping Cyrillic descenders on Android. Control heights are fixed, so geometry is unchanged.
 - The logo suffix «Школа» is the flat brand colour #16c79f, not gradient-filled text: masked-view is not installed. This is the spec's own 'always safe' recipe (§7.1).
 - DateTimeField uses the platform pickers inside a bottom sheet (iOS inline datetime, Android system dialogs, web date/time inputs) instead of the site's custom calendar grid, per the task. The site's rules are kept: a day with no time gets 23:59, Today = today 23:59, Clear empties and closes, onCommit fires once on close. On iOS, Done on an untouched empty picker commits the value it shows (today 23:59).
-- BottomSheet has a grabber handle, which the site's sheet does not, to make drag-to-close discoverable. Only the header area is draggable, so it does not fight the content scroll. On windows wider than 640 it becomes a centred card (max 448) but still slides rather than scale-fading.
+- BottomSheet has a grabber handle, which the site's sheet does not, to make drag-to-close discoverable. Only the header area is draggable, so it does not fight the content scroll. On windows wider than 640 it becomes a card (max 520, 960 with `size="wide"`; `place`) but still slides rather than scale-fading.
 - Segmented and Tabs with `fill` grow equally from each label's own width instead of strictly equal widths. Equal thirds truncated «Проверка ДЗ · 3» at 390px.
 - Notice: success has no visible hairline (`shbz-notice-success`); warning uses the bordered legacy look, since that is the only warning style on the site.
 - ErrorState title is 24/32, the phone size, not the site's desktop 30. PageHeader keeps the site's 40 bottom gap by default (`gap` prop overrides).

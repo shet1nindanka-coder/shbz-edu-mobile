@@ -63,3 +63,23 @@ export function dragMoved(hand: Hand, view: VideoView, event: { way: Point; fing
   const drag = hand.drag ?? { x: view.x - event.way.x, y: view.y - event.way.y };
   return { hand: { pinch: null, drag }, view: holdEdges({ scale: view.scale, x: drag.x + event.way.x, y: drag.y + event.way.y }, box) };
 }
+
+/** How much a picture shown whole in `box` is drawn smaller than it is. */
+function fitOf(picture: Size, box: Size): number {
+  return Math.min(box.width / picture.width, box.height / picture.height);
+}
+
+/**
+ * The window has changed its shape under a zoomed photo — an iPad was turned, another app came beside it. The place of the notebook that
+ * was in the middle stays in the middle, and a centimetre of the sheet stays a centimetre: the photo is fitted into the new box anew,
+ * and with the same factor over another fit Полина looked for her line again. Only the limits and the edges change that.
+ */
+export function turnedView(view: VideoView, picture: Size | null, before: Size, after: Size, limits: ZoomLimits): VideoView {
+  if (before.width <= 0 || before.height <= 0 || after.width <= 0 || after.height <= 0) return view;
+  const whole = picture && picture.width > 0 && picture.height > 0 ? picture : before;
+  const fit = fitOf(whole, after) / fitOf(whole, before);
+  const scale = Math.min(limits.max, Math.max(limits.min, view.scale / fit));
+  // What is drawn `ratio` times larger than it was: 1 unless a limit has held it.
+  const ratio = (scale * fit) / view.scale;
+  return holdEdges({ scale, x: view.x * ratio, y: view.y * ratio }, after);
+}

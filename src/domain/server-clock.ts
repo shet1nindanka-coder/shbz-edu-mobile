@@ -22,7 +22,16 @@ export function serverClockOffset(serverNow: string | null | undefined, received
   return Number.isFinite(offset) ? offset : 0;
 }
 
-/** "Now" on the server: the device time corrected by the offset of the response. */
+/** A clock that ticks (`useNowTick`) is behind an answer that has just come by its tick at the most. A minute is more than any of them. */
+const TICK_BEHIND_MS = 60_000;
+
+/**
+ * "Now" on the server: the device time corrected by the offset of the response. Never earlier than the response itself: a page draws
+ * with the last tick of its clock, and for up to twenty seconds after the rows had said «Идёт сейчас» the card over them, counting from
+ * that tick, still said «Вход открыт» (Даша). A device clock that was set back stays set back, or the time would stand still.
+ */
 export function correctedNow(serverNow: string | null | undefined, receivedAt: number, deviceNow: number): number {
-  return deviceNow + serverClockOffset(serverNow, receivedAt);
+  const behind = receivedAt - deviceNow;
+  const tick = behind > 0 && behind < TICK_BEHIND_MS ? receivedAt : deviceNow;
+  return tick + serverClockOffset(serverNow, receivedAt);
 }

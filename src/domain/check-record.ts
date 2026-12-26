@@ -37,6 +37,21 @@ type CheckedHomework = {
 /** Records of one homework that are kept, the newest first: the bell shows the last twenty rows of everything. */
 const RECORDS_KEPT = 12;
 
+/** What the page of a number says of its row (`getNumberDetail`): when it was written last, by whomever, and the student's note in it. */
+export type NumberRow = { updatedAt: string | null; note: string; deadlineAt: string | null };
+
+export type CheckFacts = {
+  /** The teacher's last change of this homework (`homeworkChangedAt`). */
+  changedAt: string | null;
+  askedId: string | null;
+  /** By `homeworkNumberId`: the rows of the numbers that were asked about (`numbersToAsk`), as far as they are read. */
+  rows?: ReadonlyMap<string, NumberRow>;
+  /** When homeworks were given or changed: that writes the deadline into the same rows (`homeworkTimes`). */
+  assignedAt?: readonly string[];
+  /** The numbers whose statement cannot be read: «перерешай» is not said of them. */
+  broken?: ReadonlySet<string>;
+};
+
 /**
  * The records after a look at the homework; the same array while nothing changes. A check is recorded when it is first seen to have
  * ended. The numbers known then stay the numbers of the record: one that comes later was in no photo of it, one that has left is
@@ -47,9 +62,10 @@ const RECORDS_KEPT = 12;
  * earlier solution. Its verdict goes over into the new record, or a hand-in of 215 alone turned «Проверит учитель: 218» into «На
  * фото не нашли: 218» and the number was handed in again. A later verdict ends it, and so does a new mark: every such verdict keeps
  * the mark its number had when it was first seen (`markedAs`), not the one of the last look — or «не решено» of the teacher, once
- * looked at, became «Проверит учитель» again.
+ * looked at, became «Проверит учитель» again. A number he had marked «не решено» before the device saw the verdict at all is asked
+ * about (`numbersToAsk`), and what its row says is kept (`looked`): Илья read «Проверит учитель» and «не решено» side by side.
  */
-export function keepCheckRecord(kept: readonly CheckRecord[], homework: CheckedHomework | undefined, facts: { changedAt: string | null; askedId: string | null }): readonly CheckRecord[] {
+export function keepCheckRecord(kept: readonly CheckRecord[], homework: CheckedHomework | undefined, facts: CheckFacts): readonly CheckRecord[] {
   const check = homework?.latestCheck;
   if (!homework || check?.status !== "DONE") return kept;
   const before = kept.find((record) => record.id === check.id);
@@ -58,11 +74,14 @@ export function keepCheckRecord(kept: readonly CheckRecord[], homework: CheckedH
   const waiting = before ? before.results.filter((result) => !found.has(result.homeworkNumberId)) : stillWaiting(kept, homework.numbers, found, at);
   const statusOf = new Map(homework.numbers.map((entry) => [entry.homeworkNumberId, entry.status]));
   const own = check.results.map(({ homeworkNumberId, number, verdict }): CheckedNumber => {
+    if (verdict === "INCORRECT" && facts.broken?.has(homeworkNumberId)) return { homeworkNumberId, number, verdict, broken: true };
     if (verdict !== "UNCERTAIN") return { homeworkNumberId, number, verdict };
-    const first = before?.results.find((result) => result.homeworkNumberId === homeworkNumberId)?.markedAs;
-    return { homeworkNumberId, number, verdict, markedAs: first !== undefined ? first : (statusOf.get(homeworkNumberId) ?? null) };
+    const known = before?.results.find((result) => result.homeworkNumberId === homeworkNumberId);
+    const markedAs = known?.markedAs !== undefined ? known.markedAs : (statusOf.get(homeworkNumberId) ?? null);
+    const kept = { ...(known?.row ? { row: known.row } : null), ...(known?.looked ? { looked: true } : null), ...(known?.noted ? { noted: true } : null) };
+    return { homeworkNumberId, number, verdict, markedAs, leftAt: at, ...kept };
   });
-  const results = [...own, ...waiting];
+  const results = [...own, ...waiting].map((result) => withRow(result, facts));
   const changedSince = facts.changedAt !== null && Date.parse(facts.changedAt) > Date.parse(check.createdAt);
   const known = before
     ? new Set(before.numbers.map((number) => number.homeworkNumberId))
@@ -79,6 +98,37 @@ export function keepCheckRecord(kept: readonly CheckRecord[], homework: CheckedH
   };
   if (before && JSON.stringify(before) === JSON.stringify(record)) return kept;
   return [record, ...kept.filter((entry) => entry.id !== check.id)].sort((left, right) => Date.parse(right.at) - Date.parse(left.at)).slice(0, RECORDS_KEPT);
+}
+
+/** The deadline of a homework and its row in the bell are written in one go: a row of a number so close to it says nothing of a mark. */
+const SAME_WRITE_MS = 5_000;
+
+/**
+ * A verdict left to the teacher, with what the row of its number tells: marked since, or — a note is in it — not to be known. A
+ * homework with the number that is cancelled or loses it moves the deadline in the same row, and the bell says nothing of a cancelled one:
+ * a row whose deadline has changed since it was read last was written for that, and is only the row to compare the next one with.
+ * SPEC-GAP: the server does not say what a row was written for; a homework cancelled before the row was ever read is taken for a mark.
+ */
+function withRow(result: CheckedNumber, { rows, assignedAt = [] }: CheckFacts): CheckedNumber {
+  const row = rows?.get(result.homeworkNumberId);
+  if (!row || result.verdict !== "UNCERTAIN" || result.looked || result.noted || !result.leftAt) return result;
+  if (row.note !== "") return { ...result, noted: true };
+  const writtenAt = row.updatedAt === null ? NaN : Date.parse(row.updatedAt);
+  const ofHomework = (result.row && result.row.due !== row.deadlineAt) || assignedAt.some((time) => Math.abs(Date.parse(time) - writtenAt) <= SAME_WRITE_MS);
+  const isNew = writtenAt > Math.max(Date.parse(result.leftAt), result.row?.at ? Date.parse(result.row.at) : 0);
+  if (isNew && !ofHomework) return { ...result, looked: true };
+  return { ...result, row: { at: row.updatedAt, due: row.deadlineAt } };
+}
+
+/**
+ * The numbers of the newest check whose row has to be read: left to the teacher, «не решено» now and «не решено» when the device first
+ * saw the verdict. He may have set that himself in between — or again, over the old one —, and the homework does not tell.
+ */
+export function numbersToAsk(records: readonly CheckRecord[], homework: CheckedHomework | undefined): readonly CheckedNumber[] {
+  const record = homework?.latestCheck ? records.find((entry) => entry.id === homework.latestCheck?.id) : undefined;
+  if (!homework || !record) return [];
+  const red = new Set(homework.numbers.filter((number) => number.status === "RED").map((number) => number.homeworkNumberId));
+  return record.results.filter((result) => result.verdict === "UNCERTAIN" && result.markedAs === "RED" && !result.looked && !result.noted && red.has(result.homeworkNumberId));
 }
 
 /** The numbers a check knows nothing of that the newest earlier one that names them has left to the teacher, unmarked since. */
@@ -125,6 +175,11 @@ export function checkedHomeworkIds(rows: readonly Pick<BellRow, "type" | "target
   return [
     ...new Set(rows.flatMap(({ type, target }) => (type === NOTIFICATION_TYPES.homeworkChecked && target?.screen === "student.homework" && target.assignmentId ? [target.assignmentId] : []))),
   ];
+}
+
+/** When homeworks of any kind were given or changed, as far back as the bell goes: each time the deadline goes into the rows of their numbers. */
+export function homeworkTimes(rows: readonly Pick<BellRow, "type" | "createdAt">[]): string[] {
+  return rows.filter((row) => row.type === NOTIFICATION_TYPES.homeworkAssigned).map((row) => row.createdAt);
 }
 
 /** When the teacher last changed the homework, as far back as the bell goes. */

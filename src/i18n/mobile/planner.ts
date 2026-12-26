@@ -31,7 +31,7 @@ const ru = {
     notRemovedForms: ["{n} отметка не снята", "{n} отметки не сняты", "{n} отметок не снято"],
     // «{time} без сдач» of a student who has only «не решил» left: with 3/3 marked it said that something was never handed in
     idleRedo: "{time} без пересдачи",
-    // a lesson that is over: photos the check could not read and the teacher has not opened
+    // red numbers with a photo the teacher has not opened: handed in again after a look, or, once the lesson is over, not read by the check
     unseenForms: ["{n} новое решение", "{n} новых решения", "{n} новых решений"],
     unseenAria: "новое решение",
     // the answer to a late student, for the seconds in which it can be taken back
@@ -162,7 +162,9 @@ const ru = {
   },
   lessonMenu: {
     // the row right above «Удалить занятие»: the site's bare «Отказаться» (`schedule.card.release`) did not say from what
-    stopLeading: "Отказаться вести"
+    stopLeading: "Отказаться вести",
+    // in its place once the lesson has begun: the site's own words (`schedule.card.releaseStarted`); its English was a riddle
+    stopLeadingLate: "Отказаться можно до начала"
   },
   handout: {
     title: "Задания",
@@ -248,7 +250,7 @@ const en: typeof ru = {
     checkerNote: "a note to the checker on the photo",
     checkerNoteTitle: "A note to the checker on the photo",
     checkerNoteQuoted: "A note to the checker on the photo: “{note}”",
-    homeworkLater: "Homework from results: after the lesson",
+    homeworkLater: "Homework comes after the lesson",
     boardFrom: "Board from {time}",
     startsByItself: "The lesson starts by itself at {time}",
     openNobody: "Nobody has signed up yet. Students sign up themselves from their schedule.",
@@ -285,7 +287,7 @@ const en: typeof ru = {
     noCandidates: "No free problems for this request: they are solved, issued, used at a lesson or in another draft."
   },
   lessonsList: {
-    compose: "Compose",
+    compose: "New lesson",
     empty: "No lessons yet",
     openLesson: "Open lesson “{title}”",
     selecting: "Selection",
@@ -324,7 +326,8 @@ const en: typeof ru = {
     final: "This cannot be undone."
   },
   lessonMenu: {
-    stopLeading: "Stop teaching"
+    stopLeading: "Stop teaching",
+    stopLeadingLate: "You can't step down once it starts"
   },
   handout: {
     title: "Problems",

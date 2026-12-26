@@ -9,7 +9,7 @@ import { splitInlineLatex } from '@/domain/latex-inline';
 import { withMark } from '@/domain/latex-line-items';
 
 import { LruCache } from './lru-cache';
-import { MATH_BLOCK_GAP, MATH_ITEM_GAP_Y, MATH_ITEM_PADDING_Y, MATH_NODE_GAP } from './math-metrics';
+import { MATH_BLOCK_GAP, MATH_FONT_SIZE, MATH_ITEM_GAP_Y, MATH_ITEM_PADDING_Y, MATH_NODE_GAP } from './math-metrics';
 import { hasMath, parseMathContent, type MathBlock, type MathInline, type MathNode } from './parse-math-content';
 
 const HTML_ESCAPES: Record<string, string> = {
@@ -124,10 +124,10 @@ export function buildMathDocument(value: string): MathDocument {
 
 /**
  * Rough height of a block before it has been measured — the skeleton shown until the WebView reports.
- * `width` is the content width in px; the estimate only has to be in the right ballpark.
+ * `width` is the content width in px, `fontSize` the size it is set in; the estimate only has to be in the right ballpark.
  */
-export function estimateMathHeight(blocks: MathBlock[], width: number, lineHeight: number): number {
-  const charsPerLine = Math.max(12, Math.floor(width / 8));
+export function estimateMathHeight(blocks: MathBlock[], width: number, lineHeight: number, fontSize: number = MATH_FONT_SIZE): number {
+  const charsPerLine = Math.max(12, Math.floor(width / (8 * (fontSize / MATH_FONT_SIZE))));
   const inlineLength = (inline: MathInline[]) =>
     inline.reduce((sum, part) => sum + (part.type === 'text' ? part.text.length : Math.ceil(part.tex.length * 0.6) + part.mark.length), 0);
   let height = 0;

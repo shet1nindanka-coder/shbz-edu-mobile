@@ -23,6 +23,8 @@ const ru = {
   openUntilShort: "Открыта до {time}",
   menu: {
     clear: "Очистить страницу",
+    // A student's list of the numbers of the lesson with their statements.
+    myNumbers: "Мои номера",
     // The name of the button with the percent.
     fit: "{percent} %, показать всё"
   },
@@ -32,8 +34,8 @@ const ru = {
     later: "Откроется {time}"
   },
   photo: {
-    camera: "Снять",
-    library: "Из галереи"
+    // On the sheet, in the place of a picture that has not come.
+    failed: "Фото не загрузилось"
   },
   conditions: {
     openPdf: "Открыть PDF",
@@ -53,6 +55,8 @@ const ru = {
     foreign: "{number} — не из твоих номеров",
     later: "{number} откроется после основных",
     choose: "Выбрать номер",
+    // In place of the site's «итог будет на вкладке «Занятие»»: here it is said on the board as well, whoever stays has not to go.
+    done: "Сдано: {number}. Проверяется, итог появится и здесь",
     // After the number in the sheet «К какому номеру это решение?».
     row: { accepted: "уже принят", checking: "уже проверяется", foreign: "не из твоих номеров", later: "после основных" }
   },
@@ -75,6 +79,7 @@ const en: typeof ru = {
   openUntilShort: "Open until {time}",
   menu: {
     clear: "Clear page",
+    myNumbers: "My problems",
     fit: "{percent}%, show everything"
   },
   opens: {
@@ -82,8 +87,7 @@ const en: typeof ru = {
     later: "Opens on {time}"
   },
   photo: {
-    camera: "Take photo",
-    library: "From gallery"
+    failed: "Photo did not load"
   },
   conditions: {
     openPdf: "Open PDF",
@@ -101,6 +105,7 @@ const en: typeof ru = {
     foreign: "{number} is not one of yours",
     later: "{number} opens after the main ones",
     choose: "Choose a problem",
+    done: "Submitted: {number}. Checking, the result will appear here too",
     row: { accepted: "already accepted", checking: "being checked", foreign: "not one of yours", later: "after the main ones" }
   },
   demo: {

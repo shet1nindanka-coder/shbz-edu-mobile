@@ -6,12 +6,13 @@ import type { ReactNode } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { formatFileSize } from '@/domain/files';
+import { lineWidth } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers/preferences-provider';
 import { SHARE_IS_DOWNLOAD } from '@/services/files/file-actions';
 import { useFileService } from '@/services/files/file-service-context';
-import { makeStyles } from '@/theme';
-import { Button, Card, Icon, Notice, PressableScale, Text } from '@/ui';
+import { makeStyles, useTheme } from '@/theme';
+import { Button, Card, Icon, Notice, PressableScale, Text, useTextScale } from '@/ui';
 
 import { useFileActions } from './use-file-share';
 import { fileIconName, fileTypeLabel, viewerFileKind, type ViewerFile } from './viewer-file';
@@ -34,6 +35,8 @@ export type FileCardProps = {
 
 export function FileCard({ title, description, file, onOpen, hideShare = false, footer, testID, style }: FileCardProps) {
   const styles = useStyles();
+  const theme = useTheme();
+  const { scale } = useTextScale();
   const files = useFileService();
   const { dict, m, locale } = useI18n();
   const actions = useFileActions();
@@ -41,6 +44,10 @@ export function FileCard({ title, description, file, onOpen, hideShare = false, 
   const kind = file ? viewerFileKind(file) : 'other';
   const sharing = file !== null && actions.pending?.fileId === file.id && actions.pending.action === 'share';
   const shareLabel = SHARE_IS_DOWNLOAD ? t.download : m.common.actions.share;
+  // Two equal halves while the longer label fits into one of them; else one under another, both as wide as the card.
+  const { space, sizes, borders, typography } = theme;
+  const longest = Math.max(...[dict.student.fullscreen.open, shareLabel].map((label) => lineWidth(label, typography.button.fontSize * scale)));
+  const half = { flexBasis: Math.ceil(longest + sizes.icon.md + space.xs + 2 * (space.lg + borders.interactive)) };
   // A topic shows two cards with the same buttons: out of context the slot tells them apart.
   const named = (action: string) => format(m.common.files.actionOf, { action, slot: title });
 
@@ -124,7 +131,7 @@ export function FileCard({ title, description, file, onOpen, hideShare = false, 
                 accessibilityLabel={named(dict.student.fullscreen.open)}
                 variant="outline"
                 onPress={() => onOpen(file)}
-                style={styles.action}
+                style={[styles.action, half]}
                 testID={testID ? `${testID}-open` : undefined}
               />
             ) : null}
@@ -137,7 +144,7 @@ export function FileCard({ title, description, file, onOpen, hideShare = false, 
                 loading={sharing}
                 disabled={actions.pending !== null && !sharing}
                 onPress={() => void actions.share(file)}
-                style={styles.action}
+                style={[styles.action, half]}
                 testID={testID ? `${testID}-share` : undefined}
               />
             )}
@@ -180,6 +187,6 @@ const useStyles = makeStyles((t) => ({
   },
   fileText: { flex: 1, minWidth: 0, gap: t.space.xxxs },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm },
-  action: { flexGrow: 1 },
+  action: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
   footer: { marginTop: t.space.md },
 }));

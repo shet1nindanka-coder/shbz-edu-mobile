@@ -595,13 +595,16 @@ describe('a tablet header stands still from the first frame', () => {
 describe('the score table', () => {
   it('an incomplete last row is filled with boxes that have the padding and the border of a chip', async () => {
     const app = await visit({ as: ILYA, url: '/student/info' });
+    const rowOf = (chip: HostNode) => (chip.parent as HostNode).children.filter((child): child is HostNode => typeof child !== 'string');
     const chip = byTestId(app, 'exam-scale-32') as HostNode;
-    const row = (chip.parent as HostNode).children.filter((child): child is HostNode => typeof child !== 'string');
-    expect(row).toHaveLength(3);
+    const row = rowOf(chip);
+    // As many columns as the grid has room for: five in the window of the tests, and 32 marks leave three boxes empty.
+    expect(rowOf(byTestId(app, 'exam-scale-1') as HostNode)).toHaveLength(5);
+    expect(row).toHaveLength(5);
     const box = (node: HostNode) => {
       const { flex, paddingHorizontal, borderWidth } = flattenStyle(node.props.style);
       return { flex, paddingHorizontal, borderWidth };
     };
-    expect(box(row[2])).toEqual(box(chip));
+    expect(row.slice(2).map(box)).toEqual([box(chip), box(chip), box(chip)]);
   });
 });

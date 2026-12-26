@@ -39,11 +39,15 @@ import {
 } from '@/ui';
 
 import { emptyFieldOf, keepsPassword, loginFailureOf, loginFailureText, loginWaitMinutes, type LoginFailure } from './login-error';
+import { roleWord } from './role-word';
 
 const LOCALE_OPTIONS = [
   { value: 'ru', label: 'RU' },
   { value: 'en', label: 'EN' },
 ] as const;
+
+/** The school's contact as it was last read: no person's data, so it outlives a sign-out. */
+let knownContact: string | null = null;
 
 /**
  * `auth.login` (docs/spec/01-shell-auth.md §1.2, §3.1; 90-addendum-6 §7.2): login + password, nothing
@@ -81,8 +85,18 @@ export function LoginScreen() {
   const waitSeconds = lock.seconds;
   const locked = lock.locked;
 
-  const meta = useQuery({ queryKey: qk('shell', 'getMeta'), queryFn: () => api.shell.getMeta(), staleTime: 5 * 60 * 1000 });
-  const helpContact = meta.data?.loginHelpContact.trim() ?? '';
+  const meta = useQuery({
+    queryKey: qk('shell', 'getMeta'),
+    queryFn: async () => {
+      const read = await api.shell.getMeta();
+      knownContact = read.loginHelpContact;
+      return read;
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+  // Read before, on this visit of the app: a sign-out drops every answer, and the contact came anew under his eye.
+  const [contactBefore] = useState(knownContact);
+  const helpContact = (meta.data?.loginHelpContact ?? contactBefore ?? '').trim();
 
   // A persona picked on the demo screen fills the form once.
   useEffect(() => {
@@ -246,7 +260,8 @@ export function LoginScreen() {
             />
           </View>
 
-        {helpContact ? <HelpContact contact={helpContact} /> : null}
+        {/* Its place stands empty while it is being read: «Демо-аккаунты» and RU / EN went down from under the finger (Тимур). */}
+        {helpContact ? <HelpContact contact={helpContact} /> : meta.isLoading ? <HelpRoom /> : null}
 
         {IS_MOCK_BUILD ? (
           <Card variant="soft" padded={false} style={styles.demo} testID="login-demo">
@@ -262,23 +277,26 @@ export function LoginScreen() {
             </View>
             {demoOpen ? (
               <>
-                {personas.map((persona) => (
-                  <ListRow
-                    key={persona.login}
-                    title={persona.name || persona.login}
-                    // The login goes into the form on a tap; the row only says who this is.
-                    meta={persona.role ? dict.roles[persona.role].toLocaleLowerCase() : m.shell.login.demoNoAccount}
-                    accessibilityLabel={`${persona.name || persona.login}, ${persona.login}, ${persona.role ? dict.roles[persona.role] : m.shell.login.demoNoAccount}`}
-                    chevron={false}
-                    onPress={() => {
-                      changeLogin(persona.login);
-                      setPassword(persona.password);
-                      // The list is long: folding it brings the filled form back into view.
-                      setDemoOpen(false);
-                    }}
-                    testID={`login-demo-${persona.login}`}
-                  />
-                ))}
+                {personas.map((persona) => {
+                  const who = persona.role ? roleWord({ name: persona.name, role: persona.role }, dict.roles, m.shell.settings.roleStudentFemale) : m.shell.login.demoNoAccount;
+                  return (
+                    <ListRow
+                      key={persona.login}
+                      title={persona.name || persona.login}
+                      // The login goes into the form on a tap; the row only says who this is.
+                      meta={who}
+                      accessibilityLabel={`${persona.name || persona.login}, ${persona.login}, ${who}`}
+                      chevron={false}
+                      onPress={() => {
+                        changeLogin(persona.login);
+                        setPassword(persona.password);
+                        // The list is long: folding it brings the filled form back into view.
+                        setDemoOpen(false);
+                      }}
+                      testID={`login-demo-${persona.login}`}
+                    />
+                  );
+                })}
                 <ListRow title={m.shell.login.demoData} onPress={navigation.openDemoData} divider={false} testID="login-demo-data" />
               </>
             ) : null}
@@ -297,6 +315,20 @@ export function LoginScreen() {
         </View>
       </View>
     </Screen>
+  );
+}
+
+/** As high as `HelpContact`, at any size of the OS font. */
+function HelpRoom() {
+  const styles = useStyles();
+  const { m } = useI18n();
+  return (
+    <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.help, styles.room]} testID="login-help-room">
+      <Text variant="small" align="center">
+        {m.shell.login.help}
+      </Text>
+      <View style={styles.contact} />
+    </View>
   );
 }
 
@@ -342,6 +374,7 @@ const useStyles = makeStyles((t) => ({
   notice: {},
   form: { gap: t.space.lg },
   help: { alignItems: 'center' },
+  room: { opacity: 0, pointerEvents: 'none' },
   contact: { minHeight: t.sizes.minTouch, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.space.sm, paddingHorizontal: t.space.md, maxWidth: '100%' },
   contactText: { flexShrink: 1 },
   pressed: { opacity: 0.6 },

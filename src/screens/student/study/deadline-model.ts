@@ -2,20 +2,30 @@
 // deadline and the state of a homework row of a calendar day. The month of the schedule lives in `schedule-model.ts` (device-zone
 // days, 91-sync-student §2.12), the rows of the overview in `home-model.ts`. No React.
 import type { HomeworkDeadlineSummary } from "@/api/types";
+import { homeworkAssignmentLabel, homeworkLabelTopics } from "@/domain/homework-label";
 import { isHomeworkOverdue } from "@/domain/statuses";
 import { mapStudentHomeworksToDeadlineItems } from "@/domain/student-deadline-groups";
 import { zonedDayKey, type DisplayZone } from "@/domain/time-zone";
 import type { Locale } from "@/lib/i18n";
 
-/** One homework with a deadline: `{ id, label, assignmentId, deadlineAt, totalNumbers, solvedNumbers, status }`. */
-export type DeadlineItem = ReturnType<typeof mapStudentHomeworksToDeadlineItems>[number];
+/**
+ * One homework with a deadline: `{ id, label, assignmentId, deadlineAt, totalNumbers, solvedNumbers, status }`. A row shows `name` and,
+ * small under it, `topics` — of a homework the teacher has named himself, else null: «Логарифмы: работа над ошибками · Логарифмические
+ * уравнения» in one weight was two homeworks (Полина). `label` is the two of them in one line, to be spoken.
+ */
+export type DeadlineItem = ReturnType<typeof mapStudentHomeworksToDeadlineItems>[number] & { name: string; topics: string | null };
 
 /**
  * Homeworks that have a deadline, sorted by it; the label «ДЗ 2 · Тема» is built in the UI language. The server sends them in
  * the order they were set; of two with one deadline the newer stands first, as in the list of homeworks (`splitHomeworks`).
  */
 export function toDeadlineItems(items: readonly HomeworkDeadlineSummary[], locale: Locale): DeadlineItem[] {
-  return mapStudentHomeworksToDeadlineItems([...items].reverse(), locale);
+  const homeworks = new Map(items.map((homework) => [homework.id, homework]));
+  return mapStudentHomeworksToDeadlineItems([...items].reverse(), locale).map((item) => {
+    const homework = homeworks.get(item.id);
+    const own = homework?.title?.trim() ? homework : null;
+    return { ...item, name: own ? homeworkAssignmentLabel(own, locale) : item.label, topics: own && homeworkLabelTopics(own) };
+  });
 }
 
 /**

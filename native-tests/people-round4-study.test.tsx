@@ -234,7 +234,7 @@ describe('the window of a lesson before the press (Даша, Вера, Поли�
     await tap(app, 'button:Закрыть');
     await wait(app, 1_000, 'closed');
     await open(app, second.id);
-    expect(textIn(app, 'schedule-sheet-clash')).toMatch(/^Ты уже ждёшь ответа:[\s\S]+\.\nНа странице «Занятие» откроется то, что началось раньше\.$/);
+    expect(textIn(app, 'schedule-sheet-clash')).toMatch(/^Ты уже ждёшь ответа:[\s\S]+\.\nНа странице «Занятие» откроется то: оно раньше\.$/);
     await tap(app, '#schedule-sheet-request');
     await wait(app, 2_000, 'asked again');
     expect(textIn(app, 'schedule-sheet-clash')).toMatch(/^В это же время у тебя есть ещё просьба:/);

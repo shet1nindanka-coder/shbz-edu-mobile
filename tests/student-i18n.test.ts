@@ -83,23 +83,60 @@ describe("student mobile strings", () => {
 
   // The same words for another thing: the site's «За 7 дней» is a period of the staff's report, the student's week says its
   // figures in a sentence. The name of the key is fixed by 98 R9. The site's «Removing…» is of a person in a call,
-  // its “Sign-up cancelled” a row of the journal, its «Вернуть» the «Redo» of the whiteboard.
-  const OWN_WORDS = new Set(["m.student.note.undo", "m.student.home.weekTitle", "m.studentWork.photos.removing", "m.student.schedule.cancelled"]);
+  // its «Вернуть» the «Redo» of the whiteboard.
+  const OWN_WORDS = new Set([
+    "m.student.note.undo",
+    "m.student.home.weekTitle",
+    "m.studentWork.photos.removing",
+    // Its “Done” and “Submit” are a button and another form: the finished homeworks, and a photo that is handed in.
+    "m.studentWork.list.done",
+    "m.studentWork.preview.send",
+  ]);
+
+  // Written for their English: the site's words can be read two ways in an app (“Cancel my place” beside “Keep my place”), and a key has
+  // both languages. The Russian ones are the site's own, letter for letter.
+  const ENGLISH_OWN = new Set([
+    "m.student.home.weekEmpty",
+    "m.student.info.level",
+    "m.student.schedule.card.teacher",
+    "m.student.schedule.card.teachers",
+    "m.student.schedule.card.assignedBadge",
+    "m.student.schedule.card.signUp",
+    "m.student.schedule.card.cancel",
+    "m.student.schedule.card.cancelStarted",
+    "m.student.schedule.card.cancelConfirmTitle",
+    "m.student.schedule.card.cancelConfirmKeep",
+    "m.student.schedule.cancelConfirm",
+    "m.student.schedule.cancelPending",
+    "m.student.schedule.noteUpcoming",
+    "m.student.schedule.canSignUp",
+    "m.studentWork.homework.overdue",
+    "m.studentWork.lesson.liveUntil",
+  ]);
 
   it("does not repeat a text of the site dictionary", () => {
     for (const [locale, site] of [["ru", ru], ["en", en]] as const) {
       const siteTexts = new Set(collectLeaves(site, "dict").map((leaf) => leaf.value));
       const copies = Object.entries(areas)
         .flatMap(([prefix, pair]) => collectLeaves(pair[locale], prefix))
-        .filter((leaf) => siteTexts.has(leaf.value) && !OWN_WORDS.has(leaf.path))
+        .filter((leaf) => siteTexts.has(leaf.value) && !OWN_WORDS.has(leaf.path) && !ENGLISH_OWN.has(leaf.path))
         .map((leaf) => `${locale} ${leaf.path}: ${leaf.value}`);
       assert.deepEqual(copies, []);
     }
   });
 
+  it("a string that is there for its English has the site's Russian words", () => {
+    const siteTexts = new Set(collectLeaves(ru, "dict").map((leaf) => leaf.value));
+    const leaves = new Map(Object.entries(areas).flatMap(([prefix, pair]) => collectLeaves(pair.ru, prefix)).map((leaf) => [leaf.path, leaf.value]));
+    assert.deepEqual([...ENGLISH_OWN].filter((key) => !siteTexts.has(leaves.get(key) ?? "")), []);
+    assert.deepEqual(Object.entries(student.ru.schedule.card).filter(([key, text]) => ru.schedule.card[key as keyof typeof ru.schedule.card] !== text), []);
+  });
+
   it("keeps one copy of a string across the two files", () => {
     for (const locale of ["ru", "en"] as const) {
-      const leaves = [...collectLeaves(student[locale], "m.student"), ...collectLeaves(studentWork[locale], "m.studentWork")];
+      const leaves = [...collectLeaves(student[locale], "m.student"), ...collectLeaves(studentWork[locale], "m.studentWork")]
+        // «Отменить запись» of the button and of its question; in English two different words.
+        .filter((leaf) => !(locale === "ru" && leaf.path === "m.student.schedule.cancelConfirm"));
       const seen = new Map<string, string>();
       const repeated: string[] = [];
       for (const leaf of leaves) {

@@ -1063,6 +1063,7 @@ before the call (that call is closed instead).
 - **A tap on the picture opens the call page** (`expandCall`), as in every system window of a call; the site has a
   button for it. Pinch zooms inside the window and a drag moves the zoomed picture: the teacher reads the notebook and
   writes on the board. On a tablet two 36 chips: rotate, unpin.
+  CORRECTION (test people, round 6): neither lies on the picture. Unpin is in the header; rotate stands beside or under the picture, and where a pupil's window has no room there it is on the page only.
 - **Buttons**: microphone, flip, camera, leave — 44 each: 4·44 + 3·2 + 2·8 = 198 ≤ 200. CORRECTION (test people, round 3): for 400 ms after the window
   has appeared, folded or opened they take no press (`SETTLE_MS`): another button had stood under the finger.
 - **Collapsed** (`floating.collapse`): one glass capsule 44 high — dot, name, microphone, `expand`. It asks

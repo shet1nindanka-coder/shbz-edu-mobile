@@ -32,12 +32,16 @@ const ru = {
     // A mark belongs to the number, not to the homework: a new homework may be red or even done before it is opened. The line
     // stands in place of the site's `statusHint` («Отметки ставит автопроверка…»): one line about the marks, not two.
     oldMarks: "Отметки — с прошлых работ. Новые поставит автопроверка, учитель может их поправить.",
+    // The site's `overdueStillOpen`; its English says «hand in» where every button here says «submit».
+    overdue: "Срок прошёл, но ДЗ ещё можно сдать — учитель увидит, что оно сдано позже.",
     // Under the bar, one of the three: what the teacher has changed («добавлен № 121; убран № 010205»), a homework whose every
     // number was solved before anything was handed in, the numbers counted with mistakes.
     changed: "Учитель изменил ДЗ: {changes}",
     changedDeadline: "Учитель изменил срок",
     solvedBefore: "Сдавать ничего не нужно",
     withMistakes: "засчитано с ошибками: {n}",
+    // The title of the sheet of the theory when the topic of the number on the card has no file: under it stand the files of the others.
+    noTheoryForTopic: "По теме «{topic}» теории нет",
     // «Повторить» of a refused note save: every card of the list has its own, so it names the number.
     noteRetryA11y: "Повторить сохранение вопроса к № {number}"
   },
@@ -112,9 +116,13 @@ const ru = {
     correct: "Верно: {numbers}",
     counted: "Засчитано не с первого раза: {numbers}",
     redo: "Перерешать: {numbers}",
+    // … of a number whose statement has the mistake: its card says «Спроси учителя».
+    broken: "Ошибка в условии: {numbers}",
     teacher: "Проверит учитель: {numbers}",
     missing: "На фото не нашли: {numbers}",
     more: "ещё {n}",
+    // The check has read no number of the homework at all, in place of the site's three lines about «история проверок» and «партия».
+    noneFound: "На фото не нашли ни одного номера из ДЗ. Сдай другое фото",
     // The verdict on the card of its number; the one of `UNCERTAIN` is the site's «Проверит учитель».
     verdictCorrect: "Автопроверка: верно",
     verdictCorrectLater: "Автопроверка: верно, но не с первого раза",
@@ -137,12 +145,15 @@ const ru = {
     entry: "{when} здесь сами откроются номера",
     entryCall: "{when} здесь сами откроются номера и видеозвонок",
     entryWhen: { today: "В {time}", tomorrow: "Завтра в {time}", date: "{date} в {time}" },
+    // Under «Твоих занятий впереди нет», with the hints on: how a lesson comes here — by a sign-up, or by the teacher alone.
+    signUpHint: "Запишись в расписании, и занятие откроется здесь",
+    noneHint: "Занятие назначит учитель, оно откроется здесь",
     // Under the requests to join in place of the site's sentence with the title of the lesson: the rows name them.
     pendingNext: "Как только пустят, занятие откроется здесь",
     // Five minutes before the start (the site's «Начинать можно уже сейчас» did not say what); `starts` — the set is still empty.
     opensEarly: "Начнётся в {time}, а решать номера можно уже сейчас",
     starts: "Начнётся в {time}",
-    // The lock of the extra part answers a press in the line over the numbers: shorter than the site's, which is spoken.
+    // The lock of the extra part answers a press, in the line over the numbers or beside the tile: shorter than the site's, which is spoken.
     extraLocked: "Откроются, когда закроешь основные",
     // Before «0/6» in the same line: handed in, and the mark is the teacher's.
     withTeacher: "{n} у учителя",
@@ -154,6 +165,8 @@ const ru = {
     closedOf: "Закрыто {closed} из {total}",
     // title of the tablet panel that lists every number of the lesson
     plan: "План занятия",
+    // `liveUntil` — the site's `dict.student.lesson.liveUntil`; its English «On until 17:35» was not understood.
+    liveUntil: "Идёт до {time}",
     // «Идёт до 17:35 · ещё 59 мин»: the time left of the whole lesson; its figure is the site's «{n} мин»
     // (`dict.planner.common.minutesShort`), the whole phrase is for a screen reader
     left: "ещё {time}",
@@ -197,46 +210,48 @@ const ru = {
 const en: typeof ru = {
   list: {
     active: "Active",
-    done: "Closed",
+    done: "Done",
     segmentsA11y: "Which homework to show",
-    doneEmpty: "Nothing closed yet",
+    doneEmpty: "Nothing done yet",
     rowA11y: "{title}. {caption}. Solved {done}",
     refreshFailed: "Could not refresh the list. Showing saved data.",
-    unsent: "photo not handed in",
+    unsent: "photo not submitted",
     checked: "checked",
     isNew: "new",
     changed: "changed",
-    emptyNext: "Your teacher sets the homework. Then you can ask a question under every problem"
+    emptyNext: "Your teacher assigns the homework. Then you can ask a question under every problem"
   },
   homework: {
     titleLoading: "Homework assignment",
     refreshFailed: "Could not refresh the homework. Showing saved data.",
-    oldMarks: "The marks come from earlier work. New ones come from the auto-check; the teacher can adjust them.",
+    oldMarks: "The marks come from earlier work. New ones come from the AI check; the teacher can adjust them.",
+    overdue: "The deadline has passed, but you can still submit this homework — your teacher will see it was submitted late.",
     changed: "The teacher changed the homework: {changes}",
     changedDeadline: "The teacher changed the deadline",
-    solvedBefore: "Nothing to hand in",
+    solvedBefore: "Nothing to submit",
     withMistakes: "counted with mistakes: {n}",
+    noTheoryForTopic: "No theory for “{topic}” yet",
     noteRetryA11y: "Retry saving the question for No. {number}"
   },
   photos: {
     titleAll: "Photos for the whole homework",
     titleOne: "Solution photo",
     counter: "{count} of {max}",
-    limit: "Up to {max} photos at a time. Hand these in, then add more",
-    sentAt: "Handed in at {time}",
-    notHandedIn: "Not handed in yet",
-    sentNote: "Photos handed in stay. {next}",
-    sentNoteNext: "Wrong one? Hand in the right one next",
+    limit: "Up to {max} photos at a time. Submit these, then add more",
+    sentAt: "Submitted at {time}",
+    notHandedIn: "Not submitted yet",
+    sentNote: "Submitted photos stay. {next}",
+    sentNoteNext: "Wrong one? Submit the right one next",
     notUploadedForms: ["{n} photo not uploaded", "{n} photos not uploaded"],
     upload: "Upload",
     notRemoved: "Photo not removed",
     cropHomework: "Photo: {title}",
     cropNumber: "Photo for No. {n}",
-    handedIn: "Photos handed in · {n}",
-    handedInBefore: "Handed in earlier · {n}",
-    handedInAt: "Handed in {date}",
-    batchChecked: "Checked · handed in {date}",
-    batchFailed: "Check failed · handed in {date}",
+    handedIn: "Submitted photos · {n}",
+    handedInBefore: "Submitted earlier · {n}",
+    handedInAt: "Submitted {date}",
+    batchChecked: "Checked · submitted {date}",
+    batchFailed: "Check failed · submitted {date}",
     alreadyThere: "This photo is already in the homework",
     alreadyThereForms: ["{n} of the photos is already in the homework", "{n} of the photos are already in the homework"],
     removeOne: "Remove this photo?",
@@ -251,25 +266,27 @@ const en: typeof ru = {
   },
   check: {
     pollBroken: "The check status is not updating: no connection to the server.",
-    submitForms: ["Hand in for checking · {n} photo", "Hand in for checking · {n} photos"],
+    submitForms: ["Submit for checking · {n} photo", "Submit for checking · {n} photos"],
     uploading: "Uploading… {percent}%",
-    failed: "Not handed in, the photos are still here",
-    failedRejected: "Not handed in: not every photo was accepted",
+    failed: "Not submitted, the photos are still here",
+    failedRejected: "Not submitted: not every photo was accepted",
     optional: "Optional: your marks will not get worse",
-    sent: "Handed in",
-    leave: "You can leave: the result will come to the bell",
-    othersLater: "You can hand in the other photos once this check ends",
+    sent: "Submitted",
+    leave: "You can leave: we’ll send the result to Notifications",
+    othersLater: "You can submit the other photos once this check ends",
     correct: "Correct: {numbers}",
-    counted: "Counted, not on the first try: {numbers}",
-    redo: "Redo: {numbers}",
+    counted: "Correct, not on the first try: {numbers}",
+    redo: "Solve again: {numbers}",
+    broken: "Mistake in the problem: {numbers}",
     teacher: "Teacher will check: {numbers}",
     missing: "Not found in the photos: {numbers}",
     more: "{n} more",
-    verdictCorrect: "Auto-check: correct",
-    verdictCorrectLater: "Auto-check: correct, but not on the first try",
-    verdictRedo: "Auto-check: solve again",
-    verdictMissing: "Auto-check: not found in the photos",
-    verdictRedoEarlier: "Earlier check: solve again",
+    noneFound: "None of the problems were found in the photos. Submit another photo",
+    verdictCorrect: "AI check: correct",
+    verdictCorrectLater: "AI check: correct, but not on the first try",
+    verdictRedo: "AI check: solve again",
+    verdictMissing: "AI check: not found in the photos",
+    verdictRedoEarlier: "Previous check: solve again",
     verdictTeacherEarlier: "The teacher will check the earlier solution",
     answer: "Your answer in the photo: {answer}",
     answerExpandA11y: "Show the full answer: {answer}",
@@ -278,18 +295,21 @@ const en: typeof ru = {
   lesson: {
     startsIn: "in {time}",
     startsSoon: "The lesson is starting…",
-    entry: "{when} the problems open here by themselves",
-    entryCall: "{when} the problems and the video call open here by themselves",
+    entry: "{when} the problems will open here automatically",
+    entryCall: "{when} the problems and the video call will open here automatically",
     entryWhen: { today: "At {time}", tomorrow: "Tomorrow at {time}", date: "On {date} at {time}" },
+    signUpHint: "Sign up in the schedule, and the lesson will open here",
+    noneHint: "Your teacher will schedule a lesson; it will open here",
     pendingNext: "As soon as you are let in, the lesson opens here",
     opensEarly: "Starts at {time}; you can already work on the problems",
     starts: "Starts at {time}",
-    extraLocked: "They open once you close the main ones",
+    extraLocked: "Extra problems open when the main ones are done",
     withTeacher: "{n} with the teacher",
     notSent: "not sent: {n}",
     notSentTile: "not sent",
     closedOf: "{closed} of {total} closed",
     plan: "Lesson plan",
+    liveUntil: "In progress until {time}",
     left: "{time} left",
     lessThanMinuteShort: "< 1 min",
     remainingMinuteForms: ["{n} minute left", "{n} minutes left"],
@@ -303,7 +323,7 @@ const en: typeof ru = {
     notArrived: "Solution not sent",
     openPhotos: "Open the photos",
     sendAgainForms: ["Send again · {n} photo", "Send again · {n} photos"],
-    partial: "Counted, but not on the first try or with flaws",
+    partial: "Accepted, but not on the first try or with flaws",
     unclear: "The solution was unclear, the teacher will check",
     solvedInHomework: "Already solved in homework. The lesson has its own mark",
     itemA11y: "{index}. No. {number}",
@@ -311,7 +331,7 @@ const en: typeof ru = {
     refreshFailed: "Could not refresh the lesson. Showing saved data."
   },
   preview: {
-    send: "Send",
+    send: "Submit",
     sendingOther: "Sending No. {number}…"
   }
 };

@@ -140,11 +140,13 @@ export type KeptVerdicts = Readonly<Record<string, KeptVerdict>>;
 export type KeptVerdict = { result: StudentCheckResultDto; at: string };
 
 /**
- * The verdict is of a check before the last one that has ended: the last photos had nothing about this number (`isMissingIn`), and
- * «перерешай» alone read as said of them.
+ * The verdict is of a check before the last one: the last photos had nothing about this number (`isMissingIn`), or they are being
+ * checked right now — «Автопроверка: перерешай» read as the answer to a photo that had just been handed in (Даша). `handingIn` —
+ * they are on their way, and the server does not know of them yet. A check that broke off has said nothing: the word before it stands.
  */
-export function isEarlierVerdict(kept: KeptVerdict | undefined, check: Pick<StudentCheckDto, 'status' | 'createdAt'> | null | undefined): boolean {
-  return kept !== undefined && check?.status === 'DONE' && Date.parse(kept.at) < Date.parse(check.createdAt);
+export function isEarlierVerdict(kept: KeptVerdict | undefined, check: Pick<StudentCheckDto, 'status' | 'createdAt'> | null | undefined, handingIn = false): boolean {
+  if (kept === undefined) return false;
+  return handingIn || (!!check && check.status !== 'FAILED' && Date.parse(kept.at) < Date.parse(check.createdAt));
 }
 
 /**

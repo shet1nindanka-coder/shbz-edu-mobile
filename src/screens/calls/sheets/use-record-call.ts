@@ -14,7 +14,8 @@ import { callMomentToSend, isCallDateError } from '../logic';
 import { changedCallDraft, emptyCallDraft, lostSaveArrived, openedCallDraft, type CallDraft, type LostSave } from './call-draft';
 import { useCallDraftStore } from './use-call-drafts';
 
-export type RecordCallTarget = { studentId: string; studentName: string };
+/** `opening` — which press has opened his form: it stays when the window moves the form from the panel into the sheet. */
+export type RecordCallTarget = { studentId: string; studentName: string; opening: number };
 
 /** How long a repeated «Сохранить» waits for the journal: it is asked in the very network that has lost an answer a moment ago. */
 const JOURNAL_WAIT_MS = 10_000;
@@ -37,14 +38,14 @@ export type RecordCallOptions = {
   onMissing: (message: string, target: RecordCallTarget) => void;
   /**
    * Empty the form as soon as a call is saved. A sheet lets go of it when it has closed; the tablet panel
-   * stays on screen with the same student and must not offer the saved comment again.
+   * stays on screen with the same student and must not offer the saved comment again. The tablet's panel.
    */
   clearOnSaved?: boolean;
 };
 
 type Call = { input: RecordCallRequest; target: RecordCallTarget; draft: CallDraft; knownIds: readonly string[] };
 
-/** State of the «Записать звонок» form, shared by the phone sheet and the tablet panel. */
+/** State of the «Записать звонок» form. One for the phone sheet and the tablet panel: it lives in the page (`CallsListScreen`). */
 export type RecordCallForm = {
   /** The student the form is filled for; kept while a sheet slides away. */
   shown: RecordCallTarget | null;
@@ -101,7 +102,7 @@ export function useRecordCall({ target, student, onSaved, onArrived, readAgain, 
     setDayError(null);
   };
 
-  if (target !== null && target !== shown) {
+  if (target !== null && (target.studentId !== shown?.studentId || target.opening !== shown.opening)) {
     // A new opening has what was typed about THIS student, or nothing — also when it interrupts the exit animation of the
     // previous one, so a comment about one student can never appear under another.
     setShown(target);

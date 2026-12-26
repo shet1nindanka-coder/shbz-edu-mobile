@@ -53,7 +53,9 @@ describe('the student schedule', () => {
     // Nothing stands above a card: no name of the next lesson's card, no count beside a title.
     expect(text).not.toContain('Следующее занятие');
     expect(text).not.toContain('Ближайший дедлайн');
-    expect(text).not.toMatch(/Мои занятия ·|Можно записаться ·/);
+    expect(textOf(byTestId(app, 'schedule-list')!)).not.toMatch(/Мои занятия ·|Можно записаться ·/);
+    // The one line over the month that leads to the list says how many lessons are there (round 6 of the test people).
+    expect(textOf(byTestId(app, 'schedule-to-sign-up')!)).toMatch(/^Можно записаться · \d+$/);
     // The day is said in the row, and the name does not repeat it.
     const row = inside(app, 'schedule-list', 'schedule-lesson-les_open_mine');
     expect(String(row?.props.accessibilityLabel)).toMatch(/^(Сегодня|Завтра|(Пн|Вт|Ср|Чт|Пт|Сб|Вс), \d+ [а-я]+\.?), \d\d:\d\d, /);

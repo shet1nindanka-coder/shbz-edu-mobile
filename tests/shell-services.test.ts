@@ -353,6 +353,8 @@ describe("persisted query cache policy", () => {
     assert.equal(isPersistableQueryKey(["studentWork", "listHomeworks"]), true);
     assert.equal(isPersistableQueryKey(["studentWork", "getHomework", "hw_1"]), true);
     assert.equal(isPersistableQueryKey(["content", "getTopic", "t1"]), true);
+    // What of a lesson the teacher has looked at: without it a solution handed in again after the app was closed was no new one (Игорь).
+    assert.equal(isPersistableQueryKey(["planner", "seenSolutions", "les_1"]), true);
     assert.equal(isPersistableQueryKey(["shell", "listNotifications"]), true);
   });
 

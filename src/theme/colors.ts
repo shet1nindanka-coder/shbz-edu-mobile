@@ -25,6 +25,8 @@ export const lightColors = {
   softBg: '#f4f5f6',
   /** Neutral fill: segments track, tiles without a status, progress track, list avatars. */
   soft2: '#eceef0',
+  /** The row of a list whose content the panel beside it shows; the chosen row of a menu. */
+  rowSelected: '#f4f5f6',
 
   // ── accent (--a1 → --a2 gradient lives in `gradients.accent`; --acc is the accent as text) ──
   accentSolid: '#0d7a57',
@@ -156,6 +158,7 @@ export const darkColors: ThemeColors = {
   line2: '#363a41',
   softBg: '#191b1f',
   soft2: '#24272c',
+  rowSelected: '#2a2e34',
 
   accentSolid: '#5fe6ac',
   onAccent: '#06281c',
@@ -220,7 +223,8 @@ export const darkColors: ThemeColors = {
   tabActiveText: '#0b0c0e',
   tabHover: '#24272c',
   segBg: '#24272c',
-  segActiveBg: '#131417',
+  // Lighter than its track, as in the light theme: of the colour of the card it read as a hole, and the other half as the chosen one.
+  segActiveBg: '#41464f',
   segText: '#a3a8b0',
   progressTrack: '#24272c',
   dangerSolid: '#ff6b75',

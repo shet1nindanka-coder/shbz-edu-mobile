@@ -26,3 +26,9 @@ test('the bounce of iOS past an end hides nothing there', () => {
   assert.deepEqual(hiddenEdges({ offset: -60, viewport: 500, content: 700 }), { above: false, below: true });
   assert.deepEqual(hiddenEdges({ offset: 260, viewport: 500, content: 700 }), { above: true, below: false });
 });
+
+test('the empty room after the last row may be hidden: nothing goes on there', () => {
+  assert.deepEqual(hiddenEdges({ offset: 0, viewport: 500, content: 524 }, 24), NONE);
+  assert.deepEqual(hiddenEdges({ offset: 0, viewport: 500, content: 560 }, 24), { above: false, below: true });
+  assert.deepEqual(hiddenEdges({ offset: 40, viewport: 500, content: 560 }, 24), { above: true, below: false });
+});

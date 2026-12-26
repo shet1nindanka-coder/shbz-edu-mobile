@@ -25,9 +25,27 @@ export function markSeenOf(assignment: { id: string; photoGallery: Pick<Homework
   return { assignmentId: assignment.id, photosSeenAt: assignment.photoGallery.newestAt };
 }
 
-/** Attached photos nobody has looked at yet: «Ждут проверки» stands over them. */
+/** Attached photos the teacher has not marked by yet. */
 export function photosWait(gallery: Pick<HomeworkPhotoGallery, 'pending' | 'reviewedAt'>): boolean {
   return gallery.pending.length > 0 && gallery.reviewedAt === null;
+}
+
+/**
+ * Whose turn it is with the attached photos: the AI is reading them (`running`, `at` — when they were sent to it), or nobody is — its
+ * check broke off or was never asked for (`waits`, `at` — when the last of them came). The site calls both «Ждут проверки», and a
+ * teacher sat down to photos the AI answered a minute later. Null — nothing is attached, or he has marked after them.
+ */
+export type AttachedPhotos = { state: 'running' | 'waits'; at: string | null };
+
+export function attachedPhotos(assignment: {
+  photoGallery: Pick<HomeworkPhotoGallery, 'pending' | 'reviewedAt' | 'newestAt'>;
+  checks: readonly Pick<TeacherHomeworkCheck, 'status' | 'photos' | 'createdAt'>[];
+}): AttachedPhotos | null {
+  const { photoGallery: gallery, checks } = assignment;
+  if (!photosWait(gallery)) return null;
+  const attached = new Set(gallery.pending.map((photo) => photo.fileId));
+  const run = checks.find((check) => (check.status === 'PENDING' || check.status === 'CHECKING') && check.photos.some((photo) => attached.has(photo.fileId)));
+  return run ? { state: 'running', at: run.createdAt } : { state: 'waits', at: gallery.newestAt };
 }
 
 // ───────────────────────────── a mark that was not saved ─────────────────────────────
@@ -100,13 +118,13 @@ export function numberWaits(number: Pick<TeacherHomeworkNumber, 'homeworkNumberI
  * at. A red number alone is no reason — the student is at work on it. The overview counts the same.
  */
 export function homeworkWaits(
-  assignment: Checked & { photoGallery: Pick<HomeworkPhotoGallery, 'pending' | 'reviewedAt'> },
+  assignment: Checked & { photoGallery: Pick<HomeworkPhotoGallery, 'pending' | 'reviewedAt' | 'newestAt'> },
   doubts: OpenDoubts = NO_DOUBTS,
-): { numbers: number; photos: boolean } {
+): { numbers: number; photos: AttachedPhotos | null } {
   const verdicts = freshestVerdicts(assignment.checks);
   return {
     numbers: assignment.numbers.filter((number) => numberWaits(number, verdicts.get(number.number)?.verdict, doubts)).length,
-    photos: photosWait(assignment.photoGallery),
+    photos: attachedPhotos(assignment),
   };
 }
 
@@ -119,6 +137,36 @@ const VERDICT_STATUS: Record<SolutionVerdict, HomeworkNumberStatus | null> = { C
 export function numberWord(status: HomeworkNumberStatus | null, verdict: SolutionVerdict | null): 'ai' | 'teacher' | null {
   if (status === null || (verdict !== null && VERDICT_STATUS[verdict] === status)) return verdict === null ? null : 'ai';
   return 'teacher';
+}
+
+/** A mark that argues with the freshest check that judged its number: whose mark it is only the history says. */
+export type Contested = { checkId: string; homeworkNumberId: string; status: HomeworkNumberStatus; checkedFrom: string };
+
+/**
+ * The numbers whose history has to be asked for before «Проверил ИИ, исправил учитель» is said over the photos. A check never lowers a mark
+ * and gives a number that was red before a yellow one (`getStatusForAiVerdict`), so «верно» beside yellow is its own word, and «неверно»
+ * beside a solved number may be a mark it has only left alone. A number the AI could not judge has had no word to change.
+ */
+export function contestedMarks({ numbers, checks }: Checked): Contested[] {
+  const marks = new Map(numbers.map((number) => [number.number, number] as const));
+  const judged = new Set<string>();
+  return checks.flatMap((check) => {
+    if (check.status !== 'DONE') return [];
+    return check.results.flatMap(({ number, verdict }) => {
+      if (judged.has(number)) return [];
+      judged.add(number);
+      const mark = marks.get(number);
+      if (!mark || mark.status === null) return [];
+      const argues = verdict === 'CORRECT' ? mark.status === 'RED' : verdict === 'INCORRECT' && mark.status !== 'RED';
+      return argues ? [{ checkId: check.id, homeworkNumberId: mark.homeworkNumberId, status: mark.status, checkedFrom: check.createdAt }] : [];
+    });
+  });
+}
+
+/** The mark that stands was written by a teacher, in the homework or on a lesson, after the check had begun. `history` — the newest first. */
+export function isCorrection({ status, checkedFrom }: Contested, history: readonly Pick<ProgressHistoryEntry, 'createdAt' | 'decision' | 'source' | 'status'>[]): boolean {
+  const last = history.find((entry) => entry.decision === 'changed' || entry.decision === 'reaffirmed');
+  return last !== undefined && (last.source === 'teacher' || last.source === 'lesson_teacher') && last.status === status && Date.parse(last.createdAt) > Date.parse(checkedFrom);
 }
 
 type Counted = Pick<TeacherHomeworkAssignment, 'totalNumbers' | 'solvedCount'>;
@@ -249,19 +297,78 @@ export function missingNumbers(assignment: Checked, checked: CheckedNumbers | nu
     .map((number) => number.number);
 }
 
+// ───────────────────────────── what a visit remembers of a homework ─────────────────────────────
+
+/** What the page remembers of a homework from the moment it was opened until the teacher leaves the card (`useCardVisit`). */
+export type SeenHomework = {
+  /**
+   * The numbers that stand as rows (`rowNumberIds`): a marked one stays, or the next one would come under the finger. Not in the
+   * state of a panel: a turned tablet draws another one, and 207 stood in the place of the 204 just marked.
+   */
+  rows: readonly string[];
+  /** «Отметки — с прошлых работ…» stands over them. It stays when the first mark is made: its going would move the rows. */
+  oldMarks: boolean;
+  /** Nobody had looked at its photos: its red numbers are gone through as well (`nextToMark`). */
+  unseen: boolean;
+};
+
+export type SeenHomeworks = Readonly<Record<string, SeenHomework>>;
+export const NOTHING_SEEN: SeenHomeworks = {};
+
+/**
+ * The homeworks that are open now, added to what is remembered; the same object while there is nothing new. A number that becomes a row
+ * later (a check has ended) joins them, none leaves. `touched` — the homework has been marked on this very page.
+ */
+export function rememberHomeworks(
+  known: SeenHomeworks,
+  open: readonly { assignment: Checked & Pick<TeacherHomeworkAssignment, 'id' | 'markedCount' | 'photoGallery'>; doubts: OpenDoubts; touched: boolean }[],
+): SeenHomeworks {
+  let next = known;
+  for (const { assignment, doubts, touched } of open) {
+    const { id, photoGallery: gallery } = assignment;
+    const seen = known[id];
+    const rows = rowNumberIds(assignment, doubts);
+    const added = seen ? rows.filter((number) => !seen.rows.includes(number)) : rows;
+    const unseen = photosWait(gallery);
+    if (seen && added.length === 0 && (seen.unseen || !unseen)) continue;
+    next = {
+      ...next,
+      [id]: {
+        rows: seen ? [...seen.rows, ...added] : added,
+        oldMarks: seen ? seen.oldMarks : gallery.total === 0 && assignment.markedCount > 0 && !touched,
+        unseen: unseen || seen?.unseen === true,
+      },
+    };
+  }
+  return next;
+}
+
+/** What is already done with on this visit, for «Дальше». */
+export type MarkingRound = {
+  /** `SeenHomework.unseen`. */
+  unseen?: boolean;
+  /** The numbers marked on this visit, and those «Дальше» has led to or from. */
+  done?: ReadonlySet<string>;
+};
+
 /**
  * «Дальше»: the next number, in the order of the homework and round its end, that has no mark or whose doubt is open. There is
  * no way on where there are no photos: marks are not made of nothing.
+ *
+ * After those come the red ones, when the photos had not been looked at yet: the student has solved them again there, one mark closes
+ * all the photos, and nothing would call for the others any more. Each once.
  */
 export function nextToMark(
   assignment: Checked & { photoGallery: Pick<HomeworkPhotoGallery, 'total'> },
   currentId: string,
   doubts: OpenDoubts = NO_DOUBTS,
+  { unseen = false, done = NOTHING_MARKED }: MarkingRound = {},
 ): TeacherHomeworkNumber | null {
   if (assignment.photoGallery.total === 0) return null;
   const at = assignment.numbers.findIndex((number) => number.homeworkNumberId === currentId);
   const after = [...assignment.numbers.slice(at + 1), ...assignment.numbers.slice(0, Math.max(0, at))];
-  return after.find((number) => number.status === null || doubts.has(number.homeworkNumberId)) ?? null;
+  const waits = after.find((number) => number.status === null || doubts.has(number.homeworkNumberId));
+  return waits ?? (unseen ? after.find((number) => number.status === 'RED' && !done.has(number.homeworkNumberId)) : undefined) ?? null;
 }
 
 /**
@@ -445,11 +552,29 @@ export function checkMoments(
 type GalleryTexts = Dictionary['student']['photos']['gallery'] & {
   /** «Проверил ИИ · отправлены 26 дек., 13:30»: the site's «Проверены» does not say who has checked. */
   checkedByAi: string;
+  /** «Проверил ИИ, исправил учитель · отправлены 26 дек., 13:30» (`useCorrectedChecks`). */
+  checkedAndCorrected: string;
+  /** «ИИ проверяет · отправлены 27 дек., 16:37». */
+  aiCheckingSent: string;
+  /** «ИИ не проверил · фото 22 дек., 13:01». */
+  aiNotChecked: string;
+};
+
+export type PhotoGalleryFacts = {
+  /** «отмечено 1 из 2» — while some numbers are still without a mark: one mark makes the photos «Проверены учителем». */
+  marked?: string | null;
+  /** Whose turn it is with the attached ones (`attachedPhotos`). */
+  attached?: AttachedPhotos | null;
+  /** The batches whose verdict the teacher has changed (`useCorrectedChecks`). */
+  corrected?: ReadonlySet<string>;
 };
 
 export type PhotoGalleryGroup = {
   key: string;
-  /** «Ждут проверки» / «Проверены учителем · 16 дек., 17:30 · отмечено 1 из 2» / «Проверил ИИ · отправлены 3 дек., 18:40 · после срока». */
+  /**
+   * «ИИ проверяет · отправлены 27 дек., 16:37» / «ИИ не проверил · фото 22 дек., 13:01» / «Проверены учителем · 16 дек., 17:30 · отмечено 1
+   * из 2» / «Проверил ИИ · отправлены 3 дек., 18:40 · после срока».
+   */
   label: string;
   photos: HomeworkPhotoRef[];
   /** Index of the group's first photo in `galleryPhotos(gallery)` (the viewer's order). */
@@ -458,34 +583,34 @@ export type PhotoGalleryGroup = {
 
 /**
  * The batches of the teacher's gallery (the site's `HomeworkPhotoGallery`, variant teacher): the photos
- * attached now — they wait, or a teacher's mark came after the last of them (`reviewedAt`, 99 §7.4) — then every checked
- * batch with when it was sent; a batch sent after the deadline says so (93 §2.8.4, `isSentLate`). `formatDate` renders the
- * moment in the device zone. `marked` («отмечено 1 из 2») — while some numbers are still without a mark: one mark makes the
- * photos «Проверены учителем».
+ * attached now — the AI reads them, nobody does, or a teacher's mark came after the last of them (`reviewedAt`, 99 §7.4) — then every
+ * checked batch with when it was sent; a batch sent after the deadline says so (93 §2.8.4, `isSentLate`). `formatDate` renders the
+ * moment in the device zone.
  */
 export function photoGalleryGroups(
   gallery: HomeworkPhotoGallery,
   deadlineAt: string | null,
   t: GalleryTexts,
   formatDate: (iso: string) => string,
-  marked: string | null = null,
+  { marked = null, attached = null, corrected }: PhotoGalleryFacts = {},
 ): PhotoGalleryGroup[] {
+  const attachedLabel = () => {
+    if (gallery.reviewedAt) return [format(t.reviewed, { date: formatDate(gallery.reviewedAt) }), marked].filter(Boolean).join(' · ');
+    if (!attached?.at) return t.pending;
+    return attached.state === 'running' ? format(t.aiCheckingSent, { date: formatDate(attached.at) }) : format(t.aiNotChecked, { when: formatDate(attached.at) });
+  };
+  const checkedLabel = (batch: HomeworkPhotoGallery['checked'][number]) => {
+    const date = formatDate(batch.sentAt);
+    if (batch.status === 'DONE') return format(corrected?.has(batch.checkId) ? t.checkedAndCorrected : t.checkedByAi, { date });
+    return format(batch.status === 'FAILED' ? t.failed : t.running, { date });
+  };
   const groups: Omit<PhotoGalleryGroup, 'start'>[] = [
-    ...(gallery.pending.length > 0
-      ? [
-          {
-            key: 'pending',
-            label: gallery.reviewedAt ? [format(t.reviewed, { date: formatDate(gallery.reviewedAt) }), marked].filter(Boolean).join(' · ') : t.pending,
-            photos: gallery.pending,
-          },
-        ]
-      : []),
-    ...gallery.checked.map((batch) => {
-      const date = formatDate(batch.sentAt);
-      const label =
-        batch.status === 'DONE' ? format(t.checkedByAi, { date }) : batch.status === 'FAILED' ? format(t.failed, { date }) : format(t.running, { date });
-      return { key: batch.checkId, label: isSentLate(batch.sentAt, deadlineAt) ? `${label} · ${t.late}` : label, photos: batch.photos };
-    }),
+    ...(gallery.pending.length > 0 ? [{ key: 'pending', label: attachedLabel(), photos: gallery.pending }] : []),
+    ...gallery.checked.map((batch) => ({
+      key: batch.checkId,
+      label: isSentLate(batch.sentAt, deadlineAt) ? `${checkedLabel(batch)} · ${t.late}` : checkedLabel(batch),
+      photos: batch.photos,
+    })),
   ];
   let start = 0;
   return groups

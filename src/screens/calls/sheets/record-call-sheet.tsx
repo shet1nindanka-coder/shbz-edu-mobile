@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 
-import type { ParentCallStudentOverview, RecordCallResponse } from '@/api/types';
+import type { ParentCallStudentOverview } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { useLatched } from '@/screens/teacher/students/use-latched';
 import { makeStyles } from '@/theme';
@@ -9,13 +9,15 @@ import { BottomSheet } from '@/ui';
 import { LoginLine } from '../list/login-line';
 import { CallHistory } from './call-history';
 import { RecordCallFields, RecordCallSave } from './record-call-form';
-import { useRecordCall, type RecordCallTarget } from './use-record-call';
+import type { RecordCallForm, RecordCallTarget } from './use-record-call';
 
 export type { RecordCallTarget } from './use-record-call';
 
 export type RecordCallSheetProps = {
   /** The student the call is about; null = the sheet is closed. */
   target: RecordCallTarget | null;
+  /** The form of that student (`useRecordCall`), kept by the page: the panel of a tablet shows the same one. */
+  form: RecordCallForm;
   /** The live overview row of that student: its history is shown under the form. */
   student: ParentCallStudentOverview | null;
   /** His login, when another row bears the same name. */
@@ -23,14 +25,6 @@ export type RecordCallSheetProps = {
   /** The list is reloading after a saved call: the next record waits for the new state. */
   settling: boolean;
   onClose: () => void;
-  /** The call is saved; the form spins until the returned promise settles (the list has the new state). */
-  onSaved: (response: RecordCallResponse, target: RecordCallTarget) => Promise<void> | void;
-  /** The call of a refused «Сохранить» is in the journal after all (`useRecordCall`). */
-  onArrived: (target: RecordCallTarget) => void;
-  /** Reads the list again: after a «Сохранить» without an answer. */
-  readAgain: () => void;
-  /** The student is gone (deleted): the list must drop the row. */
-  onMissing: (message: string, target: RecordCallTarget) => void;
 };
 
 /**
@@ -40,10 +34,9 @@ export type RecordCallSheetProps = {
  * state, then closes. Closed with something typed and not saved, it waits for the same student in the memory of the app, and his row
  * says «звонок не записан»; another student starts empty.
  */
-export function RecordCallSheet({ target, student, login, settling, onClose, onSaved, onArrived, readAgain, onMissing }: RecordCallSheetProps) {
+export function RecordCallSheet({ target, form, student, login, settling, onClose }: RecordCallSheetProps) {
   const styles = useStyles();
   const { m } = useI18n();
-  const form = useRecordCall({ target, student, onSaved, onArrived, readAgain, onMissing });
   // The history and the login belong to the student the form shows, also while the sheet slides away.
   const shown = useLatched(student);
   const shownLogin = useLatched(student ? (login ?? '') : null) || null;

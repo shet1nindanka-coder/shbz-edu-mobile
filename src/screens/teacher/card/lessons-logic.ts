@@ -41,6 +41,15 @@ export function lessonsByStart<T extends Pick<TeacherStudentLesson, 'startsAt'>>
 }
 
 /**
+ * The lessons of a student beside the list of students: the one that is on, then those ahead in their order, those without a time last.
+ * There a missing time is no news — it is a task of «Занятия» —, and first of all he is asked about the lesson he is at.
+ */
+export function lessonsForSummary<T extends Pick<TeacherStudentLesson, 'startsAt'>>(lessons: readonly T[], isOn: (lesson: T) => boolean): T[] {
+  const rank = (lesson: T) => (isOn(lesson) ? 0 : lesson.startsAt ? 1 : 2);
+  return lessonsByStart(lessons).sort((left, right) => rank(left) - rank(right));
+}
+
+/**
  * The rows of the segment: what is planned, going or has no time, then the line about another teacher's lesson (`other`), the
  * fold and — once it is opened — what is over. A line that came after the list was shown stands `last`: under the fold it moves nothing.
  * The groups are those each lesson was first seen in (`useStableGroups`): one that ends while the teacher looks at it

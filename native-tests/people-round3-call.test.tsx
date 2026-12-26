@@ -91,7 +91,28 @@ describe('the call (Софья, Игорь, Артём)', () => {
     // Folded without a camera there is no such button.
     expect(hasTestId(app, 'call-camera')).toBe(false);
     const { getAppRuntime } = jest.requireActual<typeof import('@/providers')>('@/providers');
-    expect(JSON.parse((await getAppRuntime().storage.getItem('shbz-call-window')) ?? '{}')).toMatchObject({ collapsed: { page: true, board: null } });
+    // Of the one who is signed in (round 6): on a tablet of the class the next one had the window where the teacher had left it.
+    expect(JSON.parse((await getAppRuntime().storage.getItem('shbz-call-window:usr_artem')) ?? '{}')).toMatchObject({ collapsed: { page: true, board: null } });
+  });
+
+  it('the place the whole device had goes to the first who opens a call, and then it is gone', async () => {
+    const { getAppRuntime } = jest.requireActual<typeof import('@/providers')>('@/providers');
+    const app = await launch({
+      as: 'artem@example.com',
+      url: '/student/lesson',
+      device: (state) => void (state.picker.cameraPermission = true),
+      storage: { 'shbz-call-window': JSON.stringify({ page: null, board: null, width: null, collapsed: { page: true, board: null } }) },
+    });
+    await app.advance(1_000);
+    await touch(app, 'lesson-call');
+    await app.advance(1_500);
+    await touch(app, 'call-join');
+    await app.advance(5_000);
+    await touch(app, 'call-minimize');
+    expect(hasTestId(app, 'call-window-open')).toBe(true);
+    const { storage } = getAppRuntime();
+    expect(await storage.getItem('shbz-call-window')).toBeNull();
+    expect(JSON.parse((await storage.getItem('shbz-call-window:usr_artem')) ?? '{}')).toMatchObject({ collapsed: { page: true } });
   });
 
   it('«Доска» opens the whiteboard with the call folded over it, and «back» leads to the lesson', async () => {

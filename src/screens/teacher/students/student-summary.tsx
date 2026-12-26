@@ -6,9 +6,8 @@ import type { TeacherStudentLesson, TeacherStudentRow } from '@/api/types';
 import { MoreButton } from '@/components/action-sheet';
 import { LessonRowBase, lessonRunning, type LessonRowMark } from '@/components/lesson-row';
 import { useLostPicks } from '@/components/lost-picks';
-import { deadlineCaption } from '@/domain/deadline-caption';
 import { homeworkAssignmentLabelWithTopics } from '@/domain/homework-label';
-import { factsOf, keepWhen } from '@/domain/keep-together';
+import { factsOf, keepTimes, keepWhen } from '@/domain/keep-together';
 import { formatLessonWhen } from '@/domain/lesson-when';
 import { studentRowDetails } from '@/domain/student-row-details';
 import { format, useI18n } from '@/i18n';
@@ -17,36 +16,29 @@ import { useNowTick } from '@/services/clock';
 import { makeStyles, useTheme } from '@/theme';
 import { Avatar, Button, FactLine, ListRow, LoadingState, SectionCaption, Text } from '@/ui';
 
-import { lessonsByStart } from '../card/lessons-logic';
+import { lessonsForSummary } from '../card/lessons-logic';
+import { reviewSummary } from '../card/review-summary';
 import { useOtherTeacherLesson, useTeacherSchedule } from '../card/use-other-lesson';
+import { unbrokenFacts } from '../facts-line';
 
 export type StudentSummaryProps = { student: TeacherStudentRow };
 
-export type StudentSummaryActionsProps = {
-  student: TeacherStudentRow;
-  /** «⋯»: the login to copy, reset the password. */
-  onActions: (student: TeacherStudentRow) => void;
-};
-
 const NO_LESSONS: readonly TeacherStudentLesson[] = [];
-
-/** How many rows each block of the summary shows; the rest is on the student's card. */
-const SUMMARY_ROWS = 4;
 
 /**
  * The selected student next to the list (tablet; docs/design/glass-over-paper.md §7 "Tablet", texts: §1a):
- * who it is with the details line of the row («ДЗ до 7 дек. · занимался вчера»), the homeworks that are
- * still open (the deadline and «1/3») and the lessons ahead (what and when; his name is the head, so no row repeats it),
- * under them a line about a nearer one with another teacher (`useOtherTeacherLesson`).
+ * the homeworks that are still open (the deadline and «1/3») and the lessons ahead (what and when; his name is the head, so no row repeats it),
+ * under them a line about a nearer one with another teacher (`useOtherTeacherLesson`). Who it is and the way into his card stand over them
+ * (`StudentSummaryHead`). All of them: the panel scrolls, and four of five read as «that is all». A lesson without a time is quiet and stands
+ * last (`lessonsForSummary`): red here was read as something wrong with the student.
  * Two kinds of rows in one panel, so each has its caption under the name (98 §3.7). Everything here is a way into the student's card — the review, a
- * homework, a lesson board; the card itself opens by the button of the panel's footer (`StudentSummaryActions`).
+ * homework, a lesson board.
  *
  * The homeworks and the lessons are the reads of the card's «Проверка ДЗ» and «Занятия» segments (the same
  * cache entries), so opening the card afterwards shows them at once.
  */
 export function StudentSummary({ student }: StudentSummaryProps) {
   const styles = useStyles();
-  const theme = useTheme();
   const api = useApi();
   const navigation = useAppNavigation();
   const { dict, m, locale, zone } = useI18n();
@@ -62,46 +54,38 @@ export function StudentSummary({ student }: StudentSummaryProps) {
   });
 
   // Open homework only, in the server's attention order; the completed ones are on the card.
-  const open = homeworks.data?.assignments.filter((assignment) => assignment.solvedCount < assignment.totalNumbers).slice(0, SUMMARY_ROWS);
-  const ahead = lessons.data ? lessonsByStart(lessons.data.lessons.filter((lesson) => lesson.status !== 'FINISHED')).slice(0, SUMMARY_ROWS) : undefined;
+  const open = homeworks.data?.assignments.filter((assignment) => assignment.solvedCount < assignment.totalNumbers);
+  const ahead = lessons.data
+    ? lessonsForSummary(
+        lessons.data.lessons.filter((lesson) => lesson.status !== 'FINISHED'),
+        (lesson) => lessonRunning(lesson, now),
+      )
+    : undefined;
 
   const lost = useLostPicks(ahead?.filter((lesson) => lesson.planPending) ?? NO_LESSONS);
 
   // His row says «занятие сегодня в 17:40» of a lesson with anybody, and here are the teacher's own.
   const { text: otherLesson } = useOtherTeacherLesson(student.nextLessonAt, lessons.data?.lessons, useTeacherSchedule(), now);
 
-  const details = studentRowDetails(student, student.name, now, locale, dict.students.row, zone);
-
   return (
     <View style={styles.summary} testID={`student-summary-${student.id}`}>
-      <View style={styles.head}>
-        <Avatar name={student.name} size={theme.sizes.avatarLg} />
-        <View style={styles.titles}>
-          <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2}>
-            {student.name}
-          </Text>
-          {details ? (
-            // Never cut: the line wraps between the facts (95 §2.4), and no dot is left at the end of one.
-            <FactLine facts={factsOf(details)} accessibilityLabel={details} />
-          ) : null}
-        </View>
-      </View>
-
       <View>
         <SectionCaption style={styles.caption}>{m.shell.tabs.homeworks}</SectionCaption>
         {open ? (
           open.length > 0 ? (
             open.map((assignment, index) => {
-              const deadline = deadlineCaption(assignment.deadlineAt, false, now, locale, m.common.deadline, zone);
+              // Dated as on his «ДЗ», word for word: «ДЗ до 2 янв.» and «до субботы» of one homework were two dates.
+              const { caption, attention, done } = reviewSummary(assignment, now, locale, dict, m, zone);
               return (
                 <ListRow
                   key={assignment.id}
                   title={homeworkAssignmentLabelWithTopics(assignment, locale)}
                   // The topic at the end is what tells one homework (and one lesson) from another: not cut.
                   titleLines={3}
-                  subtitle={deadline.text}
-                  subtitleTone={deadline.attention ? 'attention' : 'muted'}
-                  meta={format(m.common.numbers.doneOf, { done: assignment.solvedCount, total: assignment.totalNumbers })}
+                  subtitle={keepTimes(unbrokenFacts(caption))}
+                  subtitleLines={2}
+                  subtitleTone={attention ? 'attention' : 'muted'}
+                  meta={done}
                   inset={0}
                   divider={index < open.length - 1}
                   onPress={() => navigation.open({ screen: 'teacher.student.review', studentId: student.id, assignmentId: assignment.id })}
@@ -128,7 +112,9 @@ export function StudentSummary({ student }: StudentSummaryProps) {
             // His set has numbers: the AI has only refused to change them, and the lesson is ready (as in «Занятия», `lessonChips`).
             // One student, one set: in the words of his card, not «ошибка подбора: 1».
             const gone = lesson.planPending && lost.has(lesson.id, lesson.participantId);
-            const failed = (gone || lesson.planError !== null) && lesson.items.length === 0 ? m.planner.planState.pickFailed : null;
+            // Only while there is a time ahead: then his set is really missing.
+            const due = lesson.startsAt !== null && (active || Date.parse(lesson.startsAt) > now);
+            const failed = due && (gone || lesson.planError !== null) && lesson.items.length === 0 ? m.planner.planState.pickFailed : null;
             const picking = lesson.planPending && !gone;
             const mark: LessonRowMark = active ? { kind: 'status', status: 'ACTIVE' } : picking ? { kind: 'selecting', ready: 0, total: 1 } : null;
             return (
@@ -136,7 +122,6 @@ export function StudentSummary({ student }: StudentSummaryProps) {
                 key={lesson.id}
                 title={lesson.nameNearTime}
                 caption={lesson.startsAt ? keepWhen(when) : when}
-                attention={!lesson.startsAt}
                 errors={failed}
                 mark={mark}
                 accessibilityLabel={[
@@ -166,32 +151,57 @@ export function StudentSummary({ student }: StudentSummaryProps) {
   );
 }
 
+export type StudentSummaryHeadProps = {
+  student: TeacherStudentRow;
+  /** «⋯»: «Выдать ДЗ», the login to copy, reset the password. */
+  onActions: (student: TeacherStudentRow) => void;
+};
+
 /**
- * The footer of the summary's panel, the same row as in the panel of «Занятия»: «Открыть» (the student's card) and, at the
- * right edge, «⋯». Out of the head, where the two left the name of a student a third of an upright iPad's panel.
+ * Over the lists, in the fixed head of the panel: the name with what the lists do not say («не решено: 4 · занимался сегодня»), and under
+ * it, on a row of their own, «Открыть» (the student's card) and, at the right edge, «⋯». At the bottom of the panel the button was
+ * half a screen away from the name it opens; beside the name the two left it a third of an upright iPad's panel.
  */
-export function StudentSummaryActions({ student, onActions }: StudentSummaryActionsProps) {
+export function StudentSummaryHead({ student, onActions }: StudentSummaryHeadProps) {
   const styles = useStyles();
+  const theme = useTheme();
   const navigation = useAppNavigation();
-  const { dict, m } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
+  const now = useNowTick(60_000);
+  const details = studentRowDetails({ ...student, nextLessonAt: null, homeworkDueAt: null }, student.name, now, locale, dict.students.row, zone);
   return (
-    <View style={styles.actions}>
-      <Button
-        label={dict.planner.common.open}
-        // The name starts with the visible word (voice control, WCAG 2.5.3) and says whose card.
-        accessibilityLabel={format(m.teacher.students.openCardOf, { name: student.name })}
-        rightIcon="forward"
-        onPress={() => navigation.open({ screen: 'teacher.student.about', studentId: student.id })}
-        style={styles.open}
-        testID={`student-summary-open-${student.id}`}
-      />
-      <MoreButton name={student.name} onPress={() => onActions(student)} testID={`student-actions-${student.id}`} />
+    <View style={styles.header}>
+      <View style={styles.head}>
+        <Avatar name={student.name} size={theme.sizes.avatarLg} />
+        <View style={styles.titles}>
+          <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2}>
+            {student.name}
+          </Text>
+          {details ? (
+            // Never cut: the line wraps between the facts (95 §2.4), and no dot is left at the end of one.
+            <FactLine facts={factsOf(details)} accessibilityLabel={details} />
+          ) : null}
+        </View>
+      </View>
+      <View style={styles.actions}>
+        <Button
+          label={dict.planner.common.open}
+          // The name starts with the visible word (voice control, WCAG 2.5.3) and says whose card.
+          accessibilityLabel={format(m.teacher.students.openCardOf, { name: student.name })}
+          rightIcon="forward"
+          onPress={() => navigation.open({ screen: 'teacher.student.about', studentId: student.id })}
+          style={styles.open}
+          testID={`student-summary-open-${student.id}`}
+        />
+        <MoreButton name={student.name} onPress={() => onActions(student)} testID={`student-actions-${student.id}`} />
+      </View>
     </View>
   );
 }
 
 const useStyles = makeStyles((t) => ({
   summary: { gap: t.space.lg },
+  header: { gap: t.space.lg },
   head: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   titles: { flex: 1, minWidth: 0, gap: t.space.xxxs },
   // On the left edge of the rows under it.

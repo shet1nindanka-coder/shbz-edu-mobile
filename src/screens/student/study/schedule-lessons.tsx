@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode, type Ref } from 'react';
+import { useRef, type ReactNode, type Ref } from 'react';
 import { View, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
 
 import type { ScheduleLessonDto } from '@/api/types';
@@ -13,9 +13,10 @@ import { studentLessonName } from '@/domain/student-lesson-name';
 import { format, useI18n } from '@/i18n';
 import { useLessonMove } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, FactLine, ListCard, ListCardTitle, ListRow, useRowInset } from '@/ui';
+import { Button, FactLine, Icon, ListCard, ListCardTitle, ListRow, useRowInset } from '@/ui';
 
 import { lessonBadge, lessonMeta, lessonRowFacts, ownStateOf, topicsLine, type ScheduleListRow } from './schedule-model';
+import { useLessonCardTexts } from './use-lesson-card-texts';
 
 export type ScheduleLessonRowProps = {
   lesson: ScheduleLessonDto;
@@ -36,15 +37,17 @@ export type ScheduleLessonRowProps = {
  * the name on the full width, the state and under it the facts — «Идёт сейчас», «Квадратные функции», «Ведёт …» — and the seats of an
  * open lesson, people and «3/10», on the right. The name leaves out the day and the time that stand beside it («Математика»). The state is a
  * line of its own over the facts, not a label on the right: a label took a third of a phone's row and tore the title's words. A
- * lesson that is over is muted; «Прошло» is only spoken. The row opens a sheet with the action (design §7: a row does not carry buttons). The staff schedule draws its
+ * lesson that is over is muted; «Прошло» is only spoken; where the seats of a coming one stand it has the glyph of a file while the PDF of
+ * its whiteboard is kept (Саша opened five windows to read «PDF доски нет» five times). The row opens a sheet with the action (design §7: a row does not carry buttons). The staff schedule draws its
  * rows the same way.
  */
 export function ScheduleLessonRow({ lesson, onPress, day, ownSaid, moved = false, divider, inset }: ScheduleLessonRowProps) {
+  const theme = useTheme();
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const copy = m.student.schedule;
   const t = {
-    ...dict.schedule.card,
+    ...useLessonCardTexts(),
     seatsFree: copy.seatsFree,
     seatsFreeNone: copy.seatsFreeNone,
     topicMore: dict.planner.lessonBoard.topicMore,
@@ -63,6 +66,7 @@ export function ScheduleLessonRow({ lesson, onPress, day, ownSaid, moved = false
   const tight = useTightScheduleRow();
   // The seats come into a tight row in words: «1/10» in a line of text would not say what it counts.
   const caption = tight && seats ? [...facts, format(t.seats, seats)] : facts;
+  const hasPdf = lesson.status === 'FINISHED' && lesson.boardPdfUntil !== null;
   return (
     <ListRow
       title={nameLines(name, { fits: SCHEDULE_NAME_LINE })}
@@ -79,13 +83,20 @@ export function ScheduleLessonRow({ lesson, onPress, day, ownSaid, moved = false
                 testID={`schedule-lesson-state-${lesson.id}`}
               />
             ) : null}
-            {caption.length > 0 ? <FactLine facts={caption} factLines={tight ? 3 : 2} testID={`schedule-lesson-facts-${lesson.id}`} /> : null}
+            {/* Two leaders beside the seats take three lines on a small phone; nobody of them is cut. */}
+            {caption.length > 0 ? <FactLine facts={caption} factLines={3} testID={`schedule-lesson-facts-${lesson.id}`} /> : null}
           </View>
         ) : undefined
       }
       left={<ScheduleRowTime day={day} time={time} duration={duration} />}
       right={
-        seats && !tight ? <SeatsFigure taken={seats.taken} capacity={seats.capacity} testID={`schedule-lesson-seats-${lesson.id}`} /> : undefined
+        hasPdf ? (
+          <View testID={`schedule-lesson-pdf-${lesson.id}`}>
+            <Icon name="file" size={theme.sizes.icon.md} color="textMuted" />
+          </View>
+        ) : seats && !tight ? (
+          <SeatsFigure taken={seats.taken} capacity={seats.capacity} testID={`schedule-lesson-seats-${lesson.id}`} />
+        ) : undefined
       }
       style={lesson.status === 'FINISHED' ? styles.over : undefined}
       onPress={() => onPress(lesson)}
@@ -97,6 +108,7 @@ export function ScheduleLessonRow({ lesson, onPress, day, ownSaid, moved = false
         duration,
         moved ? copy.moved : null,
         name,
+        hasPdf ? copy.hasPdf : null,
         // Of a lesson that is over the row names no topics.
         lesson.enrolled && lesson.status !== 'FINISHED' ? topicsLine(lesson, dict.schedule.nextUp) : null,
         ...lessonMeta(lesson, t),
@@ -219,17 +231,18 @@ type PastFoldProps = {
   children: ReactNode;
   /** Under it, while it is open. */
   after?: ReactNode;
+  topRef?: Ref<ViewInstance>;
 };
 
 /** What is over, behind one row (owner 23.12.2026). */
-function PastFold({ label, expanded, onToggle, onUnfold, toggleStyle, style, testID, children, after }: PastFoldProps) {
+function PastFold({ label, expanded, onToggle, onUnfold, toggleStyle, style, testID, children, after, topRef }: PastFoldProps) {
   const toggleRef = useRef<ViewInstance>(null);
   const rowsRef = useRef<ViewInstance>(null);
   // Only the press that unfolds moves the page: not «Показать ещё», and not a row that has got another height.
   const unfolding = useRef(false);
   return (
     <View ref={toggleRef} collapsable={false} style={style}>
-      <View style={toggleStyle}>
+      <View ref={topRef} collapsable={false} style={toggleStyle}>
         <DisclosureRow
           label={label}
           expanded={expanded}
@@ -261,20 +274,22 @@ function PastFold({ label, expanded, onToggle, onUnfold, toggleStyle, style, tes
 export type OverTodayProps = {
   /** What is over today, by time; from two on they are folded (`todayOrder`). */
   lessons: readonly ScheduleLessonDto[];
+  /** Held by the page: a tablet that is split draws this panel anew. */
+  open: boolean;
+  onToggle: () => void;
   onOpenLesson: (lesson: ScheduleLessonDto) => void;
   onUnfold: UnfoldHandler;
 };
 
 /** «Прошедшие занятия (2)» at the end of today, others' among them. Another day picked and today again — folded again. */
-export function OverToday({ lessons, onOpenLesson, onUnfold }: OverTodayProps) {
+export function OverToday({ lessons, open, onToggle, onOpenLesson, onUnfold }: OverTodayProps) {
   const styles = useStyles();
   const { dict } = useI18n();
-  const [open, setOpen] = useState(false);
   return (
     <PastFold
       label={format(dict.students.lessons.pastLessons, { n: lessons.length })}
       expanded={open}
-      onToggle={() => setOpen(!open)}
+      onToggle={onToggle}
       onUnfold={onUnfold}
       toggleStyle={styles.overToggle}
       testID="schedule-day-over"
@@ -292,6 +307,11 @@ const PAST_STEP = 10;
 export type SchedulePastLessonsProps = Pick<RowsProps, 'rows' | 'onOpenLesson' | 'dayPlace' | 'onShowDay' | 'now'> & {
   /** How many lessons are behind the row; the day that is open elsewhere makes one row of several. */
   total: number;
+  /** How many rows are unfolded, 0 — none; held by the page, as `open` of `OverToday`. */
+  shown: number;
+  onShown: (shown: number) => void;
+  /** Where the fold stands. */
+  topRef?: Ref<ViewInstance>;
   onUnfold: UnfoldHandler;
 };
 
@@ -300,25 +320,25 @@ export type SchedulePastLessonsProps = Pick<RowsProps, 'rows' | 'onOpenLesson' |
  * lesson — its topics, the PDF of its whiteboard — had to be found by pressing one day after another. The last one comes first;
  * nothing is over — no row. All of them are the student's own: the row says so, those behind it do not repeat it.
  */
-export function SchedulePastLessons({ rows, total, onUnfold, ...where }: SchedulePastLessonsProps) {
+export function SchedulePastLessons({ rows, total, shown, onShown, topRef, onUnfold, ...where }: SchedulePastLessonsProps) {
   const theme = useTheme();
   const styles = useStyles();
   const { dict, m } = useI18n();
   const inset = useRowInset();
-  const [shown, setShown] = useState(0);
   if (total === 0) return null;
   return (
     <PastFold
+      topRef={topRef}
       label={format(m.student.schedule.pastMine, { n: total })}
       expanded={shown > 0}
-      onToggle={() => setShown(shown > 0 ? 0 : PAST_STEP)}
+      onToggle={() => onShown(shown > 0 ? 0 : PAST_STEP)}
       onUnfold={onUnfold}
       style={styles.past}
       toggleStyle={theme.tablet ? null : styles.pastToggle}
       testID="schedule-past"
       after={
         rows.length > shown ? (
-          <Button variant="outline" label={dict.students.scope.showMore} onPress={() => setShown(shown + PAST_STEP)} testID="schedule-past-more" />
+          <Button variant="outline" label={dict.students.scope.showMore} onPress={() => onShown(shown + PAST_STEP)} testID="schedule-past-more" />
         ) : null
       }
     >

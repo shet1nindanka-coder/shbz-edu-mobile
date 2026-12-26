@@ -7,6 +7,11 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 import { makeStyles, useTheme } from '@/theme';
 import { Glass, Icon, PressableScale, hitSlopFor, type IconName } from '@/ui';
 
+import { BOARD_SHEET } from './board-palette';
+
+/** So much white is seen round a dot in the dark theme. */
+const PAPER_EDGE = 3;
+
 const useStyles = makeStyles((t) => ({
   island: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxxs, padding: t.space.xxs },
   islandWrap: { flexWrap: 'wrap', justifyContent: 'center' },
@@ -32,10 +37,10 @@ const useStyles = makeStyles((t) => ({
     justifyContent: 'center',
   },
   swatchOn: { borderColor: t.colors.textStrong },
-  // The ring sits outside the dot (the site's `box-shadow`); in the dark theme it is light, so the black pen
-  // and its widths show on the dark island.
+  // The ring sits outside the dot (the site's `box-shadow`); in the dark theme the dot lies on the paper it will draw on, or the black pen
+  // and its three widths melted into the dark island.
   ring: { borderRadius: t.radii.full, borderWidth: t.borders.hairline, borderColor: t.colors.line2 },
-  ringDark: { borderWidth: t.borders.interactive, borderColor: t.colors.textMuted },
+  paper: { borderWidth: 0, padding: PAPER_EDGE, backgroundColor: BOARD_SHEET },
   dot: { borderRadius: t.radii.full },
 }));
 
@@ -115,8 +120,8 @@ export function BoardSwatch({
       hitSlop={hitSlopFor(theme.sizes.control.sm, theme.sizes.control.sm)}
       style={[styles.swatch, selected ? styles.swatchOn : null]}
     >
-      <View style={[styles.ring, theme.dark ? styles.ringDark : null, { opacity }]}>
-        <View style={[styles.dot, { width: dot, height: dot, backgroundColor: color }]} />
+      <View style={[styles.ring, theme.dark ? styles.paper : { opacity }]}>
+        <View style={[styles.dot, { width: dot, height: dot, backgroundColor: color, opacity: theme.dark ? opacity : 1 }]} />
       </View>
     </PressableScale>
   );

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { homeworkChangedAt, isLookedAt, isMissingIn, keepCheckRecord, recordOfRow, type CheckRecord } from "@/domain/check-record";
+import { homeworkChangedAt, homeworkTimes, isLookedAt, isMissingIn, keepCheckRecord, numbersToAsk, recordOfRow, type CheckRecord } from "@/domain/check-record";
 import { checkSummary, type CheckedNumber, type MarkedNumber } from "@/domain/check-summary";
 
 import { studentWork } from "../src/i18n/mobile/student-work";
@@ -105,6 +105,80 @@ describe("the checks a device remembers", () => {
     const red = keepCheckRecord([], page("c1", 0, { "218": "RED" }, { "218": "UNCERTAIN" }), NOTHING);
     assert.equal(isLookedAt(red, "id_218", "RED"), false);
     assert.equal(isLookedAt([], "id_218", "RED"), false);
+  });
+
+  // Илья: Анна had marked 211 «не решено» before he opened the homework, and it said «не решено» and «Проверит учитель» side by side.
+  describe("«не решено» that the device has never seen come", () => {
+    const seen = page("c1", 0, { "211": "RED", "215": "RED" }, { "211": "UNCERTAIN" });
+    const first = keepCheckRecord([], seen, NOTHING);
+    const DUE = at(3000);
+    const row = (updatedAt: string | null, note = "", deadlineAt: string | null = DUE) => new Map([["id_211", { updatedAt, note, deadlineAt }]]);
+    const read = (rows: ReturnType<typeof row>, assignedAt: string[] = [], kept = first) => keepCheckRecord(kept, seen, { ...NOTHING, rows, assignedAt });
+
+    it("its page is asked, and a mark set after the check ends the waiting for good", () => {
+      assert.equal(said(first[0]), "Проверит учитель: 211 · На фото не нашли: 215");
+      assert.deepEqual(numbersToAsk(first, seen).map(({ number, leftAt }) => [number, leftAt]), [["211", at(1)]]);
+      const marked = read(row(at(20)));
+      assert.equal(said(marked[0]), "На фото не нашли: 215");
+      assert.equal(isLookedAt(marked, "id_211", "RED"), true);
+      assert.deepEqual(numbersToAsk(marked, seen), []);
+      // Kept: the next look needs no page, and the next hand-in does not bring the old verdict back.
+      assert.equal(keepCheckRecord(marked, seen, NOTHING), marked);
+      const next = page("c2", 30, { "211": "RED", "215": "GREEN" }, { "215": "CORRECT" });
+      assert.equal(said(keepCheckRecord(marked, next, NOTHING)[0]), "Верно: 215 · На фото не нашли: 211");
+    });
+
+    it("red from before the check goes on waiting, and through the next hand-in it is asked about its own check", () => {
+      const waits = read(row(at(-300)));
+      assert.equal(said(waits[0]), said(first[0]));
+      assert.equal(read(row(at(-300)), [], waits), waits, "the same row once more is the same record");
+      assert.equal(said(read(row(null))[0]), said(first[0]));
+      const next = page("c2", 30, { "211": "RED", "215": "GREEN" }, { "215": "CORRECT" });
+      const carried = keepCheckRecord(waits, next, NOTHING);
+      assert.equal(said(carried[0]), "Верно: 215 · Проверит учитель: 211");
+      // Marked between the two checks: after the one that had left it to him.
+      assert.equal(said(keepCheckRecord(carried, next, { ...NOTHING, rows: row(at(20)) })[0]), "Верно: 215");
+    });
+
+    it("a note and a deadline are written into the same row: neither is a mark", () => {
+      const noted = read(row(at(20), "не понял"));
+      assert.equal(said(noted[0]), said(first[0]));
+      // The question was taken back: its row is new again, and it was not the teacher.
+      assert.deepEqual(numbersToAsk(noted, seen), []);
+      assert.equal(said(read(row(at(25)), [], noted)[0]), said(first[0]));
+      const times = homeworkTimes([{ type: "homework-assigned", createdAt: at(20) }, { type: "homework-checked", createdAt: at(1) }]);
+      assert.deepEqual(times, [at(20)]);
+      assert.equal(said(read(row(new Date(Date.parse(at(20)) - 300).toISOString()), times)[0]), said(first[0]));
+    });
+
+    // The teacher cancels another homework with 211, due sooner: the deadline in the row of the number moves, and nothing in the bell tells.
+    it("a deadline that has moved since the row was read is no mark, and the next write of it is", () => {
+      const waits = read(row(at(-300)));
+      const moved = read(row(at(20), "", at(5000)), [], waits);
+      assert.equal(said(moved[0]), said(first[0]));
+      assert.equal(isLookedAt(moved, "id_211", "RED"), false);
+      assert.deepEqual(numbersToAsk(moved, seen).map(({ number }) => number), ["211"], "he is still asked about");
+      assert.equal(read(row(at(20), "", at(5000)), [], moved), moved);
+      const marked = read(row(at(40), "", at(5000)), [], moved);
+      assert.equal(isLookedAt(marked, "id_211", "RED"), true);
+      // … and none was left after it.
+      assert.equal(isLookedAt(read(row(at(20), "", null), [], waits), "id_211", "RED"), false);
+    });
+
+    it("nobody is asked about a number that is solved, unmarked, or answered by the check", () => {
+      const others = page("c1", 0, { "211": null, "215": "GREEN", "218": "RED" }, { "211": "UNCERTAIN", "215": "UNCERTAIN", "218": "INCORRECT" });
+      assert.deepEqual(numbersToAsk(keepCheckRecord([], others, NOTHING), others), []);
+      assert.deepEqual(numbersToAsk(first, undefined), []);
+    });
+  });
+
+  // Илья: «Перерешать: 220» in red, and on the card of 220 «Ошибка в условии, не у тебя. Спроси учителя».
+  it("a number whose statement is broken is not to be solved again, on the page and in the bell", () => {
+    const wrong = page("c1", 0, { "218": "GREEN", "220": "RED", "221": "RED" }, { "218": "CORRECT", "220": "INCORRECT", "221": "INCORRECT" });
+    const kept = keepCheckRecord([], wrong, { ...NOTHING, broken: new Set(["id_220"]) });
+    assert.equal(said(kept[0]), "Верно: 218 · Перерешать: 221 · Ошибка в условии: 220");
+    // The teacher has mended it: from then on it is his own mistake.
+    assert.equal(said(keepCheckRecord(kept, wrong, { ...NOTHING, broken: new Set() })[0]), "Верно: 218 · Перерешать: 220, 221");
   });
 
   it("the number that was open at the hand-in is answered about on every visit", () => {

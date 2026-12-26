@@ -11,7 +11,7 @@ import { Hint, useCurrentUser } from '@/providers';
 import { useNowTick } from '@/services/clock';
 import { useKeptForm } from '@/services/kept-forms';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Card, Notice, Panel, Panels, Screen, Select, Text } from '@/ui';
+import { Button, Card, Notice, Panel, Panels, Screen, Select, Text, useWideTablet } from '@/ui';
 
 import { EMPTY_OPEN, hasPassed, isOpenDraft, sameForm, type OpenLessonDraft } from '../shared/begun-forms';
 import { invalidateAroundLesson } from '../shared/invalidate';
@@ -40,6 +40,7 @@ const TEACHERS_SHOWN = 300;
 export function OpenLessonForm({ header }: OpenLessonFormProps) {
   const styles = useStyles();
   const theme = useTheme();
+  const roomy = useWideTablet();
   const api = useApi();
   const queryClient = useQueryClient();
   const navigation = useAppNavigation();
@@ -185,15 +186,17 @@ export function OpenLessonForm({ header }: OpenLessonFormProps) {
     </View>
   );
 
-  // A tablet: one panel down to the dock (93-sync-lessons §3.7 — the open kind has no number grid to put
-  // beside the form), the main button pinned as its footer.
+  // A tablet: the panels of the form for one student, so that the switch between the two kinds changes only what is different — «when»
+  // stays where it was, the places and the leader stand where the tasks were, and the button is right under them.
   if (theme.tablet) {
     return (
       <Screen testID="lesson-new-open" header={header} scroll={false} maxWidth="full">
         <Panels>
-          <Panel contentStyle={styles.fields} footer={actions} scrollRef={scrollRef}>
-            {who}
+          <Panel weight={roomy ? 2 : 1} contentStyle={styles.fields} scrollRef={scrollRef}>
             {whenFields}
+          </Panel>
+          <Panel weight={roomy ? 3 : 1} contentStyle={styles.fields} footer={actions} footerAt="content">
+            {who}
           </Panel>
         </Panels>
       </Screen>

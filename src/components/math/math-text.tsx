@@ -6,13 +6,13 @@ import { makeStyles } from '@/theme';
 
 import {
   MATH_BLOCK_GAP,
-  MATH_FONT_SIZE,
   MATH_ITEM_GAP_X,
   MATH_ITEM_GAP_Y,
   MATH_ITEM_PADDING_Y,
-  MATH_LINE_HEIGHT,
   MATH_MAX_FONT_SCALE,
   MATH_NODE_GAP,
+  MATH_SIZES,
+  type MathSize,
 } from './math-metrics';
 import { inlineText, type MathBlock } from './parse-math-content';
 
@@ -23,6 +23,8 @@ export type MathTextProps = {
   /** Height limit in px that goes with `maxLines`. */
   maxHeight: number | null;
   accessibilityLabel: string;
+  /** Of a statement of the app; default `normal`. */
+  size?: MathSize;
   /**
    * A text that is not the app's (a card on the whiteboard): its own colour, size and line, the gaps times
    * `scale`, and no OS font scale — the zoom of the sheet scales it.
@@ -31,10 +33,10 @@ export type MathTextProps = {
   testID?: string;
 };
 
-export function MathText({ blocks, maxLines, maxHeight, accessibilityLabel, fixed, testID }: MathTextProps) {
+export function MathText({ blocks, maxLines, maxHeight, accessibilityLabel, size = 'normal', fixed, testID }: MathTextProps) {
   const styles = useStyles();
   const scale = fixed?.scale ?? 1;
-  const text = [styles.text, fixed ? { color: fixed.color, fontSize: fixed.fontSize, lineHeight: fixed.lineHeight } : null];
+  const text = [styles.text, fixed ? { color: fixed.color, fontSize: fixed.fontSize, lineHeight: fixed.lineHeight } : MATH_SIZES[size]];
   const scaling = fixed ? { allowFontScaling: false } : { maxFontSizeMultiplier: MATH_MAX_FONT_SCALE };
   const only = blocks.length === 1 && blocks[0].nodes.length === 1 ? blocks[0].nodes[0] : null;
 
@@ -95,8 +97,6 @@ const useStyles = makeStyles((t) => ({
   blocks: { alignSelf: 'stretch' },
   text: {
     fontFamily: t.fonts.regular,
-    fontSize: MATH_FONT_SIZE,
-    lineHeight: MATH_LINE_HEIGHT,
     color: t.colors.label,
   },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline' },

@@ -7,13 +7,11 @@ import { TileGrid } from '@/components/numbers';
 import { homeworkStatusLabel } from '@/domain/statuses';
 import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { NumberTile, Text } from '@/ui';
+import { NumberTile, Text, useWideTablet } from '@/ui';
 
 import { isCheckRunning, lessonGridColumns, lessonTileStatus, planGroups, stripRest, waitsForTeacher } from './logic';
 import { lessonTopics } from './sync-model';
 
-/** Narrower, two fifths of the window hold two six-digit numbers with their marks in a row, not three. */
-const THREE_IN_ROW_MIN_WINDOW = 1000;
 /** The lock of the extra part among the widths of the tiles. */
 const TRAILING = 'trailing';
 
@@ -179,7 +177,8 @@ function LessonNumberStrip({ items, currentId, sendingId, unsentIds, onSelect, a
  */
 export function LessonPlan({ items, currentId, sendingId, unsentIds, onSelect }: LessonNumbersProps) {
   const styles = useStyles();
-  const columns = useWindowDimensions().width >= THREE_IN_ROW_MIN_WINDOW ? 3 : 2;
+  // Narrower, two fifths of the window hold two six-digit numbers with their marks in a row, not three.
+  const columns = useWideTablet() ? 3 : 2;
   const severalTopics = lessonTopics(items).length > 1;
   return (
     <View style={styles.groups}>

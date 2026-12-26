@@ -14,17 +14,20 @@ export type StudentActionsSheetProps = {
   /** The student whose actions are shown; `null` closes the sheet. */
   student: StudentActionsTarget | null;
   onClose: () => void;
+  /** «Выдать ДЗ»: his page of issuing. */
+  onAssign: (student: StudentActionsTarget) => void;
   onResetPassword: (student: StudentActionsTarget) => void;
   /** After the exit animation: the screen opens the next sheet only now (two modals never overlap). */
   onClosed?: () => void;
 };
 
 /**
- * The «⋯» of the tablet summary: the login as a copy-on-tap value and the password reset, a row of the platform's
- * action sheets (docs/design/glass-over-paper.md §7). The card itself opens by «Открыть», which stands next to the «⋯».
+ * The «⋯» of the tablet summary: «Выдать ДЗ» — what a teacher comes to a student for most often —, the login as a copy-on-tap value and
+ * the password reset, rows of the platform's action sheets (docs/design/glass-over-paper.md §7). The card itself opens by «Открыть», which
+ * stands next to the «⋯».
  * Deleting a student is the developer's (27.11.2026, `/developer/accounts`): a teacher has no delete anywhere.
  */
-export function StudentActionsSheet({ student, onClose, onResetPassword, onClosed }: StudentActionsSheetProps) {
+export function StudentActionsSheet({ student, onClose, onAssign, onResetPassword, onClosed }: StudentActionsSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const loginLabel = dict.students.list.loginLabel;
@@ -42,6 +45,9 @@ export function StudentActionsSheet({ student, onClose, onResetPassword, onClose
     >
       {shown ? (
         <View style={styles.content}>
+          <View accessibilityRole="menu">
+            <SheetActionRow label={dict.students.detail.tabAssign} icon="send" onPress={() => onAssign(shown)} testID="student-actions-assign" />
+          </View>
           <CopyRow
             // The soft fill of a field has no edge on the glass of a sheet: the value stands under its label, not indented.
             variant="plain"
@@ -63,5 +69,5 @@ export function StudentActionsSheet({ student, onClose, onResetPassword, onClose
 
 const useStyles = makeStyles((t) => ({
   // Room above the copy row for its «Скопировано» pill.
-  content: { gap: t.space.md, paddingTop: t.space.sm, paddingBottom: t.space.sm },
+  content: { gap: t.space.md, paddingBottom: t.space.sm },
 }));

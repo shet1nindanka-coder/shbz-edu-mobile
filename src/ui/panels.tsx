@@ -1,10 +1,21 @@
-import { useEffect, useState, type ReactNode, type Ref } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View, type ScrollViewInstance, type StyleProp, type ViewStyle } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import {
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ScrollViewInstance,
+  type StyleProp,
+  type ViewInstance,
+  type ViewStyle,
+} from 'react-native';
 
 import { makeStyles, useTheme } from '@/theme';
 
 import { Card } from './card';
-import { setPinnedFooterInset } from './dock-inset';
+import { setPinnedFooterInset, type FooterSpan } from './dock-inset';
+import { BottomFade } from './internal/bottom-fade';
 import { useNavigationFocused } from './internal/close-on-blur';
 import { useKeyboardShown } from './internal/keyboard';
 import { useHiddenEdges } from './internal/use-hidden-edges';
@@ -44,6 +55,16 @@ export type PanelProps = {
   header?: ReactNode;
   /** Fixed node under the scrolling content of a tablet panel (the main action). */
   footer?: ReactNode;
+  /**
+   * Where the footer of a tablet panel stands. `bottom` (default) — on the panel's lower edge. `content` — right under the content, as
+   * the button of a form does: at the edge it was half a screen away from the last field. Content that is higher than the panel pins
+   * it to the lower edge all the same.
+   */
+  footerAt?: 'bottom' | 'content';
+  /** What the end of the content lies on, for the haze that says «there is more below»: the card, or the soft fill of a calendar's day. */
+  floor?: 'card' | 'soft';
+  /** `false` — the body of a tablet panel is given whole to a child that scrolls itself (a PDF, `FilePane`). Default on. */
+  scroll?: boolean;
   /** Leave the panel out on a phone (a detail that a phone opens as a pushed screen or a sheet). */
   tabletOnly?: boolean;
   /**
@@ -67,8 +88,8 @@ export type PanelProps = {
  * One panel of `Panels`: a card. On a tablet it takes its share of the row, stretches to the dock and
  * scrolls its own content (with an optional fixed header and footer); on a phone it is a plain card.
  *
- * A hairline divides the content from a fixed part only while some of it is hidden there: a panel that fits stays clean,
- * and one that does not says that it scrolls.
+ * A hairline divides the content from a fixed part only while some of it is hidden there, and without a footer the lower edge
+ * dissolves (`BottomFade`): a panel that fits stays clean, and one that does not says that it scrolls.
  */
 export function Panel({
   children,
@@ -76,6 +97,9 @@ export function Panel({
   padded = true,
   header,
   footer,
+  footerAt = 'bottom',
+  floor = 'card',
+  scroll = true,
   tabletOnly = false,
   edges = false,
   scrollRef,
@@ -88,7 +112,11 @@ export function Panel({
 }: PanelProps) {
   const theme = useTheme();
   const styles = useStyles();
-  const { above, below, handlers } = useHiddenEdges();
+  const contentPadding = StyleSheet.flatten(contentStyle);
+  const room = padded ? theme.space.card : theme.space.sm;
+  const endRoom = typeof contentPadding?.paddingBottom === 'number' ? contentPadding.paddingBottom : room;
+  // Without a footer the empty room after the last row is not «more»: the haze lay on that row and called on to nothing.
+  const { above, below, handlers } = useHiddenEdges(footer ? 0 : endRoom);
   const scroller = useScrollViewTop(scrollRef);
   // The footer of a tablet panel stands on the dock as a page's own one does (`Screen`): the window of a call lay on the teacher's marks.
   const fixed = theme.tablet && Boolean(footer);
@@ -96,8 +124,22 @@ export function Panel({
   const lifted = useKeyboardShown(fixed);
   const [owner] = useState(() => ({}));
   const [footerHeight, setFooterHeight] = useState(0);
-  const pinned = fixed && inFront && !lifted && footerHeight > 0 ? footerHeight + theme.space.xxs : 0;
-  useEffect(() => setPinnedFooterInset(owner, pinned), [owner, pinned]);
+  // A footer that follows a short content stands in the middle of the panel: nothing over the dock has to keep off it.
+  const onEdge = footerAt === 'bottom' || above || below;
+  const pinned = fixed && onEdge && inFront && !lifted && footerHeight > 0 ? footerHeight + theme.space.xxs : 0;
+  // A card over the dock keeps off this footer only where it crosses it (`toastPlace`): the other panel may have none.
+  const footerRef = useRef<ViewInstance>(null);
+  const [span, setSpan] = useState<FooterSpan | null>(null);
+  const measureSpan = useCallback(() => {
+    footerRef.current?.measureInWindow((left, _top, width) => {
+      if (width <= 0) return;
+      const right = left + width;
+      setSpan((before) => (before && before.left === left && before.right === right ? before : { left, right }));
+    });
+  }, []);
+  const { width: windowWidth } = useWindowDimensions();
+  useEffect(() => measureSpan(), [measureSpan, windowWidth, pinned]);
+  useEffect(() => setPinnedFooterInset(owner, pinned, span ?? undefined), [owner, pinned, span]);
   useEffect(() => () => setPinnedFooterInset(owner, 0), [owner]);
   if (!theme.tablet) {
     if (tabletOnly) return null;
@@ -113,8 +155,7 @@ export function Panel({
   const edge = edges ? theme.space.card : padding;
   // A part of the content's own top padding stands with the fixed header: nothing moves, and scrolled content is cut at a
   // distance from the title and not right under its letters.
-  const ownTop = StyleSheet.flatten(contentStyle)?.paddingTop;
-  const contentTop = typeof ownTop === 'number' ? ownTop : theme.space.md;
+  const contentTop = typeof contentPadding?.paddingTop === 'number' ? contentPadding.paddingTop : theme.space.md;
   const underHeader = Math.min(theme.space.sm, contentTop);
   return (
     <Card padded={false} accessibilityLabel={accessibilityLabel} testID={testID} style={[styles.tablet, { flex: weight }, style]}>
@@ -124,43 +165,56 @@ export function Panel({
           {above ? <View style={[styles.line, styles.lineUnder]} testID="panel-line-header" /> : null}
         </View>
       ) : null}
-      <ScrollView
-        {...handlers}
-        ref={scroller}
-        style={styles.scroll}
-        refreshControl={
-          onRefresh ? (
-            <RefreshControl
-              refreshing={Boolean(refreshing)}
-              onRefresh={onRefresh}
-              tintColor={theme.colors.accentSolid}
-              colors={[theme.colors.accentSolid]}
-              progressBackgroundColor={theme.colors.cardBg}
-            />
-          ) : undefined
-        }
-        contentContainerStyle={[
-          styles.scrollContent,
-          // A panel of rows (`padded={false}`) has no gap between them: the hairlines separate the rows.
-          padded ? styles.spaced : null,
-          {
-            paddingHorizontal: padding,
-            paddingTop: padded ? padding : theme.space.sm,
-            paddingBottom: footer ? theme.space.md : padded ? padding : theme.space.sm,
-          },
-          contentStyle,
-          header ? { paddingTop: contentTop - underHeader } : null,
-        ]}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        {children}
-      </ScrollView>
+      {scroll ? (
+        <ScrollView
+          {...handlers}
+          ref={scroller}
+          style={footerAt === 'content' ? styles.scrollAsHigh : styles.scroll}
+          refreshControl={
+            onRefresh ? (
+              <RefreshControl
+                refreshing={Boolean(refreshing)}
+                onRefresh={onRefresh}
+                tintColor={theme.colors.accentSolid}
+                colors={[theme.colors.accentSolid]}
+                progressBackgroundColor={theme.colors.cardBg}
+              />
+            ) : undefined
+          }
+          contentContainerStyle={[
+            styles.scrollContent,
+            // A panel of rows (`padded={false}`) has no gap between them: the hairlines separate the rows.
+            padded ? styles.spaced : null,
+            {
+              paddingHorizontal: padding,
+              paddingTop: room,
+              paddingBottom: footer ? theme.space.md : room,
+            },
+            contentStyle,
+            header ? { paddingTop: contentTop - underHeader } : null,
+          ]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {children}
+        </ScrollView>
+      ) : (
+        <View style={[styles.whole, padded ? { padding } : null, contentStyle]}>{children}</View>
+      )}
       {footer ? (
-        <View onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)} style={{ paddingHorizontal: edge, paddingTop: theme.space.md, paddingBottom: edge }}>
+        <View
+          ref={footerRef}
+          onLayout={(event) => {
+            setFooterHeight(event.nativeEvent.layout.height);
+            measureSpan();
+          }}
+          style={{ paddingHorizontal: edge, paddingTop: theme.space.md, paddingBottom: edge }}
+        >
           {below ? <View style={[styles.line, styles.lineOver]} testID="panel-line-footer" /> : null}
           {footer}
         </View>
+      ) : scroll ? (
+        <BottomFade shown={below} floor={floor} testID="panel-fade" />
       ) : null}
     </Card>
   );
@@ -172,6 +226,9 @@ const useStyles = makeStyles((t) => ({
   phoneContent: { gap: t.space.md },
   tablet: { minWidth: 0, minHeight: 0, overflow: 'hidden' },
   scroll: { flex: 1 },
+  // As high as its content, and never higher than the panel: the footer stands right under it.
+  scrollAsHigh: { flexGrow: 0, flexShrink: 1 },
+  whole: { flex: 1, minHeight: 0 },
   scrollContent: { flexGrow: 1 },
   spaced: { gap: t.space.md },
   // Over the edge, not a border: the line comes and goes without moving anything.

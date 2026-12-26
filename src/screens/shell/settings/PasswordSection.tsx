@@ -1,19 +1,21 @@
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { View, type TextInputInstance } from 'react-native';
 
 import { failedActionText, isRateLimited, useApi } from '@/api';
 import { useDurationLock, useWaitText } from '@/components/retry-wait';
-import { validatePasswordChangeInput } from '@/domain/account-validation';
 import { keepEnd } from '@/domain/keep-together';
-import { MAX_PASSWORD_LENGTH, isPasswordFromName, passwordProblemText } from '@/domain/password-policy';
+import { MAX_PASSWORD_LENGTH, passwordProblemText } from '@/domain/password-policy';
 import { useI18n } from '@/i18n';
 import { Hint, useCurrentUser, useSession } from '@/providers';
 import { isOnline } from '@/services/network';
 import { makeStyles } from '@/theme';
 import { Button, Notice, PasswordField, Text, type PasswordFieldProps } from '@/ui';
 
-type Result = { tone: 'success' | 'error'; text: string } | null;
+import { passwordFormProblem, type PasswordFormField, type PasswordFormProblem } from './password-problem';
+
+/** `field` — the one it is about, when nothing has been sent. */
+type Result = { tone: 'success' | 'error'; text: string; field?: PasswordFormField } | null;
 
 export type PasswordSectionProps = {
   /**
@@ -21,14 +23,17 @@ export type PasswordSectionProps = {
    * (95-sync-shell §2.3).
    */
   weak?: boolean;
-  /** An answer has come over the button: the owner of the scroller brings the end of the form into sight. */
-  onAnswer?: () => void;
+  /**
+   * An answer has come over the button: the owner of the scroller brings the end of the form into sight, or `field` — the one that
+   * the answer is about, with the cursor in it — and as much under it as fits.
+   */
+  onAnswer?: (field: TextInputInstance | null) => void;
 };
 
 /**
  * "Change password" (docs/spec/01-shell-auth.md §1.5 item 5, §3.4; 90-addendum-6 §7.2). The three fields
- * are checked in the server's order before the request (shape → mismatch → strength), so a typo does not
- * burn one of the five attempts per 15 minutes. On success every other device is signed out and this one
+ * are checked before the request, so a typo does not burn one of the five attempts per 15 minutes: the first thing that is wrong is
+ * said, in the order of the fields (`passwordFormProblem`), and its field takes the cursor. On success every other device is signed out and this one
  * continues on the rotated token. A rate-limit refusal keeps the fields and disables the button for
  * `retryAfterSeconds`.
  *
@@ -60,14 +65,18 @@ export function PasswordSection({ weak = false, onAnswer }: PasswordSectionProps
   const waitSeconds = lock.seconds;
   const locked = lock.locked;
 
+  const currentRef = useRef<TextInputInstance>(null);
+  const newRef = useRef<TextInputInstance>(null);
+  const repeatRef = useRef<TextInputInstance>(null);
+
   // After the commit that has drawn it, or the end of the form is still where it was.
-  const answered = useRef(onAnswer);
+  const answered = useRef<(field: PasswordFormField | undefined) => void>(() => undefined);
   useEffect(() => {
-    answered.current = onAnswer;
+    answered.current = (field) => onAnswer?.(field ? { current: currentRef, new: newRef, repeat: repeatRef }[field].current : null);
   });
   useEffect(() => {
     if (result === null) return;
-    const frame = requestAnimationFrame(() => answered.current?.());
+    const frame = requestAnimationFrame(() => answered.current(result.field));
     return () => cancelAnimationFrame(frame);
   }, [result]);
 
@@ -97,21 +106,28 @@ export function PasswordSection({ weak = false, onAnswer }: PasswordSectionProps
     },
   });
 
+  const problemText = ({ reason }: PasswordFormProblem): string => {
+    switch (reason) {
+      case 'currentEmpty':
+        return m.shell.settings.passwordCurrentEmpty;
+      case 'fromName':
+        return m.shell.settings.passwordFromName;
+      case 'repeatEmpty':
+        return m.shell.settings.passwordRepeatEmpty;
+      case 'mismatch':
+        return t.notices.passwordMismatch;
+      default:
+        return passwordProblemText(reason, dict.passwordPolicy);
+    }
+  };
+
   const submit = () => {
     if (inFlight.current || change.isPending || locked) return;
     const input = { currentPassword, newPassword, confirmPassword };
-    const checked = validatePasswordChangeInput({ ...input, owner: { name: user.name, login: user.email } });
-    if (!checked.ok) {
-      const text =
-        checked.error === 'mismatch'
-          ? t.notices.passwordMismatch
-          : // The specific problem when the new password itself is the reason, else the site's combined text.
-            checked.passwordProblem && currentPassword
-            ? checked.passwordProblem === 'common' && isPasswordFromName(newPassword, { name: user.name, login: user.email })
-              ? m.shell.settings.passwordFromName
-              : passwordProblemText(checked.passwordProblem, dict.passwordPolicy)
-            : t.notices.passwordInvalid;
-      setResult({ tone: 'error', text });
+    const problem = passwordFormProblem(input, { name: user.name, login: user.email });
+    if (problem) {
+      setResult({ tone: 'error', text: problemText(problem), field: problem.field });
+      ({ current: currentRef, new: newRef, repeat: repeatRef })[problem.field].current?.focus();
       return;
     }
     setResult(null);
@@ -142,8 +158,15 @@ export function PasswordSection({ weak = false, onAnswer }: PasswordSectionProps
       {weak && !changed ? (
         <Notice tone="error" text={t.notices.passwordWeak} announcement={t.notices.passwordWeak} testID="settings-password-weak" />
       ) : null}
-      <PasswordField {...field(t.currentPassword)} value={currentPassword} onChangeText={typed(setCurrentPassword)} testID="settings-current-password" />
       <PasswordField
+        ref={currentRef}
+        {...field(t.currentPassword)}
+        value={currentPassword}
+        onChangeText={typed(setCurrentPassword)}
+        testID="settings-current-password"
+      />
+      <PasswordField
+        ref={newRef}
         {...field(t.newPassword)}
         value={newPassword}
         onChangeText={typed(setNewPassword)}
@@ -155,6 +178,7 @@ export function PasswordSection({ weak = false, onAnswer }: PasswordSectionProps
         testID="settings-new-password"
       />
       <PasswordField
+        ref={repeatRef}
         {...field(t.repeatPassword)}
         value={confirmPassword}
         onChangeText={typed(setConfirmPassword)}

@@ -14,6 +14,7 @@ import { PlanStatusBlock } from '../shared/plan-status-block';
 import { RevealTile, type TileReveal } from '../shared/reveal-tile';
 import { SetActions } from '../shared/set-actions';
 import { SetSummary } from '../shared/set-summary';
+import { useTileColumns } from '../shared/use-tile-columns';
 import { isIssued, shownPlanError } from './drafts-logic';
 import { OtherDraftLinks } from './other-draft-links';
 import type { DraftParticipantBusy } from './use-draft-board';
@@ -90,6 +91,7 @@ export function DraftParticipantDetail({
   const boardTexts = dict.planner.lessonBoard;
   const issued = isIssued(participant);
   const cardRef = useRef<ViewInstance>(null);
+  const { columns, dense, onLayout } = useTileColumns();
   const working = busy !== undefined || draftBusy;
   const empty = participant.items.length === 0;
   const planError = shownPlanError(participant, deadlineAt);
@@ -109,13 +111,13 @@ export function DraftParticipantDetail({
   };
 
   return (
-    <View style={styles.body} testID={`draft-participant-${participant.id}`}>
+    <View style={styles.body} onLayout={onLayout} testID={`draft-participant-${participant.id}`}>
       {top}
 
       {empty ? <PlanStatusBlock {...pick} /> : <PlanEditAnswer {...pick} participantId={participant.id} items={participant.items} closed={answerClosed} onClose={onCloseAnswer} />}
 
       {!empty ? (
-        <TileGrid>
+        <TileGrid columns={columns} dense={dense}>
           {participant.items.map((item) => (
             <RevealTile key={item.homeworkNumberId} homeworkNumberId={item.homeworkNumberId} reveal={reveal} cardRef={cardRef}>
               <NumberTile

@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useRef, useState } from 'react';
+import { View, type ScrollViewInstance } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { TopicListItem } from '@/api/types';
+import { useChosenRow } from '@/components/chosen-row';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { tabsForRole, useAppNavigation, useRefetchOnFocus, useStillHere } from '@/navigation';
@@ -28,7 +29,8 @@ type ListNotice = { tone: 'success' | 'error'; text: string };
  * home tab and also the place to create topics (AI import or the manual form) and change their order —
  * both behind the buttons of the header. A row is the title and the count of numbers (§1a), «номеров пока нет» when there is
  * none. A phone opens a topic as a pushed screen; a tablet shows the
- * selected topic in the panel next to the list.
+ * selected topic in the panel next to the list: the one opened last, also when the window has grown since, and in a window that became
+ * narrow its row stays marked (`useChosenRow`).
  */
 export function ContentTopicsScreen() {
   const styles = useStyles();
@@ -52,8 +54,11 @@ export function ContentTopicsScreen() {
   const [createOpen, setCreateOpen] = useState(false);
   const [reorderOpen, setReorderOpen] = useState(false);
   const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
-  // Tablet: the topic picked in the list; until one is picked (or once it is gone) the first topic is shown.
+  // The topic opened last: a tablet shows it in the panel; until one is opened (or once it is gone) the first topic is there.
   const [pickedId, setPickedId] = useState<string | null>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const panelRef = useRef<ScrollViewInstance>(null);
+  const chosen = useChosenRow(pickedId, scrollRef, panelRef);
 
   const topics = useQuery({ queryKey: qk('content', 'listTopics'), queryFn: () => api.content.listTopics() });
   const list = topics.data;
@@ -66,8 +71,9 @@ export function ContentTopicsScreen() {
 
   const selected = theme.tablet && list ? (list.find((topic) => topic.id === pickedId) ?? list[0]) : undefined;
   const open = (topic: TopicListItem) => {
-    if (theme.tablet) setPickedId(topic.id);
-    else navigation.push({ screen: 'content.topic', topicId: topic.id });
+    chosen.unmark();
+    setPickedId(topic.id);
+    if (!theme.tablet) navigation.push({ screen: 'content.topic', topicId: topic.id });
   };
 
   // The main action keeps its two words; changing the order is a secondary one — an icon with a spoken name.
@@ -82,55 +88,65 @@ export function ContentTopicsScreen() {
   ) : undefined;
 
   const rows = (list ?? []).map((topic, index, all) => (
-    <TopicRow key={topic.id} topic={topic} onOpen={open} selected={topic.id === selected?.id} divider={index < all.length - 1} />
+    <TopicRow
+      key={topic.id}
+      topic={topic}
+      onOpen={open}
+      selected={topic.id === (theme.tablet ? selected?.id : chosen.markedId)}
+      divider={index < all.length - 1}
+      rowRef={topic.id === chosen.rowId ? chosen.rowRef : undefined}
+    />
   ));
 
   return (
-    <Screen
-      testID="content-topics-screen"
-      header={isTabRoot ? <ShellAppBar title={title} aside={actions} /> : <DetailAppBar title={title} aside={actions} />}
-      // A tablet page does not scroll: each panel scrolls its own content down to the dock.
-      scroll={!theme.tablet}
-      maxWidth="full"
-      onRefresh={refresh}
-      refreshing={refreshing}
-    >
-      {list ? (
-        <>
-          {notice ? (
-            <Notice tone={notice.tone} text={notice.text} onDismiss={() => setNotice(null)} dismissLabel={m.common.actions.close} testID="topics-notice" />
-          ) : null}
-          {/* Cached topics stay on screen when a refresh fails (offline): say so instead of replacing them. */}
-          {refreshFailure ? <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="topics-refresh-error" /> : null}
+    <>
+      <Screen
+        testID="content-topics-screen"
+        header={isTabRoot ? <ShellAppBar title={title} aside={actions} /> : <DetailAppBar title={title} aside={actions} />}
+        // A tablet page does not scroll: each panel scrolls its own content down to the dock.
+        scroll={!theme.tablet}
+        scrollRef={scrollRef}
+        maxWidth="full"
+        onRefresh={refresh}
+        refreshing={refreshing}
+      >
+        {list ? (
+          <>
+            {notice ? (
+              <Notice tone={notice.tone} text={notice.text} onDismiss={() => setNotice(null)} dismissLabel={m.common.actions.close} testID="topics-notice" />
+            ) : null}
+            {/* Cached topics stay on screen when a refresh fails (offline): say so instead of replacing them. */}
+            {refreshFailure ? <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="topics-refresh-error" /> : null}
 
-          {list.length === 0 ? (
-            <EmptyState title={t.empty} testID="topics-empty" />
-          ) : theme.tablet ? (
-            <Panels>
-              <Panel weight={2} padded={false} contentStyle={styles.listPanel} testID="topics-list">
-                {rows}
-              </Panel>
-              {selected ? (
-                <TopicDetailPanel
-                  // Another topic starts with its own sheet state.
-                  key={selected.id}
-                  topicId={selected.id}
-                  title={selected.title}
-                  isDeveloper={isDeveloper}
-                  onDelete={setDeleting}
-                />
-              ) : null}
-            </Panels>
-          ) : (
-            <ListCard testID="topics-list">{rows}</ListCard>
-          )}
-        </>
-      ) : failure ? (
-        <LoadFailure query={topics} testID="topics-error" />
-      ) : (
-        <LoadingState variant="list" count={6} accessibilityLabel={m.common.a11y.loading} testID="topics-loading" />
-      )}
-
+            {list.length === 0 ? (
+              <EmptyState title={t.empty} testID="topics-empty" />
+            ) : theme.tablet ? (
+              <Panels>
+                <Panel weight={2} padded={false} scrollRef={panelRef} contentStyle={styles.listPanel} testID="topics-list">
+                  {rows}
+                </Panel>
+                {selected ? (
+                  <TopicDetailPanel
+                    // Another topic starts with its own sheet state.
+                    key={selected.id}
+                    topicId={selected.id}
+                    title={selected.title}
+                    isDeveloper={isDeveloper}
+                    onDelete={setDeleting}
+                  />
+                ) : null}
+              </Panels>
+            ) : (
+              <ListCard testID="topics-list">{rows}</ListCard>
+            )}
+          </>
+        ) : failure ? (
+          <LoadFailure query={topics} testID="topics-error" />
+        ) : (
+          <LoadingState variant="list" count={6} accessibilityLabel={m.common.a11y.loading} testID="topics-loading" />
+        )}
+      </Screen>
+      {/* Beside the screen, whose tree is another one in a narrow window: what is begun in them outlives a turn and a split. */}
       {isDeveloper ? (
         <>
           <CreateTopicSheet
@@ -167,7 +183,7 @@ export function ContentTopicsScreen() {
           />
         </>
       ) : null}
-    </Screen>
+    </>
   );
 }
 

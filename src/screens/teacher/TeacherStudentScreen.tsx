@@ -15,7 +15,7 @@ import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type ScreenParam
 import { useCurrentUser } from '@/providers';
 import { useKeptForm } from '@/services/kept-forms';
 import { DetailAppBar, NotFoundScreen, useBackTitle } from '@/screens/shell';
-import { makeStyles, useTheme } from '@/theme';
+import { makeStyles, useTheme, WIDE_TABLET_MIN_WIDTH } from '@/theme';
 import { BottomSheet, Button, LoadingState, Notice, Screen, Segmented, Spinner, Text } from '@/ui';
 
 import { AboutTab } from './card/about-tab';
@@ -46,18 +46,12 @@ const SCREEN = {
   lessons: 'teacher.student.lessons',
 } as const;
 
-/**
- * The least window of a tablet with room for the name beside the four full tabs, the «⋯» and the
- * three round buttons. An iPad held upright has less: its tabs stand in a row under the name.
- */
-const TABS_BESIDE_NAME_MIN_WINDOW = 1000;
-
 /** The one sheet or dialog that is open; two modals are never on screen together. */
 type Overlay = 'menu' | 'reset' | 'delete';
 
 /**
  * The student card: the header with the student's name, the "⋯" menu (the login, PDF reports, reset
- * password) and the four segments — «Об ученике» (default), homework review, assigning a homework, lessons.
+ * password) and the four segments — «Сводка» (default), homework review, assigning a homework, lessons.
  * A DEVELOPER opens the same card from «Аккаунты» (`/developer/students/…`, 94 R4): his back button reads
  * «Аккаунты», and his «⋯» also deletes the student (94 R5; the dialog confirms, then the card goes back).
  * Results of the menu's actions appear as a short banner under the header: the site redirects to the students
@@ -126,7 +120,6 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   }
 
   const activeCount = card.data?.activeHomeworksCount ?? 0;
-  const assignLabel = theme.tablet ? t.tabAssign : t.tabAssignShort;
   const target = { id: student.id, name: student.name, login: student.email };
 
   const runQueued = () => {
@@ -177,13 +170,15 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
         aside={
           <Segmented<TeacherStudentSegment>
             role="tab"
-            // A phone gets the short labels and never cuts them: on a narrow phone or with a large OS font
-            // the bar scrolls. A tablet has the room for the full ones next to the title.
+            // One name of a tab in every window: with «Об ученике» in a wide one and «Сводка» in its half the tabs were taken for
+            // other ones. They are never cut: on a narrow phone or with a large OS font the bar scrolls.
             scrollable={!theme.tablet}
             options={[
               {
                 value: 'about',
-                label: theme.tablet ? t.tabAbout : t.tabAboutShort,
+                label: t.tabAboutShort,
+                // The spoken name begins with the word on the screen (WCAG 2.5.3).
+                accessibilityLabel: t.tabAbout === t.tabAboutShort ? undefined : `${t.tabAboutShort}. ${t.tabAbout}`,
               },
               {
                 value: 'review',
@@ -193,7 +188,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
               },
               {
                 value: 'assign',
-                label: begun > 0 ? format(m.common.statuses.groupCount, { label: assignLabel, n: begun }) : assignLabel,
+                label: begun > 0 ? format(m.common.statuses.groupCount, { label: t.tabAssignShort, n: begun }) : t.tabAssignShort,
                 accessibilityLabel: begun > 0 ? format(m.teacher.card.assignTabBegun, { label: t.tabAssign, n: begun }) : t.tabAssign,
               },
               { value: 'lessons', label: t.tabLessons },
@@ -206,7 +201,9 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
             testID="student-card-segments"
           />
         }
-        asideMinWindow={TABS_BESIDE_NAME_MIN_WINDOW}
+        // The name beside the four tabs, the «⋯» and the three round buttons. An iPad held upright has less: 250 points would be left
+        // of «Полина Морозова», and its tabs stand in a row under the name.
+        asideMinWindow={WIDE_TABLET_MIN_WIDTH}
         testID="student-card-app-bar"
       />
     ),

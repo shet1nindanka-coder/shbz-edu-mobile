@@ -15,7 +15,7 @@ import { useServerNow } from '@/services/clock';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, CardPressArea, Icon, ListRow, PressableScale, Spinner, Text } from '@/ui';
 
-import { entryWhen, topicsBeyondTitle } from '../study/schedule-model';
+import { countUpcomingOpenLessons, entryWhen, topicsBeyondTitle } from '../study/schedule-model';
 import { useLessonSheet } from '../study/use-lesson-sheet';
 import { secondsUntil } from './logic';
 import { heldLessonLine, leadersLabel, nameIsTopic, nextLessonLine, requestRows, theoryOfLesson } from './sync-model';
@@ -47,7 +47,7 @@ export type LessonWaitingProps = {
  * newcomer's hints are off. The whiteboard is not in it: it opens earlier, and its button stands over the card then. Under a
  * hairline the topics of the lesson that have a theory file, each opens it: what can be done meanwhile; the one topic the lesson is
  * named by is «Теория». The card has its words and its height from the first frame: nothing in it is read after it has come. No
- * lesson of his own ahead: that, and the way to «Расписание».
+ * lesson of his own ahead: that, and the way on: «Записаться» while there is an open one, else «Расписание».
  *
  * The requests to join lessons that are on are a card of their own, «Ждём ответа учителя», over the student's next lesson: that one is
  * not cancelled by them. All of them, a row each: a row opens its lesson with «Отозвать просьбу» right here.
@@ -118,6 +118,8 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
   });
 
   if (!upcoming) {
+    // Where he can sign up himself the button says so and leads there: a newcomer read the line and did not know what to do (Тимур).
+    const canSignUp = countUpcomingOpenLessons(lessons ?? []) > 0;
     // Of his own: «Сейчас занятия нет» stood there while «Расписание» showed two that were on (Тимур). A request says enough by itself.
     return (
       pending ?? (
@@ -127,15 +129,16 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
           </Text>
           <Hint>
             <Text variant="small" color="textMuted" testID="lesson-no-upcoming">
-              {t.noUpcoming}
+              {canSignUp ? copy.signUpHint : copy.noneHint}
             </Text>
           </Hint>
           <Button
-            label={t.openSchedule}
-            variant="outline"
-            size="sm"
-            rightIcon="chevronRight"
-            onPress={() => navigation.open({ screen: 'student.deadlines' })}
+            label={canSignUp ? dict.schedule.card.signUp : t.openSchedule}
+            variant={canSignUp ? 'primary' : 'outline'}
+            size={canSignUp ? 'md' : 'sm'}
+            leftIcon={canSignUp ? 'calendarPlus' : undefined}
+            rightIcon={canSignUp ? undefined : 'chevronRight'}
+            onPress={() => navigation.open(canSignUp ? { screen: 'student.deadlines', signUp: true } : { screen: 'student.deadlines' })}
             style={styles.schedule}
             testID="lesson-open-schedule"
           />
@@ -247,7 +250,8 @@ function StartCountdown({ startsAtDeviceMs }: { startsAtDeviceMs: number }) {
   return (
     <View style={styles.countdown} accessible accessibilityRole="timer" accessibilityLabel={text} testID="lesson-countdown">
       {seconds > 0 ? <Icon name="clock" size={16} color="accentSolid" /> : <Spinner size={14} />}
-      <Text variant="smallStrong" color="accentSolid" tabular numberOfLines={1}>
+      {/* Figures of one width only while they run by the second: «через 1 0 минут» had a hole in it (Даша, round 6). */}
+      <Text variant="smallStrong" color="accentSolid" tabular={seconds > 0 && seconds < 60} numberOfLines={1}>
         {text}
       </Text>
     </View>

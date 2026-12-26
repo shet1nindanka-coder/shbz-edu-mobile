@@ -135,3 +135,11 @@ export function profileFieldState({
   if (waiting) return !online ? 'queued' : sending ? 'saving' : 'retrying';
   return settled ? 'saved' : null;
 }
+
+/**
+ * How far a page is scrolled for a card of it to stand whole above `bottom` — the edge of the dock in the window; `top` is where the
+ * scroller begins there, `y` where the card lies in its content. A card higher than that room is shown from its top.
+ */
+export function offsetToShow(card: { y: number; height: number }, { top, bottom }: { top: number; bottom: number }, margin = 0): number {
+  return Math.max(0, Math.min(card.y - margin, top + card.y + card.height + margin - bottom));
+}

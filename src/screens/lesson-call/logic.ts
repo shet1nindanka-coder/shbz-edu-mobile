@@ -109,6 +109,30 @@ export function windowTileOf(snapshot: Pick<CallSnapshot, "tiles" | "pinnedKey" 
   );
 }
 
+// ───────────────────────────── the small tiles ─────────────────────────────
+
+/** A pupil finds the teacher at one place: the leaders stand first among the small tiles, the rest as they came in. */
+export function smallTiles(tiles: readonly CallTile[], mainKey: string | null, viewer: CallTile["role"]): CallTile[] {
+  const others = tiles.filter((tile) => !tile.self && tile.key !== mainKey);
+  return viewer === "student" ? [...others.filter((tile) => tile.role === "leader"), ...others.filter((tile) => tile.role !== "leader")] : others;
+}
+
+/** So long after the large picture has changed a press is still meant for who stood there before. */
+const PRESS_MEANT_BEFORE_MS = 700;
+
+/** The row of the small tiles as it was before the large one changed, and when that was. */
+export type TilesBefore = { at: number; keys: readonly string[] };
+
+/**
+ * Whom a press on the small tile at `index` is for. In a call of three every new speaker puts the former large one into the very place the
+ * finger is on its way to: Артём pressed «Анна» and pinned Полина. `keys` — who stands there now.
+ */
+export function pressedTile(input: { index: number; keys: readonly string[]; before: TilesBefore | null; inCall: readonly string[]; now: number }): string | null {
+  const { index, keys, before, inCall, now } = input;
+  const meant = before && now - before.at < PRESS_MEANT_BEFORE_MS ? before.keys[index] : undefined;
+  return (meant !== undefined && inCall.includes(meant) ? meant : keys[index]) ?? null;
+}
+
 export function qualityPlan(input: {
   tiles: readonly CallTile[];
   mainKey: string | null;

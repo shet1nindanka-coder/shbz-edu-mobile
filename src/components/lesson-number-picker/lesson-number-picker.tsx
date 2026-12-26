@@ -7,7 +7,7 @@ import { qk, useApi } from '@/api';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { NumberSelectCard } from '@/components/number-select-card';
 import { format, useI18n } from '@/i18n';
-import { makeStyles, useTheme } from '@/theme';
+import { WIDE_TABLET_MIN_WIDTH, makeStyles, useTheme } from '@/theme';
 import { EmptyState, Select, Text, useOnSheet, widthForText } from '@/ui';
 
 import {
@@ -23,9 +23,6 @@ import {
   type PickerTopic,
 } from './logic';
 import { TopicConditionsNotice } from './topic-conditions-notice';
-
-/** From here on half of a tablet's form has room for a topic, its numbers and the picked ones in one line. */
-const ROOMY_MIN_WINDOW = 1000;
 
 export type LessonNumberPickerProps = {
   topics: readonly PickerTopic[];
@@ -91,9 +88,9 @@ export function LessonNumberPicker({ topics, initialTopicId, selectedIds, onTogg
     // The numbers can be picked without the statements: one try, then «Повторить» above the grid.
     retry: false,
   });
-  // «Производная и исследование функций · 6 номеров · выбрано 2» needs about 460 points: a phone, a half of an upright iPad
-  // and a sheet have less, and would cut the count that has just changed. The footer of the screen says it too.
-  const roomy = theme.tablet && (layout === 'list' || (!onSheet && window.width >= widthForText(ROOMY_MIN_WINDOW, window.fontScale)));
+  // «Производная и исследование функций · 6 номеров · выбрано 2» needs about 460 points: the half of a wide tablet's form has them, a phone, a half
+  // of an upright iPad and a sheet have less, and would cut the count that has just changed. The footer of the screen says it too.
+  const roomy = theme.tablet && (layout === 'list' || (!onSheet && window.width >= widthForText(WIDE_TABLET_MIN_WIDTH, window.fontScale)));
   const { failed, fetched } = topicStatementsOf(statements, topic?.numbers.length ?? 0);
 
   const selected = useMemo(() => new Set(selectedIds), [selectedIds]);

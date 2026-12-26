@@ -149,8 +149,11 @@ describe("the verdict on the card of its number", () => {
     const yesterday = { result: result("113", "INCORRECT"), at: check("c1", "DONE", 10).createdAt };
     assert.equal(isEarlierVerdict(yesterday, check("c2", "DONE", 36)), true);
     assert.equal(isEarlierVerdict(yesterday, check("c1", "DONE", 10)), false);
-    // The new photos are still with the check, or it has broken off: the last word is the old one.
-    assert.equal(isEarlierVerdict(yesterday, check("c2", "CHECKING", 36)), false);
+    // Round 6: while the new photos are on their way or with the check, «перерешай» of yesterday is not said of them.
+    assert.equal(isEarlierVerdict(yesterday, check("c2", "CHECKING", 36)), true);
+    assert.equal(isEarlierVerdict(yesterday, check("c1", "DONE", 10), true), true);
+    assert.equal(isEarlierVerdict(undefined, check("c1", "DONE", 10), true), false);
+    // It has broken off: the last word is the old one.
     assert.equal(isEarlierVerdict(yesterday, check("c2", "FAILED", 36)), false);
     assert.equal(isEarlierVerdict(undefined, check("c2", "DONE", 36)), false);
     assert.equal(isEarlierVerdict(yesterday, null), false);

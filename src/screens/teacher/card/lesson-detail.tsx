@@ -39,6 +39,7 @@ export type LessonDetailProps = {
   onDismissError: () => void;
   onOpen: () => void;
   onRetry: () => void;
+  onOpenItem: (item: LessonItem) => void;
   onResult: (item: LessonItem, result: LessonItemResult | null) => void;
   onRemove: (item: LessonItem) => void;
   onAdd: () => void;
@@ -73,6 +74,7 @@ export function LessonDetail({
   onDismissError,
   onOpen,
   onRetry,
+  onOpenItem,
   onResult,
   onRemove,
   onAdd,
@@ -200,6 +202,7 @@ export function LessonDetail({
               resultsBlocked={resultsBlocked}
               divider={index < items.length - 1}
               showResult={showsItemResult(lesson, item)}
+              onOpen={() => onOpenItem(item)}
               onResult={(result) => onResult(item, result)}
               onRemove={() => onRemove(item)}
             />

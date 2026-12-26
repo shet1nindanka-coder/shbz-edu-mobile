@@ -282,7 +282,7 @@ export function HomeworkActions({ assignment, label, stats, unmarkedSaid, bar, a
 export function HomeworkAside({ aside, assignmentId }: { aside: ReviewAside | null; assignmentId: string }) {
   const styles = useStyles();
   if (!aside) return null;
-  if (aside.kind === 'photos') {
+  if (aside.kind === 'photos' || aside.kind === 'checking') {
     return (
       <Text variant="small" color="textMuted" testID={`review-photos-state-${assignmentId}`} style={styles.photos}>
         {keepTogether(aside.text)}

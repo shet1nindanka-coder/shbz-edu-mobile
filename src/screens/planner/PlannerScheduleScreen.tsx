@@ -11,9 +11,9 @@ import { useDayPanelReveal } from '@/components/day-panel-reveal';
 import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
 import { useScheduleChangeRefresh } from '@/components/schedule-refresh';
 import { UndoToast } from '@/components/undo-toast';
-import { keepDots, keepNames, keepTogether } from '@/domain/keep-together';
+import { keepDots, keepTogether } from '@/domain/keep-together';
 import { formatLessonWhen } from '@/domain/lesson-when';
-import { format, plural, useI18n } from '@/i18n';
+import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, useTabAgain, type ScreenParams } from '@/navigation';
 import { useRole } from '@/providers';
 import { ShellAppBar, screenTitle } from '@/screens/shell';
@@ -30,6 +30,7 @@ import { useStaffSchedule } from './schedule/use-staff-schedule';
 import { menuLessonOfSchedule } from './shared/lesson-menu';
 import { TOLD_NAMED } from './shared/told';
 import { useLatched } from './shared/use-latched';
+import { useLessonAbout } from './shared/use-lesson-about';
 import { useLessonListMenu } from './shared/use-lesson-list-menu';
 
 /** «Теперь вы ведёте: …» with the way to the lesson stands so long. */
@@ -50,7 +51,8 @@ export type PlannerScheduleScreenProps = NonNullable<ScreenParams['planner.sched
  *
  * It opens on today, or on the day a link names; the picked day stays while the teacher is elsewhere, and «Сегодня» — or a second press on
  * «расписание» in the dock — brings today back. While another month is turned to, no day hangs under it. A tablet puts the month and the
- * day on the left and the list on the right; on a phone a tap on a day scrolls its lessons into view.
+ * day on the left and the list on the right. A tap on a day scrolls its lessons into view, in the page of a phone and in the left panel of
+ * a tablet: on its side, that one has room for the month and two lessons and a half.
  * Where the lessons come from differs by role and is hidden in `useStaffSchedule`. Times are in the device zone. `schedule-changed`
  * invalidates the schedule (shell realtime); refetch on focus and pull-to-refresh are the fallbacks.
  */
@@ -67,7 +69,7 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
   const { query, now } = calendar;
   useRefetchOnFocus([query]);
   const { refreshing, refresh } = usePullRefresh([query]);
-  const reveal = useDayPanelReveal();
+  const reveal = useDayPanelReveal({ inPanel: theme.tablet });
   const scroll = useDayScroll(reveal);
 
   // A link is followed once, when the lessons have come and the page is in front; then its param goes, so that the same day can be asked
@@ -81,13 +83,14 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
   }
   const showLinked = useRef(scroll.showDay);
   useEffect(() => {
-    showLinked.current = scroll.showDay;
+    // The panel of a tablet has just been drawn from its top: there is no way up.
+    showLinked.current = theme.tablet ? reveal.reveal : scroll.showDay;
   });
   useEffect(() => {
     if (followed === null || !focused) return;
-    if (!theme.tablet) showLinked.current();
+    showLinked.current();
     navigation.setParams({ day: undefined });
-  }, [followed, focused, navigation, theme.tablet]);
+  }, [followed, focused, navigation]);
   // The page itself comes to its top (`Screen`).
   useTabAgain(calendar.goToday);
 
@@ -119,10 +122,10 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
     return () => clearTimeout(timer);
   }, [taken]);
 
-  // On a phone the day's lessons stand under the grid, past the edge: a tap that moves nothing looks like a dead one.
+  // The day's lessons stand under the grid, past the edge: a tap that moves nothing looks like a dead one.
   const showDay = (choose: () => void) => {
     choose();
-    if (!theme.tablet) reveal.reveal();
+    reveal.reveal();
   };
   const openLesson = (lesson: ScheduleLessonDto) => (staffRowAction(lesson, role) === 'own' ? setMenuId(lesson.id) : setLeadId(lesson.id));
 
@@ -146,18 +149,10 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
       ]
     : [];
 
-  // Under the dimmed page the row with its day, time and student is out of sight, and «Удалить занятие» is in this sheet.
   const whenOf = (lesson: ScheduleLessonDto) => keepTogether(formatLessonWhen(lesson.startsAt, now, locale, dict.planner.common.days, zone));
-  const menuNames = names ?? (menuLesson?.studentNames.length === 1 ? menuLesson.studentNames : null);
+  const aboutOf = useLessonAbout(now);
   const menuAbout = menuLesson
-    ? [
-        whenOf(menuLesson),
-        menuNames
-          ? keepNames(menuNames.join(', '), menuNames)
-          : menuLesson.taken > 0
-            ? keepTogether(plural(locale, menuLesson.taken, dict.planner.common.studentForms))
-            : dict.planner.lessonsList.nobodyEnrolled,
-      ].join(' · ')
+    ? aboutOf({ startsAt: menuLesson.startsAt, count: menuLesson.taken, names: names ?? menuLesson.studentNames, isOpen: menuLesson.isOpen })
     : undefined;
 
   const header = <ShellAppBar title={screenTitle('planner.schedule', m.shell.tabs)} />;
@@ -197,7 +192,7 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
             now={now}
             onJump={(dayKey) => showDay(() => calendar.jumpTo(dayKey))}
             onOpenLesson={openLesson}
-            onUnfold={theme.tablet ? undefined : scroll.showRest}
+            onUnfold={theme.tablet ? reveal.reveal : scroll.showRest}
           />
         ) : calendar.dayFailure ? (
           <StaffMonthFailure failure={calendar.dayFailure} onRetry={retry} />
@@ -233,8 +228,54 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
       />
     );
 
-  const overlays = (
+  // A sibling of the page, over the dock: the row it speaks of may be anywhere, and nothing on the page moves. One card at a time.
+  const answer = taken ? (
+    <UndoToast
+      text={taken.text}
+      undoLabel={dict.planner.common.open}
+      onUndo={() => {
+        setTaken(null);
+        navigation.open({ screen: 'planner.lessonBoard', lessonId: taken.id });
+      }}
+      testID="schedule-lead-taken"
+    />
+  ) : (
+    menu.floating
+  );
+
+  const page = !calendar.ready ? (
+    // As wide as the loaded page: its header must not move when the lessons arrive.
+    <Screen testID="planner-schedule-screen" header={header} maxWidth={theme.tablet ? 'full' : undefined}>
+      {query.isError || isWaitingForNetwork(query) ? (
+        <LoadFailure query={query} testID="schedule-error" />
+      ) : (
+        <LoadingState variant="cards" count={2} accessibilityLabel={m.common.a11y.loading} testID="schedule-loading" />
+      )}
+    </Screen>
+  ) : theme.tablet ? (
+    <Screen testID="planner-schedule-screen" header={header} scroll={false} maxWidth="full">
+      {notices}
+      <Panels>
+        {/* The soft floor of the day runs down to the panel's edge: no strip of the card's own colour under it. */}
+        <Panel padded={false} contentStyle={styles.month} floor="soft" scrollRef={reveal.scrollRef} refreshing={refreshing} onRefresh={refresh} testID="schedule-month-panel">
+          {month(true)}
+        </Panel>
+        <Panel testID="schedule-list-panel">{list}</Panel>
+      </Panels>
+    </Screen>
+  ) : (
+    <Screen testID="planner-schedule-screen" header={header} scrollRef={reveal.scrollRef} refreshing={refreshing} onRefresh={refresh}>
+      {notices}
+      {month(false)}
+      {list}
+    </Screen>
+  );
+
+  return (
     <>
+      {page}
+
+      {/* Beside the page and not in it: turned or split, a tablet draws another page, and a question open over it was mounted anew. */}
       <ActionSheet
         visible={menuId !== null && Boolean(ofMenu?.manage)}
         title={menuLesson?.nameNearTime ?? ''}
@@ -253,68 +294,7 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
         onTaken={(lesson) => setTaken({ id: lesson.id, text: keepDots(format(m.planner.schedule.leadTaken, { title: lesson.nameNearTime, when: whenOf(lesson) })) })}
       />
       {menu.questions}
-    </>
-  );
-
-  if (!calendar.ready) {
-    return (
-      // As wide as the loaded page: its header must not move when the lessons arrive.
-      <Screen testID="planner-schedule-screen" header={header} maxWidth={theme.tablet ? 'full' : undefined}>
-        {query.isError || isWaitingForNetwork(query) ? (
-          <LoadFailure query={query} testID="schedule-error" />
-        ) : (
-          <LoadingState variant="cards" count={2} accessibilityLabel={m.common.a11y.loading} testID="schedule-loading" />
-        )}
-        {overlays}
-      </Screen>
-    );
-  }
-
-  // A sibling of the page, over the dock: the row it speaks of may be anywhere, and nothing on the page moves. One card at a time.
-  const answer = taken ? (
-    <UndoToast
-      text={taken.text}
-      undoLabel={dict.planner.common.open}
-      onUndo={() => {
-        setTaken(null);
-        navigation.open({ screen: 'planner.lessonBoard', lessonId: taken.id });
-      }}
-      testID="schedule-lead-taken"
-    />
-  ) : (
-    menu.floating
-  );
-
-  if (theme.tablet) {
-    return (
-      <>
-        <Screen testID="planner-schedule-screen" header={header} scroll={false} maxWidth="full">
-          {notices}
-          <Panels>
-            {/* The soft floor of the day runs down to the panel's edge: no strip of the card's own colour under it. */}
-            <Panel padded={false} contentStyle={styles.month} refreshing={refreshing} onRefresh={refresh} testID="schedule-month-panel">
-              {month(true)}
-            </Panel>
-            <Panel testID="schedule-list-panel">
-              {list}
-            </Panel>
-          </Panels>
-          {overlays}
-        </Screen>
-        {answer}
-      </>
-    );
-  }
-
-  return (
-    <>
-      <Screen testID="planner-schedule-screen" header={header} scrollRef={reveal.scrollRef} refreshing={refreshing} onRefresh={refresh}>
-        {notices}
-        {month(false)}
-        {list}
-        {overlays}
-      </Screen>
-      {answer}
+      {calendar.ready ? answer : null}
     </>
   );
 }

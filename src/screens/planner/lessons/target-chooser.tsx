@@ -10,7 +10,7 @@ import { useI18n } from '@/i18n';
 import { format } from '@/lib/i18n';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, Button, Icon, ListCard, ListRow, LoadingState, Notice, Screen, Segmented, Text, TextField, accessibilityLabelOf } from '@/ui';
+import { Avatar, Button, Icon, ListCard, ListRow, LoadingState, Notice, Screen, Segmented, Text, TextField, accessibilityLabelOf, useWideTablet } from '@/ui';
 
 import { PartFailure } from '../shared/part-failure';
 import { TARGET_SEARCH_DELAY_MS, targetQuery, type TargetState } from './new-lesson-logic';
@@ -37,7 +37,8 @@ export type TargetChooserProps = {
  * The student chooser of «Новое занятие» and «Новое ДЗ» (93-sync-lessons §2.5.2, 97-sync-staff §2.3, §2.6). Nothing names the list from
  * above: whom the choice is for is said by the field. The students of the platform, scaled the site's way — the teacher's «Избранные» first, «Все ученики» on the second tab, anyone found by name or
  * login; 30 at a time with «Показать ещё». A developer has no favorites and sees everyone. The search and the tabs stay
- * when a list does not come: the reason stands in the place of the list.
+ * when a list does not come: the reason stands in the place of the list. A tablet on its side has the students in two columns, line by line,
+ * and the tabs beside the field.
  */
 export function TargetChooser({ header, searchPlaceholder, searchLabel = searchPlaceholder, screenTestID, testID, onPick, begun }: TargetChooserProps) {
   const styles = useStyles();
@@ -71,6 +72,9 @@ export function TargetChooser({ header, searchPlaceholder, searchLabel = searchP
   // The width of the solo and open forms of the same screen: the header (title, kind switch, round buttons)
   // keeps its place when the kind is switched.
   const column = theme.tablet ? 'full' : undefined;
+  // On an iPad on its side one list of a phone was a metre wide: the star stood a hand away from its name.
+  const wide = useWideTablet();
+  const columns = wide ? 2 : 1;
 
   const noList = failure ? (
     <LoadFailure query={targets} testID={`${testID}-error`} />
@@ -89,55 +93,70 @@ export function TargetChooser({ header, searchPlaceholder, searchLabel = searchP
   const searching = state.q.trim() !== '';
   // Tabs only for a teacher with favorites to switch between (a developer is always answered "all").
   const showTabs = last.counts.favorites > 0 && !searching;
+  const begunCard = searching || typed.trim() !== '' ? null : begun;
 
   return (
     <Screen testID={screenTestID} header={header} onRefresh={refresh} refreshing={refreshing} maxWidth={column}>
       {stale ? <Notice tone="error" text={errorText(stale.error, m.common.errors.generic)} testID={`${testID}-refresh-error`} /> : null}
-      <TextField
-        value={typed}
-        onChangeText={setTyped}
-        placeholder={searchPlaceholder}
-        accessibilityLabel={searchLabel}
-        autoCorrect={false}
-        autoCapitalize="none"
-        returnKeyType="search"
-        left={<Icon name="search" size={theme.sizes.icon.md} color="textMuted" />}
-        testID={`${testID}-search`}
-      />
-      {searching || typed.trim() !== '' ? null : begun}
-      {showTabs ? (
-        <Segmented
-          fill
-          accessibilityLabel={s.tabsAria}
-          options={[
-            { value: 'favorites', label: format(s.tabWithCount, { label: s.favorites, n: last.counts.favorites }) },
-            { value: 'all', label: format(s.tabWithCount, { label: s.all, n: last.counts.all }) },
-          ]}
-          value={state.scope ?? last.scope}
-          onChange={(scope) => setState((prev) => ({ ...prev, scope, show: null }))}
-          testID={`${testID}-scope`}
-        />
-      ) : null}
+      <View style={wide ? styles.bar : styles.stack}>
+        <View style={wide ? styles.field : null}>
+          <TextField
+            value={typed}
+            onChangeText={setTyped}
+            placeholder={searchPlaceholder}
+            accessibilityLabel={searchLabel}
+            autoCorrect={false}
+            autoCapitalize="none"
+            returnKeyType="search"
+            left={<Icon name="search" size={theme.sizes.icon.md} color="textMuted" />}
+            testID={`${testID}-search`}
+          />
+        </View>
+        {wide ? null : begunCard}
+        {showTabs ? (
+          <Segmented
+            fill={!wide}
+            accessibilityLabel={s.tabsAria}
+            options={[
+              { value: 'favorites', label: format(s.tabWithCount, { label: s.favorites, n: last.counts.favorites }) },
+              { value: 'all', label: format(s.tabWithCount, { label: s.all, n: last.counts.all }) },
+            ]}
+            value={state.scope ?? last.scope}
+            onChange={(scope) => setState((prev) => ({ ...prev, scope, show: null }))}
+            testID={`${testID}-scope`}
+          />
+        ) : null}
+      </View>
+      {wide ? begunCard : null}
       {!data ? (
         noList
       ) : (
         <View style={styles.section} testID={`${testID}-list`}>
           {data.students.length > 0 ? (
             <ListCard>
-              {data.students.map((student, index) => (
-                <ListRow
-                  key={student.id}
-                  title={student.name}
-                  // The one caption a student may have here: two of one full name are told apart by the login.
-                  subtitle={student.login ?? undefined}
-                  accessibilityLabel={accessibilityLabelOf([student.name, student.login, student.favorite ? s.favorites : null])}
-                  left={<Avatar name={student.name} tone="neutral" />}
-                  // The star of «Ученики»: the same shape, colour and size, so a favourite reads the same on both screens.
-                  right={student.favorite ? <Icon name="star" filled size={theme.sizes.icon.md} tint={theme.colors.yellowSolid} /> : undefined}
-                  divider={index < data.students.length - 1}
-                  onPress={() => onPick({ studentId: student.id })}
-                  testID={`${testID}-student-${student.id}`}
-                />
+              {linesOf(data.students, columns).map((line, index, lines) => (
+                <View key={line[0]?.id} style={wide ? styles.line : null}>
+                  {line.map((student) => (
+                    <View key={student.id} style={wide ? styles.cell : null}>
+                      <ListRow
+                        title={student.name}
+                        // The one caption a student may have here: two of one full name are told apart by the login.
+                        subtitle={student.login ?? undefined}
+                        accessibilityLabel={accessibilityLabelOf([student.name, student.login, student.favorite ? s.favorites : null])}
+                        left={<Avatar name={student.name} tone="neutral" />}
+                        // The star of «Ученики»: the same shape, colour and size, so a favourite reads the same on both screens.
+                        right={student.favorite ? <Icon name="star" filled size={theme.sizes.icon.md} tint={theme.colors.yellowSolid} /> : undefined}
+                        divider={index < lines.length - 1}
+                        inset={wide ? 0 : undefined}
+                        style={styles.row}
+                        onPress={() => onPick({ studentId: student.id })}
+                        testID={`${testID}-student-${student.id}`}
+                      />
+                    </View>
+                  ))}
+                  {/* A line of one: his cell stays a half. */}
+                  {line.length < columns ? <View style={styles.cell} /> : null}
+                </View>
               ))}
             </ListCard>
           ) : (
@@ -167,7 +186,19 @@ export function TargetChooser({ header, searchPlaceholder, searchLabel = searchP
   );
 }
 
+/** Line by line: the alphabet goes left, right, and on to the next line. */
+function linesOf<T>(items: readonly T[], columns: number): T[][] {
+  return Array.from({ length: Math.ceil(items.length / columns) }, (_, line) => items.slice(line * columns, (line + 1) * columns));
+}
+
 const useStyles = makeStyles((t) => ({
+  stack: { gap: t.space.block },
+  bar: { flexDirection: 'row', alignItems: 'center', gap: t.space.lg },
+  field: { flex: 1, minWidth: 0 },
+  line: { flexDirection: 'row', gap: t.space.xl, paddingHorizontal: t.space.card },
+  cell: { flex: 1, minWidth: 0 },
+  // As high as its neighbour with a login under the name: one hairline.
+  row: { flexGrow: 1 },
   section: { gap: t.space.sm },
   note: { paddingHorizontal: t.space.card },
 }));

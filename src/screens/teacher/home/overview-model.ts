@@ -14,6 +14,7 @@ import type { DisplayZone } from '@/domain/time-zone';
 import type { MobileDictionary } from '@/i18n';
 import type { AppLink } from '@/navigation';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
+import { WIDE_TABLET_MIN_WIDTH } from '@/theme/metrics';
 
 import { keepTail } from '../facts-line';
 
@@ -28,8 +29,6 @@ export function lessonWho(lesson: Pick<LessonListItem, 'soloStudentName' | 'name
 const TABLET_NAME_LINE = 60;
 /** The name of the lesson card shares its line with «Перейти к занятию»: an upright tablet leaves it about this much. */
 const BESIDE_BUTTON_LINE = 34;
-/** From here on there is room for both. */
-const WIDE_WINDOW = 1000;
 
 /** «Открытое занятие» / «Логарифмические уравнения» of a phone (`nameLines`). */
 export function lessonNameLines(name: string, tablet: boolean): string {
@@ -48,7 +47,7 @@ export function lessonNameParts(name: string, tablet: boolean): { title: string;
 
 /** The same beside the button of the lesson card. `width` — of the window, in points of a text of the usual size. */
 export function lessonHeadLines(name: string, tablet: boolean, width: number): string {
-  return tablet && width < WIDE_WINDOW ? nameLines(name, { fits: BESIDE_BUTTON_LINE }) : lessonNameLines(name, tablet);
+  return tablet && width < WIDE_TABLET_MIN_WIDTH ? nameLines(name, { fits: BESIDE_BUTTON_LINE }) : lessonNameLines(name, tablet);
 }
 
 /**
@@ -131,11 +130,13 @@ export function attentionTarget(item: StudentAttentionItem | CallsAttentionItem)
 }
 
 /**
- * What a row of «Требует внимания» shows, in the words of the marks: «не решено: 3» for «3 красных». The site's phrases stay for
- * a screen reader. The parent calls have `callsDetails`.
+ * What a row of «Требует внимания» shows, in the words of the marks: «не решено: 3» for «3 красных», and what waits for a mark is
+ * called as on the homework it leads to. The site's phrases stay for a screen reader, but for the chip that has its words from here:
+ * it is spoken as it is written. The parent calls have `callsDetails`.
  */
-export function shownAttentionTexts(t: HomeTexts, m: MobileDictionary['teacher']['home']): HomeTexts {
-  return { ...t, attention: { ...t.attention, redChipForms: m.notSolvedForms, redForms: m.notSolvedForms } };
+export function attentionTexts(t: HomeTexts, { home, review }: Pick<MobileDictionary['teacher'], 'home' | 'review'>): { shown: HomeTexts; spoken: HomeTexts } {
+  const spoken = { ...t, attention: { ...t.attention, reviewChipForms: review.toReviewForms } };
+  return { spoken, shown: { ...spoken, attention: { ...spoken.attention, redChipForms: home.notSolvedForms, redForms: home.notSolvedForms } } };
 }
 
 /** Names in one part of the calls row; the rest are a number. */

@@ -1,28 +1,27 @@
-import { useState } from 'react';
 import { View } from 'react-native';
 
 import type { AttachedPhoto } from '@/api/types';
-import { FileViewerModal, PhotoGrid, PhotoSourceSheet, type PhotoGridItem } from '@/components/files';
+import { PhotoGrid, type PhotoGridItem } from '@/components/files';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { formatInZone } from '@/domain/dates';
-import { keepTogether } from '@/domain/keep-together';
 import { format, plural, useI18n } from '@/i18n';
 import { useIsOnline } from '@/services/network';
-import type { UnsentPhoto } from '@/services/unsent-photos';
 import { makeStyles } from '@/theme';
-import { Dialog, Notice, Text, TextButton } from '@/ui';
+import { Notice, Text, TextButton } from '@/ui';
 
 import { photoCounterShown } from './check-model';
-import { handedInMoment } from './handed-in-moment';
+import { attachedPhotoKey, type HomeworkPhotoWindows } from './use-homework-photo-windows';
 import type { HomeworkPhotos } from './use-homework-photos';
 import { PickProblemNotice } from './use-photo-source';
 
 export type HomeworkPhotosBlockProps = {
   state: HomeworkPhotos;
+  /** The photos open over the page and are taken off through them. */
+  windows: Pick<HomeworkPhotoWindows, 'open' | 'takeOff'>;
   /** `limits.maxPhotosPerAssignment`. */
   maxPhotos: number;
-  /** The homework has several numbers: the title says that the photos are of all of them. */
-  manyNumbers: boolean;
+  /** «Фото ко всему ДЗ»; of a homework with one number — «Фото решения». */
+  title: string;
   /** When the running check was sent; null — none runs. */
   sentAt: string | null;
   /** The photos are being handed in and the server has not answered yet: nothing is added and nothing is taken off meanwhile. */
@@ -32,9 +31,6 @@ export type HomeworkPhotosBlockProps = {
   /** A button of the page says that a photo is being prepared; without one — a homework that is done, a check that runs — the plus does. */
   buttonSays: boolean;
 };
-
-/** A photo that is not handed in: attached already, or on the phone alone. */
-type OpenPhoto = { attached: AttachedPhoto } | { unsent: UnsentPhoto };
 
 /**
  * «Фото ко всему ДЗ» — the photo batch of a homework (docs/spec/03-student-homework-lesson.md §1 H2.a, H4;
@@ -56,7 +52,7 @@ type OpenPhoto = { attached: AttachedPhoto } | { unsent: UnsentPhoto };
  * says how many there are. Not red: nothing is broken and nothing is lost, it goes with the next press — «Загрузить» here, or the big
  * button. Red is a refusal of the server, with its reason and «Повторить»; it cannot be dismissed while such photos are there.
  */
-export function HomeworkPhotosBlock({ state, maxPhotos, manyNumbers, sentAt, handingIn, waitSaid, buttonSays }: HomeworkPhotosBlockProps) {
+export function HomeworkPhotosBlock({ state, windows, maxPhotos, title, sentAt, handingIn, waitSaid, buttonSays }: HomeworkPhotosBlockProps) {
   const styles = useStyles();
   const online = useIsOnline();
   const { dict, m, locale, zone } = useI18n();
@@ -72,8 +68,7 @@ export function HomeworkPhotosBlock({ state, maxPhotos, manyNumbers, sentAt, han
   const leftOut = source.problem?.tone === 'warning' ? source.problem.text : null;
   const refusal = [state.refusal ?? t.uploadFailed, ...state.rejected, leftOut].filter(Boolean).join(' ');
 
-  // A photo of this visit is the shot that has been standing here since it was taken: the same tile, the same picture.
-  const keyOf = (photo: AttachedPhoto) => shots[photo.fileId]?.key ?? photo.id;
+  const keyOf = (photo: AttachedPhoto) => attachedPhotoKey(state, photo);
   const tileOf = (photo: AttachedPhoto): PhotoGridItem => ({ key: keyOf(photo), fileId: photo.fileId, name: photo.originalName, localUri: shots[photo.fileId]?.uri });
   const taken = sent.map((photo): PhotoGridItem => ({ ...tileOf(photo), locked: true }));
   const others: PhotoGridItem[] = [
@@ -92,60 +87,14 @@ export function HomeworkPhotosBlock({ state, maxPhotos, manyNumbers, sentAt, han
   const running = sentAt !== null && sent.length > 0;
   const twoGroups = running && others.length > 0;
 
-  // ── over the page
-
-  // In the order of their tiles, but one that is on its way: it cannot be taken off, and a moment later it is one of them.
-  const open: OpenPhoto[] = [...waiting.map((photo) => ({ attached: photo })), ...unsent.flatMap((photo) => (photo.status === 'sending' ? [] : [{ unsent: photo }]))];
-  const openKeys = open.map((photo) => ('attached' in photo ? keyOf(photo.attached) : photo.unsent.key));
-  const fileOf = (photo: AttachedPhoto) => ({ id: photo.fileId, originalName: photo.originalName, mimeType: photo.mimeType, localUri: shots[photo.fileId]?.uri });
-  const title = manyNumbers ? copy.titleAll : copy.titleOne;
-  /** The photo the viewer opens on, by its place among those of its group. */
-  const [shown, setShown] = useState<{ group: 'sent' | 'open'; index: number } | null>(null);
-  // The last one has been taken off, or a refusal has something to say under the viewer.
-  if (shown !== null && ((shown.group === 'open' ? open : sent).length === 0 || state.removeFailure)) setShown(null);
-  const openTile = (item: PhotoGridItem) => {
-    const mine = openKeys.indexOf(item.key);
-    const index = mine >= 0 ? mine : sent.findIndex((photo) => keyOf(photo) === item.key);
-    if (index < 0) return;
-    // An old refusal would close the viewer at once.
-    state.dismissRemoveFailure();
-    setShown({ group: mine >= 0 ? 'open' : 'sent', index });
-  };
-  const takeOff = (photo: OpenPhoto) => {
-    if ('attached' in photo) return state.askDelete(photo.attached);
-    // The viewer goes on to the neighbour; without one there is nothing to look at.
-    if (open.length === 1) setShown(null);
-    state.removeUnsent(photo.unsent.key);
-  };
-
-  // «Убрать фото 2 из 3?»: the place is looked up by id in the current batch, so a batch that changed while the question is open
-  // still names the right one.
-  const place = deleting ? open.findIndex((photo) => 'attached' in photo && photo.attached.id === deleting.id) : -1;
-  const question = (
-    <Dialog
-      visible={deleting !== null}
-      title={open.length > 1 && place >= 0 ? format(copy.removeOf, { index: place + 1, total: open.length }) : copy.removeOne}
-      description={copy.removeNote}
-      confirmLabel={copy.remove}
-      pendingLabel={copy.removing}
-      cancelLabel={dict.topics.widgets.confirm.cancel}
-      pending={state.removing}
-      onConfirm={state.confirmDelete}
-      onCancel={() => state.askDelete(null)}
-      testID="homework-photo-delete"
-    />
-  );
-
   const grid = (photos: PhotoGridItem[], withAdd: boolean, testID: string) => (
     <PhotoGrid
       photos={photos}
-      onOpen={(index) => openTile(photos[index])}
-      onRemove={(item) => {
-        const photo = open[openKeys.indexOf(item.key)];
-        if (photo) takeOff(photo);
-      }}
+      onOpen={(index) => windows.open(photos[index].key)}
+      onRemove={(item) => windows.takeOff(item.key)}
       removingKey={state.removing && deleting ? keyOf(deleting) : null}
-      onAdd={withAdd ? source.openSheet : undefined}
+      // Ten of them are with the check: nothing can be added, and nothing is to be handed in.
+      onAdd={withAdd && !(running && atLimit) ? source.openSheet : undefined}
       addDisabled={free === 0 || limit.waiting || handingIn}
       addBusy={source.preparing && !buttonSays}
       testID={testID}
@@ -228,46 +177,13 @@ export function HomeworkPhotosBlock({ state, maxPhotos, manyNumbers, sentAt, han
       {/* Why the add tile is off, for as long as it is — not inside the dismissible notice (90-addendum-1 A.3). */}
       {waitSaid ? null : <RetryWaitLine wait={limit} testID="homework-photos-wait" />}
 
-      {atLimit ? (
-        // The limit is said when it is reached: it is why the add tile is switched off.
+      {atLimit && !running ? (
+        // The limit is said when it is reached: it is why the add tile is switched off. «Сдай эти» under photos that had just been handed
+        // in argued with «Сдано в 16:32» over them (Полина, round 6).
         <Text variant="small" color="textMuted" testID="homework-photos-limit">
           {format(copy.limit, { max: maxPhotos })}
         </Text>
       ) : null}
-
-      <PhotoSourceSheet
-        visible={source.sheetOpen}
-        onClose={source.closeSheet}
-        onSelect={source.select}
-        title={m.common.photos.add}
-        cameraAccessibilityLabel={dict.student.photos.takePhotoAria}
-      />
-      {source.cropSheet}
-
-      <FileViewerModal
-        visible={shown?.group === 'open'}
-        files={open.map((photo) =>
-          'attached' in photo ? fileOf(photo.attached) : { id: photo.unsent.key, originalName: photo.unsent.file.name, mimeType: photo.unsent.file.mimeType, localUri: photo.unsent.file.uri },
-        )}
-        initialIndex={shown?.index ?? 0}
-        title={title}
-        onRemove={handingIn ? undefined : (_file, index) => (open[index] ? takeOff(open[index]) : undefined)}
-        // Asked over the viewer: the photo in question is in sight, and iOS opens a window only from the one on top.
-        overlay={shown === null ? null : question}
-        onClose={() => setShown(null)}
-        testID="homework-photo-viewer"
-      />
-      <FileViewerModal
-        visible={shown?.group === 'sent'}
-        files={sent.map(fileOf)}
-        initialIndex={shown?.index ?? 0}
-        // The words it will have in the fold when the check is over.
-        title={sentAt === null ? title : format(copy.handedInAt, { date: handedInMoment(sentAt, locale, zone) })}
-        note={format(copy.sentNote, { next: keepTogether(copy.sentNoteNext) })}
-        onClose={() => setShown(null)}
-        testID="homework-running-viewer"
-      />
-      {shown === null ? question : null}
     </View>
   );
 }

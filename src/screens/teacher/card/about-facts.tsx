@@ -7,7 +7,7 @@ import { joinCounts } from '@/domain/join-counts';
 import { factsOf, nameLines } from '@/domain/keep-together';
 import { format, plural, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Card, Chip, FactLine, StatusBar, Text } from '@/ui';
+import { Card, Chip, FactLine, Icon, PressableScale, StatusBar, Text } from '@/ui';
 
 import { joinFacts, unbrokenFacts } from '../facts-line';
 import { daysAgoText, lessonExtraTopics, markedCounts, overviewHomeworkChip, overviewLessonResult, overviewMistakes, weekBarHeights } from './about-logic';
@@ -20,6 +20,8 @@ export type AboutFactsProps = {
   now: number;
   /** A tablet lays the four blocks out in two columns. */
   columns: boolean;
+  /** A topic of «Не решено» was pressed: its numbers are chosen on «Выдать». */
+  onUnsolvedTopic: (topicId: string) => void;
   /** Ends the second column of a tablet: it is the shorter one, and a hole would stand under it. */
   tail?: ReactNode;
 };
@@ -30,9 +32,10 @@ const WEEK_BAR_MAX = 40;
  * The four blocks of «Об ученике» (the site's `StudentOverviewView`): what the student works on now, level
  * and pace, mistakes and weak spots, discipline. Everything is counted from data — no AI here; the summary in
  * words is the portrait card above. The next numbers are never named (owner decision 01.12.2026), and there
- * is no «Разборы последних ошибок» block.
+ * is no «Разборы последних ошибок» block. A topic of «Не решено» leads to «Выдать» on it: the fact asked for that very step, and the topic
+ * had to be found there again.
  */
-export function AboutFacts({ overview, homeworkNames, now, columns, tail }: AboutFactsProps) {
+export function AboutFacts({ overview, homeworkNames, now, columns, onUnsolvedTopic, tail }: AboutFactsProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -240,9 +243,24 @@ export function AboutFacts({ overview, homeworkNames, now, columns, tail }: Abou
       <Fact label={t.weak.redTopics}>
         {weak.redTopics.length > 0 ? (
           weak.redTopics.map((topic) => (
-            <Text key={topic.id} variant="body">
-              {format(t.weak.topicCount, { topic: topic.title, n: topic.red })}
-            </Text>
+            <PressableScale
+              key={topic.id}
+              accessibilityRole="button"
+              accessibilityLabel={format(m.teacher.assign.fromUnsolved, { topic: topic.title, n: topic.red })}
+              scaleTo={1}
+              onPress={() => onUnsolvedTopic(topic.id)}
+              pressedStyle={styles.pressed}
+              testID={`about-unsolved-${topic.id}`}
+              style={styles.unsolved}
+            >
+              <Text variant="body" style={styles.unsolvedTitle}>
+                {topic.title}
+              </Text>
+              <Text variant="body" tabular>
+                {topic.red}
+              </Text>
+              <Icon name="chevronRight" size={theme.sizes.icon.sm} color="textMuted" />
+            </PressableScale>
           ))
         ) : (
           <Muted>{t.weak.noRed}</Muted>
@@ -399,6 +417,9 @@ const useStyles = makeStyles((t) => ({
     flexWrap: 'wrap',
   },
   shrink: { flexShrink: 1 },
+  unsolved: { minHeight: t.sizes.minTouch, flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingVertical: t.space.xxs },
+  unsolvedTitle: { flex: 1, minWidth: 0 },
+  pressed: { opacity: 0.6 },
   weeks: { flexDirection: 'row', alignItems: 'flex-end', gap: t.space.sm },
   week: { width: 36, alignItems: 'center', gap: t.space.xxs },
   bar: { width: '100%', borderRadius: 4 },

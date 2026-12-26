@@ -28,7 +28,7 @@ const BAR_BOTTOM = 12;
 /** The window: a header, the video, sometimes a strip, the bar of 44-pt buttons. */
 export const WINDOW_HEADER = 44;
 export const WINDOW_BAR = 56;
-/** From this width the window has room for a strip of the others. */
+/** From this width the window of a phone has room for a strip of the others. */
 export const WINDOW_STRIP_FROM = 280;
 /** Three of them and the gaps fill the window of a tablet from edge to edge. */
 const WINDOW_TILE: Size = { width: 82, height: 46 };
@@ -58,7 +58,7 @@ export type CallLayoutInput = {
   footer?: number;
   /** `window`: the side of the screen it stands at; the own tile goes to the outer corner. */
   side?: "left" | "right";
-  /** `window`: the row of the others has its room (`windowHasStrip`; once shown it keeps it until the window is folded). */
+  /** `window`: the row of the small tiles has its room (`windowHasStrip`; once shown it keeps it until the window is folded). */
   strip?: boolean;
 };
 
@@ -98,6 +98,9 @@ export function cornerSize(width: number, aspect: number, cameraOn: boolean): Si
   const long = Math.round(Math.sqrt(area * aspect));
   return { width: long, height: Math.round(long / aspect) };
 }
+
+/** One of the others on a tablet: in the column of one that lies on its side, in the row over the bar of one held upright. */
+const TABLET_TILE: Size = { width: 172, height: 97 };
 
 export function callLayout(input: CallLayoutInput): CallLayout {
   if (input.mode === "setup") return setupLayout(input);
@@ -160,6 +163,8 @@ function stageLayout({ width, height, insets, tablet, grid, tiles, mainIsSelf, o
 
   const body = { x: left, y: top, width: right - left, height: floor - top };
   const others = tiles - 1 - (mainIsSelf ? 0 : 1);
+  // A tablet held upright: the column took a fifth of its width from the notebook (Артём, Софья).
+  const lying = width >= height;
   if (others <= 0) {
     if (mainIsSelf) return { body, main: body, own: body, ownAt: "main", strip: null, cells: null, bar, topRow, footer: null };
     const size = cornerSize(tablet ? 132 : tall ? 108 : 96, ownAspect, ownCameraOn);
@@ -167,8 +172,8 @@ function stageLayout({ width, height, insets, tablet, grid, tiles, mainIsSelf, o
     return { body, main: body, own, ownAt: "corner", strip: null, cells: null, bar, topRow, footer: null };
   }
 
-  if (tablet) {
-    const tile = { width: 172, height: 97 };
+  if (tablet && lying) {
+    const tile = TABLET_TILE;
     const column = { x: right - tile.width, y: top, width: tile.width, height: body.height };
     const main = { ...body, width: column.x - CALL_GAP - left };
     if (mainIsSelf) return { body, main, own: main, ownAt: "main", strip: { rect: column, vertical: true, tile }, cells: null, bar, topRow, footer: null };
@@ -179,7 +184,7 @@ function stageLayout({ width, height, insets, tablet, grid, tiles, mainIsSelf, o
     return { body, main, own, ownAt: "strip", strip: { rect: strip, vertical: true, tile }, cells: null, bar, topRow, footer: null };
   }
 
-  const tile = { width: 112, height: tall ? 84 : 63 };
+  const tile = tablet ? TABLET_TILE : { width: 112, height: tall ? 84 : 63 };
   const row = floor - tile.height;
   const main = { ...body, height: row - CALL_GAP - top };
   const first = { x: left, y: row, ...tile };
@@ -189,7 +194,7 @@ function stageLayout({ width, height, insets, tablet, grid, tiles, mainIsSelf, o
   return { body, main, own: mainIsSelf ? main : first, ownAt: mainIsSelf ? "main" : "strip", strip, cells: null, bar, topRow, footer: null };
 }
 
-function windowLayout({ width, height, tiles, mainIsSelf, ownAspect, ownCameraOn, side = "right", strip: withStrip = windowHasStrip(width, tiles) }: CallLayoutInput): CallLayout {
+function windowLayout({ width, height, tablet, tiles, mainIsSelf, ownAspect, ownCameraOn, side = "right", strip: withStrip = windowHasStrip(width, tiles, tablet) }: CallLayoutInput): CallLayout {
   const topRow = { x: 0, y: 0, width, height: WINDOW_HEADER };
   const bar = { x: 0, y: height - WINDOW_BAR, width, height: WINDOW_BAR };
   const others = tiles - 1 - (mainIsSelf ? 0 : 1);
@@ -208,9 +213,12 @@ function windowLayout({ width, height, tiles, mainIsSelf, ownAspect, ownCameraOn
   return { ...base, own: { x, y: main.y + main.height - CALL_GAP - size.height, ...size }, ownAt: "corner", strip: null };
 }
 
-/** One to one there is only the corner tile, whatever the width. */
-export function windowHasStrip(width: number, tiles: number): boolean {
-  return width >= WINDOW_STRIP_FROM && tiles > 2;
+/**
+ * A phone: from a width on, and one to one there is only the corner tile. A tablet has the row in every call of two and more, however small
+ * the window is made: the own face lay on what the teacher showed, and nobody could be picked.
+ */
+export function windowHasStrip(width: number, tiles: number, tablet: boolean): boolean {
+  return tablet ? tiles > 1 : width >= WINDOW_STRIP_FROM && tiles > 2;
 }
 
 /** Equal cells; an incomplete last row stands in the middle. */

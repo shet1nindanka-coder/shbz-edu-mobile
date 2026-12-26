@@ -185,7 +185,12 @@ describe('the photo viewer', () => {
     const pager = all(view.toJSON() as unknown as HostNode, (node) => typeof node.props.onScroll === 'function')[0];
     expect(pager).toBeTruthy();
     const { width } = (require('react-native') as typeof import('react-native')).Dimensions.get('window');
-    await rntl.act(async () => (pager!.props.onScroll as (event: unknown) => void)({ nativeEvent: { contentOffset: { x: width * 2, y: 0 } } }));
+    const scrolled = (x: number, viewport: number) =>
+      rntl.act(async () => (pager!.props.onScroll as (event: unknown) => void)({ nativeEvent: { contentOffset: { x, y: 0 }, layoutMeasurement: { width: viewport, height: 700 } } }));
+    // A window that is being turned scrolls by itself, its pages still of the old width: the photo is the same one.
+    await scrolled(width * 2, width * 1.5);
+    expect(view.getByTestId('v-remove').props.accessibilityLabel).toBe('Удалить фото 1 из 3');
+    await scrolled(width * 2, width);
     await rntl.fireEvent.press(view.getByTestId('v-remove'));
     expect(remove).toHaveBeenCalledWith(files[2], 2);
 

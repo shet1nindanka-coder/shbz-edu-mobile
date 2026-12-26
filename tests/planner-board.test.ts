@@ -37,6 +37,7 @@ import {
   nextToMark,
   nextScheduleRefreshDelay,
   normalizeAddCount,
+  numberOnPress,
   patchBoardItem,
   patchParticipant,
   presenceLine,
@@ -339,6 +340,57 @@ test("boardSignal: «1 новое решение» of a lesson that is over, bef
   assert.deepEqual(signal, { kind: "unseen", count: 1 });
   assert.equal(isDrawnSignal(signal), true);
   assert.deepEqual(boardSignal(pupil, READY, over, START + 200 * MINUTE, { "207": iso(at25) }), { kind: "solved", solved: 1, total: 2 });
+});
+
+test("unseenSolution, while the lesson runs: handed in again after a look, and the AI has made it red once more", () => {
+  const first = START + 20 * MINUTE;
+  const again = START + 24 * MINUTE;
+  const red = (at: number, patch: Partial<LessonBoardSubmission> = {}) => item("312", { result: "NOT_SOLVED", submission: submission(at, { verdict: "INCORRECT", ...patch }) });
+  // The first red of the AI: nobody has looked at this number yet, and it is not raised.
+  assert.equal(unseenSolution(red(first), "ACTIVE", {}), false);
+  assert.equal(unseenSolution(red(first), "ACTIVE", { "207": iso(first) }), false, "a look at another number is not a look at this one");
+  const seen = withSeen({}, { "312": iso(first) });
+  assert.equal(unseenSolution(red(first), "ACTIVE", seen), false);
+  assert.equal(unseenSolution(red(again), "ACTIVE", seen), true);
+  // It stays so when the lesson is over: the end of the lesson is no look.
+  assert.equal(unseenSolution(red(again), "FINISHED", seen), true);
+  assert.equal(unseenSolution(red(again), "PLANNED", seen), false);
+  // The check is on its way (the row spins), or has not read it: then the mark is off, and that is another signal.
+  assert.equal(unseenSolution(red(again, { status: "CHECKING", verdict: null }), "ACTIVE", seen), false);
+  assert.equal(unseenSolution({ ...red(again, { verdict: "UNCERTAIN" }), result: null }, "ACTIVE", seen), false);
+  // Looked at again, or marked again: `useNoteSeen` writes this very solution down.
+  assert.equal(unseenSolution(red(again), "ACTIVE", withSeen(seen, { "312": iso(again) })), false);
+});
+
+test("boardSignal, while the lesson runs: what waits for a mark and a red silence come before a new solution, a yellow silence after it", () => {
+  const again = item("312", { result: "NOT_SOLVED", markedAt: iso(START + MINUTE), submission: submission(START + 2 * MINUTE, { verdict: "INCORRECT" }) });
+  const seen = { "312": iso(START + MINUTE) };
+  const kindAt = (minutes: number, ...more: LessonBoardItem[]) =>
+    boardSignal(student({ joinedAt: iso(START), items: [again, ...more] }), READY, board({ idleWarnMinutes: 5, idleAlertMinutes: 15 }), START + minutes * MINUTE, seen)?.kind;
+  assert.equal(kindAt(3), "unseen");
+  assert.equal(kindAt(9), "unseen", "yellow by now");
+  assert.equal(kindAt(20), "idleAlert");
+  assert.equal(kindAt(3, item("313", { submission: submission(START + 2 * MINUTE, { verdict: "UNCERTAIN" }) })), "awaiting");
+});
+
+test("numberOnPress: the number the row speaks of, else the one he was left on; the board chooses only at the first press", () => {
+  const solved = item("1", { result: "SOLVED", submission: submission(START) });
+  const plain = item("2");
+  const waits = item("3", { submission: submission(START, { verdict: "UNCERTAIN" }) });
+  const waitsToo = item("4", { submission: submission(START, { status: "FAILED", verdict: null }) });
+  const open = (items: LessonBoardItem[], left: string | null, { lost = "", fresh = "" } = {}) =>
+    numberOnPress(items, { left: left && `num_${left}`, isLost: (entry) => entry.id === lost, isUnseen: (entry) => entry.id === fresh })?.id ?? null;
+  // Nothing calls: it stays where it was, though another number has no mark yet.
+  assert.equal(open([solved, plain], "1"), "1");
+  assert.equal(open([solved, plain], null), null);
+  assert.equal(open([solved, plain], "gone"), null);
+  // Something waits for a mark: that one, and of several the one he was left on.
+  assert.equal(open([solved, plain, waits, waitsToo], "2"), "3");
+  assert.equal(open([solved, plain, waits, waitsToo], "4"), "4");
+  assert.equal(open([solved, plain, waits], null), "3");
+  // A mark that was not saved before a new solution, a new solution before what waits.
+  assert.equal(open([solved, plain, waits], "3", { fresh: "1" }), "1");
+  assert.equal(open([solved, plain, waits], "3", { fresh: "1", lost: "2" }), "2");
 });
 
 test("joinStep: an answer waits, can be taken back until it is sent, and a refused one can be given again", () => {

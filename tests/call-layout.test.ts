@@ -102,17 +102,28 @@ describe("callLayout, the stage", () => {
     assert.equal(layout.strip, null);
   });
 
-  it("in a group the own tile is the first of a phone's strip and the last of a tablet's column", () => {
+  it("in a group the own tile is the first of a phone's strip and the last of a lying tablet's column", () => {
     const phone = stage(DEVICES[0], 5);
     assert.ok(phone.strip && !phone.strip.vertical && phone.own.x < phone.strip.rect.x);
     assert.deepEqual([phone.own.width, phone.own.height], [112, 84]);
     assert.equal(stage(DEVICES[1], 5).own.height, 63);
-    const tablet = stage(DEVICES[2], 4);
+    const tablet = stage(DEVICES[3], 4);
     assert.ok(tablet.strip?.vertical && tablet.own.y > tablet.strip.rect.y);
     // Twelve do not fit into the column: the others scroll, the own tile stays.
     const full = stage(DEVICES[3], 12);
     assert.ok(full.own.y + full.own.height <= full.bar.y);
     assert.ok(full.strip!.rect.y + full.strip!.rect.height <= full.own.y);
+  });
+
+  // Артём, Софья, round 6: held upright, the column took 172 points of 820 from the notebook.
+  it("a tablet held upright gives the large picture the whole width and has the others in a row over the bar", () => {
+    const upright = stage({ ...DEVICES[2], width: 820, height: 1180 }, 3);
+    assert.equal(upright.main!.width, 820 - 32);
+    assert.deepEqual([upright.own.width, upright.own.height, upright.ownAt], [172, 97, "strip"]);
+    assert.ok(upright.strip && !upright.strip.vertical && upright.own.x < upright.strip.rect.x);
+    assert.ok(upright.main!.y + upright.main!.height < upright.own.y && upright.own.y + upright.own.height < upright.bar.y);
+    const lying = stage({ ...DEVICES[2], width: 1180, height: 820 }, 3);
+    assert.ok(lying.strip?.vertical && lying.main!.width < 1180 - 32 - 172);
   });
 
   it("the bar of five buttons fits a phone of 360", () => {
@@ -186,6 +197,17 @@ describe("callLayout, the window", () => {
     assert.equal(wide.ownAt, "strip");
     assert.ok(!overlap(wide.own, wide.main!) && !overlap(wide.own, wide.bar) && !overlap(wide.strip!.rect, wide.own));
     assert.equal(window(280, 420, 2).ownAt, "corner");
+  });
+
+  it("on a tablet the small tiles have their row in a call of two and more, however small it is: nothing lies on the picture", () => {
+    for (const tiles of [2, 3, 6]) {
+      const small = window(200, 304, tiles, { tablet: true });
+      assert.equal(small.ownAt, "strip", String(tiles));
+      assert.ok(!overlap(small.own, small.main!) && !overlap(small.own, small.bar));
+      // The own one and one more fit the least width.
+      if (tiles > 2) assert.ok(small.strip!.rect.x + small.strip!.tile.width <= 200);
+    }
+    assert.equal(window(200, 304, 1, { tablet: true }).ownAt, "main");
   });
 
   it("header, picture and bar follow each other without a gap", () => {

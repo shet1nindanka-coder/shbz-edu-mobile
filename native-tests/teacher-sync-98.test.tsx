@@ -24,6 +24,8 @@ async function navigateFromOutside(app: AppHandle, target: Record<string, unknow
 describe('the drafts of a student over «Проверка» and «Выдать» (98 R19)', () => {
   it('says that it is a draft, and to a screen reader that the student does not see it; the row opens the draft', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
+    // Three of them took a screen from the homeworks under them: one closed row (round 6).
+    await tap(app, '#student-drafts-toggle');
     expect(idsOf(app, /^student-draft-hp_/)).toEqual(['student-draft-hp_solo', 'student-draft-hp_ready', 'student-draft-hp_past']);
     const ready = byTestId(app, 'student-draft-hp_ready')!;
     // Three rows with one sentence in a column (test people, round 4): it is spoken, and written on the draft's own page.

@@ -231,6 +231,15 @@ describe("links", () => {
       pathname: "/teacher/lessons/[lessonId]",
       params: { lessonId: "l", studentId: "s" },
     });
+    // …on the number that waits; a number without its student says nothing.
+    assert.deepEqual(hrefFor({ screen: "planner.lessonBoard", lessonId: "l", studentId: "s", homeworkNumberId: "n" }, "DEVELOPER"), {
+      pathname: "/developer/lessons/[lessonId]",
+      params: { lessonId: "l", studentId: "s", homeworkNumberId: "n" },
+    });
+    assert.deepEqual(hrefFor({ screen: "planner.lessonBoard", lessonId: "l", homeworkNumberId: "n" }, "TEACHER"), {
+      pathname: "/teacher/lessons/[lessonId]",
+      params: { lessonId: "l" },
+    });
     assert.deepEqual(hrefFor({ screen: "calls.list" }, "DEVELOPER"), { pathname: "/developer/calls" });
     assert.deepEqual(hrefFor({ screen: "stats.main" }, "DEVELOPER"), { pathname: "/developer/panel/statistics" });
     assert.deepEqual(hrefFor({ screen: "planner.schedule" }, "TEACHER"), { pathname: "/teacher/schedule" });
@@ -617,7 +626,10 @@ describe("route params", () => {
     const read = (file: string) => readFileSync(`src/app/${file}`, "utf8");
     assert.ok(read("(student)/student/(tabs)/homeworks/index.tsx").includes("goneParam(gone)"));
     assert.ok(read("(student)/student/(tabs)/theory.tsx").includes("topicId={stringParam(topic)}"));
-    for (const prefix of ["(teacher)/teacher", "(developer)/developer"]) assert.ok(read(`${prefix}/lessons/new.tsx`).includes("lessonKindParam(kind)"), prefix);
+    for (const prefix of ["(teacher)/teacher", "(developer)/developer"]) {
+      assert.ok(read(`${prefix}/lessons/new.tsx`).includes("lessonKindParam(kind)"), prefix);
+      assert.ok(read(`${prefix}/lessons/[lessonId].tsx`).includes("homeworkNumberId={stringParam(homeworkNumberId)}"), prefix);
+    }
     const journal = read("(developer)/developer/(tabs)/panel/journal.tsx");
     assert.ok(journal.includes("journalSectionParam(section)") && journal.includes("journalActorParam(actor)"));
     assert.ok(read("(developer)/developer/(tabs)/(accounts)/accounts.tsx").includes("accountsActivityParam(activity)"));
@@ -709,6 +721,11 @@ describe("route params", () => {
     assert.deepEqual(parseAppLink({ screen: "calls.list" }), { screen: "calls.list" });
     assert.deepEqual(parseAppLink({ screen: "developer.journal", outcome: "broken" }), { screen: "developer.journal", outcome: "broken" });
     assert.deepEqual(parseAppLink({ screen: "developer.journal", outcome: "ok" }), { screen: "developer.journal" });
+    // A number of a student on a lesson: there and back, never without the student it is of.
+    const onNumber: AppLink = { screen: "planner.lessonBoard", lessonId: "l", studentId: "s", homeworkNumberId: "n" };
+    assert.deepEqual(parseAppLink(onNumber), onNumber);
+    assert.deepEqual(parseAppLink({ ...onNumber, homeworkNumberId: 5 }), { screen: "planner.lessonBoard", lessonId: "l", studentId: "s" });
+    assert.deepEqual(parseAppLink({ ...onNumber, studentId: undefined }), { screen: "planner.lessonBoard", lessonId: "l" });
     assert.equal(parseAppLink({ screen: "student.homework" }), null);
     assert.equal(parseAppLink({ screen: "student.homework", assignmentId: 5 }), null);
     assert.equal(parseAppLink({ screen: "auth.login" }), null);

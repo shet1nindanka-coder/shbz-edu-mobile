@@ -31,9 +31,9 @@ export function SuggestionRow({ item, typed, divider, onPress }: SuggestionRowPr
       pressedStyle={styles.pressed}
     >
       <View style={styles.texts}>
-        <Text variant="bodyStrong" color="textMuted" tabular numberOfLines={1}>
+        <Text variant="bodyStrong" color="textMuted" numberOfLines={1}>
           {format(dict.common.numberSign, { n: item.number.slice(0, from) })}
-          <Text variant="bodyStrong" tabular>
+          <Text variant="bodyStrong">
             {item.number.slice(from, to)}
           </Text>
           {item.number.slice(to)}
@@ -43,7 +43,7 @@ export function SuggestionRow({ item, typed, divider, onPress }: SuggestionRowPr
         </Text>
       </View>
       {item.level !== null ? (
-        <Text variant="small" color="textMuted" tabular>
+        <Text variant="small" color="textMuted">
           {format(dict.numberSearch.level, { n: item.level })}
         </Text>
       ) : null}

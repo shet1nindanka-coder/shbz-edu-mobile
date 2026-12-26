@@ -66,7 +66,7 @@ describe('«Занятие» that waits', () => {
     expect(textIn(ilya, 'lesson-waiting-text')).toMatch(/^Следующее занятие\nЗавтра, /);
     expect(textIn(ilya, 'lesson-entry-line')).toMatch(/^Завтра в \d\d:\d\d здесь сами откроются номера/);
     const english = await visit({ as: 'ilya@example.com', url: '/student/lesson', locale: 'en' });
-    expect(textIn(english, 'lesson-entry-line')).toMatch(/^Tomorrow at \d\d:\d\d the problems .*open here by themselves$/);
+    expect(textIn(english, 'lesson-entry-line')).toMatch(/^Tomorrow at \d\d:\d\d the problems .*will open here automatically$/);
     const dasha = await visit({ as: 'dasha@example.com', url: '/student/lesson' });
     expect(textIn(dasha, 'lesson-entry-line')).toMatch(/^В \d\d:\d\d здесь сами откроются номера/);
   });
@@ -89,13 +89,23 @@ describe('«Занятие» that waits', () => {
     expect(labelOf(app, 'lesson-upcoming')).toContain(moved);
   });
 
-  it('a newcomer without lessons: what there is of his own, and the way to the schedule (Тимур)', async () => {
+  it('a newcomer without lessons: what there is of his own, and what to do about it (Тимур, and round 6)', async () => {
     const app = await visit({ as: 'timur@example.com', url: '/student/lesson', hints: false });
-    expect(textIn(app, 'lesson-waiting')).toBe('Твоих занятий впереди нетРасписание');
+    expect(textIn(app, 'lesson-waiting')).toBe('Твоих занятий впереди нетЗаписаться');
     const hinted = await visit({ as: 'timur@example.com', url: '/student/lesson', hints: true });
-    expect(textIn(hinted, 'lesson-no-upcoming')).toMatch(/^Когда учитель назначит занятие/);
+    expect(textIn(hinted, 'lesson-no-upcoming')).toBe('Запишись в расписании, и занятие откроется здесь');
     await tap(hinted, '#lesson-open-schedule');
-    expect(hinted.path()).toBe('/student/deadlines');
+    expect(hinted.path().split('?')[0]).toBe('/student/deadlines');
+    // Nothing to sign up for: the schedule alone, and who will name a lesson.
+    const closed = await visit({
+      as: 'timur@example.com',
+      url: '/student/lesson',
+      hints: true,
+      arrange: ({ mock }) => {
+        for (const lesson of mock.backend.store.lessons.filter((row) => row.isOpen)) mock.backend.store.lessons.update(lesson.id, { isOpen: false });
+      },
+    });
+    expect(textIn(closed, 'lesson-waiting')).toBe('Твоих занятий впереди нетЗанятие назначит учитель, оно откроется здесьРасписание');
   });
 
   it('the only sign-up cancelled here: the window stays and says so, and a hurried second press signs up for nothing', async () => {

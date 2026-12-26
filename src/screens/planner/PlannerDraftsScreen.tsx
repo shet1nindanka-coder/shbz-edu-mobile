@@ -1,9 +1,10 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useRef, useState } from 'react';
+import { View, type ScrollViewInstance } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { HomeworkPlanListItem } from '@/api/types';
+import { useChosenRow } from '@/components/chosen-row';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { useListPage } from '@/components/list-portions';
 import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
@@ -18,6 +19,7 @@ import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen } from '@/ui';
 
+import { DraftPreview } from './drafts/draft-preview';
 import { DraftRow } from './drafts/draft-row';
 import { DraftSummary } from './drafts/draft-summary';
 import { issuedPortion } from './drafts/drafts-logic';
@@ -30,7 +32,8 @@ const LIST = 'drafts';
  * `planner.drafts` (98 §3.5, §3.7; 97-sync-staff §2.8): the second page of «Занятия · Черновики ДЗ» — the homework that is prepared
  * and not issued to everybody yet, newest first. Drafts issued to everybody are over: they stand folded behind «Выданные
  * (3)» and are read only when it is opened. Both come in portions of 30; a portion that did not come says so in its own
- * place. «Новое ДЗ» is the header's button. A phone opens the draft on a tap; a tablet shows it in the panel next to the list.
+ * place. «Новое ДЗ» is the header's button. A phone opens the draft on a tap; a tablet shows it in the panel next to the list — for whom it
+ * is and with which numbers (`DraftPreview`) —, and a press on the row that is shown already opens it.
  */
 export function PlannerDraftsScreen() {
   const styles = useStyles();
@@ -81,12 +84,24 @@ export function PlannerDraftsScreen() {
   const issued = issuedShown > 0 ? (data?.issued ?? []) : [];
   // The tablet panel shows the tapped draft, or the newest one.
   const listed = [...drafts, ...issued];
-  const selected = theme.tablet ? (listed.find((plan) => plan.id === selectedId) ?? listed[0] ?? null) : null;
-  const pressRow = theme.tablet ? (plan: HomeworkPlanListItem) => setSelectedId(plan.id) : open;
+  const picked = listed.find((plan) => plan.id === selectedId) ?? null;
+  const selected = theme.tablet ? (picked ?? listed[0] ?? null) : null;
+  const listRef = useRef<ScrollViewInstance>(null);
+  const chosen = useChosenRow(picked?.id ?? null, listRef, listRef);
+  /** The row whose panel stands beside the list, or stood there before the window became narrow. */
+  const filledId = theme.tablet ? (selected?.id ?? null) : chosen.markedId;
+  const pressRow = (plan: HomeworkPlanListItem) => {
+    // Remembered in a narrow window too: the panel of the next one shows the draft he was in.
+    chosen.unmark();
+    setSelectedId(plan.id);
+    if (!theme.tablet || plan.id === selected?.id) open(plan);
+  };
 
   const rowsOf = (plans: readonly HomeworkPlanListItem[]) =>
     plans.map((plan, index) => (
-      <DraftRow key={plan.id} plan={plan} now={now} selected={selected?.id === plan.id} divider={index < plans.length - 1} onPress={pressRow} />
+      <View key={plan.id} ref={chosen.rowId === plan.id ? chosen.rowRef : undefined} collapsable={false}>
+        <DraftRow plan={plan} now={now} selected={filledId === plan.id} divider={index < plans.length - 1} onPress={pressRow} />
+      </View>
     ));
 
   const growing = (section: 'drafts' | 'issued') => grown === section && portion.growing;
@@ -145,7 +160,7 @@ export function PlannerDraftsScreen() {
     )
   ) : theme.tablet && listed.length > 0 ? (
     <Panels testID="drafts-list">
-      <Panel weight={3} padded={false} contentStyle={styles.listPanel}>
+      <Panel weight={3} padded={false} contentStyle={styles.listPanel} scrollRef={listRef}>
         {drafts.length > 0 ? <View accessibilityLabel={dict.planner.lessonsSection.drafts}>{rowsOf(drafts)}</View> : null}
         {drafts.length > 0 ? moreOf('drafts') : null}
         {issuedToggle ? (
@@ -156,11 +171,8 @@ export function PlannerDraftsScreen() {
           </View>
         ) : null}
       </Panel>
-      <Panel
-        weight={2}
-        footer={selected ? <Button label={dict.planner.common.open} rightIcon="forward" fullWidth onPress={() => open(selected)} testID="draft-summary-open" /> : undefined}
-      >
-        {selected ? <DraftSummary plan={selected} now={now} /> : null}
+      <Panel weight={2} padded={false} edges header={selected ? <DraftSummary plan={selected} now={now} onOpen={() => open(selected)} /> : undefined}>
+        {selected ? <DraftPreview key={selected.id} plan={selected} now={now} onOpen={() => open(selected)} /> : null}
       </Panel>
     </Panels>
   ) : (
@@ -204,6 +216,7 @@ export function PlannerDraftsScreen() {
       bottomInset={false}
       scroll={!theme.tablet}
       maxWidth="full"
+      scrollRef={listRef}
       onRefresh={refresh}
       refreshing={refreshing}
     >

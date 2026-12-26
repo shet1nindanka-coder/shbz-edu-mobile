@@ -1,7 +1,7 @@
 // The open lesson whiteboard (93-sync-whiteboard §3.8.3 – §3.8.10, 95-sync-whiteboard): the white sheet with its 32-unit grid
 // under liquid-glass islands — back / undo / redo top-left, people · pages · leader actions · «⋯» top-right,
 // banner / follow pill / «К учителю» / selection bar / the question of «Сдать» top-centre, the tool and property islands at the bottom,
-// zoom bottom-left on a wide tablet. The data half is `BoardEngine` (use-board-sync.ts), the touches are
+// zoom bottom-left on a tablet. The data half is `BoardEngine` (use-board-sync.ts), the touches are
 // `BoardPointer`, where a page is shown — `board-places`, what is left of a visit — `board-memory`; this component holds the interface
 // state of the site's `LessonWhiteboard`.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -20,9 +20,7 @@ import {
   canDrawOnWhiteboard,
   canEditWhiteboardItem,
   fitImageSize,
-  fitView,
   itemBounds,
-  screenToWorld,
   unionBounds,
   zoomAt,
   type Box,
@@ -32,6 +30,7 @@ import {
   type WhiteboardItem,
   type WhiteboardItemData,
   type WhiteboardState,
+  type WhiteboardView,
 } from '@/domain/whiteboard';
 import { presenceLabel, recolorItemData, scaleItemData, type ShapeKind } from '@/domain/whiteboard-select';
 import { format, useI18n } from '@/i18n';
@@ -43,13 +42,13 @@ import { useKeepScreenAwake } from '@/services/keep-awake';
 import { useIsOnline } from '@/services/network';
 import { pickFromCamera, pickFromLibrary, type PickResult } from '@/services/photos';
 import { makeStyles, useTheme } from '@/theme';
-import { Dialog, Text } from '@/ui';
+import { Dialog, Text, useStatusAnnouncement } from '@/ui';
 
 import { BoardCanvas } from './board-canvas';
 import { BoardCardSheet } from './board-card-sheet';
 import { BoardConditionsSheet } from './board-conditions-sheet';
 import type { BoardToast } from './board-engine';
-import { handInRows } from './board-hand-in';
+import { handInRows, ownNumberRows } from './board-hand-in';
 import { imageSize, prepareBoardImage } from './board-image';
 import {
   BoardBannerPill,
@@ -80,9 +79,10 @@ import {
 } from './board-logic';
 import { forgetBoard, openingPage, recallBoard, rememberBoard } from './board-memory';
 import { BoardMenuSheet } from './board-menu-sheet';
+import { BoardNumbersSheet } from './board-numbers-sheet';
 import { BOARD_SHEET } from './board-palette';
 import { useBoardPenPrefs } from './board-pen-prefs';
-import { conditionCardWidth, firstView, followedView, freeCardPlace, placeOfView, viewAtPlace, type Drawn, type SheetPlace } from './board-places';
+import { conditionCardWidth, firstView, followedView, freeCardPlace, freeImagePlace, viewAfterResize, wholeView, type Drawn, type SheetPlace } from './board-places';
 import { BoardPointer, afterHandIn, toolInForce, type BoardPointerUi, type BoardTool } from './board-pointer';
 import { BoardProps, hasBoardProps } from './board-props';
 import { BoardSelectionBar } from './board-selection-bar';
@@ -91,6 +91,7 @@ import { BoardSubmitSheet } from './board-submit-sheet';
 import { useBoardAuthors } from './use-board-authors';
 import { useBoardGestures } from './use-board-gestures';
 import { useBoardHandIn } from './use-board-hand-in';
+import { useBoardOutcomes } from './use-board-outcomes';
 import { useBoardPresence } from './use-board-presence';
 import { useBoardSubmit } from './use-board-submit';
 import { useAppActive, useBoardSync } from './use-board-sync';
@@ -108,7 +109,7 @@ type OpenView = BoardView & {
   snapshot: { state: WhiteboardState; items: WhiteboardItem[] };
 };
 
-type SheetName = 'menu' | 'conditions' | 'photo' | 'clear';
+type SheetName = 'menu' | 'conditions' | 'photo' | 'clear' | 'numbers';
 
 export type BoardRoomProps = {
   lessonId: string;
@@ -188,8 +189,17 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
   const deviceNow = useNowTick(30_000);
   const canSubmit = !closed && submitWindowOpen(view.submitWindow, correctedNow(view.serverNow, receivedAt, deviceNow));
   const tool = toolInForce(chosenTool, { submit: canSubmit, draw: canDraw });
+  const followCheck = useBoardOutcomes({ lessonId, onToast: setToast });
   // The number is handed in: the pen is in the hand again — unless he has taken another tool while it was on its way.
-  const submit = useBoardSubmit({ lessonId, engine, onToast: setToast, onHandedIn: () => setToolState(afterHandIn) });
+  const submit = useBoardSubmit({
+    lessonId,
+    engine,
+    onToast: setToast,
+    onHandedIn: (submission) => {
+      setToolState(afterHandIn);
+      followCheck(submission);
+    },
+  });
   const { area: submitArea, busy: submitBusy, setArea: setSubmitArea, clear: clearSubmit } = submit;
   const sized = useSyncExternalStore(
     viewStore.subscribe,
@@ -217,11 +227,13 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
 
   // The condition cards of this page, as a snapshot: the engine's own map is mutable, and a render must not read it.
   const handIn = useBoardHandIn({ lessonId, enabled: canSubmit, chosen: tool === 'submit', items: pageItems.texts, area: submitArea });
-  const nothingToSubmit = tool === 'submit' && !submitBusy && handIn.question.kind === 'nothing';
+  const nothingToSubmit = tool === 'submit' && !submitBusy && (handIn.question.kind === 'nothing' || handIn.question.kind === 'empty');
   // The lesson has said so after the frame was drawn.
   useEffect(() => {
     if (nothingToSubmit && submitArea) clearSubmit();
   }, [clearSubmit, nothingToSubmit, submitArea]);
+
+  const ownNumbers = leader ? [] : ownNumberRows(handIn.numbers);
 
   /** An item's real box: texts are measured on screen, the rest comes from the data. */
   const boundsOf = useCallback(
@@ -279,10 +291,20 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
     selectionBox,
     submitBusy: submitBusy || nothingToSubmit,
   };
-  const now = { page, pageCount: state.pageCount, active, phone: layout.phone, roomTop, roomBottom };
+  const now = {
+    page,
+    pageCount: state.pageCount,
+    active,
+    phone: layout.phone,
+    roomTop,
+    roomBottom,
+    // «Показать всё» sends a pupil his own way, and then «К учителю» stands under the islands of a tablet, too.
+    allTop: roomTop + (!layout.phone && !leader ? theme.sizes.control.md + gap : 0),
+  };
   const latest = useRef(now);
   useLayoutEffect(() => {
     latest.current = now;
+    viewStore.setInsets({ top: roomTop, bottom: roomBottom });
   });
 
   const sheetWindow = useCallback(() => {
@@ -290,10 +312,10 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
     const { roomTop, roomBottom, phone } = latest.current;
     return { width, height, readable: phone, room: { minX: 0, maxX: width, minY: roomTop, maxY: Math.max(roomTop + 1, height - roomBottom) } };
   }, [viewStore]);
-  /** Everything on a page, thing by thing; the statement of a problem apart from the rest. */
+  /** Everything on a page, thing by thing; the statement of a problem apart from the rest. `box` — a text as it is drawn, not as guessed. */
   const drawnOn = useCallback(
-    (at: number): Drawn[] =>
-      [...engine.items.values()].flatMap((item) => (item.page === at ? [{ box: itemBounds(item), card: item.kind === 'TEXT' && Boolean((item.data as TextData).card) }] : [])),
+    (at: number, box: (item: WhiteboardItem) => Box = itemBounds): Drawn[] =>
+      [...engine.items.values()].flatMap((item) => (item.page === at ? [{ box: box(item), card: item.kind === 'TEXT' && Boolean((item.data as TextData).card) }] : [])),
     [engine],
   );
   const writtenOn = useCallback((at: number) => unionBounds(drawnOn(at).map(({ box }) => box)), [drawnOn]);
@@ -352,32 +374,56 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
 
   /* ───── view: fit, zoom ───── */
 
+  /** A pupil on a phone reads what is shown to him by itself; a teacher looks at all of it. */
+  const ownWindow = useCallback(() => {
+    const window = sheetWindow();
+    return { ...window, readable: window.readable && !leader };
+  }, [leader, sheetWindow]);
+  /** The place somebody has left, in the window there is now. */
+  const viewOfPlace = useCallback(
+    (place: SheetPlace) => {
+      const window = ownWindow();
+      const room = place.whole ? { ...window.room, minY: Math.min(window.room.maxY - 1, latest.current.allTop) } : window.room;
+      return viewAfterResize({ seen: place, drawn: drawnOn(latest.current.page, boundsOf), window: { ...window, room } });
+    },
+    [boundsOf, drawnOn, ownWindow],
+  );
+
   // A new page (and the first layout of the sheet): the place whoever is followed sees, else where one was on it, else everything on it.
   const showPage = useCallback(
     (at: number) => {
       const place = places.current.get(at);
-      const window = sheetWindow();
-      viewStore.setView(
-        follow.viewOn(at) ??
-          (place ? viewAtPlace(place, window) : (firstView({ drawn: drawnOn(at), window: { ...window, readable: window.readable && !leader } }) ?? { ...EMPTY_PAGE_VIEW })),
-      );
+      const followed = follow.viewOn(at);
+      if (!followed && place) viewStore.openAt(place, viewOfPlace(place));
+      else viewStore.setView(followed ?? firstView({ drawn: drawnOn(at), window: ownWindow() }) ?? { ...EMPTY_PAGE_VIEW });
       viewChanged();
     },
-    [drawnOn, follow, leader, sheetWindow, viewChanged, viewStore],
+    [drawnOn, follow, ownWindow, viewChanged, viewOfPlace, viewStore],
   );
   useLayoutEffect(() => {
     if (!sized) return;
     const kept = places.current;
     showPage(page);
     return () => {
-      kept.set(page, placeOfView(viewStore.view, viewStore.size));
+      kept.set(page, viewStore.place);
     };
   }, [page, showPage, sized, viewStore]);
 
+  // The tablet is turned, or shares its screen: what was seen is seen after it, and of whom one follows — what he sees.
+  useLayoutEffect(() => {
+    viewStore.setResizeHandler((seen) => {
+      if (pointer.busy) return null;
+      // Told once the store has the new view.
+      setTimeout(viewChanged, 0);
+      return follow.viewOn(latest.current.page) ?? viewOfPlace(seen);
+    });
+    return () => viewStore.setResizeHandler(null);
+  }, [follow, pointer, viewChanged, viewOfPlace, viewStore]);
+
   const fitToContent = () => {
-    const { width, height } = viewStore.size;
-    const written = writtenOn(page);
-    viewStore.setView(written ? fitView(written, width, height) : { ...EMPTY_PAGE_VIEW });
+    const { room } = sheetWindow();
+    const all = wholeView(drawnOn(page, boundsOf), { ...room, minY: Math.min(room.maxY - 1, latest.current.allTop) });
+    viewStore.setView(all ?? { ...EMPTY_PAGE_VIEW }, false, true);
     viewChanged();
   };
 
@@ -585,26 +631,27 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
     setSelectedIds([item.id]);
   };
 
-  const viewCentre = () => {
-    const { width, height } = viewStore.size;
-    return screenToWorld(viewStore.view, width / 2, height / 2);
-  };
-
   /* ───── pictures ───── */
 
-  /** A prepared picture goes on the board at once, centred in the view, and uploads. */
+  /** The boxes of everything on this page. */
+  const taken = () => drawnOn(page, boundsOf).map(({ box }) => box);
+  /** Something has been put out of sight: the sheet goes there. */
+  const goTo = (view: WhiteboardView | null) => {
+    if (!view) return;
+    follow.stop();
+    viewStore.setView(view);
+    viewChanged();
+  };
+
+  /** A prepared picture goes on the board at once, in the middle of the view or on clean paper beside what is drawn there, and uploads. */
   const placeImage = (file: PhotoUpload, width: number, height: number) => {
     if (!engine.canDraw()) return;
-    const { width: vw, height: vh } = viewStore.size;
+    const window = sheetWindow();
     const scale = viewStore.view.scale;
-    const size = fitImageSize(width, height, (vw * 0.6) / scale, (vh * 0.7) / scale);
-    const centre = viewCentre();
-    const data: ImageData = {
-      x: Math.round(centre.x - size.w / 2),
-      y: Math.round(centre.y - size.h / 2),
-      w: size.w,
-      h: size.h,
-    };
+    const size = fitImageSize(width, height, (window.width * 0.6) / scale, (window.height * 0.7) / scale);
+    const place = freeImagePlace({ view: viewStore.view, window, room: window.room, taken: taken(), size });
+    goTo(place.view);
+    const data: ImageData = { x: place.x, y: place.y, w: size.w, h: size.h };
     const id = engine.uploadImage(file, data, page);
     engine.pushUndo({ kind: 'add', ids: [id] });
   };
@@ -671,14 +718,10 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
       view: viewStore.view,
       // It comes selected: the bar of the selection stands under the islands.
       room: { ...room, minY: Math.min(room.maxY, room.minY + (layout.phone ? 2 : 1) * topIslandHeight) },
-      taken: [...engine.items.values()].filter((other) => other.page === page).map(boundsOf),
+      taken: taken(),
       card: { w, h },
     });
-    if (place.view) {
-      follow.stop();
-      viewStore.setView(place.view);
-      viewChanged();
-    }
+    goTo(place.view);
     addCard({ x: place.x, y: place.y, text, color: WHITEBOARD_PEN_COLORS[0], size: 16, card: true, w });
   };
 
@@ -736,6 +779,10 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
   const tools = toolCount(leader, canSubmit);
   const toolWidth = layout.phone ? toolButtonWidth(available, tools, ISLAND_CHROME + ISLAND_GAP * (tools - 1)) : theme.sizes.control.md;
   const wrapWidth = layout.phone ? available : undefined;
+  // The scale stands in the row of the tools while there is air between them (an iPad held upright), else one row higher.
+  const [toolsWidth, setToolsWidth] = useState(0);
+  const [zoomWidth, setZoomWidth] = useState(0);
+  const zoomBesideTools = zoomWidth + theme.space.xs <= (available - toolsWidth) / 2;
   const showProps = canDraw && hasBoardProps(tool);
   const showSelection = tool === 'select' && selected.length > 0;
   const showSubmit = tool === 'submit' && submitArea !== null && submitArea.page === page;
@@ -743,8 +790,9 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
   const showWayBack = !closed && online && snapshot.connection !== 'offline' && !showSelection && !showSubmit && hasWayBack({ role, following, members });
 
   // On a phone at the top, where the question of «Сдать» has just stood: at the bottom the folded window of a call lies on it.
+  useStatusAnnouncement(toast);
   const toastView = toast ? (
-    <View style={styles.toast} accessibilityRole="alert" accessibilityLiveRegion="polite" testID="board-toast">
+    <View style={styles.toast} accessibilityRole="alert" testID="board-toast">
       <Text variant="captionStrong" style={styles.toastText}>
         {toast}
       </Text>
@@ -819,25 +867,31 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
         {showSubmit ? (
           <BoardSubmitBar
             question={handIn.question}
+            condition={handIn.condition}
             busy={submitBusy}
             onSend={() => submit.send(handIn.question.kind === 'number' ? handIn.question.itemId : undefined)}
             onChoose={() => submit.ask((handIn.numbers ?? []).filter((item) => item.canSubmit).map(({ id, number, isExtra }) => ({ id, number, isExtra })))}
             onCancel={clearSubmit}
             stacked={layout.phone}
+            width={available}
           />
         ) : null}
         {layout.phone ? toastView : null}
       </View>
 
-      {!layout.compact ? (
-        <View pointerEvents="box-none" style={[styles.zoom, { left: edges.left, bottom: insets.bottom + gap }]}>
+      {!layout.phone ? (
+        <View
+          pointerEvents="box-none"
+          onLayout={(event) => setZoomWidth(event.nativeEvent.layout.width)}
+          style={[styles.zoom, { left: edges.left, bottom: insets.bottom + gap + (zoomBesideTools ? 0 : topIslandHeight + gap) }]}
+        >
           <BoardZoomIsland
             store={viewStore}
             onZoomOut={() => zoomBy(0.8)}
             onZoomIn={() => zoomBy(1.25)}
             onFit={fitByViewer}
             grid={grid}
-            onGrid={() => setGrid((value) => !value)}
+            onGrid={layout.compact ? undefined : () => setGrid((value) => !value)}
           />
         </View>
       ) : null}
@@ -848,20 +902,25 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
           <BoardProps tool={tool} shapeKind={shapeKind} onShapeKind={setShapeKind} prefs={prefs} onPrefs={setPrefs} maxWidth={wrapWidth} />
         ) : null}
         {tool === 'submit' && !submitArea ? (
-          <BoardToolHint text={nothingToSubmit ? dict.apiStudent.lessonSubmissions.boardNothingToSubmit : t.submit.toolHint} maxWidth={wrapWidth} />
+          <BoardToolHint
+            text={handIn.question.kind === 'empty' ? m.studentWork.lesson.noItems : nothingToSubmit ? dict.apiStudent.lessonSubmissions.boardNothingToSubmit : t.submit.toolHint}
+            maxWidth={wrapWidth}
+          />
         ) : null}
-        <BoardToolIsland
-          tool={tool}
-          shapeKind={shapeKind}
-          onTool={setTool}
-          canDraw={canDraw}
-          leader={leader}
-          submit={canSubmit}
-          onImage={() => setSheet('photo')}
-          onCondition={() => setSheet('conditions')}
-          dividers={!layout.phone}
-          width={toolWidth}
-        />
+        <View onLayout={(event) => setToolsWidth(event.nativeEvent.layout.width)}>
+          <BoardToolIsland
+            tool={tool}
+            shapeKind={shapeKind}
+            onTool={setTool}
+            canDraw={canDraw}
+            leader={leader}
+            submit={canSubmit}
+            onImage={() => setSheet('photo')}
+            onCondition={() => setSheet('conditions')}
+            dividers={!layout.phone}
+            width={toolWidth}
+          />
+        </View>
       </View>
 
       <BoardMenuSheet
@@ -884,7 +943,9 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
         onFit={fitByViewer}
         grid={grid}
         onGrid={() => setGrid((value) => !value)}
+        onNumbers={ownNumbers.length > 0 ? () => setSheet('numbers') : null}
       />
+      <BoardNumbersSheet visible={sheet === 'numbers'} rows={ownNumbers} onClose={() => setSheet(null)} />
 
       {leader ? (
         <BoardConditionsSheet
@@ -908,16 +969,17 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
       <ActionSheet
         visible={sheet === 'photo'}
         title={t.tools.image}
+        place="bottom"
         actions={[
           {
             key: 'camera',
-            label: m.board.photo.camera,
+            label: m.common.photos.takePhoto,
             icon: 'camera',
             onPress: () => void pickPhoto('camera'),
           },
           {
             key: 'library',
-            label: m.board.photo.library,
+            label: m.common.photos.chooseFromGallery,
             icon: 'image',
             onPress: () => void pickPhoto('library'),
           },

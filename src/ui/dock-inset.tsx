@@ -98,21 +98,34 @@ export function useFloatingWindow(): FloatingWindow | null {
 // The button pinned to the bottom of a screen («Сдать фото») is known to that screen alone, and the window of a call covered it.
 // Screens under the one in front stay mounted, and one leaves in another commit than the next comes: each speaks for itself, so
 // the one that leaves cannot take away what the next has just said.
-const pinnedFooters = new Map<object, number>();
-let pinnedFooterInset = 0;
+const pinnedFooters = new Map<object, PinnedFooter>();
+/** Told to everybody who listens: another array only when something has changed. */
+let pinnedNow: readonly PinnedFooter[] = [];
 const pinnedListeners = new Set<() => void>();
+
+/** Where a pinned footer stands across the window: a panel of a tablet has one of its own, a page's takes the whole width. */
+export type FooterSpan = { left: number; right: number };
+
+/** `height` — over the dock, its padding for the dock not counted; `left` and `right` — its edges, both from the left edge of the window. */
+export type PinnedFooter = FooterSpan & { height: number };
 
 /**
  * How many points the pinned footer of `owner` takes above the dock, its padding for the dock not counted; 0 — it has none, or its
- * screen is no longer in front. `Screen` says it by itself.
+ * screen is no longer in front. `Screen` and `Panel` say it by themselves; `span` — the edges of a footer that is not as wide as the window.
  */
-export function setPinnedFooterInset(owner: object, height: number): void {
+export function setPinnedFooterInset(owner: object, height: number, span?: FooterSpan): void {
   const own = Number.isFinite(height) ? Math.max(0, Math.round(height)) : 0;
-  if (own > 0) pinnedFooters.set(owner, own);
-  else pinnedFooters.delete(owner);
-  const next = Math.max(0, ...pinnedFooters.values());
-  if (next === pinnedFooterInset) return;
-  pinnedFooterInset = next;
+  const before = pinnedFooters.get(owner);
+  if (own === 0) {
+    if (!before) return;
+    pinnedFooters.delete(owner);
+  } else {
+    const left = span ? Math.round(span.left) : 0;
+    const right = span ? Math.round(span.right) : Infinity;
+    if (before && before.height === own && before.left === left && before.right === right) return;
+    pinnedFooters.set(owner, { height: own, left, right });
+  }
+  pinnedNow = [...pinnedFooters.values()];
   pinnedListeners.forEach((listener) => listener());
 }
 
@@ -123,9 +136,15 @@ function subscribePinnedFooter(listener: () => void): () => void {
   };
 }
 
-const getPinnedFooterInset = (): number => pinnedFooterInset;
+const getPinnedFooters = (): readonly PinnedFooter[] => pinnedNow;
+const getPinnedFooterInset = (): number => Math.max(0, ...pinnedNow.map((footer) => footer.height));
 
-/** Height of the footer pinned above the dock on the screen in front; 0 without one and while the keyboard is up. */
+/** Every footer pinned above the dock in front, with its place: two panels of a tablet may have one each. The same array while nothing changes. */
+export function usePinnedFooters(): readonly PinnedFooter[] {
+  return useSyncExternalStore(subscribePinnedFooter, getPinnedFooters, getPinnedFooters);
+}
+
+/** Height of the footer pinned above the dock on the screen in front, of several the highest; 0 without one and while the keyboard is up. */
 export function usePinnedFooterInset(): number {
   return useSyncExternalStore(subscribePinnedFooter, getPinnedFooterInset, getPinnedFooterInset);
 }

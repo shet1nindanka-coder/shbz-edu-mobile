@@ -77,7 +77,7 @@ export function ReviewAssignmentPanel({ studentId, assignment, folded, now, aiEd
         explained
       />
       <HomeworkAiEditStatus studentId={studentId} assignment={assignment} aiEdit={aiEdit} testID={`review-ai-edit-status-${assignment.id}`} />
-      <ReviewHomework assignment={assignment} now={now} {...review} />
+      <ReviewHomework studentId={studentId} assignment={assignment} now={now} {...review} />
     </View>
   );
 }

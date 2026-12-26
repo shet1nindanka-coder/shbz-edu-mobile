@@ -3,10 +3,10 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState, Keyboard, Platform } from 'react-native';
 
 import { useDockFrame } from '@/navigation';
-import { getAppRuntime } from '@/providers';
-import { usePinnedFooterInset } from '@/ui';
+import { getAppRuntime, useSession } from '@/providers';
+import { usePinnedFooters } from '@/ui';
 
-import { CALL_WINDOW_KEY, DEFAULT_WINDOW, parseWindowPrefs, type WindowPrefs } from './window-logic';
+import { CALL_WINDOW_KEY, DEFAULT_WINDOW, callWindowKey, parseWindowPrefs, type WindowPrefs } from './window-logic';
 
 /** Top edge of the keyboard in the window of the app; null while it is down. Always null on the web. */
 function useKeyboardTop(): number | null {
@@ -25,7 +25,7 @@ function useKeyboardTop(): number | null {
 }
 
 /**
- * What the window stands among: the dock, the button pinned under the page in front, the keyboard, the tools of a whiteboard. The host is
+ * What the window stands among: the dock, the buttons pinned under the page in front, the keyboard, the tools of a whiteboard. The host is
  * a layer of the root layout.
  */
 export function useCallSurroundings() {
@@ -33,12 +33,12 @@ export function useCallSurroundings() {
   const segments = useSegments() as string[];
   const { lessonId } = useGlobalSearchParams<{ lessonId?: string }>();
   const keyboardTop = useKeyboardTop();
-  const footer = usePinnedFooterInset();
+  const footers = usePinnedFooters();
   const onBoard = segments[0] === 'board' && segments.length === 2;
   return {
     dock: dock.shown ? dock.inset : 0,
     keyboardTop,
-    footer,
+    footers,
     onBoard,
     /** Whose whiteboard is in front. */
     boardOf: onBoard ? (lessonId ?? null) : null,
@@ -60,29 +60,42 @@ export function useAppInFront(): boolean {
   );
 }
 
-/** Where the window stood on a page and on the whiteboard, its width, folded or open — as they were left. */
+/** The stored window of a user; the one the whole device had goes to the first who asks. */
+async function readWindow(userId: string): Promise<string | null> {
+  const { storage } = getAppRuntime();
+  const own = await storage.getItem(callWindowKey(userId));
+  if (own !== null) return own;
+  const common = await storage.getItem(CALL_WINDOW_KEY);
+  if (common === null) return null;
+  await storage.setItem(callWindowKey(userId), common);
+  await storage.removeItem(CALL_WINDOW_KEY);
+  return common;
+}
+
+/** Where the window stood on a page and on the whiteboard, its width, folded or open — as this user has left them. */
 export function useWindowPrefs(): [WindowPrefs, (patch: Partial<WindowPrefs>) => void] {
+  const userId = useSession().user?.id ?? null;
   const [prefs, setPrefs] = useState<WindowPrefs | null>(null);
   useEffect(() => {
+    if (userId === null) return;
     let current = true;
-    getAppRuntime()
-      .storage.getItem(CALL_WINDOW_KEY)
-      .then(
-        // Moved before the stored place has been read: the hand wins.
-        (raw) => current && setPrefs((now) => now ?? parseWindowPrefs(raw)),
-        () => undefined,
-      );
+    readWindow(userId).then(
+      // Moved before the stored place has been read: the hand wins.
+      (raw) => current && setPrefs((now) => now ?? parseWindowPrefs(raw)),
+      () => undefined,
+    );
     return () => {
       current = false;
     };
-  }, []);
+  }, [userId]);
   const known = prefs ?? DEFAULT_WINDOW;
   const update = (patch: Partial<WindowPrefs>) => {
     const next = { ...known, ...patch };
     setPrefs(next);
+    if (userId === null) return;
     // Without the storage only the place is not remembered.
     void getAppRuntime()
-      .storage.setItem(CALL_WINDOW_KEY, JSON.stringify(next))
+      .storage.setItem(callWindowKey(userId), JSON.stringify(next))
       .catch(() => undefined);
   };
   return [known, update];

@@ -166,7 +166,7 @@ const useStyles = makeStyles((t) => ({
   },
   divider: { borderBottomWidth: t.borders.hairline, borderBottomColor: t.colors.rowBorder },
   pressed: { opacity: 0.6 },
-  selected: { backgroundColor: t.colors.softBg },
+  selected: { backgroundColor: t.colors.rowSelected },
   texts: { flex: 1, minWidth: 0, gap: 2 },
   meta: { flexShrink: 0, maxWidth: '45%' },
   // A box of its own: a chip aligns itself to the start of its row and would stand at the top of a tall one.

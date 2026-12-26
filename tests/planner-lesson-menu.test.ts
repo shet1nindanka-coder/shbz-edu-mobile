@@ -92,9 +92,9 @@ describe("lessonMenuRows", () => {
   });
 
   it("the causes are short in both languages: one line of a sheet", () => {
-    for (const dict of [ru, en]) {
+    for (const [dict, mobile] of [[ru, own], [en, getMobileDictionary("en").planner]] as const) {
       const { board, card } = { board: dict.planner.lessonBoard, card: dict.schedule.card };
-      for (const text of [board.pdfNoNumbers, card.boardPdfNone, card.boardPdfLater, card.releaseStarted, board.manage.deleteOnlyPrimaryNoName]) {
+      for (const text of [board.pdfNoNumbers, card.boardPdfNone, card.boardPdfLater, mobile.lessonMenu.stopLeadingLate, mobile.lessonBoard.homeworkLater, board.manage.deleteOnlyPrimaryNoName]) {
         assert.ok(text.length <= 42, `${text} (${text.length})`);
       }
     }

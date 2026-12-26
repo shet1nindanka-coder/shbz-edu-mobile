@@ -53,6 +53,8 @@ const ru = {
     noFile: "Нет файла"
   },
   number: {
+    // A way on from a number that was opened by the search or a link (the site's «← К теме» was a second arrow to the left).
+    openTopic: "Открыть тему",
     // The switch «Условие | Ответ» of the developer's editor and the name of its field.
     condition: "Условие",
     conditionSaved: "Условие сохранено.",
@@ -126,6 +128,7 @@ const en: typeof ru = {
     noFile: "No file"
   },
   number: {
+    openTopic: "Open the topic",
     condition: "Statement",
     conditionSaved: "Statement saved.",
     conditionDeleted: "Statement deleted.",

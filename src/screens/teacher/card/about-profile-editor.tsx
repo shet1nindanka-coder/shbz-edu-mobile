@@ -1,4 +1,5 @@
-import { View } from 'react-native';
+import type { RefObject } from 'react';
+import { View, type TextInputInstance, type ViewInstance } from 'react-native';
 
 import { isCharCounterVisible } from '@/domain/char-counter';
 import { keepDashes } from '@/domain/keep-together';
@@ -9,12 +10,18 @@ import { Card, CharCounter, Select, Text, TextArea, useStatusAnnouncement } from
 
 import { keepTail } from '../facts-line';
 import { speedOptions, type ProfileFieldState } from './about-logic';
-import { useProfileEditor } from './use-profile-editor';
+import type { ProfileEditor } from './use-profile-editor';
 
 export type AboutProfileEditorProps = {
-  studentId: string;
-  speed: number | null;
-  aiNote: string | null;
+  /** What is typed and what has become of it (`useProfileEditor`), kept by the page. */
+  editor: ProfileEditor;
+  /** Keep the note in sight when the window changes (`useNoteInSight`). */
+  cardRef: RefObject<ViewInstance | null>;
+  noteRef: RefObject<TextInputInstance | null>;
+  onNoteFocus: () => void;
+  onNoteBlur: () => void;
+  onNoteChange: () => void;
+  onNoteSelect: (selection: { start: number; end: number }) => void;
 };
 
 /** The site's limit of the note (`setStudentAiProfileAction`). */
@@ -27,18 +34,17 @@ const AI_NOTE_MAX = 300;
  * «Сохранено» in the corner over the speed was not taken for the note — in the line of the name, so nothing moves; a refusal
  * of the server is under the field.
  */
-export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEditorProps) {
+export function AboutProfileEditor({ editor, cardRef, noteRef, onNoteFocus, onNoteBlur, onNoteChange, onNoteSelect }: AboutProfileEditorProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const hintsOn = useHintsEnabled();
   const t = dict.students.aiProfile;
   const about = dict.students.about.notes;
-  const editor = useProfileEditor(studentId, { speed, aiNote }, dict.planner.common.error);
   const { note } = editor;
 
   return (
     <Card accessibilityLabel={about.title} testID="about-profile">
-      <View style={styles.body}>
+      <View ref={cardRef} collapsable={false} style={styles.body}>
         <View style={styles.field}>
           <View style={styles.name}>
             <Text variant="label" style={styles.nameText}>
@@ -64,6 +70,7 @@ export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEdi
         {/* Multi-line, so a note of up to 300 characters (and the placeholder) is read whole on a phone; the
             return key still ends it, as the site's one-line field. */}
         <TextArea
+          ref={noteRef}
           label={t.aiNote}
           labelAside={
             <View style={styles.aside}>
@@ -74,8 +81,16 @@ export function AboutProfileEditor({ studentId, speed, aiNote }: AboutProfileEdi
           value={note.value}
           placeholder={t.aiNotePlaceholder}
           maxLength={AI_NOTE_MAX}
-          onChangeText={note.change}
-          onBlur={note.flush}
+          onChangeText={(text) => {
+            onNoteChange();
+            note.change(text);
+          }}
+          onSelectionChange={(event) => onNoteSelect(event.nativeEvent.selection)}
+          onFocus={onNoteFocus}
+          onBlur={() => {
+            onNoteBlur();
+            note.flush();
+          }}
           error={note.error}
           returnKeyType="done"
           submitBehavior="blurAndSubmit"

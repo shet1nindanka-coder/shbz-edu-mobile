@@ -2,6 +2,8 @@
 // file card, the full-screen viewer, and the solution-photo grid. They take file references and read the
 // `FileService` from `FileServiceProvider`.
 export { FileCard, type FileCardProps } from './file-card';
+export { FilePane, type FilePaneProps } from './file-pane';
+export { createPicturePlace, type PicturePlaceStore } from './picture-place';
 export { FileViewer, type FileViewerProps } from './file-viewer';
 export { FileViewerModal, type FileViewerModalProps } from './file-viewer-modal';
 export { PhotoGrid, type PhotoGridItem, type PhotoGridProps } from './photo-grid';

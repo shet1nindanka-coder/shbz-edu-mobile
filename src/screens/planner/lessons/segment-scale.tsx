@@ -39,14 +39,13 @@ export function SegmentScale({ main, extra, unseen, selected = false, testID }: 
             ? status.RED.solid
             : state === 'SKIPPED'
               ? colors.textMuted
-              : state === 'checking'
-                ? selected
-                  ? colors.textMuted
-                  : colors.line2
-                : selected
+              : selected && state !== 'awaiting'
+                ? colors.textMuted
+                : selected || state === 'checking'
                   ? colors.line2
                   : colors.progressTrack;
-    return <View key={key} style={[styles.segment, dense ? styles.dense : null, { backgroundColor: fill }, state === 'awaiting' || fresh ? styles.outlined : null, state === 'checking' && selected ? styles.quiet : null]} />;
+    const faint = !selected ? null : state === 'checking' ? styles.checkingOnFill : state === 'empty' ? styles.emptyOnFill : null;
+    return <View key={key} style={[styles.segment, dense ? styles.dense : null, { backgroundColor: fill }, state === 'awaiting' || fresh ? styles.outlined : null, faint]} />;
   };
 
   return (
@@ -64,7 +63,8 @@ const useStyles = makeStyles((t) => ({
   // A narrow segment with round ends would be a row of dots.
   dense: { borderRadius: 0 },
   outlined: { borderWidth: t.borders.interactive, borderColor: t.colors.textStrong },
-  // On the picked row the empty track is `line2` itself: a shade darker still, and far from the full grey of «не успел».
-  quiet: { opacity: 0.4 },
+  // The fill of the picked row is of the shade of the track itself: there it is a share of the grey of «не успел», in both themes.
+  emptyOnFill: { opacity: 0.22 },
+  checkingOnFill: { opacity: 0.5 },
   between: { width: t.space.xxs },
 }));

@@ -42,7 +42,10 @@ export type HandInQuestion =
   | { kind: 'any' }
   | { kind: 'number'; itemId: string; number: string }
   | { kind: 'cannot'; number: string; why: NotNow }
-  | { kind: 'nothing' };
+  /** Every number has been accepted or is being checked. */
+  | { kind: 'nothing' }
+  /** The teacher has not given any yet: «все номера уже приняты» of the server was not true (Мария). */
+  | { kind: 'empty' };
 
 export function notNow(item: LessonNumber | undefined): NotNow | null {
   if (!item) return 'foreign';
@@ -51,9 +54,16 @@ export function notNow(item: LessonNumber | undefined): NotNow | null {
   return item.isExtra && !item.closed ? 'later' : 'accepted';
 }
 
+/** The checks that have ended and have not been told yet, all in one word of the toast: said one after another, only the last was read. */
+export function outcomesToTell(ended: readonly { id: string; word: string }[], told: ReadonlySet<string>): { ids: string[]; text: string } | null {
+  const fresh = ended.filter(({ id }) => !told.has(id));
+  return fresh.length === 0 ? null : { ids: fresh.map(({ id }) => id), text: fresh.map(({ word }) => word).join('\n') };
+}
+
 /** `numbers` — the lesson of this board as the tab «Занятие» has it; null — not known, and nothing changes. */
 export function handInQuestion(numbers: readonly LessonNumber[] | null, framed: readonly string[]): HandInQuestion {
-  if (!numbers || numbers.length === 0) return { kind: 'any' };
+  if (!numbers) return { kind: 'any' };
+  if (numbers.length === 0) return { kind: 'empty' };
   const open = numbers.filter((item) => item.canSubmit);
   if (open.length === 0) return { kind: 'nothing' };
   const cards = framed.map((number) => ({ number, item: numbers.find((item) => item.number === number) }));
@@ -94,10 +104,36 @@ export function handInRows(input: { choice: readonly { id: string; number: strin
   });
   const rows = choice.map((entry): HandInRow => {
     const item = known(entry.id);
-    const redo = item?.result === 'NOT_SOLVED' || (item?.result == null && item?.submission?.verdict === 'INCORRECT');
-    const note = !item?.submission ? null : redo ? 'redo' : item.submission.status === 'DONE' ? 'teacher' : null;
-    return { itemId: entry.id, number: entry.number, isExtra: entry.isExtra, condition: item?.conditionLatex ?? null, note, why: null };
+    return { itemId: entry.id, number: entry.number, isExtra: entry.isExtra, condition: item?.conditionLatex ?? null, note: noteOf(item), why: null };
   });
-  const rank = ({ note }: HandInRow) => (note === null ? 0 : note === 'redo' ? 1 : 2);
-  return [...blocked, ...rows.map((row, index) => ({ row, index })).sort((a, b) => rank(a.row) - rank(b.row) || a.index - b.index).map(({ row }) => row)];
+  return [...blocked, ...openFirst(rows)];
+}
+
+function noteOf(item: LessonNumber | undefined): HandInRow['note'] {
+  if (!item?.submission) return null;
+  const redo = item.result === 'NOT_SOLVED' || (item.result === null && item.submission.verdict === 'INCORRECT');
+  return redo ? 'redo' : item.submission.status === 'DONE' ? 'teacher' : null;
+}
+
+/** What waits for him, what he has to do again, what the teacher will look at, what is over; within each the order of the lesson. */
+function openFirst(rows: readonly HandInRow[]): HandInRow[] {
+  const rank = ({ note, why }: HandInRow) => (why !== null ? 3 : note === null ? 0 : note === 'redo' ? 1 : 2);
+  return rows.map((row, index) => ({ row, index })).sort((a, b) => rank(a.row) - rank(b.row) || a.index - b.index).map(({ row }) => row);
+}
+
+/**
+ * «Мои номера» of «⋯»: every number of the lesson with its statement, to be read while it is solved on the sheet — only the ones the
+ * teacher had put there stood on it (Артём). The extra part is not named before it opens.
+ */
+export function ownNumberRows(numbers: readonly LessonNumber[] | null): HandInRow[] {
+  const all = numbers ?? [];
+  const extraOpen = all.every((item) => item.isExtra || item.passed);
+  return openFirst(
+    all
+      .filter((item) => !item.isExtra || extraOpen)
+      .map((item) => {
+        const why = notNow(item);
+        return { itemId: item.id, number: item.number, isExtra: item.isExtra, condition: item.conditionLatex, note: why === null ? noteOf(item) : null, why };
+      }),
+  );
 }

@@ -1,6 +1,6 @@
 // Pure rules of the "Assign homework" segment of the student card (docs/spec/04-teacher-students.md S5,
 // §3.4). No React, no RN imports — unit-tested in tests/teacher-card.test.ts.
-import type { AssignBoardTopic, IssueHomeworkRequest, StudentOverviewDto, TeacherStudentLesson } from '@/api/types';
+import type { AssignBoardTopic, IssueHomeworkRequest, StudentOverviewDto, TeacherHomeworkAssignment, TeacherStudentLesson } from '@/api/types';
 import { LIMITS } from '@/api/types/limits';
 import { formatInZone } from '@/domain/dates';
 import { isCountedAsSolved } from '@/domain/homework-solved';
@@ -48,6 +48,32 @@ export function unmarkedLessonNumbers(lessons: readonly Pick<TeacherStudentLesso
     }
   }
   return byNumber;
+}
+
+/**
+ * The numbers the student has not solved in a homework whose deadline has passed, and that deadline, by their ids: «Уже в ДЗ до 25 дек.,
+ * просрочено». `inHomeworkUntil` of the board looks at the deadlines ahead only, and such a number was given twice. Of several the
+ * latest; null — the homework has no deadline at all.
+ */
+export function unfinishedHomeworkNumbers(
+  assignments: readonly Pick<TeacherHomeworkAssignment, 'deadlineAt' | 'numbers' | 'solvedCount' | 'totalNumbers'>[],
+  now: number,
+): ReadonlyMap<string, string | null> {
+  const byNumber = new Map<string, string | null>();
+  for (const { deadlineAt, numbers, solvedCount, totalNumbers } of assignments) {
+    if (solvedCount >= totalNumbers || (deadlineAt !== null && Date.parse(deadlineAt) >= now)) continue;
+    for (const { homeworkNumberId: id, status } of numbers) {
+      if (isCountedAsSolved(status)) continue;
+      const known = byNumber.get(id) ?? null;
+      byNumber.set(id, known === null || (deadlineAt !== null && Date.parse(deadlineAt) > Date.parse(known)) ? deadlineAt : known);
+    }
+  }
+  return byNumber;
+}
+
+/** How many numbers of the topic are «не решено»: the sheet of the topics says where there is something to give again. */
+export function unsolvedCount(topic: Pick<AssignBoardTopic, 'numbers'>): number {
+  return topic.numbers.filter((number) => number.status === 'RED').length;
 }
 
 /** Tapping a card adds the number to the end of the selection or takes it out (tap order is kept). */

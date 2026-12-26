@@ -1,8 +1,8 @@
-import type { Ref } from 'react';
+import { useMemo, type Ref } from 'react';
 import { View, type ViewInstance } from 'react-native';
 
 import type { StudentCheckResultDto, StudentHomeworkNumberDto } from '@/api/types';
-import { MathContent } from '@/components/math';
+import { MathContent, MathInlineText, findBrokenFormulas } from '@/components/math';
 import { NumberStatusMark, statusLabel } from '@/components/numbers';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { homeworkStatusLabel } from '@/domain/statuses';
@@ -15,7 +15,9 @@ import { NoteFooter } from '../study/note-footer';
 import { useNoteEditor } from '../study/use-note-editor';
 import { numberVerdict } from './check-model';
 import { NumberCheckLines } from './number-check-lines';
+import { OutcomeLine } from './outcome-line';
 import { conditionInPdf } from './sync-model';
+import { useLessonWord } from './use-lesson-word';
 
 export type HomeworkNumberCardProps = {
   number: StudentHomeworkNumberDto;
@@ -25,6 +27,8 @@ export type HomeworkNumberCardProps = {
   noteMaxLength: number;
   /** What the last check that found the number has said about it (`keepVerdicts`). */
   result?: StudentCheckResultDto;
+  /** When that check was handed in; null — none has spoken of it. */
+  saidAt?: string | null;
   /** … and that was a check before the last one (`isEarlierVerdict`). */
   earlier?: boolean;
   /** The check had left it to the teacher, and he has marked it since (`isLookedAt`). */
@@ -37,6 +41,10 @@ export type HomeworkNumberCardProps = {
   onStatementLayout?: () => void;
   /** The number's topic, named under it when the homework has two or more topics (93-sync-student §2.5 item 5). */
   topicTitle?: string | null;
+  /** Server-corrected now. */
+  nowMs: number;
+  /** He has begun to write a question under it. */
+  onNoteFocus?: () => void;
 };
 
 /**
@@ -49,8 +57,12 @@ export type HomeworkNumberCardProps = {
  * sent to a student. The note uses the same editor as the number screen (the site renders both with one
  * component): a refused save stays unsaved and is sent again on blur, on «Повторить» and when the card
  * goes away; saves are sent one at a time.
+ *
+ * A number whose mark is of a lesson, and of which the checks of the homework know nothing, says what its own page does: «На занятии:
+ * перерешай» and why — a bare red mark here sent the student to look for the reason (Полина). A number with a mistake in its statement
+ * has «Спроси учителя» for all that is to be done: «перерешай» under it blamed him for it (Илья).
  */
-export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result, earlier = false, looked = false, notFound = false, statementRef, onStatementLayout, topicTitle }: HomeworkNumberCardProps) {
+export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result, saidAt = null, earlier = false, looked = false, notFound = false, statementRef, onStatementLayout, topicTitle, nowMs, onNoteFocus }: HomeworkNumberCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
@@ -66,6 +78,11 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result
   const tasksFile = conditionInPdf(number) ? number.topicTasksFile : null;
   const conditionInPdfText = format(t.conditionInPdf, { link: t.conditionPdfLink });
   const verdict = numberVerdict(number.status, result, looked);
+  const broken = useMemo(() => findBrokenFormulas(number.conditionLatex ?? '').length > 0, [number.conditionLatex]);
+  const said = verdict === 'redo' && broken ? null : verdict;
+  const unsolved = number.status === null || number.status === 'RED';
+  const ofLesson = useLessonWord({ id: number.homeworkNumberId, status: number.status }, { item: null, checkedAt: saidAt, nowMs });
+  const lessonSays = unsolved && verdict === null && !notFound && !(broken && ofLesson?.tone === 'RED') ? ofLesson : null;
 
   return (
     <Card style={styles.card} testID={`number-card-${number.number}`}>
@@ -153,7 +170,13 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result
         ) : null}
       </View>
 
-      <NumberCheckLines number={number.number} verdict={verdict} result={result} earlier={earlier} notFound={notFound} />
+      <NumberCheckLines number={number.number} verdict={said} result={result} earlier={earlier} notFound={notFound} />
+      {lessonSays ? (
+        <View style={styles.lesson}>
+          <OutcomeLine tone={lessonSays.tone} text={lessonSays.text} testID={`number-lesson-word-${number.number}`} />
+          {lessonSays.remark ? <MathInlineText value={lessonSays.remark} variant="small" color="label" /> : null}
+        </View>
+      ) : null}
 
       {notesEnabled && !note.disabledByServer ? (
         <View style={styles.note}>
@@ -164,6 +187,7 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result
             placeholder={m.student.note.placeholder}
             value={note.text}
             onChangeText={note.onChangeText}
+            onFocus={onNoteFocus}
             onBlur={note.flush}
             maxLength={noteMaxLength}
             accessibilityLabel={format(m.student.note.name, { number: number.number })}
@@ -186,5 +210,6 @@ const useStyles = makeStyles((t) => ({
   pdf: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, minHeight: t.sizes.minTouch, alignSelf: 'flex-start' },
   pdfText: { flexShrink: 1 },
   pressed: { opacity: 0.6 },
+  lesson: { gap: t.space.xxs },
   note: { gap: t.space.xxs },
 }));

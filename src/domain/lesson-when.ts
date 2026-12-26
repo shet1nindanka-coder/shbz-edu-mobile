@@ -47,6 +47,17 @@ export function formatPastMoment(date: DateInput, now: DateInput, locale: Locale
 }
 
 /**
+ * [MOBILE] A past moment that stands alone, not in a feed of today: «сегодня, 16:30», «вчера, 16:30», «22 дек., 13:01»; the year only
+ * beyond 300 days. One wording wherever the app says when something was done — of a hand-in, of a mark in the history of a number, of
+ * the last look at a page — and no seconds: those are of the developer's journal.
+ */
+export function pastMomentInWords(at: DateInput, now: DateInput, locale: Locale, days: NearDayTexts, zone: DisplayZone = DEVICE_ZONE): string {
+  const moment = formatPastMoment(at, now, locale, days, zone);
+  // A device clock that is behind the server's puts a mark of this minute into «tomorrow»: it is today's all the same.
+  return zonedDayNumber(at, zone) >= zonedDayNumber(now, zone) ? `${days.today}, ${moment}` : moment;
+}
+
+/**
  * [MOBILE] The day of a schedule row, over its time (98 §3.6): «Сегодня» · «Завтра» · «Пт, 18 дек.» · far «Сб, 15 ноября
  * 2025». It starts the row, so it starts with a capital. `labels` — `dict.schedule.calendar`.
  */

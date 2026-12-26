@@ -3,7 +3,7 @@ import { View } from 'react-native';
 
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Button, Text, TextButton } from '@/ui';
+import { Button, Text, TextButton, useSheetWide } from '@/ui';
 
 import { MarkMeaning } from './mark-meaning';
 
@@ -29,11 +29,13 @@ export type MarkFooterProps = {
  * The foot of a sheet or a panel in which a teacher marks ONE number — of a homework and of a lesson alike: the marks, what the
  * yellow one means, and the way on. Two teachers took «с ошибками» for «to be done again», and after each mark they closed the
  * sheet to look for the next number. Nothing under a finger moves and no room is kept empty: the marks and the one button of one
- * height are the lowest, and every line that comes and goes stands above them, where the foot grows upwards.
+ * height are the lowest, and every line that comes and goes stands above them, where the foot grows upwards. In a wide sheet
+ * (`useSheetWide`) the button stands beside the marks, on their line.
  */
 export function MarkFooter({ children, redo, explained, next, onNext, onDone, error, retry, testID }: MarkFooterProps) {
   const styles = useStyles();
   const { m } = useI18n();
+  const beside = useSheetWide();
   const goesOn = Boolean(next) && onNext !== undefined;
   return (
     <View style={styles.footer} testID={testID}>
@@ -54,21 +56,32 @@ export function MarkFooter({ children, redo, explained, next, onNext, onDone, er
         </View>
       ) : null}
       <MarkMeaning shown={explained} redo={redo} testID={testID ? `${testID}-meaning` : undefined} />
-      {children}
-      <Button
-        label={goesOn ? format(m.common.marks.next, { n: next ?? '' }) : m.common.actions.done}
-        variant="tonal"
-        rightIcon={goesOn ? 'forward' : undefined}
-        fullWidth
-        onPress={goesOn ? onNext : onDone}
-        testID={testID ? `${testID}-${goesOn ? 'next' : 'done'}` : undefined}
-      />
+      {/* The same boxes in both forms: a turn of the tablet does not take the answer to the last press away. */}
+      <View style={beside ? styles.row : styles.column}>
+        <View style={[styles.marks, beside ? styles.marksBeside : null]}>{children}</View>
+        <View style={beside ? styles.next : null}>
+          <Button
+            label={goesOn ? format(m.common.marks.next, { n: next ?? '' }) : m.common.actions.done}
+            variant="tonal"
+            rightIcon={goesOn ? 'forward' : undefined}
+            fullWidth
+            onPress={goesOn ? onNext : onDone}
+            testID={testID ? `${testID}-${goesOn ? 'next' : 'done'}` : undefined}
+          />
+        </View>
+      </View>
     </View>
   );
 }
 
 const useStyles = makeStyles((t) => ({
   footer: { gap: t.space.xs },
+  column: { gap: t.space.xs },
+  // Both stand on the bottom line: «Отметка снята» comes over the marks, and neither they nor the button move.
+  row: { flexDirection: 'row', alignItems: 'flex-end', gap: t.space.md },
+  marks: { gap: t.space.xs },
+  marksBeside: { flexGrow: 3, flexShrink: 1, flexBasis: 0, minWidth: 0 },
+  next: { flexGrow: 1, flexShrink: 0, flexBasis: 0, minWidth: 200 },
   // As over the marks of a lesson (`ItemResultBar`).
   error: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, minHeight: t.sizes.control.xs },
   errorText: { flexShrink: 1 },

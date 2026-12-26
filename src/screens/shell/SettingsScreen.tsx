@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { View, type ScrollViewInstance } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { format, plural, useI18n } from '@/i18n';
@@ -9,10 +9,15 @@ import { makeStyles, useTheme } from '@/theme';
 import { Avatar, BottomSheet, Button, Card, Dialog, Divider, Icon, ListCard, ListRow, Panel, Panels, Screen, Text, navIcons } from '@/ui';
 
 import { DetailAppBar } from './DetailAppBar';
+import { roleWord } from './role-word';
 import { AppSection } from './settings/AppSection';
 import { InterfaceSection } from './settings/InterfaceSection';
 import { PasswordSection } from './settings/PasswordSection';
 import { ProfileSection } from './settings/ProfileSection';
+import { useClearCache } from './settings/use-clear-cache';
+
+/** The keyboard has come under a field that has just got the cursor: the sheet is lower than it was. */
+const KEYBOARD_SETTLE_MS = 350;
 
 /**
  * `shell.settings` — «Профиль» (docs/spec/01-shell-auth.md §1.5; layout: docs/design/glass-over-paper.md
@@ -30,6 +35,9 @@ import { ProfileSection } from './settings/ProfileSection';
  * Logout asks first (mobile-only; test people, round 4: the row is under the thumb, and the sign-in page does not know the login any
  * more). The question names the login: a phone may be shared, so nothing of it is kept. Changes typed offline that are still
  * waiting to be sent are deleted by a sign-out: then it says how many.
+ *
+ * The sheet and the questions stand beside the page, not in it: a tablet's window that gets narrower than 768 is another page, and
+ * with it went the passwords that were being typed (Мария).
  */
 export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolean }) {
   const styles = useStyles();
@@ -42,7 +50,30 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
   const [accountOpen, setAccountOpen] = useState(passwordWeak);
   const [askPassword, setAskPassword] = useState(passwordWeak);
   const accountScroll = useRef<ScrollViewInstance>(null);
+  const clearCache = useClearCache();
   const reducedMotion = useReducedMotion();
+  // The answer of the password form and the field it is about: a small phone holds both only when the field is at the top.
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (settle.current) clearTimeout(settle.current);
+    },
+    [],
+  );
+  const showAnswer = (field: TextInputInstance | null) => {
+    const animated = !reducedMotion;
+    const show = () => {
+      const scroll = accountScroll.current;
+      const content = scroll?.getInnerViewRef();
+      if (!scroll) return;
+      if (!field || !content) scroll.scrollToEnd({ animated });
+      // Its label stands over it.
+      else field.measureLayout(content, (_x, y) => scroll.scrollTo({ y: Math.max(0, y - theme.sizes.minTouch), animated }));
+    };
+    show();
+    if (settle.current) clearTimeout(settle.current);
+    if (field) settle.current = setTimeout(show, KEYBOARD_SETTLE_MS);
+  };
   const closeAccount = () => {
     setAccountOpen(false);
     setAskPassword(false);
@@ -82,7 +113,7 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
             </Text>
             {/* The login is in the account sheet: the card says who, nothing more. */}
             <Text variant="small" color="textMuted" numberOfLines={1} testID="settings-role">
-              {dict.roles[user.role].toLocaleLowerCase()}
+              {roleWord(user, dict.roles, m.shell.settings.roleStudentFemale)}
             </Text>
           </View>
         </View>
@@ -109,7 +140,7 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
   const device = (
     <>
       <InterfaceSection />
-      <AppSection />
+      <AppSection cacheCleared={clearCache.cleared} onClearCache={clearCache.ask} />
       <Button
         label={signingOut ? m.shell.settings.signingOut : dict.nav.logout}
         variant="danger"
@@ -123,25 +154,27 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
   );
 
   return (
-    <Screen
-      testID="settings-screen"
-      scroll={!theme.tablet}
-      maxWidth={theme.tablet ? 'full' : undefined}
-      // The avatar opens the profile over any screen: "back" leads there, and no section is named.
-      header={<DetailAppBar title={m.shell.tabs.profile} backTitle={m.common.back} />}
-    >
-      {theme.tablet ? (
-        // A tablet screen is never half empty (design §1.7): two panels down to the dock, each scrolling its own.
-        <Panels>
-          <Panel testID="settings-panel-account">{account}</Panel>
-          <Panel testID="settings-panel-device">{device}</Panel>
-        </Panels>
-      ) : (
-        <View style={styles.column}>
-          {account}
-          {device}
-        </View>
-      )}
+    <>
+      <Screen
+        testID="settings-screen"
+        scroll={!theme.tablet}
+        maxWidth={theme.tablet ? 'full' : undefined}
+        // The avatar opens the profile over any screen: "back" leads there, and no section is named.
+        header={<DetailAppBar title={m.shell.tabs.profile} backTitle={m.common.back} />}
+      >
+        {theme.tablet ? (
+          // A tablet screen is never half empty (design §1.7): two panels down to the dock, each scrolling its own.
+          <Panels>
+            <Panel testID="settings-panel-account">{account}</Panel>
+            <Panel testID="settings-panel-device">{device}</Panel>
+          </Panels>
+        ) : (
+          <View style={styles.column}>
+            {account}
+            {device}
+          </View>
+        )}
+      </Screen>
 
       <BottomSheet
         visible={accountOpen}
@@ -156,7 +189,7 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
           {/* The colour of a line on the sheet's glass; the default one is not seen there. */}
           <Divider color="rowBorder" />
           {/* The last block of the sheet: its answer and its button are the end of the page. */}
-          <PasswordSection weak={askPassword} onAnswer={() => accountScroll.current?.scrollToEnd({ animated: !reducedMotion })} />
+          <PasswordSection weak={askPassword} onAnswer={showAnswer} />
         </View>
       </BottomSheet>
 
@@ -179,7 +212,8 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
         onCancel={() => setConfirmOpen(false)}
         testID="settings-logout-confirm"
       />
-    </Screen>
+      {clearCache.dialog}
+    </>
   );
 }
 

@@ -4,7 +4,8 @@ import { View } from 'react-native';
 import type { HomeworkPhotoGallery, SolutionVerdict, TeacherHomeworkCheck } from '@/api/types';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { PhotoThumb } from '@/components/files';
-import { formatInZone, formatRunDateTime } from '@/domain/dates';
+import { formatInZone } from '@/domain/dates';
+import { pastMomentInWords } from '@/domain/lesson-when';
 import { zonedDayKey } from '@/domain/time-zone';
 import { format, plural, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
@@ -21,6 +22,8 @@ export type ReviewCheckHistoryProps = {
   currentId: string | null;
   /** The unsolved numbers no check has found: said in the row of the latest finished one, to the student in the same words. */
   missing: readonly string[];
+  /** «Сейчас» of «сегодня, 16:37»: the words that stand over the photos. */
+  now: number;
   onOpenPhoto: (check: TeacherHomeworkCheck, index: number) => void;
   testID?: string;
 };
@@ -38,13 +41,14 @@ const VERDICT_ICONS: Record<SolutionVerdict, IconName> = { CORRECT: 'check', INC
  * glass-over-paper.md §1a). A run that has results unfolds to the photos of that attempt and one verdict
  * per number; an answer that came long after the photos says when.
  */
-export function ReviewCheckHistory({ checks, gallery, currentId, missing, onOpenPhoto, testID }: ReviewCheckHistoryProps) {
+export function ReviewCheckHistory({ checks, gallery, currentId, missing, now, onOpenPhoto, testID }: ReviewCheckHistoryProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.students.review;
   const [open, setOpen] = useState(false);
   const [openRuns, setOpenRuns] = useState<readonly string[]>([]);
+  const moment = (iso: string) => pastMomentInWords(iso, now, locale, dict.planner.common.days, zone);
   const countLabel: Record<SolutionVerdict, string> = { CORRECT: t.countCorrect, INCORRECT: t.countIncorrect, UNCERTAIN: t.countUncertain };
 
   if (checks.length === 0) return null;
@@ -69,13 +73,13 @@ export function ReviewCheckHistory({ checks, gallery, currentId, missing, onOpen
             const expanded = expandable && openRuns.includes(check.id);
             const running = check.status === 'PENDING' || check.status === 'CHECKING';
             const { sentAt, checkedAt } = checkMoments(check, gallery);
-            const when = formatRunDateTime(sentAt, locale, zone) ?? '—';
+            const when = moment(sentAt);
             const checked =
               checkedAt === null
                 ? null
                 : zonedDayKey(checkedAt, zone) === zonedDayKey(sentAt, zone)
                   ? format(m.teacher.review.checkedAt, { time: formatInZone(checkedAt, 'time', locale, zone) ?? '' })
-                  : format(m.teacher.review.checkedOn, { when: formatRunDateTime(checkedAt, locale, zone) ?? '' });
+                  : format(m.teacher.review.checkedOn, { when: moment(checkedAt) });
             const countsLine = VERDICT_ORDER.filter((verdict) => counts[verdict] > 0)
               .map((verdict) => format(countLabel[verdict], { n: counts[verdict] }))
               .join(' · ');

@@ -31,7 +31,7 @@ export function TaskScoringList({ items }: TaskScoringListProps) {
           <Text variant="bodyStrong" style={styles.text}>
             {keepEnd(item.text)}
           </Text>
-          <Text variant="bodyStrong" tabular>
+          <Text variant="bodyStrong">
             {pointsOf(item.points)}
           </Text>
         </View>

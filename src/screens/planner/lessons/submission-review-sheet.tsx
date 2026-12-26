@@ -10,7 +10,7 @@ import { keepTogether } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
-import { BottomSheet, Card, Chip, Divider, Notice, Text, accessibilityLabelOf } from '@/ui';
+import { BottomSheet, Card, Chip, Divider, Notice, SheetSplit, Text, accessibilityLabelOf } from '@/ui';
 
 export type SubmissionReviewSheetProps = {
   visible: boolean;
@@ -26,6 +26,8 @@ export type SubmissionReviewSheetProps = {
   next?: string | null;
   onNext?: () => void;
   onOpenPhoto: (index: number) => void;
+  /** The microphone of the call the sheet has covered (`useCallMic`), beside the title. */
+  mic?: ReactNode;
   /** A window that opens over this one (the photo): iOS presents a modal only from the window on top. */
   overlay?: ReactNode;
   onClose: () => void;
@@ -37,14 +39,16 @@ export type SubmissionReviewSheetProps = {
  * place and in the order it is needed (test people, 26.12.2026) — the statement with the answer of the bank under it, a note to the
  * checker found on the photo, the photos large enough to be read, then what the AI made of them: the verdict, the answer it has
  * read, its comment to the student, the note on the error. Under it the four marks and «Дальше», which stay in sight: a stack of
- * works is gone through without closing the sheet. The teacher checks the automatic result here and marks by hand what the AI did
+ * works is gone through without closing the sheet. On a tablet that lies on its side the photos stand beside the statement and the words
+ * of the AI: in one narrow column the notebook was cut at the marks, and «ИИ: Ошибка» was under the edge. The teacher checks the automatic result here and marks by hand what the AI did
  * not see. Staff only: none of it reaches a student.
  */
-export function SubmissionReviewSheet({ visible, item, studentName, redo, results, next, onNext, onOpenPhoto, overlay, onClose, onClosed }: SubmissionReviewSheetProps) {
+export function SubmissionReviewSheet({ visible, item, studentName, redo, results, next, onNext, onOpenPhoto, mic, overlay, onClose, onClosed }: SubmissionReviewSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.planner.lessonBoard.review;
   const own = m.planner.lessonBoard;
+  const numberSign = format(dict.planner.common.numberSign, { n: item.number });
   const submission = item.submission;
   const note = submission?.injectionNote?.trim();
   const quote = note ? quoteIn(note) : null;
@@ -63,75 +67,94 @@ export function SubmissionReviewSheet({ visible, item, studentName, redo, result
     </MarkFooter>
   ) : undefined;
 
-  return (
-    <BottomSheet visible={visible} onClose={onClose} onClosed={onClosed} closeLabel={m.common.actions.close} title={`${format(dict.planner.common.numberSign, { n: item.number })} · ${studentName}`} footer={footer} scrollKey={item.id} testID="lesson-review-sheet">
-      {submission ? (
-        <View style={styles.body}>
-          <Card style={styles.statement} testID="lesson-review-condition">
-            {item.conditionLatex ? (
-              <MathContent value={item.conditionLatex} variant="bare" />
-            ) : (
-              <Text variant="small" color="textMuted" testID="lesson-review-no-condition">
-                {m.common.math.noStatement}
-              </Text>
-            )}
-            <Divider color="divider" />
-            <Field label={own.answer}>
-              <Answer value={item.answerLatex} empty={t.noReference} testID="lesson-review-reference" />
-            </Field>
-          </Card>
+  const head = submission ? (
+    <View style={styles.part}>
+      <Card style={styles.statement} testID="lesson-review-condition">
+        {item.conditionLatex ? (
+          <MathContent value={item.conditionLatex} variant="bare" />
+        ) : (
+          <Text variant="small" color="textMuted" testID="lesson-review-no-condition">
+            {m.common.math.noStatement}
+          </Text>
+        )}
+        <Divider color="divider" />
+        <Field label={own.answer}>
+          <Answer value={item.answerLatex} empty={t.noReference} testID="lesson-review-reference" />
+        </Field>
+      </Card>
 
-          {submission.injectionSuspected ? (
-            <Notice
-              tone="error"
-              text={quote ? format(own.checkerNoteQuoted, { note: quote }) : [own.checkerNoteTitle, note].filter(Boolean).join(': ')}
-              testID="lesson-review-note"
-            />
-          ) : null}
-
-          {submission.photoFileIds.length > 0 ? (
-            <PhotoGrid
-              photos={submission.photoFileIds.map((fileId, index) => ({
-                key: fileId,
-                fileId,
-                name: format(t.photoAlt, { number: item.number, n: index + 1 }),
-              }))}
-              size="reading"
-              onOpen={onOpenPhoto}
-              testID="lesson-review-photos"
-            />
-          ) : (
-            <Text variant="small" color="textMuted">
-              {t.noPhotos}
-            </Text>
-          )}
-
-          <Verdict submission={submission} />
-
-          {read ? (
-            // Nothing read, nothing written: «Не распознано» of the verdict has said it.
-            <Field label={t.studentAnswer}>
-              <MathInlineText value={read} testID="lesson-review-recognized" />
-            </Field>
-          ) : null}
-          {submission.aiComment?.trim() ? (
-            <Field label={t.aiComment}>
-              <MathInlineText value={submission.aiComment.trim()} testID="lesson-review-comment" />
-            </Field>
-          ) : null}
-          {submission.errorNote?.trim() ? (
-            <Field label={t.errorNote}>
-              <MathInlineText value={submission.errorNote.trim()} testID="lesson-review-error-note" />
-            </Field>
-          ) : null}
-
-          <Hint>
-            <Text variant="small" color="textMuted">
-              {item.result ? t.overrideHintMarked : t.overrideHint}
-            </Text>
-          </Hint>
-        </View>
+      {submission.injectionSuspected ? (
+        <Notice
+          tone="error"
+          text={quote ? format(own.checkerNoteQuoted, { note: quote }) : [own.checkerNoteTitle, note].filter(Boolean).join(': ')}
+          testID="lesson-review-note"
+        />
       ) : null}
+    </View>
+  ) : null;
+
+  const photos = !submission ? null : submission.photoFileIds.length > 0 ? (
+    <PhotoGrid
+      photos={submission.photoFileIds.map((fileId, index) => ({
+        key: fileId,
+        fileId,
+        name: format(t.photoAlt, { number: item.number, n: index + 1 }),
+      }))}
+      size="reading"
+      onOpen={onOpenPhoto}
+      testID="lesson-review-photos"
+    />
+  ) : (
+    <Text variant="small" color="textMuted">
+      {t.noPhotos}
+    </Text>
+  );
+
+  const words = submission ? (
+    <View style={styles.part}>
+      <Verdict submission={submission} />
+
+      {read ? (
+        // Nothing read, nothing written: «Не распознано» of the verdict has said it.
+        <Field label={t.studentAnswer}>
+          <MathInlineText value={read} testID="lesson-review-recognized" />
+        </Field>
+      ) : null}
+      {submission.aiComment?.trim() ? (
+        <Field label={t.aiComment}>
+          <MathInlineText value={submission.aiComment.trim()} testID="lesson-review-comment" />
+        </Field>
+      ) : null}
+      {submission.errorNote?.trim() ? (
+        <Field label={t.errorNote}>
+          <MathInlineText value={submission.errorNote.trim()} testID="lesson-review-error-note" />
+        </Field>
+      ) : null}
+
+      <Hint>
+        <Text variant="small" color="textMuted">
+          {item.result ? t.overrideHintMarked : t.overrideHint}
+        </Text>
+      </Hint>
+    </View>
+  ) : null;
+
+  return (
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      onClosed={onClosed}
+      closeLabel={m.common.actions.close}
+      // Beside the microphone the two do not fit one line of a small phone, and it would go under them with a row of its own.
+      title={mic ? numberSign : `${numberSign} · ${studentName}`}
+      subtitle={mic ? studentName : undefined}
+      titleAction={mic}
+      size="wide"
+      footer={footer}
+      scrollKey={item.id}
+      testID="lesson-review-sheet"
+    >
+      {submission ? <SheetSplit head={head} aside={photos} tail={words} /> : null}
       {overlay}
     </BottomSheet>
   );
@@ -197,7 +220,7 @@ function Answer({ value, empty, testID }: { value: string | null; empty: string;
 }
 
 const useStyles = makeStyles((t) => ({
-  body: { gap: t.space.lg },
+  part: { gap: t.space.lg },
   statement: { gap: t.space.md },
   field: { gap: t.space.xxs },
   verdict: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: t.space.xxs, rowGap: t.space.xxs },

@@ -1,21 +1,19 @@
 import { useQuery } from '@tanstack/react-query';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { useRef } from 'react';
+import { RefreshControl, ScrollView, type ScrollViewInstance } from 'react-native';
 
 import { qk, useApi } from '@/api';
 import { useListPageStyle } from '@/components/list-page';
 import { LoadFailure, loadFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
-import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
-import { Hint, useHintsEnabled } from '@/providers';
+import { useRefetchOnFocus } from '@/navigation';
 import { useNowTick } from '@/services/clock/use-now-tick';
 import { usePullRefresh } from '@/services/query';
-import { makeStyles, useTheme } from '@/theme';
-import { Button, EmptyState, LoadingState, Text } from '@/ui';
+import { useTheme } from '@/theme';
+import { LoadingState } from '@/ui';
 
-import { AboutFacts } from './about-facts';
+import { AboutContent } from './about-content';
 import { homeworkNames } from './about-logic';
-import { AboutPortrait } from './about-portrait';
-import { AboutProfileEditor } from './about-profile-editor';
 import { CardScreen, type CardChrome } from './card-screen';
 import { useStudentGone } from './use-student-gone';
 
@@ -29,14 +27,11 @@ export type AboutTabProps = { studentId: string; chrome: CardChrome };
  * (94 R4).
  */
 export function AboutTab({ studentId, chrome }: AboutTabProps) {
-  const styles = useStyles();
   const listStyle = useListPageStyle();
   const theme = useTheme();
   const api = useApi();
-  const navigation = useAppNavigation();
-  const hintsOn = useHintsEnabled();
-  const { dict, m, locale } = useI18n();
-  const t = dict.students.about;
+  const { m, locale } = useI18n();
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const now = useNowTick(60_000);
 
   const overview = useQuery({
@@ -62,67 +57,15 @@ export function AboutTab({ studentId, chrome }: AboutTabProps) {
       <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} testID="about-loading" />
     );
   } else {
-    const editor = <AboutProfileEditor studentId={studentId} speed={data.speed} aiNote={data.aiNote} />;
-    // On a tablet the note ends the second column of the facts; with no facts yet it is a card of its own there too.
-    const editorInColumn = theme.tablet && !data.overview.isEmpty;
     content = (
-      <View style={styles.stack}>
-        {/* The site's rule (93 §2.7.2): a portrait only once there are facts of work to write about, and only
-            with the AI on or a summary already written; the portrait keeps its own state (requested once per
-            opening). */}
-        {data.overview.hasWorkFacts && (data.aiAvailable || data.portrait.portrait) ? (
-          <AboutPortrait studentId={studentId} portrait={data.portrait} needsRefresh={data.portraitNeedsRefresh} />
-        ) : null}
-        {data.overview.isEmpty ? (
-          // A new student: where to start (owner 09.12.2026) — issue homework or compose a lesson.
-          <EmptyState
-            title={t.emptyTitle}
-            hint={hintsOn ? t.emptyHint : undefined}
-            action={
-              <View style={styles.emptyActions}>
-                <Button
-                  label={t.emptyAssign}
-                  leftIcon="send"
-                  onPress={() => navigation.replace({ screen: 'teacher.student.assign', studentId })}
-                  testID="about-empty-assign"
-                />
-                <Button
-                  label={t.emptyCompose}
-                  leftIcon="plus"
-                  variant="outline"
-                  onPress={() => navigation.open({ screen: 'planner.lessonNew', studentId })}
-                  testID="about-empty-compose"
-                />
-              </View>
-            }
-            testID="about-empty"
-          />
-        ) : (
-          <AboutFacts
-            overview={data.overview}
-            homeworkNames={homeworkNames(homeworks.data?.assignments ?? [], locale)}
-            now={now}
-            columns={theme.tablet}
-            tail={editorInColumn ? editor : undefined}
-          />
-        )}
-        {/* Homework issued or a lesson planned but nothing solved yet: nothing to summarise. [DECISION] 93
-            §3.6.3 — not a card, a hint line (it carries no data). */}
-        {!data.overview.hasWorkFacts && !data.overview.isEmpty && data.aiAvailable ? (
-          <Hint>
-            <Text variant="small" color="textMuted" testID="about-portrait-waiting">
-              {t.portrait.waiting}
-            </Text>
-          </Hint>
-        ) : null}
-        {editorInColumn ? null : editor}
-      </View>
+      <AboutContent studentId={studentId} data={data} homeworkNames={homeworkNames(homeworks.data?.assignments ?? [], locale)} now={now} scrollRef={scrollRef} />
     );
   }
 
   return (
     <CardScreen chrome={chrome}>
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={listStyle}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -142,8 +85,3 @@ export function AboutTab({ studentId, chrome }: AboutTabProps) {
     </CardScreen>
   );
 }
-
-const useStyles = makeStyles((t) => ({
-  stack: { gap: t.space.block },
-  emptyActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: t.space.md },
-}));

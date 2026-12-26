@@ -4,7 +4,25 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { screenToWorld, type WhiteboardView } from "@/domain/whiteboard";
-import { conditionCardWidth, firstView, followedView, freeCardPlace, placeOfView, readableScale, viewAtPlace, type Drawn, type Focus, type SheetWindow } from "@/screens/board/board-places";
+import {
+  conditionCardWidth,
+  firstView,
+  followedView,
+  freeCardPlace,
+  freeImagePlace,
+  placeOfView,
+  readableScale,
+  seenPlace,
+  viewAfterResize,
+  viewAtPlace,
+  wholeView,
+  type Drawn,
+  type Focus,
+  type SheetWindow,
+} from "@/screens/board/board-places";
+import { BoardViewStore } from "@/screens/board/board-view";
+
+import { ManualClock } from "./board-support";
 
 /** An iPhone: 130 under the clock and the islands, 154 over the edge for the tools. */
 const PHONE: SheetWindow = { width: 402, height: 874, readable: true, room: { minX: 0, maxX: 402, minY: 130, maxY: 720 } };
@@ -98,6 +116,135 @@ describe("the place one comes back to", () => {
     for (const key of ["x", "y", "scale"] as const) assert.ok(Math.abs(back[key] - view[key]) < 0.001, key);
     const wide = shown(viewAtPlace(place, TABLET), TABLET);
     assert.ok(Math.abs((wide.from.x + wide.to.x) / 2 - place.x) < 0.001);
+  });
+});
+
+// Игорь, Артём, Софья, Мария, round 6: turned or split, the board hung at its upper left corner.
+describe("a window of another size shows what was seen", () => {
+  const UPRIGHT: SheetWindow = { width: 820, height: 1180, readable: false, room: { minX: 0, maxX: 820, minY: 90, maxY: 1040 } };
+  const HALF: SheetWindow = { width: 405, height: 1180, readable: false, room: { minX: 0, maxX: 405, minY: 130, maxY: 1040 } };
+  const inside = (view: WhiteboardView, { box }: Drawn, { room }: SheetWindow) =>
+    view.x + box.minX * view.scale >= room.minX - 0.01 &&
+    view.x + box.maxX * view.scale <= room.maxX + 0.01 &&
+    view.y + box.minY * view.scale >= room.minY - 0.01 &&
+    view.y + box.maxY * view.scale <= room.maxY + 0.01;
+  const seenIn = (view: WhiteboardView, window: SheetWindow, whole = false) => seenPlace(view, window, window.room, whole);
+  const close = (a: WhiteboardView, b: WhiteboardView) => (["x", "y", "scale"] as const).every((key) => Math.abs(a[key] - b[key]) < 0.001);
+
+  it("820 → 1180 → 820: whole in both, and the old picture at the old scale when it is turned back", () => {
+    const view = { x: 20, y: 100, scale: 1 };
+    const [text, photo] = [thing(40, 20, 780, 300), thing(300, 500, 760, 900)];
+    const seen = seenIn(view, UPRIGHT);
+    const turned = viewAfterResize({ seen, drawn: [text, photo], window: TABLET });
+    assert.ok(inside(turned, text, TABLET) && inside(turned, photo, TABLET), JSON.stringify(turned));
+    assert.ok(turned.scale < 1);
+    assert.ok(close(viewAfterResize({ seen, drawn: [text, photo], window: UPRIGHT }), view));
+  });
+  it("1180 → 405: a card that was read whole is whole, no larger than it was; the middle stays where nothing is cut", () => {
+    const view = { x: 100, y: 120, scale: 1 };
+    const seen = seenIn(view, TABLET);
+    const narrow = viewAfterResize({ seen, drawn: [CARD], window: HALF });
+    assert.ok(inside(narrow, CARD, HALF), JSON.stringify(narrow));
+    assert.ok(narrow.scale > 0.6 && narrow.scale < 1);
+    const small = thing(480, 200, 560, 260);
+    const kept = viewAfterResize({ seen, drawn: [small], window: HALF });
+    assert.equal(kept.scale, 1);
+    assert.ok(Math.abs((HALF.room.maxX / 2 - kept.x) / kept.scale - (seen.box!.minX + seen.box!.maxX) / 2) < 0.001);
+  });
+  it("a larger window never enlarges, and what was out of sight changes nothing", () => {
+    const view = { x: 0, y: 130, scale: 0.6 };
+    const seen = seenIn(view, HALF);
+    const far = thing(4000, 4000, 4100, 4100);
+    const wide = viewAfterResize({ seen, drawn: [CARD, far], window: TABLET });
+    assert.equal(wide.scale, 0.6);
+    assert.ok(inside(wide, CARD, TABLET));
+    assert.deepEqual(wide, viewAfterResize({ seen, drawn: [CARD], window: TABLET }));
+    // Nothing drawn: the middle stays the middle.
+    assert.equal(viewAfterResize({ seen, drawn: [far], window: TABLET }).scale, 0.6);
+  });
+  it("a photo larger than the window keeps the part that was looked at; far apart, things are not smaller than 25 %", () => {
+    const view = { x: -1000, y: -1000, scale: 2 };
+    const huge = thing(0, 0, 3000, 3000);
+    const seen = seenIn(view, UPRIGHT);
+    const part = viewAfterResize({ seen, drawn: [huge], window: HALF });
+    assert.ok(part.scale > 0.9 && part.scale < 2, String(part.scale));
+    const wide = seenIn({ x: 0, y: 90, scale: 0.3 }, TABLET);
+    const apart = [thing(0, 0, 100, 100), thing(3700, 0, 3900, 100)];
+    assert.equal(viewAfterResize({ seen: wide, drawn: apart, window: HALF }).scale, 0.25);
+  });
+  it("a pupil on a phone reads: not under the readable scale, from the beginning of the page", () => {
+    const seen = seenIn({ x: 100, y: 120, scale: 1 }, TABLET);
+    const phone = viewAfterResize({ seen, drawn: PAGE, window: PHONE });
+    assert.equal(phone.scale, readableScale(PHONE.width));
+    assert.equal(at(phone, 80), 8);
+    // He had made it smaller himself: never larger than that.
+    const small = seenIn({ x: 0, y: 90, scale: 0.4 }, TABLET);
+    assert.equal(viewAfterResize({ seen: small, drawn: PAGE, window: PHONE }).scale, 0.4);
+  });
+  it("«Показать всё» shows everything in the other window too, between the islands", () => {
+    const all = wholeView(PAGE, TABLET.room)!;
+    for (const entry of PAGE) assert.ok(inside(all, entry, TABLET));
+    const seen = seenIn(viewAfterResize({ seen: seenIn(all, TABLET, true), drawn: PAGE, window: HALF }), HALF, true);
+    assert.ok(close(viewAfterResize({ seen, drawn: PAGE, window: TABLET }), all));
+    assert.equal(wholeView([], TABLET.room), null);
+  });
+  it("a place remembered without what was seen opens as it did", () => {
+    const place = placeOfView({ x: 10, y: 20, scale: 1.5 }, TABLET);
+    assert.deepEqual(viewAfterResize({ seen: place, drawn: PAGE, window: UPRIGHT }), viewAtPlace(place, UPRIGHT));
+  });
+
+  it("the store keeps what was seen through any number of turns, and forgets it with the next move of his own", () => {
+    const store = new BoardViewStore(new ManualClock());
+    let top = 90;
+    const windowOf = () => ({ ...store.size, readable: false, room: { minX: 0, maxX: store.size.width, minY: top, maxY: store.size.height - 130 } });
+    store.setInsets({ top: 90, bottom: 130 });
+    store.setSize(820, 1180);
+    store.setView({ x: 20, y: 100, scale: 1 });
+    store.setResizeHandler((seen) => viewAfterResize({ seen, drawn: PAGE, window: windowOf() }));
+    const { place } = store;
+    store.setSize(405, 1180);
+    assert.ok(store.view.scale < 1);
+    store.setSize(1180, 820);
+    store.setSize(820, 1180);
+    assert.ok(close(store.view, { x: 20, y: 100, scale: 1 }));
+    assert.equal(store.place, place);
+    // The islands of a phone are higher, and the window tells of them after its size.
+    store.setSize(405, 1180);
+    const before = store.view;
+    top = 400;
+    store.setInsets({ top, bottom: 130 });
+    assert.notDeepEqual(store.view, before);
+    store.setView({ x: 0, y: 0, scale: 0.5 });
+    assert.notEqual(store.place, place);
+    // A finger is moving the sheet: only the size changes.
+    store.setResizeHandler(() => null);
+    store.setSize(820, 1180);
+    assert.deepEqual(store.view, { x: 0, y: 0, scale: 0.5 });
+  });
+});
+
+// Игорь, round 6: a photo from the gallery came to lie on his drawing.
+describe("a picture on the whiteboard", () => {
+  const view = { x: 0, y: 0, scale: 1 };
+  const place = (taken: Drawn[], size = { w: 300, h: 300 }) => freeImagePlace({ view, window: TABLET, room: TABLET.room, taken: taken.map((entry) => entry.box), size });
+  const clear = (spot: { x: number; y: number }, taken: Drawn[], size = { w: 300, h: 300 }) =>
+    taken.every(({ box: other }) => spot.x >= other.maxX || spot.x + size.w <= other.minX || spot.y >= other.maxY || spot.y + size.h <= other.minY);
+
+  it("stands in the middle of the view while nothing is drawn there", () => {
+    assert.deepEqual(place([]), { x: 440, y: 260, view: null });
+    assert.deepEqual(place([thing(0, 100, 300, 600)]), { x: 440, y: 260, view: null });
+  });
+  it("beside what is drawn, else on the first free band, else under everything — and the sheet goes there at the same scale", () => {
+    const left = [thing(100, 200, 700, 500)];
+    const beside = place(left);
+    assert.deepEqual([beside.x, beside.view], [716, null]);
+    const above = [thing(100, 100, 1100, 260)];
+    const under = place(above);
+    assert.ok(under.y >= 260 && under.view === null && clear(under, above));
+    const full = [thing(0, 100, 1180, 640)];
+    const below = place(full);
+    assert.ok(below.y >= 640 && clear(below, full));
+    assert.equal(below.view?.scale, 1);
   });
 });
 

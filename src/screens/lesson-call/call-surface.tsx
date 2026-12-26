@@ -24,8 +24,9 @@ import { MorphBox, useMorph } from './morph-box';
 import { useCallActions } from './use-call-actions';
 import { useAppInFront, useCallSurroundings, useWindowPrefs } from './use-call-area';
 import { useCallQuality } from './use-call-stage';
+import { useSmallTiles } from './use-small-tiles';
 import { useZoomView } from './use-zoom-view';
-import { capsuleSize, clampWindowWidth, defaultWindowWidth, freeArea, opensCollapsed, placeOf, resizedWidth, windowFits, windowRect, windowSize } from './window-logic';
+import { capsuleSize, clampWindowWidth, defaultWindowWidth, firstPlace, freeArea, opensCollapsed, placeOf, resizedWidth, sideArea, windowFits, windowRect, windowSize } from './window-logic';
 
 import { useI18n } from '@/i18n';
 
@@ -78,11 +79,16 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
   // The check has no window: its page has been left, and the provider closes it in a moment.
   const hidden = !full && shape === 'setup';
   const window = !full && !hidden;
-  const area = freeArea({ screen: field, insets, ...surroundings });
-  const chosenCollapsed = opensCollapsed({ chosen: prefs.collapsed[room], onBoard, tablet: theme.tablet, leader: role === 'leader', screen: field });
+  const free = freeArea({ screen: field, insets, ...surroundings });
+  const leader = role === 'leader';
+  const first = firstPlace(free, { leader, tablet: theme.tablet, onBoard, screen: field });
+  // Under a finger it goes anywhere (`free`).
+  const area = prefs[room] === null ? first.area : free;
+  const side = prefs[room]?.side ?? first.side;
+  const chosenCollapsed = opensCollapsed({ chosen: prefs.collapsed[room], onBoard, tablet: theme.tablet, leader, screen: field });
   // A capsule has no room for the reason why the call was not entered; between the top and a pinned button of a low phone a window
   // has none itself.
-  const collapsed = window && shape === 'stage' && !failedAway && (chosenCollapsed || (!theme.tablet && !windowFits(area)));
+  const collapsed = window && shape === 'stage' && !failedAway && (chosenCollapsed || (!theme.tablet && !windowFits(sideArea(area, side, field.width / 2))));
   const setCollapsed = (value: boolean) => setPrefs({ collapsed: { ...prefs.collapsed, [room]: value } });
 
   // Its form has just changed under a finger: the microphone of the window stands where the name of the capsule was.
@@ -102,7 +108,10 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
   const grid = full && shape === 'stage' && snapshot.grid && tiles.length > 2;
   const [previousKey, setPreviousKey] = useState<string | null>(null);
   // Folded, it shows nobody: the name says who speaks.
-  const main = grid || shape !== 'stage' ? null : window && !collapsed ? windowTileOf(snapshot, previousKey) : mainTileOf(snapshot, previousKey);
+  // Under a finger the picture is not changed for another speaker's: the finger holds the window by it.
+  const [held, setHeld] = useState(false);
+  const heldTile = window && held ? tiles.find((tile) => tile.key === previousKey) : undefined;
+  const main = grid || shape !== 'stage' ? null : (heldTile ?? (window && !collapsed ? windowTileOf(snapshot, previousKey) : mainTileOf(snapshot, previousKey)));
   if (main && main.key !== previousKey) setPreviousKey(main.key);
   const own = tiles.find((tile) => tile.self) ?? null;
   const rotation = main ? (snapshot.rotation[main.key] ?? 0) : 0;
@@ -115,20 +124,19 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
   const cameraInCapsule = collapsed && (capsuleCamera || snapshot.cameraOn || snapshot.cameraBusy);
   if (capsuleCamera !== cameraInCapsule) setCapsuleCamera(cameraInCapsule);
   const [endHeight, setEndHeight] = useState(148);
-  const chosen = resizing?.width ?? prefs.width ?? defaultWindowWidth({ screen: field, tablet: theme.tablet, onBoard });
+  const chosen = resizing?.width ?? prefs.width ?? defaultWindowWidth({ screen: field, tablet: theme.tablet, onBoard, leader });
   const width = clampWindowWidth(shape === 'end' ? Math.max(chosen, END_WIDTH) : chosen, field);
   // The row of the others keeps its room until the window is folded: somebody leaves, and the edges stay where they are.
   const [stripShown, setStripShown] = useState(false);
-  const strip = window && !collapsed && (stripShown || windowHasStrip(width, tiles.length)) && windowHasStrip(width, Infinity);
+  const strip = window && !collapsed && (stripShown || windowHasStrip(width, tiles.length, theme.tablet)) && windowHasStrip(width, Infinity, theme.tablet);
   if (stripShown !== strip) setStripShown(strip);
   const size: Size =
-    shape === 'end' ? { width, height: endHeight } : collapsed ? capsuleSize(cameraInCapsule) : windowSize({ width, strip, screen: field, tablet: theme.tablet, area });
-  const place = windowRect({ place: prefs[room], size, area, screen: field });
-  const side = prefs[room]?.side ?? 'right';
+    shape === 'end' ? { width, height: endHeight } : collapsed ? capsuleSize(cameraInCapsule) : windowSize({ width, strip, screen: field, tablet: theme.tablet, leader, area: sideArea(area, side, width) });
+  const place = windowRect({ place: prefs[room], first: first.side, size, area, screen: field });
   const rect: Rect = full ? { x: 0, y: 0, ...field } : hidden ? { x: field.width * 2, y: 0, ...field } : place;
   const morph = useMorph(rect, `${field.width}x${field.height} ${hidden} ${resizing ? size.width : ''}`);
   const drag: WindowDrag | null = window
-    ? { morph, size, area, onDrop: (dropped, top) => setPrefs({ [room]: placeOf({ side: dropped, top, height: size.height, area, screen: field }) }) }
+    ? { morph, size, area: free, onHold: setHeld, onDrop: (dropped, top) => setPrefs({ [room]: placeOf({ side: dropped, top, height: size.height, area: sideArea(free, dropped, size.width), screen: field }) }) }
     : null;
 
   // What is under the window, or under its capsule, can always be scrolled clear of it.
@@ -167,7 +175,7 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
   });
   const mainBox = layout.main ? { width: layout.main.width, height: layout.main.height } : EMPTY;
   const zoom = useZoomView(engine.views, main?.video ? `${main.key}:${rotation}` : null, mainBox);
-  const others = tiles.filter((tile) => !tile.self && tile.key !== main?.key);
+  const { others, pinAt } = useSmallTiles({ engine, tiles, mainKey: main?.key ?? null, viewer: role });
   const quality = useCallQuality({
     engine,
     snapshot,
@@ -233,10 +241,11 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
   const mainRadius = window ? 0 : theme.radii.lg;
   const mainName = main ? nameOf(main) : '';
   // The window is narrow: a first name instead of a cut one, «Видеозвонок» instead of a cut title of the lesson.
-  const fits = (text: string) => fitsLine(text, size.width - theme.sizes.control.md - theme.space.xxl);
+  const isPinned = main !== null && main.key === snapshot.pinnedKey;
+  const fits = (text: string) => fitsLine(text, size.width - (theme.tablet && isPinned ? 2 : 1) * theme.sizes.control.md - theme.space.xxl);
   const windowName = main && !main.self ? (fits(mainName) ? mainName : nameOf(main, 0)) : fits(title) ? title : dict.call.title;
-  const small = (tile: CallTile, box: Size) => (
-    <SmallTile key={tile.key} tile={tile} box={box} quality={quality.qualityOf(tile)} label={nameOf(tile, box.width)} spoken={spoken(tile)} radius={tileRadius} onPress={() => pin(tile)} menu={menuOf(tile)} />
+  const small = (tile: CallTile, box: Size, index?: number) => (
+    <SmallTile key={tile.key} tile={tile} box={box} quality={quality.qualityOf(tile)} label={nameOf(tile, box.width)} spoken={spoken(tile)} radius={tileRadius} onPress={() => (index === undefined ? pin(tile) : pinAt(index))} menu={menuOf(tile)} />
   );
 
   return (
@@ -286,7 +295,7 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
               style={[styles.place, frame(layout.strip.rect)]}
               contentContainerStyle={[styles.strip, layout.strip.vertical ? null : styles.stripRow]}
             >
-              {others.map((tile) => small(tile, layout.strip?.tile ?? EMPTY))}
+              {others.map((tile, index) => small(tile, layout.strip?.tile ?? EMPTY, index))}
             </ScrollView>
           ) : null}
 
@@ -349,6 +358,8 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
               layout={layout}
               name={windowName}
               main={main}
+              rotation={rotation}
+              leader={leader}
               side={side}
               drag={drag}
               message={message}

@@ -30,9 +30,11 @@ import {
   lessonRange,
   lessonWhen,
   opensInTab,
+  opensInsteadOf,
   topicsLine,
   type ScheduleMutation,
 } from './schedule-model';
+import { useLessonCardTexts } from './use-lesson-card-texts';
 import type { ScheduleActionState } from './use-schedule-action';
 
 export type ScheduleLessonSheetProps = {
@@ -75,8 +77,8 @@ const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
  * let into, is named over the button: nothing is forbidden.
  *
  * What the press will come to is said before it (test people, round 4; consequences, not hints: 98 O10): a sign-up can be cancelled
- * until the start, a full lesson gets its button back when a place becomes free, of two lessons at one hour «Занятие» opens the one
- * that began first. One line of it per state.
+ * until the start, a full lesson gets its button back when a place becomes free, of two lessons at one hour it says which one «Занятие»
+ * will open (`opensInsteadOf`). One line of it per state.
  *
  * Every accepted press answers in the sheet, with the new state in it: a sign-up, a request, a request taken back, a sign-up
  * cancelled — the sheet that simply went away was taken for a fault by seven people. A failed one says how things stand, «Запись не
@@ -111,7 +113,7 @@ export function ScheduleLessonSheet({
 }: ScheduleLessonSheetProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
-  const t = dict.schedule.card;
+  const t = useLessonCardTexts();
   const next = dict.schedule.nextUp;
   const copy = m.student.schedule;
   const announce = useEventAnnouncement();
@@ -311,7 +313,8 @@ export function ScheduleLessonSheet({
     const pdfNote = boardPdfNote(lesson, now, readAt);
     // Another lesson at the same time matters while something can still be done about this one.
     const concerns = lesson.status !== 'FINISHED' && (lesson.enrolled || offers?.mutation != null);
-    const [clash, ...more] = concerns ? clashingLessons(lesson, lessons) : [];
+    const clashing = concerns ? clashingLessons(lesson, lessons) : [];
+    const [clash, ...more] = clashing;
     const clashText = (() => {
       if (!clash) return null;
       const name = studentLessonName(clash, copy.individual);
@@ -320,7 +323,7 @@ export function ScheduleLessonSheet({
       const one = clashLine(format(sentence, { title: name, time: lessonRange(clash, locale, zone) }), name);
       const all = more.length > 0 ? format(copy.busyMore, { busy: one, n: more.length }) : one;
       const before = offers?.mutation === 'signUp' || offers?.mutation === 'requestJoin';
-      return before ? `${all}.\n${copy.busyOpens}` : all;
+      return before ? `${all}.\n${copy.opens[opensInsteadOf(lesson, clashing)]}` : all;
     })();
     const badge = lessonBadge(lesson);
     return (
@@ -392,9 +395,9 @@ export function ScheduleLessonSheet({
         visible={confirmVisible}
         title={t.cancelConfirmTitle}
         description={confirm?.text}
-        confirmLabel={t.cancel}
+        confirmLabel={copy.cancelConfirm}
         // The spinner took the end of «Отменить запись» on a small phone.
-        pendingLabel={dict.students.review.cancelPending}
+        pendingLabel={copy.cancelPending}
         cancelLabel={t.cancelConfirmKeep}
         pending={confirmPending}
         // The place is given up, nothing is deleted: he may sign up again.

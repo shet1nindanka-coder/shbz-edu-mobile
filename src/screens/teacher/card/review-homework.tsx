@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { View } from 'react-native';
 
 import type { HomeworkNumberStatus, TeacherHomeworkAssignment, TeacherHomeworkCheck } from '@/api/types';
@@ -10,11 +10,12 @@ import { Icon, NumberTile, PressableScale, Text, TextButton } from '@/ui';
 
 import { ReviewCheckHistory } from './review-check-history';
 import { ReviewInjectionBanner } from './review-injection-banner';
-import { freshestVerdicts, hasQuestion, isFreshHomework, latestDoneCheck, numberWaits, rowNumberIds, type LostHere, type MarkedHere, type OpenDoubts, type ReadQuestions } from './review-logic';
+import { freshestVerdicts, hasQuestion, isFreshHomework, latestDoneCheck, numberWaits, type LostHere, type MarkedHere, type OpenDoubts, type ReadQuestions, type SeenHomework } from './review-logic';
 import { ReviewNumberRow } from './review-number-row';
 import { ReviewPhotoGallery } from './review-photo-gallery';
 
 export type ReviewHomeworkProps = {
+  studentId: string;
   /** The homework with the in-flight colours applied. */
   assignment: TeacherHomeworkAssignment;
   /** The marked numbers of it that wait for the teacher all the same (`useOpenDoubts`). */
@@ -25,8 +26,11 @@ export type ReviewHomeworkProps = {
   marked: MarkedHere;
   /** The student's questions the teacher has read (`useReadQuestions`). */
   read: ReadQuestions;
-  /** The teacher has marked a number of it on this visit: the marks are not from earlier work alone any more. */
-  touched: boolean;
+  /** What the page remembers of it since it was opened: which numbers stand as rows, and the line over them (`rememberHomeworks`). */
+  seen: Pick<SeenHomework, 'rows' | 'oldMarks'>;
+  /** «Показать ещё» was pressed: every row is shown. */
+  allRows: boolean;
+  onShowAllRows: () => void;
   lessonMode: boolean;
   now: number;
   savingIds: readonly string[];
@@ -63,12 +67,15 @@ const TILES_SHOWN = 9;
  * only its batch of photos.
  */
 export function ReviewHomework({
+  studentId,
   assignment,
   doubts,
   missing: notFound,
   marked,
   read,
-  touched,
+  seen,
+  allRows,
+  onShowAllRows,
   lessonMode,
   now,
   savingIds,
@@ -95,25 +102,27 @@ export function ReviewHomework({
   // A photo that came after the check may hold the number.
   const missing = gallery.pending.length > 0 ? [] : notFound;
 
-  // A number stays in the list after the teacher has marked it — it must not jump away from under the
-  // finger; the list is rebuilt when the homework is opened again.
-  const unsolved = rowNumberIds(assignment, doubts);
-  const [kept, setKept] = useState<readonly string[]>(unsolved);
-  const added = unsolved.filter((id) => !kept.includes(id));
-  if (added.length > 0) setKept([...kept, ...added]);
-  const [showAll, setShowAll] = useState(false);
-  const listed = assignment.numbers.filter((number) => kept.includes(number.homeworkNumberId));
-  const rows = showAll ? listed : listed.slice(0, theme.tablet ? ROWS_SHOWN.tablet : ROWS_SHOWN.phone);
-  const others = assignment.numbers.filter((number) => !kept.includes(number.homeworkNumberId));
+  // A number stays in the list after the teacher has marked it — it must not jump away from under the finger.
+  const listed = assignment.numbers.filter((number) => seen.rows.includes(number.homeworkNumberId));
+  const rows = allRows ? listed : listed.slice(0, theme.tablet ? ROWS_SHOWN.tablet : ROWS_SHOWN.phone);
+  const others = assignment.numbers.filter((number) => !seen.rows.includes(number.homeworkNumberId));
   const tiles = others.slice(0, TILES_SHOWN);
   const fresh = isFreshHomework(assignment, now);
-  const oldMarks = gallery.total === 0 && assignment.markedCount > 0 && !touched;
+  // Photos that have come are work on this very homework.
+  const oldMarks = seen.oldMarks && gallery.total === 0;
 
   return (
     <View style={styles.body}>
       {injections.length > 0 ? <ReviewInjectionBanner results={injections} testID={`review-injection-${assignment.id}`} /> : null}
       {/* A refused number mark locks this homework too. */}
       <RetryWaitLine seconds={waitSeconds} testID={`review-wait-${assignment.id}`} />
+
+      {/* Once, over all the numbers: under the rows it left the red mark of a row look just made. */}
+      {oldMarks ? (
+        <Text variant="small" color="textMuted" testID={`review-old-marks-${assignment.id}`}>
+          {m.teacher.review.oldMarks}
+        </Text>
+      ) : null}
 
       {listed.length > 0 ? (
         <View>
@@ -139,18 +148,13 @@ export function ReviewHomework({
             );
           })}
           {listed.length > rows.length ? (
-            <TextButton label={m.common.actions.showMore} onPress={() => setShowAll(true)} testID={`review-more-${assignment.id}`} style={styles.link} />
+            <TextButton label={m.common.actions.showMore} onPress={onShowAllRows} testID={`review-more-${assignment.id}`} style={styles.link} />
           ) : null}
         </View>
       ) : null}
 
       {tiles.length > 0 ? (
         <View style={styles.tiles}>
-          {oldMarks ? (
-            <Text variant="small" color="textMuted" testID={`review-old-marks-${assignment.id}`}>
-              {m.teacher.review.oldMarks}
-            </Text>
-          ) : null}
           <TileGrid>
             {tiles.map((number) => (
               <NumberTile
@@ -185,6 +189,7 @@ export function ReviewHomework({
       ) : null}
 
       <ReviewPhotoGallery
+        studentId={studentId}
         assignment={assignment}
         now={now}
         onOpen={onOpenPhoto}
@@ -196,6 +201,7 @@ export function ReviewHomework({
         gallery={gallery}
         currentId={latestDone?.id ?? null}
         missing={notFound}
+        now={now}
         onOpenPhoto={onOpenCheckPhoto}
         testID={`review-history-${assignment.id}`}
       />

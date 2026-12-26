@@ -7,6 +7,6 @@ import { PlannerLessonBoardScreen } from '@/screens/planner/PlannerLessonBoardSc
 export { RouteErrorBoundary as ErrorBoundary } from '@/screens/shell';
 
 export default function PlannerLessonBoardRoute() {
-  const { lessonId, studentId } = useLocalSearchParams<{ lessonId?: string; studentId?: string }>();
-  return <PlannerLessonBoardScreen lessonId={requiredParam(lessonId)} studentId={stringParam(studentId)} />;
+  const { lessonId, studentId, homeworkNumberId } = useLocalSearchParams<{ lessonId?: string; studentId?: string; homeworkNumberId?: string }>();
+  return <PlannerLessonBoardScreen lessonId={requiredParam(lessonId)} studentId={stringParam(studentId)} homeworkNumberId={stringParam(homeworkNumberId)} />;
 }

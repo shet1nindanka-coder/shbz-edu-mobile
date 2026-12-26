@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query';
 import Constants from 'expo-constants';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, View } from 'react-native';
@@ -7,34 +6,41 @@ import { format, plural, useI18n } from '@/i18n';
 import { useRefetchOnFocus } from '@/navigation';
 import { Hint, useCurrentUser, useHintsEnabled, usePendingWritesSummary, usePreferences } from '@/providers';
 import { authenticateWithBiometrics, getBiometricAvailability, type BiometricAvailability } from '@/services/biometrics';
-import { clearFileCache } from '@/services/files';
 import { useIsOnline } from '@/services/network';
 import { localNotifications, type ExactTimingState } from '@/services/notifications';
 import type { ReminderCategory } from '@/services/preferences';
-import { clearServerAnswers } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Card, Dialog, Icon, Notice, Switch, Text, TextButton, useEventAnnouncement } from '@/ui';
+import { Card, Icon, ListCard, ListRow, Notice, Switch, Text, TextButton, useRowInset } from '@/ui';
 
 import { useReminders } from '../use-reminders';
 
 type ReminderRow = { category: ReminderCategory; label: string; when: string };
 
+export type AppSectionProps = {
+  /** What is kept on the device has been removed on this visit (`useClearCache`). */
+  cacheCleared: boolean;
+  /** «Освободить место» was pressed: the page asks first. */
+  onClearCache: () => void;
+};
+
 /**
  * The app-only blocks of the profile screen — what exists only in the mobile app: the biometric lock,
  * local reminders with their permission state, and the data kept on the device. Each is a card of its own; the reminders have
- * their title inside it.
+ * their title inside it. «Освободить место» is a row like the ones above it: a card for one small button pushed «Выйти» to the edge of
+ * an iPad's panel (Полина).
  */
-export function AppSection() {
+export function AppSection({ cacheCleared, onClearCache }: AppSectionProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { locale, dict, m } = useI18n();
   const t = m.shell.settings;
   const hints = useHintsEnabled();
   const user = useCurrentUser();
-  const queryClient = useQueryClient();
+  // On the page the rows are padded like a card; inside a tablet panel, which pads its content, they are not.
+  const inset = useRowInset();
+  const edge = { paddingHorizontal: inset ?? theme.space.card };
   const { preferences, setBiometricLock } = usePreferences();
   const reminders = useReminders();
-  const announce = useEventAnnouncement();
   const online = useIsOnline();
   // Refused writes are not «waiting»: the queue never sends them by itself (the student retries in the editor).
   const pending = usePendingWritesSummary();
@@ -42,9 +48,6 @@ export function AppSection() {
   const [biometrics, setBiometrics] = useState<BiometricAvailability | null>(null);
   const [biometricError, setBiometricError] = useState<string | null>(null);
   const [exactTiming, setExactTiming] = useState<ExactTimingState | null>(null);
-  const [cacheCleared, setCacheCleared] = useState(false);
-  const [clearConfirm, setClearConfirm] = useState({ open: false, online: true });
-  const closeClearConfirm = () => setClearConfirm((current) => ({ ...current, open: false }));
 
   const mounted = useRef(true);
 
@@ -93,22 +96,6 @@ export function AppSection() {
     else if (result.reason !== 'cancelled') {
       setBiometricError(result.reason === 'lockout' ? m.shell.biometrics.lockout : m.shell.biometrics.failed);
     }
-  };
-
-  // It asks first, always: that only copies go was read after they had gone (Саша). What was not sent is no copy and stays. Offline
-  // the copies are all the app can show, and the question says that. Asked with one connection, it is not reworded by the other.
-  const requestClearCache = () => setClearConfirm({ open: true, online });
-
-  const clearCache = () => {
-    closeClearConfirm();
-    clearServerAnswers(queryClient);
-    try {
-      clearFileCache();
-    } catch {
-      // Nothing cached yet.
-    }
-    setCacheCleared(true);
-    announce(t.cacheCleared);
   };
 
   const reminderRows: ReminderRow[] =
@@ -207,10 +194,10 @@ export function AppSection() {
         </Card>
       ) : null}
 
-      <Card style={styles.card}>
+      <ListCard testID="settings-data">
         {/* A working connection is not news: the row appears when it is lost. */}
         {online ? null : (
-          <View style={styles.row}>
+          <View style={[styles.row, styles.line, edge]}>
             <Icon name="wifiOff" size={20} color="yellowText" />
             <Text variant="bodyStrong" style={styles.rowText} testID="settings-connection">
               {t.connectionOffline}
@@ -218,54 +205,38 @@ export function AppSection() {
           </View>
         )}
         {pending.waiting > 0 ? (
-          <Text variant="small" color="textMuted" testID="settings-pending-writes">
+          <Text variant="small" color="textMuted" style={[styles.line, edge]} testID="settings-pending-writes">
             {plural(locale, pending.waiting, t.pendingForms)}
           </Text>
         ) : null}
         {pending.refused > 0 ? (
-          <Text variant="small" color="yellowText" testID="settings-refused-writes">
+          <Text variant="small" color="yellowText" style={[styles.line, edge]} testID="settings-refused-writes">
             {plural(locale, pending.refused, user.role === 'STUDENT' ? t.refusedForms : t.refusedStaffForms)}
           </Text>
         ) : null}
         <Hint>
-          <Text variant="hint">{t.dataHint}</Text>
+          <Text variant="hint" style={[styles.line, edge]}>
+            {t.dataHint}
+          </Text>
         </Hint>
         {cacheCleared ? (
-          // In the place of the button and as high: a notice over it pushed «Выйти» under the dock (Тимур). Back at the next visit.
-          <View style={styles.cleared} testID="settings-cache-cleared">
+          // In the place of the row and as high: a notice over it pushed «Выйти» under the dock (Тимур). Back at the next visit.
+          <View style={[styles.row, styles.cleared, edge]} testID="settings-cache-cleared">
             <Icon name="check" size={theme.sizes.icon.sm} color="greenText" />
             <Text variant="small" color="label" style={styles.rowText}>
               {t.cacheCleared}
             </Text>
           </View>
         ) : (
-          <Button
-            label={t.clearCache}
-            variant="outline"
-            size="sm"
-            onPress={requestClearCache}
-            style={styles.button}
-            testID="settings-clear-cache"
-          />
+          <ListRow title={t.clearCache} chevron inset={inset} onPress={onClearCache} divider={false} testID="settings-clear-cache" />
         )}
-      </Card>
+      </ListCard>
 
       {version ? (
-        <Text variant="small" color="textMuted" align="center" accessibilityLabel={format(t.version, { version })}>
-          {version}
+        <Text variant="small" color="textMuted" align="center" style={theme.tablet ? styles.versionInPanel : null} testID="settings-version">
+          {format(t.version, { version })}
         </Text>
       ) : null}
-      <Dialog
-        visible={clearConfirm.open}
-        title={clearConfirm.online ? t.clearCacheTitle : t.clearCacheOfflineTitle}
-        description={clearConfirm.online ? t.clearCacheBody : t.clearCacheOfflineBody}
-        confirmLabel={clearConfirm.online ? t.clearCacheConfirm : t.clearCache}
-        cancelLabel={m.common.actions.cancel}
-        tone={clearConfirm.online ? 'neutral' : undefined}
-        onConfirm={clearCache}
-        onCancel={closeClearConfirm}
-        testID="settings-clear-cache-confirm"
-      />
     </View>
   );
 }
@@ -275,6 +246,9 @@ const useStyles = makeStyles((t) => ({
   card: { gap: t.space.md },
   row: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   rowText: { flex: 1 },
-  button: { alignSelf: 'flex-start' },
-  cleared: { minHeight: t.sizes.buttonSm, flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  // Lines over the row of the data, as far from the edge and from each other as in a card.
+  line: { paddingTop: t.space.md },
+  cleared: { minHeight: t.sizes.row, paddingVertical: t.space.sm },
+  // In a panel the row over it has no card and brings its own air.
+  versionInPanel: { marginTop: -t.space.block },
 }));

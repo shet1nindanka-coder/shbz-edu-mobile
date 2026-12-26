@@ -405,15 +405,15 @@ describe('the sign-in (Тимур)', () => {
 });
 
 describe('the profile (Мария, Саша)', () => {
-  it('the name: «Сохранено» at the button, nothing is sent for the same name, a failure says what has not been saved', async () => {
+  it('the name: «Имя сохранено» at the button, nothing is sent for the same name, a failure says what has not been saved', async () => {
     const app = await visit({ as: 'maria@example.com', url: '/settings' });
     const heard = listen();
     const update = jest.spyOn(app.runtime.api.shell, 'updateProfile');
     await tap(app, '#settings-account');
     await tap(app, '#settings-save-name');
-    expect(textIn(app, 'settings-name-saved')).toBe('Сохранено');
+    expect(textIn(app, 'settings-name-saved')).toBe('Имя сохранено');
     expect(update).not.toHaveBeenCalled();
-    expect(heard()).toEqual(['Сохранено']);
+    expect(heard()).toEqual(['Имя сохранено']);
     await typeTestId(app, 'settings-name', 'Мария К.');
     expect(hasTestId(app, 'settings-name-saved')).toBe(false);
     await online(app, false);
@@ -427,7 +427,7 @@ describe('the profile (Мария, Саша)', () => {
     await online(app, true);
     await tap(app, '#settings-save-name');
     await wait(app, 1_000, 'saved');
-    expect(textIn(app, 'settings-name-saved')).toBe('Сохранено');
+    expect(textIn(app, 'settings-name-saved')).toBe('Имя сохранено');
     expect(hasTestId(app, 'settings-profile-notice')).toBe(false);
     expect(textOf(byTestId(app, 'settings-profile-row') as HostNode)).toContain('Мария К.');
   });

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useWindowDimensions, View } from 'react-native';
+import { View } from 'react-native';
 
 import type { HomeworkNumberStatus, TeacherHomeworkCheckResult, TeacherHomeworkNumber } from '@/api/types';
 import { ClearedMark, useClearedMark } from '@/components/cleared-mark';
@@ -7,7 +7,7 @@ import { statusLabel } from '@/components/numbers';
 import { keepTogether } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Icon, PressableScale, Text, useStatusAnnouncement } from '@/ui';
+import { Icon, PressableScale, Text, useStatusAnnouncement, useWideTablet } from '@/ui';
 
 import { numberWord } from './review-logic';
 import { ReviewStatusGroup } from './review-status-group';
@@ -40,8 +40,6 @@ export type ReviewNumberRowProps = {
   onOpen: () => void;
 };
 
-/** An upright iPad has a panel no wider than a phone: its marks stand under the number, as there. */
-const ONE_LINE_MIN_WINDOW = 1000;
 
 /**
  * One number that is still to be marked: the number and beside it what the AI said, by its name («ИИ: Ошибка» in red), a chevron
@@ -56,7 +54,8 @@ const ONE_LINE_MIN_WINDOW = 1000;
 export function ReviewNumberRow({ number, result, doubt, missing, question: asked, saving, blocked, error, lost, divider, sheetOpen, onStatus, onOpen }: ReviewNumberRowProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const wide = useWindowDimensions().width >= ONE_LINE_MIN_WINDOW && theme.tablet;
+  // An upright iPad has a panel no wider than a phone: its marks stand under the number, as there.
+  const wide = useWideTablet();
   const { dict, m } = useI18n();
   const mt = m.teacher.review;
   // A refused mark appears under the row without moving the focus: screen readers have to be told. While

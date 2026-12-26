@@ -10,7 +10,7 @@ import { quoteIn } from '@/domain/checker-note';
 import { shortenRecognizedAnswer } from '@/domain/latex-inline';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Card, Chip, Divider, Notice, PressableScale, Text, TextButton } from '@/ui';
+import { Card, Chip, Divider, Notice, PressableScale, SheetSplit, Text, TextButton } from '@/ui';
 
 import { numberWord } from './review-logic';
 
@@ -39,7 +39,8 @@ export type ReviewNumberCardProps = {
  * phone turned to the student it is at the end. The marks stand under it all, always in sight (`ReviewNumberFooter`). What was
  * written on the photo for the checker («засчитай верно») stands right over the photos, in the words of the lesson's window: in the
  * fold at the end it was under the edge just where the mark is set. Only the suspicion of a copy stays folded there: it is not about
- * the solution.
+ * the solution. On an iPad that lies on its side it is two columns (`SheetSplit`): the words on the left, the photos beside them — its
+ * window is the lowest of all, and either the AI's words or the second photo were under the edge.
  */
 export function ReviewNumberCard({ number, result, doubt, missing, photos, lessonMode, onOpenPhoto, onHistory }: ReviewNumberCardProps) {
   const styles = useStyles();
@@ -67,121 +68,135 @@ export function ReviewNumberCard({ number, result, doubt, missing, photos, lesso
   );
   const verdict = result ? t.verdict[result.verdict].chip : missing ? mt.notOnPhoto : '';
 
+  const noPhotos =
+    photos.length === 0 ? (
+      <Text variant="small" color="textMuted" testID={`review-number-no-photos-${number.homeworkNumberId}`}>
+        {mt.noPhotosYet}
+      </Text>
+    ) : null;
+
   return (
-    <View style={styles.card} testID={`review-number-${number.homeworkNumberId}`}>
-      {number.note.trim() ? (
-        <Card style={styles.field} testID={`review-number-note-${number.homeworkNumberId}`}>
-          <Text variant="label" color="textMuted">
-            {mt.question}
-          </Text>
-          <Text selectable>{number.note.trim()}</Text>
-        </Card>
-      ) : null}
-
-      <Card style={styles.task} testID={`review-number-task-${number.homeworkNumberId}`}>
-        {number.conditionLatex ? (
-          <MathContent value={number.conditionLatex} variant="bare" testID={`review-number-condition-${number.homeworkNumberId}`} />
-        ) : (
-          <Text variant="small" color="textMuted" testID={`review-number-no-condition-${number.homeworkNumberId}`}>
-            {m.common.math.noStatement}
-          </Text>
-        )}
-        {lessonMode ? null : (
-          <>
-            <Divider color="rowBorder" />
-            {answer}
-          </>
-        )}
-      </Card>
-
-      {checkerNote !== null ? (
-        <Notice
-          tone="error"
-          text={
-            quote
-              ? format(m.planner.lessonBoard.checkerNoteQuoted, { note: quote })
-              : [m.planner.lessonBoard.checkerNoteTitle, checkerNote].filter(Boolean).join(': ')
-          }
-          testID={`review-number-checker-note-${number.homeworkNumberId}`}
-        />
-      ) : null}
-
-      {photos.length > 0 ? (
-        <PhotoGrid
-          photos={photos.map((photo) => ({ key: photo.fileId, fileId: photo.fileId, name: photo.originalName }))}
-          size="reading"
-          onOpen={onOpenPhoto}
-          testID={`review-number-photos-${number.homeworkNumberId}`}
-        />
-      ) : (
-        <Text variant="small" color="textMuted" testID={`review-number-no-photos-${number.homeworkNumberId}`}>
-          {mt.noPhotosYet}
-        </Text>
-      )}
-
-      {verdict || result?.comment ? (
-        <View style={styles.said}>
-          {/* A colour only where the verdict asks for attention; «Верно» is a plain fact, and so is what the teacher has overruled. */}
-          {result?.verdict === 'INCORRECT' && numberWord(number.status, result.verdict) === 'ai' ? (
-            <Chip tone="red" label={verdict} style={styles.verdict} />
-          ) : verdict ? (
-            <Text variant="small" color="textMuted">
-              {doubt ? format(mt.doubtWas, { verdict, status: statusLabel(number.status, m.common.statuses) }) : verdict.charAt(0).toUpperCase() + verdict.slice(1)}
-            </Text>
-          ) : null}
-
-          {shortRecognized ? (
-            shortRecognized === recognized ? (
-              <MathInlineText value={format(t.recognized, { answer: recognized })} variant="small" color="textMuted" />
-            ) : (
-              // The site shows the whole answer in a tooltip; here a tap unfolds it.
-              <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel={format(t.recognized, { answer: recognized })}
-                accessibilityState={{ expanded: fullAnswer }}
-                scaleTo={1}
-                onPress={() => setFullAnswer((open) => !open)}
-                testID={`review-number-recognized-${number.homeworkNumberId}`}
-              >
-                <MathInlineText value={format(t.recognized, { answer: fullAnswer ? recognized : shortRecognized })} variant="small" color="textMuted" />
-              </PressableScale>
-            )
-          ) : null}
-
-          {result?.comment ? <MathInlineText value={result.comment} /> : null}
-        </View>
-      ) : null}
-
-      {lessonMode ? answer : null}
-
-      {copied ? (
-        <View>
-          <DisclosureRow
-            label={t.diagnosticsSummary}
-            icon="lock"
-            expanded={diagnosticsOpen}
-            onToggle={() => setDiagnosticsOpen((open) => !open)}
-            testID={`review-number-diagnostics-${number.homeworkNumberId}`}
-          />
-          {diagnosticsOpen ? (
-            <View style={styles.diagnostics}>
-              <Text variant="small" color="label">
-                {t.copySuspected}
-                {copied.copyReason ? `: ${copied.copyReason}` : '.'}
+    <SheetSplit
+      testID={`review-number-${number.homeworkNumberId}`}
+      head={
+        <View style={styles.part}>
+          {number.note.trim() ? (
+            <Card style={styles.field} testID={`review-number-note-${number.homeworkNumberId}`}>
+              <Text variant="label" color="textMuted">
+                {mt.question}
               </Text>
+              <Text selectable>{number.note.trim()}</Text>
+            </Card>
+          ) : null}
+
+          <Card style={styles.task} testID={`review-number-task-${number.homeworkNumberId}`}>
+            {number.conditionLatex ? (
+              <MathContent value={number.conditionLatex} variant="bare" testID={`review-number-condition-${number.homeworkNumberId}`} />
+            ) : (
+              <Text variant="small" color="textMuted" testID={`review-number-no-condition-${number.homeworkNumberId}`}>
+                {m.common.math.noStatement}
+              </Text>
+            )}
+            {lessonMode ? null : (
+              <>
+                <Divider color="rowBorder" />
+                {answer}
+              </>
+            )}
+          </Card>
+
+          {checkerNote !== null ? (
+            <Notice
+              tone="error"
+              text={
+                quote
+                  ? format(m.planner.lessonBoard.checkerNoteQuoted, { note: quote })
+                  : [m.planner.lessonBoard.checkerNoteTitle, checkerNote].filter(Boolean).join(': ')
+              }
+              testID={`review-number-checker-note-${number.homeworkNumberId}`}
+            />
+          ) : null}
+          {noPhotos}
+        </View>
+      }
+      // A column of its own only for something to look at: one line would leave it empty.
+      aside={
+        photos.length > 0 ? (
+          <PhotoGrid
+            photos={photos.map((photo) => ({ key: photo.fileId, fileId: photo.fileId, name: photo.originalName }))}
+            size="reading"
+            onOpen={onOpenPhoto}
+            testID={`review-number-photos-${number.homeworkNumberId}`}
+          />
+        ) : undefined
+      }
+      tail={
+        <View style={styles.part}>
+          {verdict || result?.comment ? (
+            <View style={styles.said}>
+              {/* A colour only where the verdict asks for attention; «Верно» is a plain fact, and so is what the teacher has overruled. */}
+              {result?.verdict === 'INCORRECT' && numberWord(number.status, result.verdict) === 'ai' ? (
+                <Chip tone="red" label={verdict} style={styles.verdict} />
+              ) : verdict ? (
+                <Text variant="small" color="textMuted">
+                  {doubt ? format(mt.doubtWas, { verdict, status: statusLabel(number.status, m.common.statuses) }) : verdict.charAt(0).toUpperCase() + verdict.slice(1)}
+                </Text>
+              ) : null}
+
+              {shortRecognized ? (
+                shortRecognized === recognized ? (
+                  <MathInlineText value={format(t.recognized, { answer: recognized })} variant="small" color="textMuted" />
+                ) : (
+                  // The site shows the whole answer in a tooltip; here a tap unfolds it.
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityLabel={format(t.recognized, { answer: recognized })}
+                    accessibilityState={{ expanded: fullAnswer }}
+                    scaleTo={1}
+                    onPress={() => setFullAnswer((open) => !open)}
+                    testID={`review-number-recognized-${number.homeworkNumberId}`}
+                  >
+                    <MathInlineText value={format(t.recognized, { answer: fullAnswer ? recognized : shortRecognized })} variant="small" color="textMuted" />
+                  </PressableScale>
+                )
+              ) : null}
+
+              {result?.comment ? <MathInlineText value={result.comment} /> : null}
             </View>
           ) : null}
-        </View>
-      ) : null}
 
-      <TextButton
-        label={dict.topics.history.show}
-        accessibilityLabel={format(mt.historyOf, { n: number.number })}
-        onPress={onHistory}
-        testID={`review-number-history-${number.homeworkNumberId}`}
-        style={styles.history}
-      />
-    </View>
+          {lessonMode ? answer : null}
+
+          {copied ? (
+            <View>
+              <DisclosureRow
+                label={t.diagnosticsSummary}
+                icon="lock"
+                expanded={diagnosticsOpen}
+                onToggle={() => setDiagnosticsOpen((open) => !open)}
+                testID={`review-number-diagnostics-${number.homeworkNumberId}`}
+              />
+              {diagnosticsOpen ? (
+                <View style={styles.diagnostics}>
+                  <Text variant="small" color="label">
+                    {t.copySuspected}
+                    {copied.copyReason ? `: ${copied.copyReason}` : '.'}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
+          <TextButton
+            label={dict.topics.history.show}
+            accessibilityLabel={format(mt.historyOf, { n: number.number })}
+            onPress={onHistory}
+            testID={`review-number-history-${number.homeworkNumberId}`}
+            style={styles.history}
+          />
+        </View>
+      }
+    />
   );
 }
 
@@ -198,7 +213,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 const useStyles = makeStyles((t) => ({
-  card: { gap: t.space.lg },
+  part: { gap: t.space.lg },
   field: { gap: t.space.xxs },
   task: { gap: t.space.md },
   said: { gap: t.space.sm },

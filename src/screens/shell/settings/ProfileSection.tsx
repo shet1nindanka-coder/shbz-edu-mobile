@@ -64,7 +64,7 @@ export function ProfileSection() {
   const saved = (value: string) => {
     setName(value);
     setResult({ saved: true });
-    announce(m.common.noteState.saved);
+    announce(m.shell.settings.nameSaved);
   };
 
   const submit = () => {
@@ -107,7 +107,7 @@ export function ProfileSection() {
       <CopyRow
         // Not a field: its soft fill is the sheet's own glass and would only indent the text in nothing.
         variant="plain"
-        label={t.loginLabel}
+        label={m.shell.settings.login}
         value={user.email}
         copiedLabel={copy.copied}
         copiedAnnouncement={format(copy.copiedAria, { label: t.loginCopyLabel })}
@@ -115,9 +115,10 @@ export function ProfileSection() {
         testID="settings-login"
       />
       <View style={styles.actions}>
-        {/* The sheet's one primary action is the password's: the name is an ordinary save. */}
+        {/* The sheet's one primary action is the password's: the name is an ordinary save, and says what it saves — «Сохранено» stood
+            over the typed passwords, and the sheet was closed with them (Тимур). */}
         <Button
-          label={save.isPending ? m.common.states.saving : dict.common.save}
+          label={save.isPending ? m.common.states.saving : m.shell.settings.saveName}
           variant="outline"
           onPress={submit}
           loading={save.isPending}
@@ -130,7 +131,7 @@ export function ProfileSection() {
             <View style={styles.saved} testID="settings-name-saved">
               <Icon name="check" size={theme.sizes.icon.sm} color="greenText" />
               <Text variant="small" color="label">
-                {m.common.noteState.saved}
+                {m.shell.settings.nameSaved}
               </Text>
             </View>
           ) : (

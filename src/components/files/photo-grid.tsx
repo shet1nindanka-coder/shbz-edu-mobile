@@ -32,12 +32,14 @@ export type PhotoGridItem = {
 export type PhotoGridProps = {
   photos: PhotoGridItem[];
   /**
-   * `reading` — whole and large, where a teacher reads the solution to mark it (`ReadingPhotos`): only `photos`, `onOpen`,
-   * `testID` and `style` apply there. Default `tile`: small cropped squares that prove that something is attached.
+   * `reading` — whole and large, where a teacher reads the solution to mark it (`ReadingPhotos`): only `photos`, `columns`, `compact`,
+   * `onOpen`, `testID` and `style` apply there. Default `tile`: small cropped squares that prove that something is attached.
    */
   size?: 'tile' | 'reading';
-  /** Tiles per row: the tiles then share the width. Default: fixed 52-point tiles that wrap. */
+  /** Tiles per row: the tiles then share the width. Default: fixed 52-point tiles that wrap. `reading` — whole pages per row. */
   columns?: number;
+  /** `reading` on a tablet: the frame of a phone, 240 high and up to three in a row, where the marks stand right under the photos. */
+  compact?: boolean;
   /** Opens photo `index` full screen. */
   onOpen?: (index: number) => void;
   /** Shows a remove button on every tile that is not `locked`. */
@@ -59,7 +61,10 @@ export type PhotoGridProps = {
 const GAP = 8;
 
 export function PhotoGrid({ size = 'tile', ...props }: PhotoGridProps) {
-  if (size === 'reading') return <ReadingPhotos photos={props.photos} onOpen={props.onOpen} testID={props.testID} style={props.style} />;
+  if (size === 'reading') {
+    const { photos, columns, compact, onOpen, testID, style } = props;
+    return <ReadingPhotos photos={photos} columns={columns} compact={compact} onOpen={onOpen} testID={testID} style={style} />;
+  }
   return <PhotoTiles {...props} />;
 }
 
@@ -75,7 +80,7 @@ function PhotoTiles({
   addBusy = false,
   testID,
   style,
-}: Omit<PhotoGridProps, 'size'>) {
+}: Omit<PhotoGridProps, 'size' | 'compact'>) {
   const theme = useTheme();
   const styles = useStyles();
   const { m } = useI18n();

@@ -10,7 +10,7 @@ import { ListRow, Text } from '@/ui';
 
 import { HomeworkStateCaption } from './homework-state-caption';
 import { isHomeworkCompleted } from './logic';
-import { daysLeftText, deadlineTone, homeworkUrgency } from './sync-model';
+import { daysLeftText, deadlineTone, homeworkTitles, homeworkUrgency } from './sync-model';
 import { useHomeworkRowWords } from './use-homework-row-state';
 
 /** What the row reads of a homework. */
@@ -40,7 +40,8 @@ export type HomeworkCardProps<T extends HomeworkCardHomework> = {
  * glass-over-paper.md §7, principles 2 – 3): «ДЗ N · topics», ONE caption — the deadline, in red when it
  * has passed and in yellow when a day or less is left (93-sync-student §2.4, 94 R25), or the running check; before it stands a
  * state that waits for the student, «фото не сдано», «проверено», «новое» or «изменено» (design §1a) — and the neutral fact «37/50» on
- * the right. Days left and the numbers with mistakes are said to a screen reader only. The whole row opens the homework; the
+ * the right. A homework with a name of the teacher's own has the name alone in bold and its topics grey under it: in one bold title
+ * the two read as two homeworks (Полина, Саша). Days left and the numbers with mistakes are said to a screen reader only. The whole row opens the homework; the
  * numbers and their statuses live inside it.
  */
 export function HomeworkCard<T extends HomeworkCardHomework>({ homework, nowMs, onOpen, news, divider, selected, lit = false, inset, testID }: HomeworkCardProps<T>) {
@@ -58,6 +59,7 @@ export function HomeworkCard<T extends HomeworkCardHomework>({ homework, nowMs, 
   const running = state?.running === true;
   const words = running ? null : (state?.text ?? null);
   const caption = running ? state.text : [words, deadline.text].filter(Boolean).join(', ');
+  const own = homework.title?.trim() ? homeworkTitles(homework, dict.common) : null;
   const done = format(m.common.numbers.doneOf, { done: homework.solvedCount, total: homework.totalNumbers });
   const daysLeft = homeworkUrgency(homework.deadlineAt, completed, nowMs, zone);
   const tone = deadlineTone(deadline.attention, daysLeft);
@@ -70,20 +72,40 @@ export function HomeworkCard<T extends HomeworkCardHomework>({ homework, nowMs, 
     .filter(Boolean)
     .join('. ');
 
+  // A done homework sits under «Выполненные»: «выполнено» would repeat it (design §1 rule 4); it stays
+  // in the accessible name.
+  const line = completed && !running ? undefined : caption;
+  const stateLine = words ? <HomeworkStateCaption state={words} deadline={completed ? undefined : deadline.text} tone={tone} /> : undefined;
+  const lineTone = running ? 'muted' : tone;
+
   const row = (
     <ListRow
-      title={title}
+      title={own?.title ?? title}
       titleLines={3}
-      // A done homework sits under «Выполненные»: «выполнено» would repeat it (design §1 rule 4); it stays
-      // in the accessible name.
-      subtitle={completed && !running ? undefined : caption}
+      subtitle={line}
       right={
         <Text variant="small" color="textMuted" tabular numberOfLines={1}>
           {done}
         </Text>
       }
-      subtitleTone={running ? 'muted' : tone}
-      subtitleNode={words ? <HomeworkStateCaption state={words} deadline={completed ? undefined : deadline.text} tone={tone} /> : undefined}
+      subtitleTone={lineTone}
+      subtitleNode={
+        own?.subtitle ? (
+          <View style={styles.captions}>
+            <Text variant="small" color="textMuted" numberOfLines={2} testID={`homework-topics-${homework.id}`}>
+              {own.subtitle}
+            </Text>
+            {stateLine ??
+              (line ? (
+                <Text variant="small" color={lineTone === 'attention' ? 'redText' : lineTone === 'warning' ? 'yellowText' : 'textMuted'} numberOfLines={1}>
+                  {line}
+                </Text>
+              ) : null)}
+          </View>
+        ) : (
+          stateLine
+        )
+      }
       divider={divider}
       selected={selected}
       inset={inset}
@@ -102,6 +124,7 @@ export function HomeworkCard<T extends HomeworkCardHomework>({ homework, nowMs, 
 }
 
 const useStyles = makeStyles((t) => ({
+  captions: { gap: t.space.xxxs },
   // Of the colour of the line that has led here, and off the edges of the card: a fill of the whole row stuck out of its round
   // corners, and on a tablet it was the fill of the selected one.
   lit: { position: 'absolute', top: t.space.xxs, bottom: t.space.xxs, left: t.space.sm, right: t.space.sm, borderRadius: t.radii.md, backgroundColor: t.colors.dangerBg },

@@ -23,9 +23,9 @@ export type PlannerLessonBoardScreenProps = ScreenParams['planner.lessonBoard'];
  * `LessonBoardView`. While it is read the header has the name and the time of the lesson already, from whatever has told the app of it: it
  * said «Занятия», as the link over it, and a teacher could not tell whether his lesson had been made at all.
  *
- * `studentId` — the overview asks for the work of this student: his numbers open over the board.
+ * `studentId` — the overview asks for the work of this student: his numbers open over the board; `homeworkNumberId` — on this one of them.
  */
-export function PlannerLessonBoardScreen({ lessonId, studentId }: PlannerLessonBoardScreenProps) {
+export function PlannerLessonBoardScreen({ lessonId, studentId, homeworkNumberId }: PlannerLessonBoardScreenProps) {
   const { dict, m } = useI18n();
   const backTitle = useBackTitle();
   const queryClient = useQueryClient();
@@ -54,5 +54,5 @@ export function PlannerLessonBoardScreen({ lessonId, studentId }: PlannerLessonB
     );
   }
 
-  return <LessonBoardView lesson={lesson} controller={controller} backTitle={backTitle} openStudentId={studentId} />;
+  return <LessonBoardView lesson={lesson} controller={controller} backTitle={backTitle} openStudentId={studentId} openNumberId={homeworkNumberId} />;
 }

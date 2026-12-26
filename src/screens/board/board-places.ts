@@ -1,5 +1,6 @@
 // Where the sheet stands in the window and where a new card goes [MOBILE]: the followed view that stays readable on a phone, the first
-// picture of a page, the place on a page that is remembered, clean paper for a condition. Pure — `tests/board-places.test.ts`.
+// picture of a page, the place on a page that is remembered and what of it is seen in a window of another size, clean paper for a
+// condition and for a picture. Pure — `tests/board-places.test.ts`.
 import { WHITEBOARD_MAX_SCALE, clampScale, fitView, unionBounds, type Box, type WhiteboardView } from '@/domain/whiteboard';
 import { boxesIntersect } from '@/domain/whiteboard-select';
 
@@ -25,6 +26,8 @@ const CARD_SEEN = 0.9;
 const CARD_EDGE = 16;
 const CARD_GAP = 8;
 const CARD_MIN_WIDTH = 280;
+/** A window that has become smaller shows what was seen in it before; smaller than this nobody makes out what it is. */
+const MIN_SHOWN_SCALE = 0.25;
 
 type Span = { min: number; max: number };
 /** A window's side and a scale: where the world's zero is on the screen, `place`, is what is looked for. */
@@ -123,6 +126,7 @@ const overlap = (box: Box, other: Box): Box => ({
   maxY: Math.min(box.maxY, other.maxY),
 });
 const widthOf = (box: Box): number => box.maxX - box.minX;
+const heightOf = (box: Box): number => box.maxY - box.minY;
 const middleOf = (box: Box): Point => ({ x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 });
 
 export type SheetWindow = Size & {
@@ -156,7 +160,15 @@ export function firstView(input: { drawn: readonly Drawn[]; window: SheetWindow 
 /* ───────────── the place on a page that is remembered ───────────── */
 
 /** The middle of the window in board units and the scale: the same place in a window of another size. */
-export type SheetPlace = { x: number; y: number; scale: number };
+export type SheetPlace = {
+  x: number;
+  y: number;
+  scale: number;
+  /** What was seen between the islands, board units: in a window of another size it is this that is shown (`viewAfterResize`). */
+  box?: Box;
+  /** «Показать всё» has brought it: everything is shown in the other window, too. */
+  whole?: boolean;
+};
 
 export function placeOfView(view: WhiteboardView, { width, height }: Size): SheetPlace {
   return { x: (width / 2 - view.x) / view.scale, y: (height / 2 - view.y) / view.scale, scale: view.scale };
@@ -167,7 +179,63 @@ export function viewAtPlace(place: SheetPlace, { width, height }: Size): Whitebo
   return { scale, x: width / 2 - place.x * scale, y: height / 2 - place.y * scale };
 }
 
-/* ───────────── a condition on clean paper ───────────── */
+/** `room` — the part of the window between the islands (`SheetWindow`). */
+export function seenPlace(view: WhiteboardView, size: Size, room: Box, whole = false): SheetPlace {
+  const from = { x: (room.minX - view.x) / view.scale, y: (room.minY - view.y) / view.scale };
+  return {
+    ...placeOfView(view, size),
+    box: { minX: from.x, minY: from.y, maxX: from.x + widthOf(room) / view.scale, maxY: from.y + heightOf(room) / view.scale },
+    whole,
+  };
+}
+
+/** Everything on a page, between the islands: under the title and «К учителю», over the colours. Null — there is nothing. */
+export function wholeView(drawn: readonly Drawn[], room: Box): WhiteboardView | null {
+  const written = unionBounds(drawn.map(({ box }) => box));
+  if (!written) return null;
+  const view = fitView(written, widthOf(room), heightOf(room), CARD_EDGE);
+  return { ...view, x: view.x + room.minX, y: view.y + room.minY };
+}
+
+/**
+ * What was seen, in a window of another size: the tablet has been turned, another app stands beside this one, or the page is opened
+ * again in such a window. What was seen before is seen after — the statement lost its beginning and its end, or there was empty paper
+ * (Мария, Артём). The middle stays the middle; what does not lie wholly in the room is brought in by the least move, and what does not
+ * fit it makes the scale smaller, never larger than it was. A thing larger than what was seen is not shown whole: the seen part of it is.
+ * On a phone a pupil has to read it (`readable`): there it is not smaller than `readableScale`, and begins where the things begin.
+ * Turned back, the same place gives the very same view.
+ *
+ * SPEC-GAP: the site keeps the upper left corner and the scale; a browser window is hardly ever turned.
+ */
+export function viewAfterResize(input: { seen: SheetPlace; drawn: readonly Drawn[]; window: SheetWindow }): WhiteboardView {
+  const { seen, drawn, window } = input;
+  const { room } = window;
+  const { box } = seen;
+  if (!box) return viewAtPlace(seen, window);
+  if (seen.whole) return wholeView(drawn, room) ?? viewAtPlace(seen, window);
+  const kept = clampScale(seen.scale);
+  const [width, height] = [widthOf(room), heightOf(room)];
+  const middle = middleOf(box);
+  const at = (scale: number): WhiteboardView => ({ scale, x: middleOf(room).x - middle.x * scale, y: middleOf(room).y - middle.y * scale });
+  if (Math.abs(widthOf(box) * kept - width) < 1 && Math.abs(heightOf(box) * kept - height) < 1) return at(kept);
+  const things = unionBounds(
+    drawn.filter((thing) => boxesIntersect(thing.box, box)).map((thing) => (widthOf(thing.box) <= widthOf(box) && heightOf(thing.box) <= heightOf(box) ? thing.box : overlap(thing.box, box))),
+  );
+  if (!things) return at(kept);
+  const [across, down] = [widthOf(things), heightOf(things)];
+  const fits = across * kept <= width && down * kept <= height;
+  const fitting = Math.min((width - 2 * CARD_GAP) / across, (height - 2 * CARD_GAP) / down);
+  const least = Math.min(kept, window.readable ? readableScale(width) : MIN_SHOWN_SCALE);
+  const scale = fits ? kept : Math.min(kept, Math.max(least, fitting));
+  const place = at(scale);
+  return {
+    scale,
+    x: inSight(place.x, spanX(things), { from: room.minX, to: room.maxX, scale }),
+    y: inSight(place.y, spanY(things), { from: room.minY, to: room.maxY, scale }),
+  };
+}
+
+/* ───────────── a condition and a picture on clean paper ───────────── */
 
 /** How wide a condition card is, board units: the visible width less the edges, never wider than the site's 560. */
 export function conditionCardWidth(view: WhiteboardView, width: number, widest: number): number {
@@ -190,4 +258,27 @@ export function freeCardPlace(input: { view: WhiteboardView; room: Box; taken: r
   if (free !== undefined) return { x: Math.round(x), y: Math.ceil(free), view: null };
   const y = Math.ceil(Math.max(top, ...taken.map((box) => box.maxY + CARD_GAP)));
   return { x: Math.round(x), y, view: { ...view, y: room.minY + CARD_GAP - y * view.scale } };
+}
+
+/**
+ * Where a new picture stands: in the middle of the view, unless something is drawn there — a photo came to lie on the teacher's drawing
+ * (Игорь). Then to the right of what is in sight, else on the first free band as a card (`freeCardPlace`).
+ */
+export function freeImagePlace(input: { view: WhiteboardView; window: Size; room: Box; taken: readonly Box[]; size: { w: number; h: number } }): { x: number; y: number; view: WhiteboardView | null } {
+  const { view, window, room, taken, size } = input;
+  const { x: middleX, y: middleY } = placeOfView(view, window);
+  const isFree = (x: number, y: number) => !taken.some((box) => boxesIntersect(box, { minX: x - CARD_GAP, minY: y - CARD_GAP, maxX: x + size.w + CARD_GAP, maxY: y + size.h + CARD_GAP }));
+  const middle = { x: Math.round(middleX - size.w / 2), y: Math.round(middleY - size.h / 2) };
+  if (isFree(middle.x, middle.y)) return { ...middle, view: null };
+  const sheet = seenPlace(view, window, room).box ?? room;
+  const drawn = unionBounds(taken.filter((box) => boxesIntersect(box, sheet)));
+  if (drawn) {
+    const x = Math.ceil(drawn.maxX + CARD_EDGE);
+    const y = Math.round(Math.max(sheet.minY + CARD_GAP, Math.min(sheet.maxY - CARD_GAP - size.h, middle.y)));
+    if (x + size.w + CARD_GAP <= sheet.maxX && y + size.h <= sheet.maxY && isFree(x, y)) return { x, y, view: null };
+  }
+  const place = freeCardPlace({ view, room, taken, card: size });
+  // The sheet goes no further than it must: what was drawn over the picture stays in sight as far as there is room.
+  const y = inSight(view.y, { min: place.y, max: place.y + size.h }, { from: room.minY, to: room.maxY, scale: view.scale });
+  return { ...place, view: place.view && { ...view, y } };
 }

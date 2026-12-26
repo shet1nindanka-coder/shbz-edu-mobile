@@ -1,5 +1,6 @@
 // The pictures of a call (docs/spec/95-sync-lesson-call.md §3.9): always whole, never cropped — the tile is the field,
 // the picture keeps its own proportions inside it. `ZoomableVideo` is the large one: pinch, drag, double tap, turned by 90°.
+import { useEffect, useRef } from 'react';
 import { View } from 'react-native';
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
@@ -13,7 +14,7 @@ import { makeStyles } from '@/theme';
 import { fitInside, type Size } from './layout';
 import { CALL_SPRING, type Morph } from './morph-box';
 import type { ZoomView } from './use-zoom-view';
-import { clampLeft, clampTop, snapSide, type FreeArea, type WindowSide } from './window-logic';
+import { clampLeft, clampTop, sideX, snapSide, type FreeArea, type WindowSide } from './window-logic';
 
 type VideoProps = {
   video: CallVideo;
@@ -48,6 +49,8 @@ export type WindowDrag = {
   area: FreeArea;
   /** Let go: which side it went to and where its top edge is now. */
   onDrop: (side: WindowSide, top: number) => void;
+  /** A finger has taken it, or has let it go. */
+  onHold: (held: boolean) => void;
 };
 
 /** A finger on the header or on the picture carries the window; on release it goes to the nearer side. */
@@ -58,11 +61,33 @@ export function useWindowDragGesture(drag: WindowDrag | null, options: { blocked
   const startY = useSharedValue(0);
   const speed = useSharedValue(0);
   const moving = useSharedValue(false);
-  const drop = (side: WindowSide, top: number) => drag?.onDrop(side, top);
+  const drop = (side: WindowSide, top: number) => {
+    drag?.onHold(false);
+    drag?.onDrop(side, top);
+  };
+  const hold = () => drag?.onHold(true);
   const morph = drag?.morph;
   const area = drag?.area;
   const width = drag?.size.width ?? 0;
   const height = drag?.size.height ?? 0;
+
+  // What the finger is on may go (its picture has left the call): nobody would tell that the window has been let go, and it stayed where it
+  // was for ever, the page of the call with it.
+  const letGo = useRef(() => undefined as void);
+  useEffect(() => {
+    letGo.current = () => {
+      if (!moving.get() || !morph || !area) return;
+      moving.set(false);
+      morph.held.set(false);
+      const side = snapSide(morph.x.get(), width, 0, area);
+      const x = sideX(area, side, width);
+      const y = clampTop(morph.y.get(), height, area, x, width);
+      morph.x.set(x);
+      morph.y.set(y);
+      drop(side, y);
+    };
+  });
+  useEffect(() => () => letGo.current(), []);
 
   return usePanGesture({
     enabled: drag !== null,
@@ -75,12 +100,14 @@ export function useWindowDragGesture(drag: WindowDrag | null, options: { blocked
       startX.set(morph.x.get());
       startY.set(morph.y.get());
       speed.set(0);
+      scheduleOnRN(hold);
     },
     onUpdate: (event) => {
       if (!moving.get() || !morph || !area) return;
       speed.set(event.velocityX);
-      morph.x.set(clampLeft(startX.get() + event.translationX, width, area));
-      morph.y.set(clampTop(startY.get() + event.translationY, height, area));
+      const x = clampLeft(startX.get() + event.translationX, width, area);
+      morph.x.set(x);
+      morph.y.set(clampTop(startY.get() + event.translationY, height, area, x, width));
     },
     // Also a drag that was taken away (a call, Control Centre): the window never hangs in the middle.
     onFinalize: () => {
@@ -88,9 +115,12 @@ export function useWindowDragGesture(drag: WindowDrag | null, options: { blocked
       moving.set(false);
       morph.held.set(false);
       const side = snapSide(morph.x.get(), width, speed.get(), area);
-      const target = side === 'left' ? area.left : Math.max(area.left, area.right - width);
+      const target = sideX(area, side, width);
       morph.x.set(reducedMotion ? target : withSpring(target, CALL_SPRING));
-      scheduleOnRN(drop, side, morph.y.get());
+      // Over the button of that side, if it has one: let go beside it, the window would come to lie on it.
+      const top = clampTop(morph.y.get(), height, area, target, width);
+      if (top !== morph.y.get()) morph.y.set(reducedMotion ? top : withSpring(top, CALL_SPRING));
+      scheduleOnRN(drop, side, top);
     },
   });
 }

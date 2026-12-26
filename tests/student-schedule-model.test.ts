@@ -14,6 +14,7 @@ import { getDictionary } from "../src/i18n/get-dictionary";
 import { shell as shellStrings } from "../src/i18n/mobile/shell";
 import { student as studentStrings } from "../src/i18n/mobile/student";
 import { alsoPending, type DeadlineItem } from "../src/screens/student/study/deadline-model";
+import { schedulePlaceOf, type SchedulePart } from "../src/screens/student/study/kept-place";
 import { GALLERY_COLLAPSED_LIMIT, collapseGallery } from "../src/screens/student/work/logic";
 import {
   asOfNow,
@@ -37,6 +38,7 @@ import {
   lessonWhen,
   monthOf,
   opensInTab,
+  opensInsteadOf,
   monthOfDayKey,
   ownStateOf,
   relativeDay,
@@ -45,6 +47,7 @@ import {
   splitStudentSchedule,
   studentLessonName,
   studentScheduleLayout,
+  studentToday,
   teachersLine,
   topicsBeyondTitle,
   topicsLine,
@@ -335,6 +338,53 @@ describe("a lesson row", () => {
     const said = (name: string) => clashLine(`Ты уже ждёшь ответа: ${name}, 16:05–17:35`, name).replaceAll("\u00a0", "_");
     assert.equal(said("Открытое занятие · Логарифмические уравнения"), "Ты уже ждёшь ответа:\nОткрытое занятие\nЛогарифмические уравнения,_16:05–17:35");
     assert.equal(said("Математика"), "Ты уже ждёшь ответа: Математика,_16:05–17:35");
+  });
+
+  // Кирилл, round 6: «откроется то, что началось раньше», and he had to compare 15:50 with 16:05 himself.
+  it("says which of two lessons at one hour «Занятие» will open", () => {
+    const at = (time: string, enrolled: boolean) => ({ startsAt: `2026-12-12T${time}:00.000Z`, enrolled });
+    const own = at("15:05", true);
+    assert.equal(opensInsteadOf(at("14:50", false), [own]), "this");
+    assert.equal(opensInsteadOf(at("15:30", false), [own]), "yours");
+    // Two that begin together: nothing is promised.
+    assert.equal(opensInsteadOf(at("15:05", false), [own]), "either");
+    // With several the earliest; one he waits to be let into only while he has none of his own.
+    assert.equal(opensInsteadOf(at("14:50", false), [own, at("14:40", true)]), "yours");
+    assert.equal(opensInsteadOf(at("14:50", false), [own, at("14:40", false)]), "this");
+    assert.equal(opensInsteadOf(at("14:50", false), [at("14:40", false)]), "other");
+    assert.equal(opensInsteadOf(at("14:50", false), [at("15:00", false)]), "thisFirst");
+  });
+
+  // Даша, round 6: her 16:40 stood under two running lessons of others.
+  it("today of the student: his own lessons first, then those of others, what is over last", () => {
+    const day = [
+      lesson({ id: "over", startsAt: "2026-12-12T08:00:00.000Z", status: "FINISHED" }),
+      lesson({ id: "theirs-on", startsAt: "2026-12-12T12:50:00.000Z", status: "ACTIVE" }),
+      lesson({ id: "mine-on", startsAt: "2026-12-12T13:05:00.000Z", status: "ACTIVE", enrolled: true }),
+      lesson({ id: "theirs-ahead", startsAt: "2026-12-12T13:20:00.000Z" }),
+      lesson({ id: "mine-ahead", startsAt: "2026-12-12T13:40:00.000Z", enrolled: true }),
+      lesson({ id: "mine-over", startsAt: "2026-12-12T07:00:00.000Z", status: "FINISHED", enrolled: true }),
+    ];
+    const order = studentToday(day);
+    assert.deepEqual(order.ahead.map(({ id }) => id), ["mine-on", "mine-ahead", "theirs-on", "theirs-ahead"]);
+    assert.deepEqual(order.over.map(({ id }) => id), ["mine-over", "over"]);
+    assert.equal(order.folds, true);
+  });
+
+  // Саша, Илья, round 6: a tablet that was split began from the top of the page.
+  it("a window with another layout goes on at the part that was read", () => {
+    const scroller = (scrolled: number, parts: [SchedulePart, number][]) => ({ top: 100, height: 600, scrolled, parts: parts.map(([part, top]) => ({ part, top })) });
+    // Two panels: the lists are asked first, then the month.
+    assert.equal(schedulePlaceOf([scroller(300, [["signUp", 150], ["past", 900]]), scroller(0, [["day", 500]])], true), "signUp");
+    assert.equal(schedulePlaceOf([scroller(900, [["signUp", -400], ["past", 390]]), scroller(0, [["day", 500]])], false), "past");
+    // Nothing scrolled: the day he has touched, or the top.
+    assert.equal(schedulePlaceOf([scroller(0, [["signUp", 150]]), scroller(0, [["day", 500]])], true), "day");
+    assert.equal(schedulePlaceOf([scroller(0, [["signUp", 150]]), scroller(0, [["day", 500]])], false), "top");
+    // A part that has only come in at the lower edge is not what he reads.
+    assert.equal(schedulePlaceOf([scroller(40, [["signUp", 600]])], false), "top");
+    // One page: the parts in the order they stand.
+    assert.equal(schedulePlaceOf([scroller(700, [["day", -200], ["signUp", 120], ["past", 1500]])], true), "signUp");
+    assert.equal(schedulePlaceOf([], true), "day");
   });
 
   it("«Отменить запись» stands at every own lesson that is not over: a press or a cause, never neither", () => {

@@ -154,7 +154,7 @@ describe('the student’s question', () => {
 });
 
 describe('a homework nothing has been sent for', () => {
-  it('says so on the folded card, and that its marks are from earlier work until the teacher makes one', async () => {
+  it('says so on the folded card, and that its marks are from earlier work', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     expect(textAt(app, 'review-photos-state-hw_ilya_multi')).toBe('фото нет');
     // Solved, with mistakes, not solved, not marked: four figures, spoken in the words of the marks.
@@ -171,7 +171,8 @@ describe('a homework nothing has been sent for', () => {
     expect(textAt(app, 'review-number-footer-done')).toBe('Готово');
     await tap(app, '#review-number-footer-done');
     await slide(app);
-    expect(hasTestId(app, 'review-old-marks-hw_ilya_multi')).toBe(false);
+    // It stands over the numbers now (round 6) and stays until he leaves: its going would move the next number under the finger.
+    expect(hasTestId(app, 'review-old-marks-hw_ilya_multi')).toBe(true);
   });
 });
 

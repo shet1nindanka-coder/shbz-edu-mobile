@@ -8,13 +8,14 @@
 // vectors are always crisp at the current zoom.
 import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
-import { memo, useMemo, useSyncExternalStore } from 'react';
+import { memo, useMemo, useState, useSyncExternalStore } from 'react';
 import { StyleSheet, Text as RNText, View, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Svg, { Defs, G, Line, Path, Pattern, Rect } from 'react-native-svg';
 
 import { useApi } from '@/api';
 import { BoardCardMath } from '@/components/math';
+import { lineWidth } from '@/domain/keep-together';
 import {
   WHITEBOARD_HIGHLIGHTER_OPACITY,
   strokePath,
@@ -26,8 +27,9 @@ import {
   type WhiteboardView,
 } from '@/domain/whiteboard';
 import { laserTrailPath, presenceColor, presenceLabel, straightPath } from '@/domain/whiteboard-select';
+import { useI18n } from '@/i18n';
 import { useTheme } from '@/theme';
-import { Text } from '@/ui';
+import { Icon, Text } from '@/ui';
 
 import type { BoardEngine } from './board-engine';
 import { CONDITION_CARD_WIDTH, GRID_STEP, TEXT_MAX_WIDTH, type PageItems } from './board-logic';
@@ -40,6 +42,8 @@ import {
   BOARD_LASER_OPACITY,
   BOARD_LASER_WIDTH,
   BOARD_ON_COLOR,
+  BOARD_PICTURE_PLACE,
+  BOARD_PICTURE_WORDS,
   BOARD_SELECT,
   BOARD_SELECT_FILL,
   BOARD_SHEET,
@@ -82,6 +86,16 @@ const GridLayer = memo(function GridLayer({ store, id }: { store: BoardViewStore
 
 /* ───────────── pictures and texts (views in the world) ───────────── */
 
+/** Board units, as everything on the sheet: the words of a picture that has not loaded, the glyph over them, the least box for both. */
+const PICTURE_WORDS = 16;
+const PICTURE_GLYPH = 24;
+const PICTURE_AIR = 12;
+const PICTURE_MIN_HEIGHT = PICTURE_GLYPH + PICTURE_WORDS * 1.4 + 2 * PICTURE_AIR;
+
+/**
+ * A picture of the board. Until it has come its place is grey, and one that has not loaded says so there: Софья saw a hole in the lesson and
+ * a tap on it said «Автор — Игорь С.». It is asked for again when the connection is back and when the page is opened anew.
+ */
 function BoardImage({ lessonId, item, localUri }: { lessonId: string; item: WhiteboardItem; localUri: string | undefined }) {
   const api = useApi();
   const image = item.data as ImageData;
@@ -91,10 +105,29 @@ function BoardImage({ lessonId, item, localUri }: { lessonId: string; item: Whit
     staleTime: Infinity,
     enabled: !localUri,
   });
+  const { m } = useI18n();
+  const theme = useTheme();
+  // The file is there, but the device cannot draw it.
+  const [unreadable, setUnreadable] = useState<string | null>(null);
   const uri = localUri ?? query.data?.uri;
+  const failed = uri === undefined ? query.isError || query.fetchStatus === 'paused' : uri === unreadable;
+  const words = m.board.photo.failed;
+  const room = image.w >= lineWidth(words, PICTURE_WORDS) + 2 * PICTURE_AIR && image.h >= PICTURE_MIN_HEIGHT;
   return (
-    <View style={[styles.abs, { left: image.x, top: image.y, width: image.w, height: image.h }]}>
-      {uri ? <Image source={{ uri }} style={styles.fill} contentFit="fill" accessibilityIgnoresInvertColors /> : null}
+    <View style={[styles.abs, { left: image.x, top: image.y, width: image.w, height: image.h }, uri && !failed ? null : styles.place, failed ? styles.placeFailed : null]}>
+      {uri && !failed ? <Image source={{ uri }} style={styles.fill} contentFit="fill" accessibilityIgnoresInvertColors onError={() => setUnreadable(uri)} /> : null}
+      {failed && room ? (
+        <>
+          <Icon name="image" size={PICTURE_GLYPH} tint={BOARD_PICTURE_WORDS} />
+          <RNText
+            allowFontScaling={false}
+            // Drawn on the sheet: board units, not a role of the app's type.
+            style={{ color: BOARD_PICTURE_WORDS, fontSize: PICTURE_WORDS, lineHeight: PICTURE_WORDS * 1.4, fontFamily: theme.fonts.medium }}
+          >
+            {words}
+          </RNText>
+        </>
+      ) : null}
     </View>
   );
 }
@@ -397,6 +430,8 @@ const styles = StyleSheet.create({
   sheet: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: BOARD_SHEET, overflow: 'hidden' },
   abs: { position: 'absolute' },
   fill: { width: '100%', height: '100%' },
+  place: { backgroundColor: BOARD_PICTURE_PLACE },
+  placeFailed: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderWidth: 1, borderColor: BOARD_CARD_EDGE },
   card: { backgroundColor: BOARD_SHEET, borderWidth: 1, borderColor: BOARD_CARD_EDGE },
   cursorLabel: { position: 'absolute', left: 14, top: 14, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
   cursorText: { color: BOARD_ON_COLOR },

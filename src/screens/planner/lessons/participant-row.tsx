@@ -12,7 +12,7 @@ import type { ClassRowView } from './use-board-signal';
 export type ParticipantRowProps = {
   row: ClassRow;
   view: ClassRowView;
-  /** His numbers with a solution nobody has looked at, part by part (a lesson that is over). */
+  /** His red numbers with a solution nobody has looked at, part by part. */
   unseen?: { main: readonly boolean[]; extra: readonly boolean[] };
   lessonStatus: DerivedLessonStatus;
   /** The AI plan of this student is being built: the set is not there yet. */
@@ -26,7 +26,7 @@ export type ParticipantRowProps = {
 /**
  * One student of the lesson (docs/design/glass-over-paper.md §7 «The class on the lesson board»; owner 22.12.2026): four
  * lines, a deliberate exception to «a row is a title and one caption» — the name with «3/7» on the right, his OWN topic where
- * the lesson is not called by it, the scale of his numbers, and one signal only when the teacher is needed: marks that were not saved
+ * the lesson is not called by it (or that he has no numbers yet), the scale of his numbers, and one signal only when the teacher is needed: marks that were not saved
  * before anything about the student. Before the lesson
  * there is neither scale nor «3/7»: «Логарифмы · 7 номеров» under the name. The whole row opens the student's numbers.
  *
@@ -71,7 +71,11 @@ export function ParticipantRow({ row, view, unseen, lessonStatus, planPending, s
             </View>
           ) : null}
         </View>
-        {view.facts.length > 0 ? (
+        {view.noNumbers ? (
+          <Text variant="smallStrong" color="textStrong" testID={`lesson-participant-no-numbers-${row.id}`}>
+            {view.noNumbers}
+          </Text>
+        ) : view.facts.length > 0 ? (
           <FactLine facts={view.facts} testID={`lesson-participant-facts-${row.id}`} />
         ) : view.topic ? (
           <View style={styles.topic}>
@@ -110,7 +114,7 @@ export function ParticipantRow({ row, view, unseen, lessonStatus, planPending, s
 const useStyles = makeStyles((t) => ({
   row: { minHeight: t.sizes.row, flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md, paddingVertical: t.space.md, paddingHorizontal: t.space.card },
   divider: { borderBottomWidth: t.borders.hairline, borderBottomColor: t.colors.rowBorder },
-  selected: { backgroundColor: t.colors.softBg },
+  selected: { backgroundColor: t.colors.rowSelected },
   pressed: { opacity: 0.6 },
   texts: { flex: 1, minWidth: 0, gap: t.space.xxxs, minHeight: t.sizes.avatarSm, justifyContent: 'center' },
   head: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: t.space.md },

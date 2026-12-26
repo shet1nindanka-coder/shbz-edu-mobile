@@ -37,11 +37,13 @@ import { AiPickSheet, type AiPickDraft } from './lessons/ai-pick-sheet';
 import { useSteadyBody } from './lessons/use-steady-body';
 import { useClosedPlanAnswers } from './shared/edit-answer';
 import { neighbourOf, shownNumber, type NumberPick } from './shared/number-pick';
+import { NOBODY, leftForWindow, openedByHand, openedByItself, sheetClosed, studentInPanel, studentInSheet, windowLeft } from './shared/open-student';
 import { planStateOf } from './shared/plan-state';
 import { QuestionRefusal } from './shared/question-refusal';
 import { closesQuestion, refusalText } from './shared/refusal';
 import { REMOVED_MS, RemovedNotice } from './shared/removed-notice';
 import { useLatched } from './shared/use-latched';
+import { useWindowGone } from './shared/use-window-gone';
 
 /** Route params of `planner.draftBoard` (docs/spec/00-unified-contract.md §3; `ScreenParams` in src/navigation/routes.ts). */
 export type PlannerDraftBoardScreenProps = ScreenParams['planner.draftBoard'];
@@ -56,7 +58,8 @@ const NO_IDS: readonly string[] = [];
  * student sees it. In the header its state, the ONE button that issues it and the deadline, changed in place; everything
  * rare is under «⋯». The draft of one student lies right on the page — his set as tiles and one card of the picked number;
  * of several — rows, and the tapped one in a sheet of one height (a phone) or in the panel next to the list (a tablet). After an issue
- * «Отменить» stands beside the answer for 20 seconds.
+ * «Отменить» stands beside the answer for 20 seconds. The windows are siblings of `Screen`, as on the lesson board: a tablet that is turned
+ * or split draws another page, and what was typed and picked in them stays.
  */
 export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps) {
   const styles = useStyles();
@@ -80,10 +83,8 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
   const [menuOpen, setMenuOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deadlineOpen, setDeadlineOpen] = useState(false);
-  // The student whose set is shown: in the sheet of a phone (`openId`), in the panel of a tablet
-  // (`panelId`). Two states, so a window that becomes narrow does not pop a sheet up by itself.
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [panelId, setPanelId] = useState<string | null>(null);
+  /** The student whose set is shown, in the sheet of a phone and in the panel of a tablet alike. */
+  const [openStudent, setOpenStudent] = useState(NOBODY);
   // The number picked in each student's grid; without a pick the draft chooses (`draftChoice`).
   const [picks, setPicks] = useState<Record<string, NumberPick>>({});
   const pick = (participantId: string, id: string, otherwise: string | null = null) => setPicks((current) => ({ ...current, [participantId]: { id, otherwise } }));
@@ -101,11 +102,22 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
   // Two modals must never overlap (iOS refuses the second one): «Добавить номер» and the AI open when the student's sheet
   // has left, and that sheet comes back when they have left in their turn.
   const afterSheet = useRef<(() => void) | null>(null);
-  const [returnTo, setReturnTo] = useState<string | null>(null);
-  const reopenSheet = () => {
-    setReturnTo(null);
-    if (returnTo) setOpenId(returnTo);
+  const reopenSheet = () => setOpenStudent((current) => windowLeft(current, true));
+  const windowGone = useWindowGone(menuOpen || deleting || deadlineOpen);
+  const ids = plan?.participants.map((participant) => participant.id) ?? NO_IDS;
+  // A narrow window with several students: rows, and a sheet for the tapped one.
+  const sheetMode = !theme.tablet && ids.length !== 1;
+  const openId = sheetMode && windowGone ? studentInSheet(openStudent, ids) : null;
+  /** What was asked for in the student's sheet and waits for it to leave. */
+  const runAfterSheet = () => {
+    const next = afterSheet.current;
+    afterSheet.current = null;
+    next?.();
   };
+  // The window has become wide while the sheet was leaving: nothing reports then that it has left.
+  useEffect(() => {
+    if (!sheetMode) runAfterSheet();
+  }, [sheetMode]);
 
   // The answer to an action is shown at the top of the board; the row that caused it may be far below.
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -120,7 +132,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
 
   // As on the lesson board: while the numbers of a student are open the line about the one that has left waits for the next step; once the
   // sheet is closed it stands under the list for a while.
-  const inList = !theme.tablet && (plan?.participants.length ?? 0) !== 1 && openId === null && returnTo === null;
+  const inList = sheetMode && openStudent.sheet === 'closed';
   useForegroundTimeout(controller.undo !== null && inList, REMOVED_MS, controller.dismissUndo);
 
   // The sheets keep their student while they slide away: the content must not collapse mid-animation.
@@ -150,8 +162,6 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
 
   const participants = plan.participants;
   const only = participants.length === 1 ? (participants[0] ?? null) : null;
-  // A phone with several students: rows, and a sheet for the tapped one.
-  const sheetMode = !theme.tablet && only === null;
   // An answer that came while a student's sheet was open has been read there.
   if (sheetMode && openId !== null && notice && notice !== readInSheet) setReadInSheet(notice);
   const answerBelow = sheetMode && notice !== null && notice === readInSheet;
@@ -197,27 +207,18 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
           onShown: () => setRevealed(null),
         };
 
-  // Tablet: the tapped student, else the first one whose plan failed, else the first of the list.
-  const panelParticipant =
-    theme.tablet && only === null
-      ? (participants.find((participant) => participant.id === panelId) ??
-        participants.find((participant) => views.get(participant.id)?.caption.attention) ??
-        participants[0] ??
-        null)
-      : null;
+  // Tablet: the student looked at last, else the first one whose plan failed, else the first of the list.
+  const firstId = (participants.find((participant) => views.get(participant.id)?.caption.attention) ?? participants[0])?.id ?? null;
+  const panelParticipant = theme.tablet && only === null ? participantBy(studentInPanel(openStudent, ids, firstId)) : null;
   // The board's own choice is pinned as soon as it is shown: a plan that arrives or fails meanwhile must
   // not move the panel to another student under the teacher's hands.
-  if (panelParticipant && panelParticipant.id !== panelId) setPanelId(panelParticipant.id);
+  if (panelParticipant && panelParticipant.id !== openStudent.id) setOpenStudent(openedByItself(panelParticipant.id));
 
-  /** Runs `action` once the student's sheet has left (at once where there is no sheet). */
-  const leaveSheetFor = (action: () => void) => {
-    if (!sheetMode || openId === null) {
-      action();
-      return;
-    }
-    afterSheet.current = action;
-    setReturnTo(openId);
-    setOpenId(null);
+  /** Opens another window from his numbers: once his sheet has left, at once where there is none. He is under it when it closes. */
+  const leaveSheetFor = (participantId: string, action: () => void) => {
+    setOpenStudent(leftForWindow(participantId));
+    if (openId === null) action();
+    else afterSheet.current = action;
   };
 
   const recallNote = (participantId: string) => setAskedNote(controller.wishFor(participantId)?.note ?? '');
@@ -269,17 +270,19 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
         onSelect={(item) => {
           setRevealed(null);
           controller.dismissUndo();
+          // Work in the numbers a tablet has opened by itself is as good as a press on his row.
+          setOpenStudent(openedByHand(participant.id));
           pick(participant.id, item.homeworkNumberId);
         }}
         onRetry={() => controller.regenerate(participant.id)}
         onAdd={() =>
-          leaveSheetFor(() => {
+          leaveSheetFor(participant.id, () => {
             recallNote(participant.id);
             setAddFor(participant.id);
           })
         }
         onAi={() =>
-          leaveSheetFor(() => {
+          leaveSheetFor(participant.id, () => {
             recallNote(participant.id);
             setAiFor(participant.id);
           })
@@ -320,8 +323,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
         divider={index < participants.length - 1}
         onPress={() => {
           if (controller.undo && controller.undo.participantId !== participant.id) controller.dismissUndo();
-          if (theme.tablet) setPanelId(participant.id);
-          else setOpenId(participant.id);
+          setOpenStudent(openedByHand(participant.id));
         }}
       />
     );
@@ -484,86 +486,83 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
             that no name moves when the line comes and goes. */}
         {answerBelow && openId === null ? <DraftAnswer controller={controller} testID="draft-notice" /> : null}
 
-        {sheetMode ? (
-          <BottomSheet
-            visible={openId !== null}
-            onClose={() => setOpenId(null)}
-            onClosed={() => {
-              const next = afterSheet.current;
-              afterSheet.current = null;
-              next?.();
-            }}
-            closeLabel={m.common.actions.close}
-            title={sheetParticipant?.studentName}
-            footer={sheetActions ? <View onLayout={steady.onFooter}>{sheetActions}</View> : undefined}
-            scrollRef={sheetScrollRef}
-            testID="draft-participant-sheet"
-          >
-            {/* One height for every student and every number, as on the lesson (`useSteadyBody`). */}
-            <View style={{ minHeight: steady.minHeight(sheetActions !== undefined) }}>
-              {sheetParticipant ? detailOf(sheetParticipant, { top: sheetTop(sheetParticipant) }) : null}
-              {cardLink && navigation.canOpen(cardLink) ? (
-                <SheetActionRow label={m.planner.draftBoard.studentCard} icon="user" onPress={() => navigation.open(cardLink)} testID="draft-sheet-student" />
-              ) : null}
-            </View>
-          </BottomSheet>
-        ) : null}
-
-        <ActionSheet visible={menuOpen} title={m.planner.draftBoard.actions} actions={menuActions} onClose={() => setMenuOpen(false)} testID="draft-board-actions" />
-
-        <DraftDeadlineSheet
-          visible={deadlineOpen}
-          deadlineAt={plan.deadlineAt}
-          pending={controller.deadline.isPending}
-          error={deadlineError}
-          waitSeconds={controller.waits.draft.seconds}
-          onClose={() => setDeadlineOpen(false)}
-          onSubmit={(deadlineAt) => controller.deadline.mutate(deadlineAt, closesQuestion(() => setDeadlineOpen(false)))}
-        />
-
-        <DraftAddSheet
-          visible={addFor !== null}
-          participant={addParticipant}
-          topicIds={plan.topicIds ?? NO_IDS}
-          topicOf={(bank) => draftAddTopic(bank, addParticipant?.items ?? [], askedNote)}
-          onClose={() => setAddFor(null)}
-          onClosed={reopenSheet}
-          waitSeconds={controller.waits.items.seconds}
-          onAdd={(homeworkNumberIds) => (addParticipant ? addNumbers(addParticipant, homeworkNumberIds) : Promise.resolve(null))}
-        />
-
-        {aiParticipant ? (
-          <AiPickSheet
-            visible={aiFor !== null}
-            hasItems={aiParticipant.items.length > 0}
-            target="draft"
-            initialNote={askedNote}
-            studentName={aiParticipant.studentName}
-            waitSeconds={controller.waits.plan.seconds}
-            draft={aiDrafts[aiParticipant.id] ?? null}
-            onDraftChange={(draft) => setAiDrafts((current) => ({ ...current, [aiParticipant.id]: draft }))}
-            onClose={() => setAiFor(null)}
-            onClosed={reopenSheet}
-            onSubmit={(params) => controller.askAi(aiParticipant.id, params)}
-          />
-        ) : null}
-
-        <Dialog
-          visible={deleting}
-          title={t.deleteTitle}
-          description={t.deleteDescription}
-          confirmLabel={confirm.confirm}
-          pendingLabel={confirm.pending}
-          cancelLabel={confirm.cancel}
-          pending={controller.remove.isPending}
-          confirmDisabled={controller.waits.draft.waiting}
-          onConfirm={() => controller.remove.mutate(undefined, closesQuestion(() => setDeleting(false)))}
-          onCancel={() => setDeleting(false)}
-          testID="draft-delete-dialog"
-        >
-          <QuestionRefusal error={refusalText(controller.remove.error, t.deleteFailed)} seconds={controller.waits.draft.seconds} testID="draft-delete" />
-        </Dialog>
       </Screen>
+
+      {sheetMode ? (
+        <BottomSheet
+          visible={openId !== null}
+          onClose={() => setOpenStudent(sheetClosed)}
+          onClosed={runAfterSheet}
+          closeLabel={m.common.actions.close}
+          title={sheetParticipant?.studentName}
+          footer={sheetActions ? <View onLayout={steady.onFooter}>{sheetActions}</View> : undefined}
+          scrollRef={sheetScrollRef}
+          testID="draft-participant-sheet"
+        >
+          {/* One height for every student and every number, as on the lesson (`useSteadyBody`). */}
+          <View style={{ minHeight: steady.minHeight(sheetActions !== undefined) }}>
+            {sheetParticipant ? detailOf(sheetParticipant, { top: sheetTop(sheetParticipant) }) : null}
+            {cardLink && navigation.canOpen(cardLink) ? (
+              <SheetActionRow label={m.planner.draftBoard.studentCard} icon="user" onPress={() => navigation.open(cardLink)} testID="draft-sheet-student" />
+            ) : null}
+          </View>
+        </BottomSheet>
+      ) : null}
+
+      <ActionSheet visible={menuOpen} title={m.planner.draftBoard.actions} actions={menuActions} onClose={() => setMenuOpen(false)} testID="draft-board-actions" />
+
+      <DraftDeadlineSheet
+        visible={deadlineOpen}
+        deadlineAt={plan.deadlineAt}
+        pending={controller.deadline.isPending}
+        error={deadlineError}
+        waitSeconds={controller.waits.draft.seconds}
+        onClose={() => setDeadlineOpen(false)}
+        onSubmit={(deadlineAt) => controller.deadline.mutate(deadlineAt, closesQuestion(() => setDeadlineOpen(false)))}
+      />
+
+      <DraftAddSheet
+        visible={addFor !== null}
+        participant={addParticipant}
+        topicIds={plan.topicIds ?? NO_IDS}
+        topicOf={(bank) => draftAddTopic(bank, addParticipant?.items ?? [], askedNote)}
+        onClose={() => setAddFor(null)}
+        onClosed={reopenSheet}
+        waitSeconds={controller.waits.items.seconds}
+        onAdd={(homeworkNumberIds) => (addParticipant ? addNumbers(addParticipant, homeworkNumberIds) : Promise.resolve(null))}
+      />
+
+      {aiParticipant ? (
+        <AiPickSheet
+          visible={aiFor !== null}
+          hasItems={aiParticipant.items.length > 0}
+          target="draft"
+          initialNote={askedNote}
+          studentName={aiParticipant.studentName}
+          waitSeconds={controller.waits.plan.seconds}
+          draft={aiDrafts[aiParticipant.id] ?? null}
+          onDraftChange={(draft) => setAiDrafts((current) => ({ ...current, [aiParticipant.id]: draft }))}
+          onClose={() => setAiFor(null)}
+          onClosed={reopenSheet}
+          onSubmit={(params) => controller.askAi(aiParticipant.id, params)}
+        />
+      ) : null}
+
+      <Dialog
+        visible={deleting}
+        title={t.deleteTitle}
+        description={t.deleteDescription}
+        confirmLabel={confirm.confirm}
+        pendingLabel={confirm.pending}
+        cancelLabel={confirm.cancel}
+        pending={controller.remove.isPending}
+        confirmDisabled={controller.waits.draft.waiting}
+        onConfirm={() => controller.remove.mutate(undefined, closesQuestion(() => setDeleting(false)))}
+        onCancel={() => setDeleting(false)}
+        testID="draft-delete-dialog"
+      >
+        <QuestionRefusal error={refusalText(controller.remove.error, t.deleteFailed)} seconds={controller.waits.draft.seconds} testID="draft-delete" />
+      </Dialog>
       {removedToast}
     </>
   );

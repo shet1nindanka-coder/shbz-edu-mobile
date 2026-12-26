@@ -9,8 +9,8 @@ import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { homeworkDeadlineState, homeworkDeadlineText, type HomeworkDeadlineTone } from '@/domain/homework-deadline';
 import type { NumberCounts } from '@/domain/number-focus';
 import { guessNameGender } from '@/domain/person-name';
-import { formatPastMoment } from '@/domain/lesson-when';
-import { DEVICE_ZONE, zonedDayNumber, type DisplayZone } from '@/domain/time-zone';
+import { pastMomentInWords } from '@/domain/lesson-when';
+import { zonedDayNumber, type DisplayZone } from '@/domain/time-zone';
 import type { MobileDictionary } from '@/i18n';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 
@@ -29,11 +29,12 @@ export type ReviewDeadline = {
 /**
  * The one thing beside the figures of a homework — a tired teacher reads the list by it, without opening the cards:
  * - `lost` — «не сохранилось: 2»: marks he has made here did not get through;
- * - `waiting` — «на проверку · 1 номер», «Ждут проверки»: it waits for the teacher, in the words of the overview;
+ * - `waiting` — «на проверку · 1 номер», in the words of the overview, or «ИИ не проверил · фото 22 дек.»: it waits for the teacher;
+ * - `checking` — «ИИ проверяет»: photos are there, and nothing is asked of him yet;
  * - `unmarked` — «без отметки · 1 номер»: he has marked a part of it, or the check has not found a number;
  * - `photos` — «фото сегодня, 16:39» or «фото нет»: whether the student has sent anything.
  */
-export type ReviewAside = { kind: 'lost' | 'waiting' | 'unmarked' | 'photos'; text: string };
+export type ReviewAside = { kind: 'lost' | 'waiting' | 'checking' | 'unmarked' | 'photos'; text: string };
 
 export type ReviewSummary = {
   /** «ДЗ 2 · Логарифмические уравнения», or the teacher's own title. */
@@ -92,10 +93,10 @@ function questionOf(assignment: Pick<TeacherHomeworkAssignment, 'numbers'>, view
   return { text: format(t.questionsTo, { numbers }), numberId: first.homeworkNumberId };
 }
 
-/** «сегодня, 16:39», «вчера, 16:39», «23 дек., 16:39». */
-export function photoMoment(at: string, now: number, locale: Locale, days: Dictionary['planner']['common']['days'], zone: DisplayZone = DEVICE_ZONE): string {
-  const moment = formatPastMoment(at, now, locale, days, zone);
-  return zonedDayNumber(at, zone) === zonedDayNumber(now, zone) ? `${days.today}, ${moment}` : moment;
+/** «сегодня», «вчера», «22 дек.». */
+function photoDay(at: string, now: number, locale: Locale, days: Dictionary['planner']['common']['days'], zone: DisplayZone): string {
+  const ago = zonedDayNumber(now, zone) - zonedDayNumber(at, zone);
+  return ago <= 0 ? days.today : ago === 1 ? days.yesterday : shortDay(at, locale, zone, now);
 }
 
 export function reviewSummary(
@@ -123,13 +124,15 @@ export function reviewSummary(
   const waits = homeworkWaits(assignment, doubts);
   const unmarked = unmarkedCount(assignment);
   const photoAt = lastPhotoAt(assignment.photoGallery);
+  const mt = m.teacher.review;
   let aside: ReviewAside | null = null;
-  if (lost > 0) aside = { kind: 'lost', text: format(m.teacher.review.notSavedCount, { n: lost }) };
-  else if (waits.numbers > 0) aside = { kind: 'waiting', text: plural(locale, waits.numbers, dict.teacherHome.attention.reviewChipForms) };
-  else if (waits.photos) aside = { kind: 'waiting', text: dict.student.photos.gallery.pending };
+  if (lost > 0) aside = { kind: 'lost', text: format(mt.notSavedCount, { n: lost }) };
+  else if (waits.numbers > 0) aside = { kind: 'waiting', text: plural(locale, waits.numbers, mt.toReviewForms) };
+  else if (waits.photos?.state === 'running') aside = { kind: 'checking', text: mt.aiChecking };
+  else if (waits.photos) aside = { kind: 'waiting', text: format(mt.aiNotChecked, { when: photoDay(waits.photos.at ?? assignment.createdAt, now, locale, dict.planner.common.days, zone) }) };
   // Nothing to mark by — and a number without a mark is no news: the student has not sent it.
-  else if (photoAt && assignment.markedCount > 0 && unmarked > 0) aside = { kind: 'unmarked', text: plural(locale, unmarked, m.teacher.review.unmarkedForms) };
-  else if (!completed) aside = { kind: 'photos', text: photoAt ? format(m.teacher.review.photosAt, { when: photoMoment(photoAt, now, locale, dict.planner.common.days, zone) }) : m.teacher.review.noPhotos };
+  else if (photoAt && assignment.markedCount > 0 && unmarked > 0) aside = { kind: 'unmarked', text: plural(locale, unmarked, mt.unmarkedForms) };
+  else if (!completed) aside = { kind: 'photos', text: photoAt ? format(mt.photosAt, { when: pastMomentInWords(photoAt, now, locale, dict.planner.common.days, zone) }) : mt.noPhotos };
   const caption = deadline ? [format(t.deadlineUntil, { date: deadline.date }), deadline.relative].filter(Boolean).join(' · ') : m.common.deadline.none;
   return {
     title: homeworkAssignmentLabel(assignment, locale),
@@ -140,7 +143,7 @@ export function reviewSummary(
     attention: deadline?.tone === 'overdue',
     completed,
     aside,
-    question: questionOf(assignment, { marked, read, fresh: isFreshHomework(assignment, now) }, m.teacher.review),
+    question: questionOf(assignment, { marked, read, fresh: isFreshHomework(assignment, now) }, mt),
     done: format(m.common.numbers.doneOf, { done: assignment.solvedCount, total: assignment.totalNumbers }),
     stats: { solved: assignment.solvedCount, total: assignment.totalNumbers, green: assignment.greenCount, yellow: assignment.yellowCount, red: assignment.redCount, unmarked },
     counts: { green: assignment.greenCount, yellow: assignment.yellowCount, red: assignment.redCount, none: unmarked },

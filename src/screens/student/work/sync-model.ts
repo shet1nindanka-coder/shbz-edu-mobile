@@ -81,10 +81,12 @@ export function homeworkFact(state: {
   completed: boolean;
   /** Nothing has been handed in: the marks are of other work. */
   untouched: boolean;
+  /** Photos wait on the page, and a button to hand them in stands under them: «сдавать ничего не нужно» would argue with it. */
+  attached: number;
   mistakes: number;
 }): 'changed' | 'solvedBefore' | 'withMistakes' | null {
   if (state.changedAt !== null && (state.handedInAt === null || Date.parse(state.changedAt) > Date.parse(state.handedInAt))) return 'changed';
-  if (state.completed && state.untouched) return 'solvedBefore';
+  if (state.completed && state.untouched && state.attached === 0) return 'solvedBefore';
   return state.mistakes > 0 ? 'withMistakes' : null;
 }
 
@@ -142,18 +144,30 @@ export function topicCount(numbers: readonly Pick<StudentHomeworkNumberDto, 'top
   return new Set(numbers.map((number) => number.topicId)).size;
 }
 
+export type TheoryTopic = { topicId: string; topicTitle: string; file: StoredFileRef };
+
 /**
- * Topics of the homework that have a theory file, main first, in the order of `assignmentTopics`: one → the
- * «Теория» button opens its file; several → a sheet with «Теория: {topic}» rows (93-sync-student §2.5 item 3).
+ * Topics of the homework that have a theory file, main first, in the order of `assignmentTopics` (93-sync-student §2.5 item 3): the
+ * «Теория» button is there when there is one, and what it opens says `theoryOfNumber`.
  */
-export function theoryTopics(
-  mainTopicId: string | null,
-  numbers: readonly TopicNumber[],
-): { topicId: string; topicTitle: string; file: StoredFileRef }[] {
+export function theoryTopics(mainTopicId: string | null, numbers: readonly TopicNumber[]): TheoryTopic[] {
   return groupNumbersByTopic(mainTopicId, numbers).flatMap(({ topicId, topicTitle, numbers: ofTopic }) => {
     const file = ofTopic.find((number) => number.topicTheoryFile !== null)?.topicTheoryFile;
     return file ? [{ topicId, topicTitle, file }] : [];
   });
+}
+
+/**
+ * What the book opens: the theory of the topic of the number on the card. With one file in a homework of two topics it opened that one
+ * over a number of the other (Саша). `absent` — his topic has no file: its name, for the title over the rows of the others.
+ */
+export function theoryOfNumber(
+  topics: readonly TheoryTopic[],
+  number: Pick<StudentHomeworkNumberDto, 'topicId' | 'topicTitle'> | undefined,
+): { opens: TheoryTopic | null; absent: string | null } {
+  if (!number) return { opens: topics.length === 1 ? topics[0] : null, absent: null };
+  const opens = topics.find((topic) => topic.topicId === number.topicId) ?? null;
+  return { opens, absent: opens ? null : number.topicTitle };
 }
 
 /** No condition text, and the topic has its tasks PDF: the card offers «Условие — в PDF заданий темы». */

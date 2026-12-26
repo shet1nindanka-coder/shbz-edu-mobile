@@ -7,7 +7,7 @@ import { formatInZone } from "@/domain/dates";
 import { keepNames, keepTimes } from "@/domain/keep-together";
 import { LESSON_OPEN_AFTER_MS, lessonOpensAt } from "@/domain/lesson-status";
 import { resolveSignupState, scheduleListParts, type ScheduleListParts, type SignupState } from "@/domain/open-lesson";
-import { withDayFolded, type DayFoldedRow } from "@/domain/schedule-days";
+import { todayOrder, withDayFolded, type DayFoldedRow, type TodayOrder } from "@/domain/schedule-days";
 import { buildMonthWeeks, countdownParts, dayKeyOf, dayOffset, lessonPhase, pickNextLesson } from "@/domain/schedule-view";
 import { rowTopicFact, type TopicFactTexts } from "@/domain/student-lesson-name";
 import { capitalized } from "@/domain/text";
@@ -182,12 +182,41 @@ export function clashingLessons(lesson: Pick<ScheduleLessonDto, "id" | "startsAt
 }
 
 /**
+ * Which of two lessons at one hour the page «Занятие» will open, the one that begins first — a key of `m.student.schedule.opens`: «откроется
+ * то, что началось раньше» left the student to compare 15:50 with 16:05 himself (Кирилл). `clashing` — `clashingLessons` of this lesson,
+ * not empty. His own ones decide while there are any; one he waits to be let into only when there are none. Of two that begin together
+ * nothing is promised.
+ */
+export function opensInsteadOf(
+  lesson: Pick<ScheduleLessonDto, "startsAt">,
+  clashing: readonly Pick<ScheduleLessonDto, "startsAt" | "enrolled">[],
+): "this" | "yours" | "thisFirst" | "other" | "either" {
+  const own = clashing.filter((other) => other.enrolled);
+  const isOwn = own.length > 0;
+  const first = Math.min(...(isOwn ? own : clashing).map((other) => Date.parse(other.startsAt)));
+  const at = Date.parse(lesson.startsAt);
+  if (at === first) return "either";
+  if (at < first) return isOwn ? "this" : "thisFirst";
+  return isOwn ? "yours" : "other";
+}
+
+/**
  * «Ты уже ждёшь ответа:» / «Открытое занятие» / «Логарифмические уравнения, 16:05–17:35»: a name of two parts takes lines of its own in
  * the warning, divided at its dot as everywhere; a short one stays in the sentence.
  */
 export function clashLine(sentence: string, name: string): string {
   const lines = name.replace(/[ \u00a0]· /, "\n");
   return keepTimes(lines === name ? sentence : sentence.replace(name, () => `\n${lines}`).replace(" \n", "\n"));
+}
+
+/**
+ * Today as the student reads it: his own lessons — the one that is on, then the ones ahead — before those of others. By the rule of
+ * the staff (`todayOrder`) his 16:40 stood under two running lessons of others, past the edge, and «Сегодня — слева» had sent him there
+ * (Даша). What is over is last, as everywhere.
+ */
+export function studentToday<T extends Pick<ScheduleLessonDto, "enrolled" | "status" | "startsAt">>(lessons: readonly T[]): TodayOrder<T> {
+  const order = todayOrder(lessons);
+  return { ...order, ahead: [...order.ahead.filter((lesson) => lesson.enrolled), ...order.ahead.filter((lesson) => !lesson.enrolled)] };
 }
 
 // ───────────────────────────── a lesson row ─────────────────────────────

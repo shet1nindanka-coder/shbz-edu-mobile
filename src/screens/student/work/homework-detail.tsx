@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 
 import { errorText, hasErrorCode, qk, useApi } from '@/api';
-import type { StudentCheckDto } from '@/api/types';
+import type { StudentCheckDto, StudentHomeworkNumberDto } from '@/api/types';
 import { ActionSheet } from '@/components/action-sheet';
 import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { NumbersOverview } from '@/components/numbers';
@@ -24,16 +24,19 @@ import { makeStyles, useTheme } from '@/theme';
 import { Card, IconButton, LoadingState, Notice, Text, useDockInset } from '@/ui';
 
 import { handInStep, isEarlierVerdict, isSettling, resultFocusId, saysPreparing } from './check-model';
+import { CheckResultNotice } from './check-result-notice';
 import { HomeworkCheckBlock } from './homework-check-block';
 import { HomeworkNumberCard } from './homework-number-card';
+import type { HomeworkDetailParts, HomeworkPartsStore } from './homework-parts';
 import { HomeworkPhotosBlock } from './homework-photos-block';
-import { HomeworkSentPhotos } from './homework-sent-photos';
+import { HomeworkSentPhotos, type SentPhotosFold } from './homework-sent-photos';
 import { KeptRoom } from './kept-room';
 import { isTyping } from './is-typing';
 import { UNAVAILABLE_RECHECK_MS, isCheckRunning, isHomeworkCompleted } from './logic';
-import { deadlineTone, heldChanges, homeworkFact, homeworkHint, homeworkTitles, homeworkUrgency, marksAreOld, mistakesOutOfSight, newestDraftId, numbersByTopic, theoryTopics, topicCount } from './sync-model';
+import { deadlineTone, heldChanges, homeworkFact, homeworkHint, homeworkTitles, homeworkUrgency, marksAreOld, mistakesOutOfSight, newestDraftId, numbersByTopic, theoryOfNumber, theoryTopics, topicCount } from './sync-model';
 import { useCheckResult } from './use-check-result';
 import { useHomeworkCheck } from './use-homework-check';
+import { useHomeworkPhotoWindows } from './use-homework-photo-windows';
 import { useHomeworkPhotos } from './use-homework-photos';
 import { useHomeworkTasksPdf } from './use-homework-tasks-pdf';
 import { useKeptVerdicts } from './use-kept-verdicts';
@@ -47,29 +50,6 @@ const LONG_TITLE = 28;
 const STATEMENT_SETTLE_MS = 700;
 /** The page has gone to its top by then, and what lies below its edge is measured where it will stay. */
 const AT_TOP_MS = 400;
-/** Between the parts of `checkSummary`. */
-const PART_DOT = '\u00a0· ';
-
-export type HomeworkDetailParts = {
-  /** The homework's own name, or «ДЗ 2 · Логарифмы, Дроби» — the words of its row in the list. */
-  title: string;
-  /** Its topics under an own name (98 §3.7); nothing under a title that names them. */
-  subtitle?: string;
-  /** The title is long or names several topics: it takes a step smaller and as many lines as it needs. */
-  longTitle: boolean;
-  /**
-   * The header's round buttons: «Скачать задания» (tasks only) and «Теория по теме» when a topic has a theory
-   * file (93-sync-student §2.5 item 3); null until the homework is loaded.
-   */
-  action: ReactNode;
-  /** The blocks of the homework: the numbers overview, the selected number and the photos. */
-  body: ReactNode;
-  /** The one button of the homework, pinned under them; null — nothing calls to be handed in. */
-  footer: ReactNode;
-  refreshing: boolean;
-  refresh: () => void;
-};
-
 export type HomeworkDetailProps = {
   assignmentId: string;
   /** Show every number as a grid of tiles instead of one row (a tablet panel has the room). */
@@ -80,8 +60,10 @@ export type HomeworkDetailProps = {
   initialNumber?: string;
   /** The scroller the parts are placed in: the page moves to a result, to the photos just taken, to the statement of a number. */
   scrollRef: RefObject<ScrollViewInstance | null>;
-  /** Places the parts: the phone screen puts them into a `Screen`, the tablet list into its right panel. */
-  children: (parts: HomeworkDetailParts) => ReactNode;
+  /** Where the frame that shows them takes the parts: `HomeworkPage` on a phone, `HomeworkPanel` in the list of a tablet. */
+  parts: HomeworkPartsStore;
+  /** He has begun something in it — a number, a question, a photo: it is his now, not the first row the page had opened. */
+  onUsed?: () => void;
 };
 
 /**
@@ -100,13 +82,16 @@ export type HomeworkDetailProps = {
  * row of tiles would jump under the finger.
  * A homework that no longer exists (cancelled by the teacher) leads back to the list (00 §3.3).
  *
- * The same blocks are a pushed screen on a phone and the right panel of the homework list on a tablet,
- * so the owner places them through `children`.
+ * The same blocks are a pushed screen on a phone and the right panel of the homework list on a tablet, and a tablet that is split in
+ * two or turned goes from one to the other in the middle of the work. So this stands beside the frame (`HomeworkPartsStore`) and
+ * draws only the windows over it: the number, the photos, the crop with its frame, an open photo, the check that runs live through
+ * the change; the frame alone is drawn anew.
  */
-export function HomeworkDetail({ assignmentId, grid = false, checked = false, initialNumber, scrollRef, children }: HomeworkDetailProps) {
+export function HomeworkDetail({ assignmentId, grid = false, checked = false, initialNumber, scrollRef, parts, onUsed }: HomeworkDetailProps) {
   const styles = useStyles();
   const theme = useTheme();
   const [theoryOpen, setTheoryOpen] = useState(false);
+  const [fold, setFold] = useState<SentPhotosFold>({ open: false, expanded: false });
   const api = useApi();
   const queryClient = useQueryClient();
   const navigation = useAppNavigation();
@@ -160,7 +145,6 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   useReadHomeworkNews(assignmentId, live && data !== undefined && !gone);
 
   const latestCheck = data?.assignment.latestCheck ?? null;
-  const verdicts = useKeptVerdicts(assignmentId, latestCheck);
   const records = useCheckRecords(assignmentId, data?.assignment);
   const noteAskedNumber = useNoteAskedNumber(assignmentId);
   const change = useHomeworkChange(assignmentId);
@@ -188,17 +172,19 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   const t = dict.student.check;
   const copy = m.studentWork.check;
   /** The line of a check that has ended; null — every verdict of it has been overruled since. */
-  const outcomeOf = (ended: StudentCheckDto): { tone: CheckSummary['tone'] | 'error'; text: string; counted?: boolean } | null => {
+  const outcomeOf = (ended: StudentCheckDto): { tone: CheckSummary['tone'] | 'error'; text: string; lines?: CheckSummary['lines']; counted?: boolean } | null => {
     if (ended.status === 'FAILED') return { tone: 'error', text: checkErrorText(ended.errorCode, dict.student.checkErrors) };
     // What the device remembers of it: the bell says the same, a number given after the hand-in could not be in its photos, and one
     // that waits for the teacher since an earlier hand-in still does.
     const record = records.find((entry) => entry.id === ended.id);
-    if ((record ?? ended).results.length === 0) return { tone: 'warning', text: t.statusDoneEmpty };
-    const words = { correct: copy.correct, counted: copy.counted, redo: copy.redo, teacher: copy.teacher, missing: copy.missing, more: copy.more };
+    if ((record ?? ended).results.length === 0) return { tone: 'warning', text: copy.noneFound };
+    const words = { correct: copy.correct, counted: copy.counted, redo: copy.redo, broken: copy.broken, teacher: copy.teacher, missing: copy.missing, more: copy.more };
     return record ? checkSummary(record.results, record.numbers, words, record.askedId) : null;
   };
 
   const settling = isSettling(latestCheck, photos.sent.length, detail.isFetching);
+  // The verdicts of a check come with its marks: until those have been read, the ones before it stand on the cards.
+  const verdicts = useKeptVerdicts(assignmentId, settling ? null : latestCheck);
   /** Photos that a running check does not have. */
   const others = photos.toHandIn > 0;
   const check = useHomeworkCheck({
@@ -257,8 +243,12 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   const blockGap = grid ? theme.space.md : theme.space.block;
   useEffect(() => {
     if (shownNews === null) return;
-    if (isTyping()) stayUnder(scrollRef.current, resultRef.current, blockGap);
-    else scrollToRef.current('top');
+    // The frame draws the line right after this commit (`parts`).
+    const timer = setTimeout(() => {
+      if (isTyping()) stayUnder(scrollRef.current, resultRef.current, blockGap);
+      else scrollToRef.current('top');
+    }, 0);
+    return () => clearTimeout(timer);
   }, [blockGap, scrollRef, shownNews]);
 
   // A press on a tile shows the statement of the number, not the button it lay under. Once per press.
@@ -275,12 +265,16 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   /** How much of the page's end lies under the dock: nothing where a button is pinned over it, or in a panel. */
   const covered = grid || !completed || running ? 0 : dockInset;
   useEffect(() => {
+    if (arrival.n === 0) return;
     // After the thumbnails have their place in the card: the page is as long as it will be.
-    if (arrival.n === 0 || isTyping()) return;
-    if (arrival.byButton) scrollToRef.current(photosRef.current);
-    else if (completed) showUnderRef.current(photosRef.current, photosRef.current, covered);
-    // Added by the plus: under the photos a check has taken the new one lay behind the button.
-    else bringIntoSight(photosRef.current, photosRef.current, covered);
+    const timer = setTimeout(() => {
+      if (isTyping()) return;
+      if (arrival.byButton) scrollToRef.current(photosRef.current);
+      else if (completed) showUnderRef.current(photosRef.current, photosRef.current, covered);
+      // Added by the plus: under the photos a check has taken the new one lay behind the button.
+      else bringIntoSight(photosRef.current, photosRef.current, covered);
+    }, 0);
+    return () => clearTimeout(timer);
     // Once per arrival: what else changes on the page does not move it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrival]);
@@ -300,6 +294,20 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     const timer = setTimeout(() => revealRef.current(), AT_TOP_MS);
     return () => clearTimeout(timer);
   }, [cameForId]);
+  // The window has become wider or narrower, and the page is drawn anew from its top: the card of the number he has chosen, or was
+  // writing a question under, comes back into sight. Without a choice of his own the page stands at its top, as whenever it opens.
+  const drawnAs = useRef(grid);
+  const own = picked?.own === true;
+  useEffect(() => {
+    if (drawnAs.current === grid) return;
+    drawnAs.current = grid;
+    if (!own) return;
+    revealUntil.current = Date.now() + AT_TOP_MS + STATEMENT_SETTLE_MS;
+    const timer = setTimeout(() => revealRef.current(), AT_TOP_MS);
+    return () => clearTimeout(timer);
+    // Once per change of the window: another number picked meanwhile is brought into sight by its own press.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [grid]);
   const pick = (id: string) => {
     setPicked({ id, own: true });
     revealUntil.current = 0;
@@ -323,8 +331,23 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   // The file is named by the main topic alone: a list of topics makes a poor file name.
   const tasks = useHomeworkTasksPdf(assignmentId, assignment ? homeworkLabel(assignment, dict.common) : title);
 
+  const photosTitle = numbers.length > 1 ? m.studentWork.photos.titleAll : m.studentWork.photos.titleOne;
+  const sentAt = running ? (latestCheck?.createdAt ?? null) : null;
+  const photoWindows = useHomeworkPhotoWindows({ state: photos, title: photosTitle, sentAt, handingIn: check.starting, gallery: assignment?.photoGallery });
+
+  const used = own || theoryOpen || fold.open || photoWindows.isOpen;
+  const usedRef = useRef(onUsed);
+  useEffect(() => {
+    usedRef.current = onUsed;
+  });
+  useEffect(() => {
+    if (used) usedRef.current?.();
+  }, [used]);
+
   let body;
   let footer: ReactNode = null;
+  /** The number on the card. */
+  let selected: StudentHomeworkNumberDto | undefined;
   if (data && assignment && !gone && !rereading) {
     const deadline = deadlineCaption(assignment.deadlineAt, completed, nowMs, locale, m.common.deadline, zone, { withTime: true });
     const daysLeft = homeworkUrgency(assignment.deadlineAt, completed, nowMs, zone);
@@ -332,13 +355,16 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     // The number the screen chose itself is kept as well, from the first settled read on: the check that marks it solved
     // must not swap the card — and move the verdicts under it — while the student reads.
     if (selectedId !== null && picked?.id !== selectedId && !detail.isFetching) setPicked({ id: selectedId, own: false });
-    const selected = assignment.numbers.find((number) => number.homeworkNumberId === selectedId);
+    selected = assignment.numbers.find((number) => number.homeworkNumberId === selectedId);
     const manyTopics = topicCount(assignment.numbers) > 1;
     const refreshFailure = refreshFailureOf(detail);
 
     const untouched = latestCheck === null && assignment.photoGallery.total === 0;
     const mistakes = Math.min(assignment.mistakesCount, assignment.solvedCount);
-    const fact = homeworkFact({ changedAt: change?.at ?? null, handedInAt: latestCheck?.createdAt ?? null, completed, untouched, mistakes });
+    // Everything he sees on the page, wherever it lies: with a photo there the button never asks for another one (the plus does), and
+    // it never leaves one out without a word.
+    const attached = photos.toHandIn;
+    const fact = homeworkFact({ changedAt: change?.at ?? null, handedInAt: latestCheck?.createdAt ?? null, completed, untouched, attached, mistakes });
     const words = m.studentWork.homework;
     const outcome = ended ? outcomeOf(ended) : null;
     const caption =
@@ -353,12 +379,12 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
             ? format(words.withMistakes, { n: mistakes })
             : undefined;
     // «Сдавать ничего не нужно» of a done one: where its marks are from does not matter any more.
-    const hint = homeworkHint(deadline.attention, marksAreOld(assignment) && !completed);
-    const line = hint === 'overdue' ? dict.student.homework.overdueStillOpen : hint === 'oldMarks' ? words.oldMarks : dict.student.homework.statusHint;
+    // Handed in, it is not late any more: «просрочено 3 дня» in red stood over a homework that had just gone (Кирилл). «Проверяется…» is
+    // said when it is with them, not before.
+    const onItsWay = running ? t.running : check.starting ? dict.schedule.card.requestingJoin : null;
+    const hint = homeworkHint(deadline.attention && onItsWay === null, marksAreOld(assignment) && !completed);
+    const line = hint === 'overdue' ? words.overdue : hint === 'oldMarks' ? words.oldMarks : dict.student.homework.statusHint;
 
-    // Everything he sees on the page, wherever it lies: with a photo there the button never asks for another one (the plus does), and
-    // it never leaves one out without a word.
-    const attached = photos.toHandIn;
     const step = handInStep({ running, attached, completed });
     const uploadsWait = photos.limit.waiting && photos.unsent.length > 0;
     const button = step ? (
@@ -394,12 +420,11 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
 
         {outcome && ended ? (
           <View ref={resultRef} collapsable={false}>
-            <Notice
+            <CheckResultNotice
               tone={outcome.tone}
-              // A line for each: joined by dots they wrapped anywhere, «· На фото» / «не нашли: 010211». Spoken, as in the bell, with the dots.
-              text={outcome.text.split(PART_DOT).join('\n')}
+              text={outcome.text}
+              lines={outcome.lines}
               onDismiss={close}
-              dismissLabel={m.common.actions.close}
               // A check that ends on this page is spoken by `useHomeworkCheck`, and the line that stands there from the visit before
               // is no news: spoken is the one he came for, the one he has not heard yet, and the one whose photos wait.
               announcement={ended.id === cameForId || ((failedWaiting || unheard) && ended.id !== newsId) ? outcome.text : null}
@@ -417,8 +442,8 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
                 onSelect={pick}
                 namedIds={ended?.results.map((result) => result.homeworkNumberId)}
                 // «Все номера решены» says it already: no «выполнено» beside it.
-                aside={completed ? undefined : deadline.text}
-                asideTone={deadlineTone(deadline.attention, daysLeft)}
+                aside={completed ? undefined : (onItsWay ?? deadline.text)}
+                asideTone={onItsWay === null ? deadlineTone(deadline.attention, daysLeft) : 'muted'}
                 caption={caption}
                 captionTone={fact === 'withMistakes' ? 'muted' : 'strong'}
                 grid={grid}
@@ -442,7 +467,8 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
                 notesEnabled={data.notesEnabled}
                 noteMaxLength={data.limits.noteMaxLength}
                 result={verdicts[selected.homeworkNumberId]?.result}
-                earlier={isEarlierVerdict(verdicts[selected.homeworkNumberId], latestCheck)}
+                saidAt={verdicts[selected.homeworkNumberId]?.at ?? null}
+                earlier={isEarlierVerdict(verdicts[selected.homeworkNumberId], latestCheck, check.starting)}
                 looked={isLookedAt(records, selected.homeworkNumberId, selected.status)}
                 notFound={!running && isMissingIn(records.find((record) => record.id === latestCheck?.id), selected.homeworkNumberId)}
                 statementRef={statementRef}
@@ -451,6 +477,11 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
                   else if (Date.now() < revealUntil.current) reveal();
                 }}
                 topicTitle={manyTopics ? selected.topicTitle : null}
+                nowMs={nowMs}
+                // The number he is writing under is his choice, whoever had opened it.
+                onNoteFocus={() => {
+                  if (selectedId !== null) setPicked({ id: selectedId, own: true });
+                }}
               />
             ) : null
           }
@@ -459,15 +490,23 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
             <Card style={styles.work}>
               <HomeworkPhotosBlock
                 state={photos}
+                windows={photoWindows}
                 maxPhotos={data.limits.maxPhotosPerAssignment}
-                manyNumbers={numbers.length > 1}
-                sentAt={running ? (latestCheck?.createdAt ?? null) : null}
+                title={photosTitle}
+                sentAt={sentAt}
                 handingIn={check.starting}
                 waitSaid={step === 'photo' || (uploadsWait && !running)}
                 buttonSays={saysPreparing(step)}
               />
               {step === 'optional' ? button : null}
-              <HomeworkSentPhotos gallery={assignment.photoGallery} running={running && photos.sent.length > 0} reveal={scrollTo} />
+              <HomeworkSentPhotos
+                gallery={assignment.photoGallery}
+                running={running && photos.sent.length > 0}
+                fold={fold}
+                onFold={setFold}
+                onOpen={photoWindows.openChecked}
+                reveal={scrollTo}
+              />
             </Card>
           </View>
         </KeptRoom>
@@ -479,13 +518,15 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     body = <LoadingState variant="cards" accessibilityLabel={m.common.a11y.loading} testID="homework-loading" />;
   }
 
-  // Topics with a theory file, main first: one opens its file over the page, several are a sheet of rows. Closed, the file
-  // leaves the student at the number he was reading about.
+  // The book opens the theory of the number on the card: it had opened the one file of the homework, whatever stood there (Саша). Of a
+  // topic without a file it says so, over the files of the others. Closed, the file leaves the student at the number he was reading about.
   const theory = assignment && !gone ? theoryTopics(assignment.topicId, assignment.numbers) : [];
+  const { opens, absent } = theoryOfNumber(theory, selected);
   const openTheory = ({ topicTitle, file }: (typeof theory)[number]) => navigation.openFiles([file], { title: topicTitle });
   const buttonVariant = grid ? 'circle' : 'glass';
 
-  return children({
+  const drawn: HomeworkDetailParts = {
+    assignmentId,
     title,
     subtitle,
     longTitle: title.length > LONG_TITLE || (subtitle === undefined && assignment !== undefined && topicCount(assignment.numbers) > 1),
@@ -496,8 +537,8 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
             <IconButton
               icon="bookOpen"
               variant={buttonVariant}
-              accessibilityLabel={dict.student.homework.theory}
-              onPress={() => (theory.length === 1 ? openTheory(theory[0]) : setTheoryOpen(true))}
+              accessibilityLabel={opens ? format(dict.student.homework.theoryForTopic, { topic: opens.topicTitle }) : dict.student.homework.theory}
+              onPress={() => (opens ? openTheory(opens) : setTheoryOpen(true))}
               testID="homework-theory"
             />
           ) : null}
@@ -509,25 +550,36 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
             onPress={tasks.download}
             testID="homework-download-tasks"
           />
-          <ActionSheet
-            visible={theoryOpen}
-            title={dict.student.homework.theory}
-            actions={theory.map((topic) => ({
-              key: topic.topicId,
-              label: format(dict.student.homework.theoryForTopic, { topic: topic.topicTitle }),
-              icon: 'bookOpen',
-              onPress: () => openTheory(topic),
-            }))}
-            onClose={() => setTheoryOpen(false)}
-            testID="homework-theory-sheet"
-          />
         </View>
       ) : null,
     body,
     footer,
     refreshing,
     refresh,
+  };
+  // Before the screen is painted: the frame beside this one draws them in the same breath.
+  useLayoutEffect(() => {
+    parts.set(drawn);
   });
+  useLayoutEffect(() => () => parts.set(null), [parts]);
+
+  return (
+    <>
+      {photoWindows.windows}
+      <ActionSheet
+        visible={theoryOpen}
+        title={absent === null ? dict.student.homework.theory : format(m.studentWork.homework.noTheoryForTopic, { topic: absent })}
+        actions={theory.map((topic) => ({
+          key: topic.topicId,
+          label: format(dict.student.homework.theoryForTopic, { topic: topic.topicTitle }),
+          icon: 'bookOpen',
+          onPress: () => openTheory(topic),
+        }))}
+        onClose={() => setTheoryOpen(false)}
+        testID="homework-theory-sheet"
+      />
+    </>
+  );
 }
 
 const useStyles = makeStyles((t) => ({

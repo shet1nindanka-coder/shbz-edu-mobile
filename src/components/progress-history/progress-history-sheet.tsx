@@ -7,11 +7,13 @@ import { View } from 'react-native';
 
 import { qk, useApi } from '@/api';
 import type { HomeworkNumberStatus, ProgressHistoryEntry } from '@/api/types';
-import { formatInZone } from '@/domain/dates';
+import { pastMomentInWords } from '@/domain/lesson-when';
+import { MINUTE_MS } from '@/domain/moscow-time';
 import { format, useI18n } from '@/i18n';
 import { useNavTarget } from '@/navigation';
 import { historyReferenceTarget } from '@/navigation/targets';
 import { useCurrentUser } from '@/providers';
+import { useNowTick } from '@/services/clock';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button, FactLine, Notice, Spinner, Text, TextButton, markNoEnter } from '@/ui';
 
@@ -175,6 +177,8 @@ type HistoryEntryRowProps = {
 function HistoryEntryRow({ entry, studentId, currentLessonId, currentAssignmentId, last, statusLabel, onNavigate, onOpenHomework }: HistoryEntryRowProps) {
   const styles = useStyles();
   const { dict, locale, zone } = useI18n();
+  // «сегодня» of a sheet that is open past midnight.
+  const now = useNowTick(MINUTE_MS);
   const lib = dict.topics.lib.history;
   const user = useCurrentUser();
   const sources: Record<string, string> = dict.progress.sources;
@@ -193,11 +197,14 @@ function HistoryEntryRow({ entry, studentId, currentLessonId, currentAssignmentI
 
   return (
     <View style={[styles.entry, last ? null : styles.entryDivider]} testID={`progress-history-entry-${entry.id}`}>
-      <FactLine variant="caption" tabular facts={[formatInZone(entry.createdAt, 'dateTimeSeconds', locale, zone), actor]} />
+      <FactLine variant="caption" tabular facts={[pastMomentInWords(entry.createdAt, now, locale, dict.planner.common.days, zone), actor]} />
       <Text variant="smallStrong">{`${sources[entry.source] ?? entry.source}: ${statusLabel(entry.previousStatus)} → ${statusLabel(entry.status)}`}</Text>
-      <Text variant="caption" color="textMuted">
-        {decisions[entry.decision] ?? entry.decision}
-      </Text>
+      {/* «Статус изменён» under «Без отметки → С ошибками» says the same once more; why a mark was kept or refused is news. */}
+      {entry.decision === 'changed' ? null : (
+        <Text variant="caption" color="textMuted">
+          {decisions[entry.decision] ?? entry.decision}
+        </Text>
+      )}
       {reference && (inPlace || target.canOpen) ? (
         <TextButton
           label={reference.kind === 'lesson' ? lib.openLesson : lib.openHomework}

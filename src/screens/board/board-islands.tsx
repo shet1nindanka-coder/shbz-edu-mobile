@@ -34,6 +34,8 @@ const useStyles = makeStyles((t) => ({
   avatarWatched: { borderColor: t.colors.textStrong },
   avatarMore: { backgroundColor: t.colors.textMuted },
   avatarText: { color: t.colors.cardBg },
+  // Inside the lit button: its edge is of the button's own fill.
+  avatarInside: { borderColor: t.colors.textStrong, marginLeft: 0 },
   banner: {
     paddingHorizontal: t.space.md,
     paddingVertical: t.space.xxs,
@@ -154,6 +156,9 @@ export function BoardAvatars({
   );
 }
 
+/** The leaders shown in the button of who follows them: a lesson has one or two. */
+const MAX_WATCHED = 2;
+
 export type BoardLeaderActions = {
   canAdd: boolean;
   /** How many pages the board may have: the student seats + 1. */
@@ -196,12 +201,31 @@ export function BoardPagesIsland({
   const { dict, m } = useI18n();
   const t = dict.whiteboard;
   const total = Math.max(1, pageCount);
+  // One name and one glyph, on and off: «Слежу за учителем» read as an offer. That it is on is the fill, and whom one follows stands in
+  // it: the round of the teacher goes from the row into the button (Софья pressed a mute eye to follow, and so switched it off).
+  const watched = !layout.phone && student && following === 'leaders' ? people.filter((person) => person.role === 'leader').slice(0, MAX_WATCHED) : [];
+  const others = people.filter((person) => !watched.includes(person));
   return (
     <BoardIsland>
-      {layout.phone ? null : <BoardAvatars people={people} following={following} student={student} onFollow={onFollow} onMore={onMenu} />}
+      {layout.phone || others.length === 0 ? null : <BoardAvatars people={others} following={following} student={student} onFollow={onFollow} onMore={onMenu} />}
       {!layout.phone && student ? (
-        // One name and one glyph, on and off: «Слежу за учителем» read as an offer. That it is on is the fill.
-        <BoardToolButton icon="eye" label={t.follow.off} selected={following === 'leaders'} onPress={onToggleLeaders} testID="board-follow" />
+        <BoardToolButton
+          icon="eye"
+          label={[t.follow.off, ...watched.map((person) => person.name)].join(', ')}
+          selected={following === 'leaders'}
+          onPress={onToggleLeaders}
+          testID="board-follow"
+        >
+          {watched.length > 0
+            ? watched.map((person) => (
+                <View key={person.userId} style={[styles.avatar, styles.avatarInside, { backgroundColor: presenceColor(person.userId) }]}>
+                  <Text variant="counter" style={styles.avatarText}>
+                    {presenceInitials(person.name)}
+                  </Text>
+                </View>
+              ))
+            : null}
+        </BoardToolButton>
       ) : null}
       {layout.phone ? null : <BoardDivider />}
       <BoardToolButton icon="chevronLeft" label={t.actions.prevPage} disabled={page === 0} onPress={onPrev} width={36} testID="board-prev-page" />
@@ -329,7 +353,8 @@ export function BoardZoomIsland({
   onZoomIn: () => void;
   onFit: () => void;
   grid: boolean;
-  onGrid: () => void;
+  /** Left out — a tablet held upright: «Клетка» is in «⋯» there. */
+  onGrid?: () => void;
 }) {
   const { dict } = useI18n();
   const t = dict.whiteboard;
@@ -338,7 +363,7 @@ export function BoardZoomIsland({
       <BoardToolButton icon="minus" label={t.actions.zoomOut} onPress={onZoomOut} />
       <BoardZoomPercent store={store} onFit={onFit} />
       <BoardToolButton icon="plus" label={t.actions.zoomIn} onPress={onZoomIn} />
-      <BoardToolButton icon="gridBoard" label={t.actions.grid} selected={grid} onPress={onGrid} />
+      {onGrid ? <BoardToolButton icon="gridBoard" label={t.actions.grid} selected={grid} onPress={onGrid} /> : null}
     </BoardIsland>
   );
 }

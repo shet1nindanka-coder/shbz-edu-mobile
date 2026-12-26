@@ -14,6 +14,12 @@ export type LayoutClass = 'phone' | 'tablet';
 /** Window width from which the tablet layout is used. */
 export const TABLET_MIN_WIDTH = 768;
 
+/**
+ * From this window on a tablet's page has room for more than its two panels: controls beside the title, four marks in a row, a sheet
+ * in two columns. An iPad on its side has it, one held upright and a half of the screen have not. Read it with `useWideTablet()` (`@/ui`).
+ */
+export const WIDE_TABLET_MIN_WIDTH = 1000;
+
 export function layoutClassFor(width: number): LayoutClass {
   return width >= TABLET_MIN_WIDTH ? 'tablet' : 'phone';
 }
@@ -126,6 +132,8 @@ const baseSizes = {
   tabletBreakpoint: TABLET_MIN_WIDTH,
   /** A sheet on a tablet is a centred card of this width. */
   dialogMaxWidth: 520,
+  /** A sheet of two columns (`BottomSheet size="wide"`), only in a window that lies on its side. */
+  dialogWideMaxWidth: 960,
 } as const;
 
 export function sizesFor(layout: LayoutClass) {

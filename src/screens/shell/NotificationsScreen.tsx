@@ -3,14 +3,13 @@ import { View } from 'react-native';
 
 import type { NotificationItem } from '@/api/types';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
-import { formatNotificationTime } from '@/domain/dates';
 import { useI18n } from '@/i18n';
 import { navigateTo, useAppNavigation, type AppLink } from '@/navigation';
 import { useRole } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, EmptyState, FactLine, LoadingState, PressableScale, Text, TextButton, accessibilityLabelOf } from '@/ui';
 
-import { bodyFacts, heldTitle, newsKey, studentRowTarget, studentRowText, unreadOfSameLesson } from './notification-row';
+import { bodyFacts, heldTitle, newsKey, rowTime, studentRowTarget, studentRowText, unreadOfSameLesson } from './notification-row';
 import { useBellHomeworks, useBellLessons, useMarkNotificationsRead, useNotifications } from './use-shell-data';
 
 /**
@@ -102,15 +101,15 @@ export function NotificationsScreen() {
       onClosed={onClosed}
       closeLabel={m.common.actions.close}
       title={t.title}
+      // Under the bell that has opened it, and not in the middle of an iPad (Софья).
+      place="topRight"
+      // In the row of the title, away from the ✕: under it, the one was pressed for the other (Вера).
+      titleAction={
+        unreadCount > 0 ? <TextButton label={t.markAllRead} onPress={() => markRead.mutate(undefined)} testID="notifications-mark-all" /> : undefined
+      }
       padded={false}
       testID="notifications-sheet"
     >
-      {unreadCount > 0 ? (
-        <View style={styles.actions}>
-          <TextButton label={t.markAllRead} onPress={() => markRead.mutate(undefined)} testID="notifications-mark-all" />
-        </View>
-      ) : null}
-
       {!items ? (
         // Before the first answer: three skeleton rows. The site keeps them after a failure too; a phone is offline more often,
         // and a sheet that pulses for ever reads as a hang.
@@ -155,7 +154,7 @@ export function NotificationsScreen() {
                 </Text>
                 {body ? <FactLine facts={bodyFacts(body)} /> : null}
                 <Text variant="statLabel" color="textMuted" style={styles.time}>
-                  {formatNotificationTime(item.createdAt, t, locale)}
+                  {rowTime(item.createdAt, lessons.now, t, dict.planner.common.days, locale, zone)}
                 </Text>
               </View>
             </PressableScale>
@@ -167,7 +166,6 @@ export function NotificationsScreen() {
 }
 
 const useStyles = makeStyles((t) => ({
-  actions: { alignItems: 'flex-end', paddingHorizontal: t.space.card, paddingBottom: t.space.xs },
   loading: { paddingHorizontal: t.space.card, paddingBottom: t.space.lg },
   // A card, not text: off the round button of the title above it.
   failed: { paddingTop: t.space.sm },

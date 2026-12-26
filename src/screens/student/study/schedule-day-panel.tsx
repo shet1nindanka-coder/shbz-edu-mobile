@@ -4,7 +4,6 @@ import { View, type ViewInstance } from 'react-native';
 import type { ScheduleLessonDto } from '@/api/types';
 import { ScheduleDayHead, useScheduleDayNames } from '@/components/schedule-day-head';
 import { ScheduleDayJump } from '@/components/schedule-day-jump';
-import { todayOrder } from '@/domain/schedule-days';
 import { zonedDayKey } from '@/domain/time-zone';
 import { format, useI18n } from '@/i18n';
 import { useLessonMove } from '@/providers';
@@ -14,7 +13,7 @@ import { Text, useEventAnnouncement } from '@/ui';
 import { DayHomeworks } from './day-homeworks';
 import type { DeadlineItem } from './deadline-model';
 import { OverToday, ScheduleLessonRow } from './schedule-lessons';
-import { relativeDay } from './schedule-model';
+import { relativeDay, studentToday } from './schedule-model';
 import type { HomeworkStates } from './use-homework-states';
 
 export type ScheduleDayPanelProps = {
@@ -29,8 +28,13 @@ export type ScheduleDayPanelProps = {
   onJump: (dayKey: string) => void;
   onOpenLesson: (lesson: ScheduleLessonDto) => void;
   onOpenHomework: (item: DeadlineItem) => void;
+  /** «Прошедшие занятия» of today (`OverToday`). */
+  overOpen: boolean;
+  onToggleOver: () => void;
   /** «Прошедшие занятия» of today has been unfolded: the owner of the scroller brings the rows into sight. */
   onUnfoldOver: (rows: ViewInstance | null, toggle: ViewInstance | null) => void;
+  /** For `useDayRoom`; give the panel `key={dayKey}`, or a day as high as the one before it says nothing. */
+  onHeight?: (dayKey: string, height: number) => void;
 };
 
 /**
@@ -39,15 +43,29 @@ export type ScheduleDayPanelProps = {
  * the day's lessons and its homework deadlines as rows, without captions: a lesson starts with its time, a homework says «до
  * 23:59» and «0/3». An own lesson says so in its row — here nothing else does.
  *
- * Today begins with what is on, one's own first, then what is ahead and the homeworks; what is over is last (`todayOrder`): by time
- * alone two finished lessons of others pushed the running one under the dock (Артём). Any other day is whole and by time. An empty
+ * Today begins with his own lessons, the one that is on first, then those of others and the homeworks; what is over is last
+ * (`studentToday`): by time alone two finished lessons of others pushed the running one under the dock (Артём). Any other day is whole and by time. An empty
  * day says so and leads to the nearest one that has something.
  */
-export function ScheduleDayPanel({ dayKey, lessons, deadlines, homeworkStates, jumpKey, now, onJump, onOpenLesson, onOpenHomework, onUnfoldOver }: ScheduleDayPanelProps) {
+export function ScheduleDayPanel({
+  dayKey,
+  lessons,
+  deadlines,
+  homeworkStates,
+  jumpKey,
+  now,
+  onJump,
+  onOpenLesson,
+  onOpenHomework,
+  overOpen,
+  onToggleOver,
+  onUnfoldOver,
+  onHeight,
+}: ScheduleDayPanelProps) {
   const styles = useStyles();
   const { dict, m, zone } = useI18n();
   const moveOf = useLessonMove();
-  const order = dayKey === zonedDayKey(now, zone) ? todayOrder(lessons, (lesson) => lesson.enrolled) : null;
+  const order = dayKey === zonedDayKey(now, zone) ? studentToday(lessons) : null;
   // Nothing on and nothing ahead: today is a day like the others.
   const split = order !== null && order.ahead.length > 0 ? order : { ahead: lessons, over: [], folds: false };
 
@@ -57,7 +75,7 @@ export function ScheduleDayPanel({ dayKey, lessons, deadlines, homeworkStates, j
     ));
 
   return (
-    <View testID="schedule-day-panel">
+    <View onLayout={onHeight ? (event) => onHeight(dayKey, event.nativeEvent.layout.height) : undefined} testID="schedule-day-panel">
       <ScheduleDayHead dayKey={dayKey} relative={relativeDay(dayKey, now, zone, dict.schedule.calendar)} testID="schedule-day" />
 
       {lessons.length === 0 && deadlines.length === 0 ? (
@@ -71,7 +89,7 @@ export function ScheduleDayPanel({ dayKey, lessons, deadlines, homeworkStates, j
         <>
           {rows(split.ahead, deadlines.length > 0 || split.over.length > 0)}
           <DayHomeworks items={deadlines} states={homeworkStates} now={now} onOpenHomework={onOpenHomework} divided={split.over.length > 0} />
-          {split.folds ? <OverToday lessons={split.over} onOpenLesson={onOpenLesson} onUnfold={onUnfoldOver} /> : rows(split.over, false)}
+          {split.folds ? <OverToday lessons={split.over} open={overOpen} onToggle={onToggleOver} onOpenLesson={onOpenLesson} onUnfold={onUnfoldOver} /> : rows(split.over, false)}
         </>
       )}
     </View>

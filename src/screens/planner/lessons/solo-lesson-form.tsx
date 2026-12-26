@@ -1,6 +1,6 @@
 import type { FlashListRef } from '@shopify/flash-list';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
+import { View, type ScrollViewInstance } from 'react-native';
 
 import { failedActionText } from '@/api';
 import type { LessonNewFormModel } from '@/api/types';
@@ -15,7 +15,7 @@ import { Hint } from '@/providers';
 import { useNowTick } from '@/services/clock';
 import { useKeptForm } from '@/services/kept-forms';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, Button, Card, ListRow, Notice, Panel, Panels, Screen, Segmented, Select, Text, TextArea, type SelectOption } from '@/ui';
+import { Avatar, Button, Card, ListRow, Notice, Panel, Panels, Screen, Segmented, Select, Text, TextArea, useWideTablet, type SelectOption } from '@/ui';
 
 import { EMPTY_SOLO, hasPassed, isSoloDraft, sameForm, type SoloLessonDraft } from '../shared/begun-forms';
 import { PickedSummary } from '../shared/picked-summary';
@@ -39,9 +39,6 @@ export type SoloLessonFormProps = {
   top?: ReactNode;
 };
 
-/** Narrower, two fifths of the window do not hold a field with the name the lesson gets by itself («Математика, понедельник 18:00»). */
-const ROOMY_MIN_WINDOW = 1000;
-
 /** "Not set" in the speed picker (the wire value is `null`). */
 const NO_SPEED = 0;
 
@@ -60,7 +57,8 @@ const NO_SPEED = 0;
 export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const roomy = useWindowDimensions().width >= ROOMY_MIN_WINDOW;
+  // Narrower, two fifths of the window do not hold a field with the name the lesson gets by itself («Математика, понедельник 18:00»).
+  const roomy = useWideTablet();
   // A time that was ahead when it was picked passes while the form stands open.
   const now = useNowTick(30_000);
   const navigation = useAppNavigation();
@@ -290,7 +288,8 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
             {who}
             {whenFields}
           </Panel>
-          <Panel weight={roomy ? 3 : 1} contentStyle={styles.fields} footer={actions}>
+          {/* Under the last field, as in a form of paper; the grid of numbers changes its height with every topic, and there it is pinned. */}
+          <Panel weight={roomy ? 3 : 1} contentStyle={styles.fields} footer={actions} footerAt={mode === 'manual' ? 'bottom' : 'content'}>
             {tasks}
             {mode === 'manual' ? picker('inline') : null}
           </Panel>

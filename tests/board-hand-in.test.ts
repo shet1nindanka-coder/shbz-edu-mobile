@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { TextData, WhiteboardItem } from "@/domain/whiteboard";
-import { cardNumber, framedNumbers, handInQuestion, handInRows, type LessonNumber } from "@/screens/board/board-hand-in";
+import { cardNumber, framedNumbers, handInQuestion, handInRows, outcomesToTell, ownNumberRows, type LessonNumber } from "@/screens/board/board-hand-in";
 import { conditionCardText } from "@/screens/board/board-logic";
 
 const card = (id: string, sign: string, x: number, y: number, page = 0): WhiteboardItem => {
@@ -40,10 +40,25 @@ describe("the cards in the frame", () => {
   });
 });
 
+describe("what is told of the checks on the board", () => {
+  it("two that have ended between two looks are told together, each once", () => {
+    const first = { id: "s1", word: "№ 010206: Перерешай" };
+    const second = { id: "s2", word: "№ 010213: Принято" };
+    assert.deepEqual(outcomesToTell([first, second], new Set()), { ids: ["s1", "s2"], text: "№ 010206: Перерешай\n№ 010213: Принято" });
+    assert.deepEqual(outcomesToTell([first, second], new Set(["s1"])), { ids: ["s2"], text: "№ 010213: Принято" });
+    assert.equal(outcomesToTell([first, second], new Set(["s1", "s2"])), null);
+    assert.equal(outcomesToTell([], new Set()), null);
+  });
+});
+
 describe("the question of «Сдать»", () => {
   it("without the lesson everything goes as the server decides", () => {
     assert.deepEqual(handInQuestion(null, ["010205"]), { kind: "any" });
-    assert.deepEqual(handInQuestion([], []), { kind: "any" });
+  });
+  // Мария, round 6: the frame was drawn, and the server said «все номера уже приняты» of a lesson that had none.
+  it("a lesson without numbers says so before a frame is drawn", () => {
+    assert.deepEqual(handInQuestion([], []), { kind: "empty" });
+    assert.deepEqual(handInQuestion([], ["010205"]), { kind: "empty" });
   });
   it("says the number of the card in the frame", () => {
     assert.deepEqual(handInQuestion([item("010205"), item("010206")], ["010206"]), { kind: "number", itemId: "i010206", number: "010206" });
@@ -90,5 +105,33 @@ describe("«К какому номеру это решение?»", () => {
   });
   it("without the lesson — the numbers alone, as the server gave them", () => {
     assert.deepEqual(handInRows({ choice, numbers: null, framed: ["010205"] }).map((row) => [row.number, row.condition, row.note]), choice.map(({ number }) => [number, null, null]));
+  });
+});
+
+// Артём, round 6: on the sheet stood only the statements the teacher had put there.
+describe("«Мои номера»", () => {
+  const numbers = [
+    accepted("010203"),
+    item("010204", { result: "NOT_SOLVED", submission: { status: "DONE", verdict: "INCORRECT" } as never }),
+    item("010205", { submission: { status: "DONE", verdict: "UNCERTAIN" } as never }),
+    item("010206"),
+    item("010213", { isExtra: true, canSubmit: false }),
+  ];
+  it("those still to be solved first, those that are over last; each with what has come of it", () => {
+    assert.deepEqual(
+      ownNumberRows(numbers).map(({ number, note, why }) => [number, note ?? why]),
+      [
+        ["010206", null],
+        ["010204", "redo"],
+        ["010205", "teacher"],
+        ["010203", "accepted"],
+      ],
+    );
+  });
+  it("the extra part is not named before it opens; without the lesson there is nothing to open", () => {
+    const over = numbers.map((entry) => ({ ...entry, passed: true, ...(entry.isExtra ? { canSubmit: true } : {}) }));
+    assert.ok(ownNumberRows(over).some(({ number, isExtra }) => number === "010213" && isExtra));
+    assert.deepEqual(ownNumberRows(null), []);
+    assert.deepEqual(ownNumberRows([]), []);
   });
 });

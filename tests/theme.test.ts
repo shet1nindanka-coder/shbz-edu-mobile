@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { darkColors, gradients, lightColors, type ThemeColors } from '../src/theme/colors';
-import { layoutClassFor, radii, sizes, spaceFor } from '../src/theme/metrics';
+import { WIDE_TABLET_MIN_WIDTH, layoutClassFor, radii, sizes, spaceFor } from '../src/theme/metrics';
 import { typographyFor } from '../src/theme/typography';
 import {
   STREAK_COLOR_MILESTONES,
@@ -47,6 +47,9 @@ describe('theme colours', () => {
       ['line', '#ececee', '#24272c'],
       ['softBg', '#f4f5f6', '#191b1f'],
       ['soft2', '#eceef0', '#24272c'],
+      ['rowSelected', '#f4f5f6', '#2a2e34'],
+      ['segBg', '#eceef0', '#24272c'],
+      ['segActiveBg', '#ffffff', '#41464f'],
       ['accentSolid', '#0d7a57', '#5fe6ac'],
       ['onAccent', '#06281c', '#06281c'],
       ['greenText', '#0f6b41', '#5fe6ac'],
@@ -66,7 +69,7 @@ describe('theme colours', () => {
   });
 
   // The site raised three small-text colours to this on 22.12.2026 (95-sync-shell §2.14); the app's tokens pass.
-  it('text tokens have a contrast of at least 4.5 : 1 on every surface, in both themes', () => {
+  const contrastOf = () => {
     const luminance = (hex: string): number => {
       const [r, g, b] = [1, 3, 5].map((at) => {
         const channel = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
@@ -78,9 +81,15 @@ describe('theme colours', () => {
       const [dark, light] = [luminance(one), luminance(other)].sort((left, right) => left - right);
       return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
     };
+    return contrast;
+  };
+
+  it('text tokens have a contrast of at least 4.5 : 1 on every surface, in both themes', () => {
+    const contrast = contrastOf();
     // `greenSolid` and `yellowSolid` are bars and dots, never text.
     const texts = ['textStrong', 'label', 'textMuted', 'accentSolid', 'greenText', 'yellowText', 'redText'] as const;
-    const surfaces = ['pageBg', 'cardBg', 'softBg', 'soft2'] as const;
+    // The chosen row has the captions of every other: grey, a red «просрочено», a yellow deadline.
+    const surfaces = ['pageBg', 'cardBg', 'softBg', 'soft2', 'rowSelected'] as const;
     for (const [theme, colors] of [['light', lightColors], ['dark', darkColors]] as const) {
       for (const text of texts) {
         for (const surface of surfaces) {
@@ -90,6 +99,18 @@ describe('theme colours', () => {
       }
     }
     for (const stop of gradients.accent.colors) assert.ok(contrast(lightColors.onAccent, stop) >= 4.5, `text on the accent ${stop}`);
+  });
+
+  // Ten test people of round 6: in the dark theme the chosen half was darker than its track, and the chosen row could not be told.
+  it('what is chosen is lighter than what is not, in both themes', () => {
+    const contrast = contrastOf();
+    for (const [theme, colors] of [['light', lightColors], ['dark', darkColors]] as const) {
+      assert.ok(contrast(colors.segActiveBg, '#000000') > contrast(colors.segBg, '#000000'), `${theme}: the chosen half is the lighter one`);
+      assert.ok(contrast(colors.textStrong, colors.segActiveBg) >= 4.5, `${theme}: its label`);
+      assert.ok(contrast(colors.segText, colors.segBg) >= 4.5, `${theme}: the other one`);
+    }
+    assert.ok(contrast(darkColors.segActiveBg, darkColors.segBg) >= 1.5);
+    assert.ok(contrast(darkColors.rowSelected, darkColors.cardBg) >= 1.3);
   });
 
   it('has one accent: the mint gradient', () => {
@@ -135,6 +156,8 @@ describe('scales', () => {
     assert.equal(typographyFor('phone').pageTitleRow.fontSize, 20);
     assert.deepEqual(typographyFor('tablet').pageTitleRow, typographyFor('tablet').pageTitle);
     assert.equal(typographyFor('tablet').pageTitle.fontSize, 34);
+    // A title that needs more than its line there is set as on a phone.
+    for (const layout of ['phone', 'tablet'] as const) assert.deepEqual(typographyFor(layout).pageTitleLong, typographyFor('phone').pageTitle);
     assert.equal(typographyFor('phone').sectionTitle.fontSize, 17);
     assert.equal(typographyFor('tablet').sectionTitle.fontSize, 20);
     assert.equal(typographyFor('phone').dock.fontSize, 11);
@@ -144,6 +167,8 @@ describe('scales', () => {
     assert.equal(layoutClassFor(767), 'phone');
     assert.equal(layoutClassFor(768), 'tablet');
     assert.equal(layoutClassFor(1194), 'tablet');
+    // Room for more than two panels: an iPad on its side (1180, 1024), not one held upright (820) and not a half of the largest (683).
+    assert.equal(WIDE_TABLET_MIN_WIDTH, 1000);
   });
 });
 

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { factsOf, titleLines } from '@/domain/keep-together';
+import { factsOf, lineWidth, titleLines } from '@/domain/keep-together';
 import { makeStyles, useTheme } from '@/theme';
 
 import { FactLine } from './fact-line';
@@ -13,8 +13,8 @@ import { Text } from './text';
 
 export type ScreenHeaderProps = {
   /**
-   * Screen title: 24 on a phone, 34 on a tablet. «Открытое занятие · Производная» that does not fit one line breaks at its dot by
-   * itself (`titleLines`): pass the name as it is.
+   * Screen title: 24 on a phone, 34 on a tablet — and 24 there too when it does not fit one line beside what stands in the header.
+   * «Открытое занятие · Производная» that does not fit one line breaks at its dot by itself (`titleLines`): pass the name as it is.
    */
   title?: string;
   /** Replaces the title text (a logo). */
@@ -96,7 +96,11 @@ export function ScreenHeader({
   // screen of a phone one of its own, on a section root the three of the shell, on a tablet both.
   const buttons = !actions || below ? 0 : theme.tablet ? (back ? 4 : 3) : back ? 1 : 3;
   const room = measured ?? window.width - 2 * theme.space.gutter - buttons * (theme.sizes.minTouch + theme.space.sm);
-  const heading = titleNode || !title ? '' : titleLines(title, room, theme.typography.pageTitle.fontSize * effectiveFontScale(window.fontScale));
+  const textScale = effectiveFontScale(window.fontScale);
+  const { pageTitle, pageTitleLong } = theme.typography;
+  // «Открытое занятие / Логарифмические / уравнения» at 34 beside three buttons: the page of the lesson began at a third of the window.
+  const long = theme.tablet && Boolean(title) && (title!.includes('\n') || lineWidth(title!, pageTitle.fontSize * textScale) > room);
+  const heading = titleNode || !title ? '' : titleLines(title, room, (long ? pageTitleLong : pageTitle).fontSize * textScale);
   const subtitleText = subtitle ? <SubtitleLine text={subtitle} /> : null;
   const titles = (
     <View
@@ -130,7 +134,7 @@ export function ScreenHeader({
           // and a lesson or homework title («Домашнее задание 3 · Квадратные функции») must keep its topic.
           // One more when the first of them is the kind of the lesson alone.
           <Text
-            variant="pageTitle"
+            variant={long ? 'pageTitleLong' : 'pageTitle'}
             accessibilityRole="header"
             accessibilityLabel={heading.includes('\n') ? title : undefined}
             numberOfLines={heading.includes('\n') ? 4 : 3}

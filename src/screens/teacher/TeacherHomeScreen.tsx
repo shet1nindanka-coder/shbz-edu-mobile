@@ -40,17 +40,20 @@ import {
   TextButton,
   navIcons,
   useTextScale,
+  useWideTablet,
 } from '@/ui';
 
 import { joinFacts, keepFact } from './facts-line';
 import { LaterLessons, LiveLessons } from './home/later-lessons';
-import { alsoLive, attentionTarget, callsDetails, callsShown, laterLessonsView, lessonEndClock, lessonHeadLines, lessonWho, shownAttentionTexts } from './home/overview-model';
+import { alsoLive, attentionTarget, attentionTexts, callsDetails, callsShown, laterLessonsView, lessonEndClock, lessonHeadLines, lessonWho } from './home/overview-model';
+import { PairRows } from './home/pair-rows';
 import { PulseCard } from './home/pulse-card';
 
 /**
  * `teacher.home` — «Обзор» (the site's `/teacher`; docs/design/glass-over-paper.md §7, 99 §7.2): what is next and who needs the
  * teacher. ONE feed of three full-width cards, on a phone and on a tablet (owner 23.12.2026: two blocks of different length
- * never stand side by side, the longer one outweighs the other); the page scrolls.
+ * never stand side by side, the longer one outweighs the other); the page scrolls. On an iPad that lies on its side the rows of every card
+ * go in pairs inside it (`PairRows`).
  *
  * 1. The nearest lesson with «Перейти к занятию» — it says itself what it is, by its name and «сегодня, 17:00» or a green «Идёт
  *    до 17:20» with whom (98 §3.7) — under a hairline the other lessons that are on right now (`LiveLessons`) and what comes
@@ -68,6 +71,7 @@ import { PulseCard } from './home/pulse-card';
 export function TeacherHomeScreen() {
   const styles = useStyles();
   const theme = useTheme();
+  const wide = useWideTablet();
   const window = useWindowDimensions();
   const { scale } = useTextScale();
   const api = useApi();
@@ -108,52 +112,55 @@ export function TeacherHomeScreen() {
   const openBoard = (lesson: { id: string }) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id });
   const compose = () => navigation.open({ screen: 'planner.lessonNew' });
 
-  const shownTexts = shownAttentionTexts(t, mt);
-  /** Rows of «Требует внимания». */
-  const attentionRows = (items: readonly (StudentAttentionItem | CallsAttentionItem)[]) =>
-    items.map((item) => {
-      const row = describeAttentionItem(item, locale, shownTexts);
-      const spoken = describeAttentionItem(item, locale, t);
-      const calls = item.kind === 'calls' ? callsDetails(item, t.attention.andMore, mt) : null;
-      const callsSeen = item.kind === 'calls' ? callsShown(item, t.attention.andMore, mt) : null;
-      // The facts of a student stand apart («не решено: 6 · 1 ДЗ в работе»): a comma glued two figures. `FactLine` breaks between them
-      // and leaves no dot at the end of a line. The calls have a sentence of their own.
-      const facts = callsSeen ? [callsSeen.details] : row.details.map(keepFact);
-      const details = facts.filter(Boolean).join(' · ');
-      const chip = <Chip label={callsSeen?.chip ?? row.chip} tone={row.chipTone} size="sm" />;
-      return (
-        <ListRow
-          key={row.key}
-          left={
-            item.kind === 'calls' ? (
-              <View style={styles.rowIcon}>
-                <Icon name={navIcons.teacher.calls} size={theme.sizes.icon.md} color="label" />
-              </View>
-            ) : (
-              <Avatar name={row.title} tone="neutral" />
-            )
-          }
-          title={row.title}
-          titleLines={2}
-          // The chip is a wide phrase («ДЗ просрочено · 9 дн.»): on a phone it goes under the name, so the name and the details
-          // keep the row's width; a tablet has the room for it on the right.
-          subtitle={details || undefined}
-          subtitleNode={
-            theme.tablet ? undefined : (
-              <View style={styles.attentionTexts}>
-                {chip}
-                {details ? <FactLine facts={facts} /> : null}
-              </View>
-            )
-          }
-          subtitleLines={2}
-          right={theme.tablet ? chip : undefined}
-          accessibilityLabel={[spoken.title, spoken.chip, calls ?? joinFacts(spoken.details)].filter(Boolean).join('. ')}
-          onPress={() => navigation.open(attentionTarget(item))}
-          testID={`teacher-home-attention-${row.key}`}
-        />
-      );
-    });
+  const texts = attentionTexts(t, m.teacher);
+  /** A row of «Требует внимания»; `divider` — of a half of the wide card, which knows its lines itself. */
+  const attentionRow = (item: StudentAttentionItem | CallsAttentionItem, divider?: boolean) => {
+    const row = describeAttentionItem(item, locale, texts.shown);
+    const spoken = describeAttentionItem(item, locale, texts.spoken);
+    const calls = item.kind === 'calls' ? callsDetails(item, t.attention.andMore, mt) : null;
+    const callsSeen = item.kind === 'calls' ? callsShown(item, t.attention.andMore, mt) : null;
+    // The facts of a student stand apart («не решено: 6 · 1 ДЗ в работе»): a comma glued two figures. `FactLine` breaks between them
+    // and leaves no dot at the end of a line. The calls have a sentence of their own.
+    const facts = callsSeen ? [callsSeen.details] : row.details.map(keepFact);
+    const details = facts.filter(Boolean).join(' · ');
+    const chip = <Chip label={callsSeen?.chip ?? row.chip} tone={row.chipTone} size="sm" />;
+    return (
+      <ListRow
+        key={row.key}
+        left={
+          item.kind === 'calls' ? (
+            <View style={styles.rowIcon}>
+              <Icon name={navIcons.teacher.calls} size={theme.sizes.icon.md} color="label" />
+            </View>
+          ) : (
+            <Avatar name={row.title} tone="neutral" />
+          )
+        }
+        title={row.title}
+        titleLines={2}
+        // The chip is a wide phrase («ДЗ просрочено · 9 дн.»): on a phone it goes under the name, so the name and the details
+        // keep the row's width; a tablet has the room for it on the right.
+        subtitle={details || undefined}
+        subtitleNode={
+          theme.tablet ? undefined : (
+            <View style={styles.attentionTexts}>
+              {chip}
+              {details ? <FactLine facts={facts} /> : null}
+            </View>
+          )
+        }
+        subtitleLines={2}
+        right={theme.tablet ? chip : undefined}
+        accessibilityLabel={[spoken.title, spoken.chip, calls ?? joinFacts(spoken.details)].filter(Boolean).join('. ')}
+        onPress={() => navigation.open(attentionTarget(item))}
+        inset={wide ? 0 : undefined}
+        divider={divider}
+        testID={`teacher-home-attention-${row.key}`}
+        // Two halves of a line are of one height: their hairlines are one line.
+        style={wide ? styles.fill : undefined}
+      />
+    );
+  };
 
   /** «Всё проверено»: nothing waits — and the next step as a link, unless the card above already asks to compose a lesson. */
   const attentionEmpty = (
@@ -272,7 +279,14 @@ export function TeacherHomeScreen() {
         {summary.attention.length > 0 ? (
           <ListCard testID="teacher-home-attention">
             <ListCardTitle>{t.attention.title}</ListCardTitle>
-            {attentionRows(summary.attention)}
+            {wide ? (
+              // The chip stood a thousand points away from its name.
+              <View style={styles.pairs}>
+                <PairRows rows={summary.attention.map((item) => ({ key: item.kind === 'calls' ? 'calls' : item.id, render: (divider) => attentionRow(item, divider) }))} />
+              </View>
+            ) : (
+              summary.attention.map((item) => attentionRow(item))
+            )}
           </ListCard>
         ) : (
           <SectionCard title={t.attention.title} card={{ testID: 'teacher-home-attention' }}>
@@ -320,6 +334,8 @@ const useStyles = makeStyles((t) => ({
     justifyContent: 'center',
     backgroundColor: t.colors.soft2,
   },
+  pairs: { paddingHorizontal: t.space.card },
+  fill: { flexGrow: 1 },
   attentionTexts: { gap: t.space.xxs, alignItems: 'flex-start' },
   empty: { gap: t.space.xs, alignItems: 'flex-start' },
   emptyTitle: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },

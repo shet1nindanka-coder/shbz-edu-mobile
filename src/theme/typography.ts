@@ -45,6 +45,8 @@ export function typographyFor(layout: LayoutClass, mono = 'monospace') {
     // screen title
     display: screenTitle,
     pageTitle: screenTitle,
+    /** a tablet's title that does not fit one line of its column: the phone's size, or three lines of 34 took a quarter of the window */
+    pageTitleLong: title24,
     /** three page titles in one row («Дев-панель · Журнал · Статистика»): at 24 the third fell under the first on every phone */
     pageTitleRow: tablet ? title34 : { fontFamily: fonts.extrabold, fontSize: 20, lineHeight: 24, letterSpacing: -0.4 },
     loginTitle: title24,

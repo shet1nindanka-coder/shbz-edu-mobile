@@ -6,7 +6,8 @@ import { useAppNavigation } from '@/navigation';
 import { makeStyles, useTheme } from '@/theme';
 import { Avatar, Icon, ListCard, ListCardTitle, ListRow, SectionCard, STATUS_ICONS, Text, TextButton } from '@/ui';
 
-import { inPairs, pulseRest, pulseRowView } from './overview-model';
+import { pulseRest, pulseRowView } from './overview-model';
+import { PairRows } from './pair-rows';
 import { PulseMore } from './pulse-more';
 
 export type PulseCardProps = {
@@ -90,17 +91,11 @@ export function PulseCard({ pulse, now, loading, failure, onMore }: PulseCardPro
   const all = <ListRow title={t.all} chevron inset={inset} divider={false} onPress={openList} testID="teacher-home-pulse-all" />;
 
   if (theme.tablet) {
-    const lines = inPairs(pulse.rows);
     return (
       <ListCard testID="teacher-home-pulse">
         <ListCardTitle>{t.title}</ListCardTitle>
         <View style={styles.grid}>
-          {lines.map((line, index) => (
-            <View key={line[0].id} style={styles.line}>
-              <View style={styles.cell}>{student(line[0], index < lines.length - 1)}</View>
-              <View style={styles.cell}>{line[1] ? student(line[1], index < lines.length - 1) : null}</View>
-            </View>
-          ))}
+          <PairRows rows={pulse.rows.map((row) => ({ key: row.id, render: (divider) => student(row, divider) }))} />
           {part}
           <View style={[styles.line, styles.footer]}>
             {more ? <View style={styles.cell}>{more}</View> : null}

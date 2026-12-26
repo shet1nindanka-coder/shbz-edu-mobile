@@ -330,17 +330,25 @@ export type LessonPlanGroup = {
   items: [LessonItemDto, ...LessonItemDto[]];
 };
 
-/** The plan of the lesson by topic, in the lesson's order: neighbours of one topic and one part share a group. */
+/**
+ * The plan of the lesson by topic: inside the main part, and apart from it inside the extra one, all the numbers of a topic stand under
+ * its name, said once — of 204, 312, 207 it was said twice (Софья). The groups follow the first number of each, and the numbers keep
+ * the order of the lesson.
+ */
 export function planGroups(items: readonly LessonItemDto[]): LessonPlanGroup[] {
-  const groups: LessonPlanGroup[] = [];
-  let previous: LessonItemDto | null = null;
+  const groups = new Map<string, LessonPlanGroup>();
+  let lastTopicId: string | null = null;
   for (const item of items) {
-    const last = groups[groups.length - 1];
-    if (last && previous && previous.topicId === item.topicId && previous.isExtra === item.isExtra) last.items.push(item);
-    else groups.push({ topicTitle: previous?.topicId === item.topicId ? null : item.topicTitle, items: [item] });
-    previous = item;
+    const key = `${item.isExtra ? 'extra' : 'main'} ${item.topicId}`;
+    const group = groups.get(key);
+    if (group) {
+      group.items.push(item);
+      continue;
+    }
+    groups.set(key, { topicTitle: lastTopicId === item.topicId ? null : item.topicTitle, items: [item] });
+    lastTopicId = item.topicId;
   }
-  return groups;
+  return [...groups.values()];
 }
 
 /** The items that wait for the STUDENT (site `openLessonWork`): not handed in, or «не решил» and not handed in again. */

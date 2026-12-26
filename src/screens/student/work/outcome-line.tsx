@@ -18,6 +18,8 @@ const TONE_COLOR: Record<OutcomeTone, ColorToken> = {
 export type OutcomeLineProps = {
   tone: OutcomeTone;
   text: string;
+  /** One of several under each other: a line without a glyph keeps its place, and the words stand level. */
+  aligned?: boolean;
   testID?: string;
 };
 
@@ -25,7 +27,7 @@ export type OutcomeLineProps = {
  * What has come of a number, in one line on its card: the glyph of the status its tile has, and the words in the colour of that
  * status. The same line in a homework («Автопроверка: верно») and on a lesson («Принято»).
  */
-export function OutcomeLine({ tone, text, testID }: OutcomeLineProps) {
+export function OutcomeLine({ tone, text, aligned = false, testID }: OutcomeLineProps) {
   const styles = useStyles();
   const theme = useTheme();
   const color = TONE_COLOR[tone];
@@ -36,6 +38,8 @@ export function OutcomeLine({ tone, text, testID }: OutcomeLineProps) {
         <View style={styles.icon}>
           <Icon name={icon} size={theme.sizes.icon.sm} color={color} />
         </View>
+      ) : aligned ? (
+        <View style={{ width: theme.sizes.icon.sm }} />
       ) : null}
       <Text variant="smallMedium" color={color} style={styles.text} testID={testID}>
         {text}

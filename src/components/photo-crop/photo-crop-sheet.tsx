@@ -23,6 +23,7 @@ import {
   type CropSize,
   type QuarterTurn,
 } from '@/domain/photo-crop';
+import { titleLines } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles, ThemeProvider, useTheme } from '@/theme';
@@ -40,6 +41,7 @@ import {
   markNoEnter,
   useNavigationFocused,
   useOverlayCovered,
+  useTextScale,
   useWindowInsets,
 } from '@/ui';
 
@@ -277,6 +279,12 @@ function PhotoCropStage({ photo, position, total, subject, onDone, onCancel }: S
   const wide = theme.tablet;
   const counter = total > 1 ? format(t.counter, { n: position, total }) : null;
   const heading = subject ?? counter ?? t.title;
+  // Of «Фото: ДЗ 1 · Производная…» one line kept the word everybody knows and lost the topic (Кирилл): two, and the bar is as high as they
+  // are from the start, so the photo does not move when the name of the homework comes.
+  const { scale } = useTextScale();
+  const { fontSize, lineHeight = fontSize * 1.4 } = theme.typography.bodyBold;
+  const [titleRoom, setTitleRoom] = useState(0);
+  const lines = titleRoom > 0 ? titleLines(heading, titleRoom, fontSize * scale) : heading;
 
   return (
     <View
@@ -287,9 +295,9 @@ function PhotoCropStage({ photo, position, total, subject, onDone, onCancel }: S
       <View style={[s.topBar, { paddingLeft: insets.left + theme.space.lg, paddingRight: insets.right + theme.space.lg }]}>
         <IconButton icon="close" variant="glass" accessibilityLabel={t.cancelAria} disabled={applying} onPress={() => decide('cancel')} testID="photo-crop-cancel" />
         {/* Beside its round button, as the title over a call: between a circle and a wide capsule «in the middle» is off the middle. */}
-        <View style={s.title}>
-          <Text variant="bodyBold" numberOfLines={1} accessibilityRole="header" accessibilityLabel={[heading, subject ? counter : null].filter(Boolean).join('. ')} tabular testID="photo-crop-title">
-            {heading}
+        <View style={[s.title, { minHeight: Math.ceil(2 * lineHeight * scale) }]} onLayout={(event) => setTitleRoom(event.nativeEvent.layout.width)}>
+          <Text variant="bodyBold" numberOfLines={2} accessibilityRole="header" accessibilityLabel={[heading, subject ? counter : null].filter(Boolean).join('. ')} tabular testID="photo-crop-title">
+            {lines}
           </Text>
           {subject && counter ? (
             <Text variant="caption" tabular accessibilityElementsHidden importantForAccessibility="no" testID="photo-crop-counter">
@@ -453,7 +461,7 @@ function CropTool({ icon, label, accessibilityLabel, showLabel, disabled, onPres
 const useStyles = makeStyles((t) => ({
   root: { flex: 1, backgroundColor: t.colors.pageBg },
   topBar: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingBottom: t.space.xs },
-  title: { flex: 1, minWidth: 0 },
+  title: { flex: 1, minWidth: 0, justifyContent: 'center' },
   stage: { flex: 1, overflow: 'hidden' },
   loading: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center', gap: t.space.xs },
   box: { position: 'absolute', overflow: 'visible' },

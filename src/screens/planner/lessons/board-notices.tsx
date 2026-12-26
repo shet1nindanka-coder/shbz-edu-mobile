@@ -10,7 +10,7 @@ import { Notice } from '@/ui';
 
 import { refusalText } from '../shared/refusal';
 import { needsSchedule } from './board-logic';
-import { ScheduleBanner } from './schedule-banner';
+import { ScheduleBanner, type ScheduleBannerProps } from './schedule-banner';
 import type { LessonBoardController } from './use-lesson-board';
 
 export type BoardAnswersProps = {
@@ -44,7 +44,7 @@ export function BoardAnswers({ controller }: BoardAnswersProps) {
   );
 }
 
-export type BoardStandingProps = {
+export type BoardStandingProps = Pick<ScheduleBannerProps, 'pick' | 'onPick'> & {
   lesson: LessonBoardModel;
   /** Who hears of a change of the time (`toldLine`). */
   told: string | null;
@@ -56,7 +56,7 @@ export type BoardStandingProps = {
  * and for a screen reader how many sets are ready. Under the requests of late students, which are always the first block of a running
  * lesson. Each line appears only while it has something to say, so a quiet board starts with its class.
  */
-export function BoardStanding({ lesson, told, controller }: BoardStandingProps) {
+export function BoardStanding({ lesson, told, controller, pick, onPick }: BoardStandingProps) {
   const styles = useStyles();
   const { dict } = useI18n();
   const { schedule, waits } = controller;
@@ -65,6 +65,8 @@ export function BoardStanding({ lesson, told, controller }: BoardStandingProps) 
     <>
       {needsSchedule(lesson) ? (
         <ScheduleBanner
+          pick={pick}
+          onPick={onPick}
           pending={schedule.isPending}
           error={refusalText(schedule.error, dict.planner.lessonBoard.scheduleFailed)}
           waitSeconds={waits.lesson.seconds}

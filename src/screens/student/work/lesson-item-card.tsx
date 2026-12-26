@@ -1,14 +1,14 @@
-import type { Ref } from 'react';
+import { useMemo, type Ref } from 'react';
 import { View, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
 
 import type { LessonItemDto } from '@/api/types';
-import { MathContent, MathInlineText } from '@/components/math';
+import { MathContent, MathInlineText, findBrokenFormulas } from '@/components/math';
 import { RetryWaitLine, type RetryWaitLineProps } from '@/components/retry-wait';
 import { keepEnd } from '@/domain/keep-together';
 import { checkErrorText } from '@/domain/solution-check-error-text';
 import { format, plural, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
-import { makeStyles } from '@/theme';
+import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, Notice, ProgressBar, Spinner, Text, TextButton } from '@/ui';
 
 import { joinFacts } from '../study/schedule-model';
@@ -66,6 +66,9 @@ export type LessonItemCardProps = {
  * submitted; once there is nothing the student has to do about the number it is an ordinary one, not the call of the screen. A solution
  * that has not arrived waits here: the button sends it once more, it used to throw it away for a new shot.
  * The time left is of the lesson, not of the number, and stands in the line over the numbers.
+ *
+ * On a tablet the statement is set large: the card is mostly empty, and the tablet stands behind the notebook (Артём). A number with a
+ * mistake in its statement says «Спроси учителя» there, and no «Перерешай» under it: it is not his to redo.
  */
 export function LessonItemCard({
   item,
@@ -91,6 +94,7 @@ export function LessonItemCard({
   style,
 }: LessonItemCardProps) {
   const styles = useStyles();
+  const theme = useTheme();
   const { dict, m, locale } = useI18n();
   const t = dict.student.lessonView;
 
@@ -99,6 +103,8 @@ export function LessonItemCard({
   const showSubmit = item.canSubmit || uploading;
 
   const outcome = lessonOutcome(item, useLessonOutcomeTexts());
+  const broken = useMemo(() => findBrokenFormulas(item.conditionLatex ?? '').length > 0, [item.conditionLatex]);
+  const shown = broken && outcome?.tone === 'RED' ? null : outcome;
   const failure = lessonFailure(item);
   // His move: not handed in, «перерешай», or a check that broke off.
   const todo = outcome === null || outcome.tone === 'RED';
@@ -141,17 +147,17 @@ export function LessonItemCard({
             {t.checking}
           </Text>
         </View>
-      ) : outcome ? (
+      ) : shown ? (
         <View style={styles.meta}>
-          <OutcomeLine tone={outcome.tone} text={outcome.text} testID={`lesson-outcome-${item.number}`} />
+          <OutcomeLine tone={shown.tone} text={shown.text} testID={`lesson-outcome-${item.number}`} />
         </View>
       ) : null}
 
-      {item.conditionLatex ? <MathContent value={item.conditionLatex} testID={`lesson-condition-${item.number}`} /> : null}
+      {item.conditionLatex ? <MathContent value={item.conditionLatex} size={theme.tablet ? 'large' : 'normal'} testID={`lesson-condition-${item.number}`} /> : null}
 
-      {outcome?.remark && !checking ? (
+      {shown?.remark && !checking ? (
         // The AI may write formulas into its comment.
-        <MathInlineText value={outcome.remark} variant="small" color="label" testID={`lesson-comment-${item.number}`} />
+        <MathInlineText value={shown.remark} variant="small" color="label" testID={`lesson-comment-${item.number}`} />
       ) : null}
 
       {failure ? (

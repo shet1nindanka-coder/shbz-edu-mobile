@@ -10,7 +10,7 @@ import { makeStyles, useTheme } from '@/theme';
 import { Badge, Card, IconButton, Text, TextButton, accessibilityLabelOf } from '@/ui';
 
 import type { CardReveal } from '../shared/use-card-reveal';
-import { SubmissionInfo } from './submission-info';
+import { SubmissionInfo, type SubmissionInfoProps } from './submission-info';
 
 export type BoardItemCardProps = {
   item: LessonBoardItem;
@@ -20,7 +20,7 @@ export type BoardItemCardProps = {
   now: number;
   /** The lesson is running. */
   live: boolean;
-  /** The lesson is over and nobody has looked at this solution: why the check could not read it is said beside the photo again. */
+  /** Nobody has looked at this solution (`unseenSolution`): why the check could not read it is said beside the photo again. */
   unseen?: boolean;
   /** The answer of the bank stands under the statement: one choice for all the numbers of the page. */
   answerShown: boolean;
@@ -32,6 +32,8 @@ export type BoardItemCardProps = {
   onRemove: () => void;
   onHistory: () => void;
   onOpenPhoto: (index: number) => void;
+  /** See `SubmissionInfo`. */
+  photos?: SubmissionInfoProps['photos'];
   /** Opens «Решение» of the latest submission (a finished or a failed check). */
   onReview: () => void;
 };
@@ -47,7 +49,7 @@ export type BoardItemCardProps = {
  * The bank's answer is under the statement behind «Показать ответ»: a teacher who prepares the lesson solved every number by hand,
  * though the page knew it. Closed at first — the screen may be turned to the student; a number without an answer has no link.
  */
-export function BoardItemCard({ item, busy, spentMinutes, now, live, unseen = false, answerShown, onToggleAnswer, removed, reveal, onRemove, onHistory, onOpenPhoto, onReview }: BoardItemCardProps) {
+export function BoardItemCard({ item, busy, spentMinutes, now, live, unseen = false, answerShown, onToggleAnswer, removed, reveal, onRemove, onHistory, onOpenPhoto, photos, onReview }: BoardItemCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -160,6 +162,7 @@ export function BoardItemCard({ item, busy, spentMinutes, now, live, unseen = fa
           result={item.result}
           unread={item.result === null || unseen}
           onOpenPhoto={onOpenPhoto}
+          photos={photos}
           onReview={item.submission.status === 'DONE' || item.submission.status === 'FAILED' ? onReview : undefined}
           numberLabel={numberSign}
           testID={`lesson-item-submission-${item.id}`}

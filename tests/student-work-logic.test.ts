@@ -463,6 +463,12 @@ describe("live lesson", () => {
       groups.map((group) => [group.topicTitle, group.items.map((entry) => entry.id)]),
       [["тема 1", ["a", "b"]], ["тема 2", ["c"]], [null, ["d"]], ["тема 1", ["e"]]]
     );
+    // Софья, round 6: of 204, 312, 207 the topic of the first stood twice.
+    const apart = planGroups([of("204", 0, "1"), of("312", 1, "2"), of("207", 2, "1"), of("x", 3, "2", true), of("y", 4, "1", true), of("z", 5, "2", true)]);
+    assert.deepEqual(
+      apart.map((group) => [group.topicTitle, group.items.map((entry) => entry.id)]),
+      [["тема 1", ["204", "207"]], ["тема 2", ["312"]], [null, ["x", "z"]], ["тема 1", ["y"]]]
+    );
     assert.deepEqual(planGroups([]), []);
   });
 

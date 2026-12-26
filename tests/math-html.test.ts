@@ -24,6 +24,7 @@ import {
 import { buildRenderCall, getMathShellHtml, parseShellMessage } from "@/components/math/math-shell";
 import { MATH_WHOLE_VAR, WHOLE_FORMULAS_SCRIPT } from "@/components/math/whole-formulas";
 import { MATH_LINE_BREAKS_SCRIPT } from "@/domain/math-line-breaks";
+import { MATH_SIZES } from "@/components/math/math-metrics";
 import { buildMathCssVars, MATH_CONTENT_CSS } from "@/components/math/math-styles";
 import { LruCache } from "@/components/math/lru-cache";
 import { parseMathContent } from "@/components/math/parse-math-content";
@@ -138,6 +139,16 @@ test("estimateMathHeight grows with the content and is never zero for content", 
   assert.equal(short, 28);
   assert.ok(long > short * 5);
   assert.equal(estimateMathHeight([], 320, 28), 0);
+});
+
+test("a large statement: fewer letters in a line, and every line higher", () => {
+  const { normal, large } = MATH_SIZES;
+  const blocks = parseMathContent("Слово ".repeat(80));
+  assert.deepEqual([large.fontSize, large.lineHeight], [20, 36]);
+  assert.equal(estimateMathHeight(blocks, 480, normal.lineHeight, normal.fontSize), estimateMathHeight(blocks, 480, normal.lineHeight));
+  // 480 letters: 60 in a line of 15, 45 in a line of 20.
+  assert.equal(estimateMathHeight(blocks, 480, normal.lineHeight, normal.fontSize), 8 * 28);
+  assert.equal(estimateMathHeight(blocks, 480, large.lineHeight, large.fontSize), 11 * 36);
 });
 
 test("generated KaTeX CSS matches the installed katex and has no external URLs", () => {

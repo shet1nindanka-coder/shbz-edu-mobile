@@ -11,7 +11,7 @@ type Insets = { top: number; right: number; bottom: number; left: number };
 const EDGE = 8;
 
 export type WindowSide = "left" | "right";
-/** Where the window was put; null until it has been moved — then it keeps to the bottom right corner. */
+/** Where the window was put; null until it has been moved — then it keeps to the bottom corner of its side (`firstPlace`). */
 export type WindowPlace = {
   side: WindowSide;
   /** The edge of the screen it holds on to: folded, opened, or of another height, it stays at that edge. */
@@ -26,7 +26,12 @@ export type WindowPlace = {
 export type WindowRoom = "page" | "board";
 export type WindowPrefs = Record<WindowRoom, WindowPlace> & { width: number | null; collapsed: Record<WindowRoom, boolean | null> };
 
+/**
+ * Of the one who is signed in, as the memory of the whiteboard: on a tablet of the class Софья got the window where Игорь had left it.
+ * The first part alone is the key it had for the whole device; the first who opens a call takes it over.
+ */
 export const CALL_WINDOW_KEY = "shbz-call-window";
+export const callWindowKey = (userId: string): string => `${CALL_WINDOW_KEY}:${userId}`;
 export const DEFAULT_WINDOW: WindowPrefs = { page: null, board: null, width: null, collapsed: { page: null, board: null } };
 
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -73,8 +78,13 @@ export function opensCollapsed(input: { chosen: boolean | null; onBoard: boolean
   return input.onBoard || input.screen.height < LOW_PHONE;
 }
 
-/** The edges the window may touch, the gap included. */
-export type FreeArea = { left: number; top: number; right: number; bottom: number };
+/** A button pinned under a part of the page: the window stands over it only where the two meet. */
+export type FooterBlock = { left: number; right: number; top: number };
+/**
+ * The edges the window may touch, the gap included. `bottom` — down to the dock; the buttons pinned over it are `blocks`: of two panels
+ * of a tablet each may have its own, and the window goes down to the dock where there is none (`floorAt`).
+ */
+export type FreeArea = { left: number; top: number; right: number; bottom: number; blocks: readonly FooterBlock[] };
 
 /** One row of the round buttons at the top of the whiteboard. */
 const BOARD_ISLAND = 52;
@@ -95,19 +105,57 @@ export function freeArea(input: {
   keyboardTop: number | null;
   /** The whiteboard: what is left between its islands. */
   onBoard?: boolean;
-  /** Room of the button pinned under the page in front, over the dock (`usePinnedFooterInset`); 0 without one. */
-  footer?: number;
+  /** The buttons pinned under the page in front, over the dock, with their edges (`usePinnedFooters`). */
+  footers?: readonly { height: number; left: number; right: number }[];
 }): FreeArea {
-  const { screen, insets, dock, keyboardTop, onBoard = false, footer = 0 } = input;
-  const tools = onBoard ? boardGap(screen.width) : footer + EDGE;
-  const floor = Math.min(
-    screen.height - insets.bottom - tools,
-    // The room of the dock already has a gap over it.
-    dock > 0 ? screen.height - dock - (footer > 0 ? footer + EDGE : 0) : Infinity,
-    keyboardTop === null ? Infinity : keyboardTop - EDGE,
-  );
+  const { screen, insets, dock, keyboardTop, onBoard = false, footers = [] } = input;
+  const over = (footer: number) =>
+    Math.min(
+      screen.height - insets.bottom - (footer + EDGE),
+      // The room of the dock already has a gap over it.
+      dock > 0 ? screen.height - dock - (footer > 0 ? footer + EDGE : 0) : Infinity,
+    );
   const islands = onBoard ? BOARD_ISLAND + EDGE + (screen.width < PHONE_BOARD ? BOARD_WAY_BACK + EDGE : 0) : 0;
-  return { left: insets.left + EDGE, top: insets.top + EDGE + islands, right: screen.width - insets.right - EDGE, bottom: floor };
+  return {
+    left: insets.left + EDGE,
+    top: insets.top + EDGE + islands,
+    right: screen.width - insets.right - EDGE,
+    bottom: Math.min(onBoard ? screen.height - insets.bottom - boardGap(screen.width) : over(0), keyboardTop === null ? Infinity : keyboardTop - EDGE),
+    blocks: onBoard ? [] : footers.map(({ height, left, right }) => ({ left, right, top: over(height) })),
+  };
+}
+
+/** How low a window may stand that begins at `x`: on the dock, or on the pinned button it would lie on. */
+export function floorAt(area: FreeArea, x: number, width: number): number {
+  "worklet";
+  let floor = area.bottom;
+  for (const { left, right, top } of area.blocks) {
+    if (x < right && x + width > left) floor = Math.min(floor, top);
+  }
+  return floor;
+}
+
+/** The left edge of a window that stands at a side. */
+export function sideX(area: FreeArea, side: WindowSide, width: number): number {
+  "worklet";
+  return side === "left" ? area.left : Math.max(area.left, area.right - width);
+}
+
+/** The free area as it is for a window at that side. */
+export function sideArea(area: FreeArea, side: WindowSide, width: number): FreeArea {
+  return { ...area, bottom: floorAt(area, sideX(area, side, width), width), blocks: [] };
+}
+
+/**
+ * Where a window nobody has moved yet stands: a side, and of what. A leader's tablet: over the half of the class, at the right it lay on
+ * the pupil he was marking (Игорь). Held upright there is room under the names; one that lies on its side has none, and there it keeps to
+ * the inner edge of that half — over the ends of the scales, and not over the names he picks a pupil by. For a pupil the right is the
+ * empty side, under «План занятия»; and over the whiteboard it is that of everybody.
+ */
+export function firstPlace(area: FreeArea, input: { leader: boolean; tablet: boolean; onBoard: boolean; screen: Size }): { side: WindowSide; area: FreeArea } {
+  if (!input.leader || !input.tablet || input.onBoard) return { side: "right", area };
+  const { width, height } = input.screen;
+  return width > height ? { side: "right", area: { ...area, right: width / 2 - EDGE } } : { side: "left", area };
 }
 
 /**
@@ -119,10 +167,13 @@ export function boardGap(width: number): number {
   return width < PHONE_BOARD ? 168 : width < 1100 ? 136 : 68;
 }
 
-/** On a phone the smallest one; a tablet has room, the whiteboard and a large screen more of it. */
-export function defaultWindowWidth(input: { screen: Size; tablet: boolean; onBoard: boolean }): number {
+/**
+ * On a phone the smallest one; a tablet has room, a large screen more of it, and so has the whiteboard of a teacher, who reads the notebooks
+ * there. On a pupil's one lies what the teacher has drawn.
+ */
+export function defaultWindowWidth(input: { screen: Size; tablet: boolean; onBoard: boolean; leader: boolean }): number {
   if (!input.tablet) return 200;
-  return input.onBoard || input.screen.width >= 1500 ? 320 : 280;
+  return (input.onBoard && input.leader) || input.screen.width >= 1500 ? 320 : 280;
 }
 
 /** 200 … almost the whole width of a phone, … half of a tablet. */
@@ -133,11 +184,20 @@ export function clampWindowWidth(width: number, screen: Size): number {
 /**
  * [DECISION] How high the picture is depends on the width and the device, never on who is shown: with every speaker the window grew
  * by up to 160 points under the finger. A phone — 4:3, the shape of the site's window, at most a third of the screen: it lies over the
- * page the pupil works on, and a notebook is read with two fingers or on the page of the call. A tablet — a square, at most 60 % of the
- * height: the teacher reads a notebook held upright in the window itself. Every picture is whole inside.
+ * page the pupil works on, and a notebook is read with two fingers or on the page of the call. A leader's tablet — a square, at most 60 %
+ * of the height: he reads a notebook held upright in the window itself. A pupil's tablet — 4:3 as well: a face in a square stood between two
+ * black stripes, and they lay on the photo he was reading (Артём). Every picture is whole inside.
  */
-export function floatingVideoHeight(width: number, screen: Size, tablet: boolean): number {
-  return Math.round(tablet ? Math.min(width, screen.height * 0.6) : Math.min((width * 3) / 4, screen.height / 3));
+export function floatingVideoHeight(width: number, screen: Size, tablet: boolean, leader: boolean): number {
+  if (!tablet) return Math.round(Math.min((width * 3) / 4, screen.height / 3));
+  return Math.round(Math.min(leader ? width : (width * 3) / 4, screen.height * 0.6));
+}
+
+/** What is left empty at each side of a whole picture, and over and under it. */
+export function besidePicture(box: Size, aspect: number, turned: boolean): { x: number; y: number } {
+  const seen = turned ? 1 / aspect : aspect;
+  const width = Math.min(box.width, box.height * seen);
+  return { x: (box.width - width) / 2, y: (box.height - width / seen) / 2 };
 }
 
 /** The least of a picture that is still worth a window. */
@@ -147,10 +207,10 @@ const LOWEST_VIDEO = 88;
 export const windowFits = (area: FreeArea): boolean => area.bottom - area.top >= WINDOW_HEADER + WINDOW_BAR + LOWEST_VIDEO;
 
 /** The whole window; a low place (the keyboard is up) takes it from the video. `strip` — the row of the others has its room. */
-export function windowSize(input: { width: number; strip: boolean; screen: Size; tablet: boolean; area: FreeArea }): Size {
+export function windowSize(input: { width: number; strip: boolean; screen: Size; tablet: boolean; leader: boolean; area: FreeArea }): Size {
   const { width, area } = input;
   const chrome = WINDOW_HEADER + WINDOW_BAR + (input.strip ? WINDOW_STRIP : 0);
-  const video = floatingVideoHeight(width, input.screen, input.tablet);
+  const video = floatingVideoHeight(width, input.screen, input.tablet, input.leader);
   return { width, height: chrome + Math.min(video, Math.max(LOWEST_VIDEO, area.bottom - area.top - chrome)) };
 }
 
@@ -162,15 +222,12 @@ export function capsuleSize(camera: boolean): Size {
   return { width: 16 + 8 + 8 + CAPSULE_NAME + 8 + CAPSULE_BUTTON * (camera ? 3 : 2), height: CAPSULE_BUTTON };
 }
 
-/** Where the window stands when nobody holds it. */
-export function windowRect(input: { place: WindowPlace; size: Size; area: FreeArea; screen: Size }): Rect {
-  const { place, size, area, screen } = input;
-  const y = place === null ? area.bottom - size.height : place.edge === "top" ? place.gap : screen.height - place.gap - size.height;
-  return {
-    x: place?.side === "left" ? area.left : Math.max(area.left, area.right - size.width),
-    y: clampTop(y, size.height, area),
-    ...size,
-  };
+/** Where the window stands when nobody holds it; `first` — its side until it has been moved (`firstPlace`). */
+export function windowRect(input: { place: WindowPlace; first?: WindowSide; size: Size; area: FreeArea; screen: Size }): Rect {
+  const { place, first = "right", size, area, screen } = input;
+  const x = sideX(area, place?.side ?? first, size.width);
+  const y = place === null ? floorAt(area, x, size.width) - size.height : place.edge === "top" ? place.gap : screen.height - place.gap - size.height;
+  return { x, y: clampTop(y, size.height, area, x, size.width), ...size };
 }
 
 /** Let go: it holds on to the edge its middle is nearer to, so what was put at the top does not fold into the middle. */
@@ -180,10 +237,10 @@ export function placeOf(input: { side: WindowSide; top: number; height: number; 
   return upper ? { side, edge: "top", gap: Math.round(top) } : { side, edge: "bottom", gap: Math.round(screen.height - top - height) };
 }
 
-/** Under a finger the window goes no further than the free area. */
-export function clampTop(y: number, height: number, area: FreeArea): number {
+/** Under a finger the window goes no further than the free area; the floor is that of the place it is over. */
+export function clampTop(y: number, height: number, area: FreeArea, x: number, width: number): number {
   "worklet";
-  return Math.max(area.top, Math.min(area.bottom - height, y));
+  return Math.max(area.top, Math.min(floorAt(area, x, width) - height, y));
 }
 
 export function clampLeft(x: number, width: number, area: FreeArea): number {

@@ -1,34 +1,31 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { ScrollViewInstance } from 'react-native';
 
 import { hasErrorCode, qk, useApi } from '@/api';
+import type { StudentNumberDetailResponse } from '@/api/types';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { deadlineCaption } from '@/domain/deadline-caption';
-import { formatInZone } from '@/domain/dates';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
-import { keepLead, keepTimes } from '@/domain/keep-together';
-import { dayOffset } from '@/domain/schedule-view';
+import { keepLead } from '@/domain/keep-together';
 import { serverClockOffset } from '@/domain/server-clock';
-import { checkErrorText } from '@/domain/solution-check-error-text';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenLive } from '@/navigation';
 import type { ScreenParams } from '@/navigation';
-import { useLessonRecord } from '@/providers';
 import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Screen, useEventAnnouncement } from '@/ui';
+import { Card, Panel, Panels, Screen, useEventAnnouncement } from '@/ui';
 
-import { NumberCard, type NumberPlaceRow } from './study/number-card';
-import { lessonWord, numberInHomeworks, numberPlace } from './study/number-model';
+import { NumberBody, NumberPlaceRows, numberName, type NumberPlaceRow } from './study/number-card';
+import { numberInHomeworks, numberPlace } from './study/number-model';
 import { NumberSkeleton } from './study/number-skeleton';
 import { RefreshError, staleDataFailure } from './study/refresh-error';
 import { useNumberVerdict } from './study/use-number-verdict';
 import { isCheckRunning } from './work/logic';
 import { useLessonChecks } from './work/use-lesson-checks';
-import { useLessonOutcomeTexts } from './work/use-lesson-outcome-texts';
+import { useLessonWord } from './work/use-lesson-word';
 
 /** Route params of `student.number` (docs/spec/00-unified-contract.md §3; `ScreenParams` in src/navigation/routes.ts). */
 export type StudentNumberScreenProps = ScreenParams['student.number'];
@@ -43,7 +40,8 @@ const KEYBOARD_SETTLE_MS = 250;
  * spelling open the same card (`010203` = `10203`). The page says where the number is set — in which homework, solved or not, on
  * the lesson that is on, or nowhere — and leads there with this number open: a solution is handed in there; under the statement
  * stands what the last check or the last lesson has said, and while that is being read its place is kept. Nothing of it is said until
- * the homeworks are read.
+ * the homeworks are read. Under those places stands the way to the theory of its topic. A tablet has two panels: the problem with its note
+ * on the left, the places on the right — none, and the problem has the whole width.
  */
 export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   const styles = useStyles();
@@ -65,6 +63,8 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   // The lesson that is on: read here too, for the student may have come before he opened «Занятие», or the lesson has begun since.
   const lesson = useQuery({ queryKey: qk('studentWork', 'getLiveLesson'), queryFn: ({ signal }) => api.studentWork.getLiveLesson({ signal }) });
   const nowMs = useServerNow(homeworks.data ? serverClockOffset(homeworks.data.serverNow, homeworks.dataUpdatedAt) : 0);
+  // One list for the whole app, in the phone as a rule: whether its topic has theory.
+  const library = useQuery({ queryKey: qk('studentStudy', 'getTheoryLibrary'), queryFn: () => api.studentStudy.getTheoryLibrary() });
   const { refreshing, refresh } = usePullRefresh([detail, homeworks, lesson]);
   // 00 §2.3 (statements): a refetch when the screen is uncovered again with stale data.
   useRefetchOnFocus([detail, homeworks, lesson]);
@@ -78,8 +78,6 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   const live = useScreenLive();
   const lessonItem = place?.lessonItem ?? null;
   useLessonChecks(lesson.data?.active && lessonItem ? { lessonId: lesson.data.active.lessonId, items: [lessonItem] } : null, live);
-  const outcomeTexts = useLessonOutcomeTexts();
-  const record = useLessonRecord(known?.id ?? '');
   const t = m.student.number;
 
   useEffect(
@@ -89,26 +87,7 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
     [],
   );
 
-  const word =
-    place && known
-      ? lessonWord(
-          { status: known.status, item: lessonItem, record, checkedAt, now: nowMs },
-          {
-            outcome: outcomeTexts,
-            checking: dict.student.lessonView.checking,
-            failure: (code) => checkErrorText(code, dict.student.checkErrors),
-            handedIn: t.handedInAtLesson,
-            waits: t.waitsAfterLesson,
-            redo: t.redoAfterLesson,
-            when: (submittedAt) => {
-              const { today, yesterday } = dict.planner.common.days;
-              const offset = dayOffset(new Date(submittedAt), new Date(nowMs), zone);
-              const day = offset === 0 ? today : offset === -1 ? yesterday : (formatInZone(submittedAt, 'dayMonth', locale, zone) ?? '');
-              return format(dict.planner.lessonBoard.live.atTime, { day, time: formatInZone(submittedAt, 'time', locale, zone) ?? '' });
-            },
-          },
-        )
-      : null;
+  const word = useLessonWord(place ? known : null, { item: lessonItem, checkedAt, nowMs });
   // Heard when the check ends, as on «Занятие»; what the page was opened with is read by the finger.
   const announce = useEventAnnouncement(live);
   const checking = isCheckRunning(lessonItem?.submission?.status);
@@ -140,10 +119,41 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   const lessonRow: NumberPlaceRow | undefined = place?.lessonItem
     ? { text: t.atLesson, onOpen: () => navigation.open({ screen: 'student.lesson', number: data?.number.number }) }
     : undefined;
+  const topicTheory = data && library.data?.topics.find((topic) => topic.id === data.topic.id);
+  const theoryRow: NumberPlaceRow | undefined = topicTheory && {
+    text: format(dict.student.homework.theoryForTopic, { topic: topicTheory.title }),
+    onOpen: () => {
+      const { id, originalName, mimeType, size } = topicTheory.theoryFile;
+      navigation.openFiles([{ id, originalName, mimeType, size }], { title: topicTheory.title });
+    },
+  };
   const revealNote = () => {
     if (scrollTimer.current) clearTimeout(scrollTimer.current);
     scrollTimer.current = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), KEYBOARD_SETTLE_MS);
   };
+
+  const bodyOf = (number: StudentNumberDetailResponse, rows: ReactNode) => (
+    <NumberBody
+      detail={number}
+      check={check}
+      checkReading={reading}
+      lessonWord={word}
+      nowhere={place?.nowhere}
+      places={rows}
+      atLesson={lessonRow !== undefined}
+      // He reads the notes in the homeworks he has given, the finished ones too.
+      noteReaches={place ? place.homework !== null : null}
+      onNoteFocus={revealNote}
+      onOpenTasks={() => {
+        const file = number.topic.tasksFile;
+        if (file) navigation.openFiles([{ id: file.id, originalName: file.originalName, mimeType: file.mimeType, size: file.size }], { title: number.topic.title });
+      }}
+    />
+  );
+  const placeRows = homeworkRow || lessonRow || theoryRow ? <NumberPlaceRows homework={homeworkRow} lesson={lessonRow} theory={theoryRow} inset={theme.tablet ? theme.space.card : 0} /> : null;
+  const unmarkedName = data && data.number.status === null ? numberName(data.number, dict) : undefined;
+  // Two panels down to the dock, from the first frame; only a failure is a page.
+  const isInPanels = theme.tablet && (data !== undefined || !isLoadFailed(detail));
 
   return (
     <Screen
@@ -159,7 +169,8 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
           backTitle={m.common.back}
         />
       }
-      scrollRef={scroll}
+      scroll={!isInPanels}
+      scrollRef={isInPanels ? undefined : scroll}
       // The header of a tablet stands where every page of it does: narrower here, its round buttons jumped.
       maxWidth={theme.tablet ? 'full' : undefined}
       refreshing={refreshing}
@@ -168,22 +179,22 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
       {data ? (
         <>
           {refreshFailure ? <RefreshError error={refreshFailure.error} testID="number-refresh-error" style={styles.notice} /> : null}
-          <NumberCard
-            detail={data}
-            check={check}
-            checkReading={reading}
-            lessonWord={word && { ...word, text: keepTimes(word.text) }}
-            homework={homeworkRow}
-            lesson={lessonRow}
-            nowhere={place?.nowhere}
-            // He reads the notes in the homeworks he has given, the finished ones too.
-            noteReaches={place ? place.homework !== null : null}
-            onNoteFocus={revealNote}
-            onOpenTasks={() => {
-              const file = data.topic.tasksFile;
-              if (file) navigation.openFiles([{ id: file.id, originalName: file.originalName, mimeType: file.mimeType, size: file.size }], { title: data.topic.title });
-            }}
-          />
+          {theme.tablet ? (
+            <Panels>
+              <Panel weight={3} scrollRef={scroll} refreshing={refreshing} onRefresh={refresh} accessibilityLabel={unmarkedName} testID="number-card">
+                {bodyOf(data, null)}
+              </Panel>
+              {placeRows ? (
+                <Panel weight={2} padded={false} testID="number-places">
+                  {placeRows}
+                </Panel>
+              ) : null}
+            </Panels>
+          ) : (
+            <Card accessibilityLabel={unmarkedName} testID="number-card">
+              {bodyOf(data, placeRows)}
+            </Card>
+          )}
         </>
       ) : isLoadFailed(detail) ? (
         <LoadFailure query={detail} testID="number-error" />

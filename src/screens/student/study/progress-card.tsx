@@ -1,20 +1,17 @@
-import { useState } from 'react';
 import { View } from 'react-native';
 
 import type { StudentProgressTopicDto } from '@/api/types';
-import { AllNumbersSheet } from '@/components/numbers';
 import { format, useI18n } from '@/i18n';
-import { useCurrentTab } from '@/navigation';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
 import { ListCard, ListCardTitle, ListRow, StatusBar, Text, useRowInset } from '@/ui';
 
-import { progressBarParts, progressReturn, type ProgressReturn } from './home-model';
+import { progressBarParts } from './home-model';
 
 export type ProgressCardProps = {
   topics: readonly StudentProgressTopicDto[];
-  /** A number of a topic was pressed in its sheet. */
-  onOpenNumber: (number: string) => void;
+  /** A row was pressed: its numbers open in a sheet of the page (`useTopicSheet`). */
+  onOpenTopic: (topicId: string) => void;
   testID?: string;
 };
 
@@ -24,26 +21,13 @@ export type ProgressCardProps = {
  * title, a thin bar of its statuses (a shape, not words) and «solved/total» on the right, its zero included. [MOBILE] Solved is
  * green and yellow together, as in a homework and on a lesson (the site counts green alone here): one mark moved one figure and
  * not the other. The bar still tells the two apart. The row opens
- * the topic's numbers in a sheet grouped by status (design §1 rule 5; the site unfolds the row in place).
- * A number opens over the overview; «Назад» finds the sheet of its topic again, or a student who looks through a topic would
- * start from the overview every time. There is no legend: the status names are in the accessible names.
+ * the topic's numbers in a sheet grouped by status (design §1 rule 5; the site unfolds the row in place). There is no legend: the status names are in the accessible names.
  */
-export function ProgressCard({ topics, onOpenNumber, testID }: ProgressCardProps) {
+export function ProgressCard({ topics, onOpenTopic, testID }: ProgressCardProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.studentHome.progress;
   const copy = m.student.home;
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [visible, setVisible] = useState(false);
-  // The number opened from the sheet, until the student is back (`progressReturn`).
-  const [away, setAway] = useState<ProgressReturn | null>(null);
-  const next = progressReturn(away, useCurrentTab());
-  if (next !== away) {
-    setAway(next === 'back' ? null : next);
-    if (next === 'back') setVisible(true);
-  }
-  // The sheet keeps its topic while it slides away.
-  const open = openId ? (topics.find((topic) => topic.id === openId) ?? null) : null;
   // In a tablet panel the rows lie flat on its padding; on the page they bring the card's.
   const inset = useRowInset();
   const flat = inset === 0 ? styles.flat : null;
@@ -76,11 +60,7 @@ export function ProgressCard({ topics, onOpenNumber, testID }: ProgressCardProps
                 }
                 divider={index < topics.length - 1}
                 inset={inset}
-                onPress={() => {
-                  setAway(null);
-                  setOpenId(topic.id);
-                  setVisible(true);
-                }}
+                onPress={() => onOpenTopic(topic.id)}
                 accessibilityLabel={[
                   format(copy.progressSheetA11y, { topic: topic.title }),
                   bar,
@@ -91,20 +71,6 @@ export function ProgressCard({ topics, onOpenNumber, testID }: ProgressCardProps
           })
         )}
       </ListCard>
-      <AllNumbersSheet
-        visible={visible}
-        onClose={() => setVisible(false)}
-        title={open?.title}
-        numbers={open?.numbers ?? []}
-        onSelect={(id) => {
-          const number = open?.numbers.find((entry) => entry.id === id)?.number;
-          setVisible(false);
-          if (!number) return;
-          setAway('leaving');
-          onOpenNumber(number);
-        }}
-        testID={testID ? `${testID}-sheet` : undefined}
-      />
     </View>
   );
 }

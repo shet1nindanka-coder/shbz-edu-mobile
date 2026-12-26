@@ -99,77 +99,80 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
   const tabStyle = theme.tablet ? styles.tabFill : null;
 
   return (
-    <Screen
-      testID="developer-panel-screen"
-      header={
-        <ShellAppBar
-          title={screenTitle('developer.panel', m.shell.tabs)}
-          titleNode={<SectionTitleSwitch active="developer.panel" />}
-          aside={theme.tablet && roomyHeader && settingsShown ? <SettingsSaveActions form={form} /> : undefined}
-        />
-      }
-      bottomInset={false}
-      // A tablet does not scroll the page: every panel of a tab scrolls its own content.
-      scroll={!theme.tablet}
-      maxWidth="full"
-      scrollRef={scrollRef}
-      onRefresh={refresh}
-      refreshing={refreshing}
-      footer={!theme.tablet && settingsShown ? <SettingsSaveBar form={form} /> : undefined}
-    >
-      {data && form ? (
-        <>
-          <View style={styles.tabsRow}>
-            <Segmented<DeveloperPanelTab>
-              options={developerPanelTabs(t.tabs).map((item) => ({ value: item.key, label: item.label }))}
-              value={active}
-              onChange={selectTab}
-              accessibilityLabel={t.tabsAria}
-              role="tab"
-              // Four dictionary labels: never ellipsized — the bar scrolls when they cannot fit.
-              scrollable={!theme.tablet}
-              style={styles.segments}
-              testID="panel-tabs"
-            />
-            {theme.tablet && !roomyHeader && active === 'settings' ? <SettingsSaveActions form={form} /> : null}
-          </View>
-          {strained.map((budget) => (
-            <Notice
-              key={budget.key}
-              tone={budget.state === 'out' ? 'error' : 'warning'}
-              text={format(m.developer.status.budgetSpent, { name: t.status.budgets[budget.key].label, percent: budget.percent })}
-              testID={`panel-budget-notice-${budget.key}`}
-            />
-          ))}
-          {/* Cached values stay on screen when a refresh fails (offline): say so instead of replacing them. */}
-          {refreshFailure ? (
-            <Notice tone="error" text={errorText(refreshFailure.error, m.developer.panel.refreshFailed)} testID="panel-refresh-error" />
-          ) : null}
-          {theme.tablet && active === 'settings' && statusRowShown ? (
-            <View style={styles.statusLine}>
-              <SettingsStatusLine form={form} />
-              <RetryWaitLine seconds={form.waitSeconds} testID="settings-wait" />
+    <>
+      <Screen
+        testID="developer-panel-screen"
+        header={
+          <ShellAppBar
+            title={screenTitle('developer.panel', m.shell.tabs)}
+            titleNode={<SectionTitleSwitch active="developer.panel" />}
+            aside={theme.tablet && roomyHeader && settingsShown ? <SettingsSaveActions form={form} /> : undefined}
+          />
+        }
+        bottomInset={false}
+        // A tablet does not scroll the page: every panel of a tab scrolls its own content.
+        scroll={!theme.tablet}
+        maxWidth="full"
+        scrollRef={scrollRef}
+        onRefresh={refresh}
+        refreshing={refreshing}
+        footer={!theme.tablet && settingsShown ? <SettingsSaveBar form={form} /> : undefined}
+      >
+        {data && form ? (
+          <>
+            <View style={styles.tabsRow}>
+              <Segmented<DeveloperPanelTab>
+                options={developerPanelTabs(t.tabs).map((item) => ({ value: item.key, label: item.label }))}
+                value={active}
+                onChange={selectTab}
+                accessibilityLabel={t.tabsAria}
+                role="tab"
+                // Four dictionary labels: never ellipsized — the bar scrolls when they cannot fit.
+                scrollable={!theme.tablet}
+                style={styles.segments}
+                testID="panel-tabs"
+              />
+              {theme.tablet && !roomyHeader && active === 'settings' ? <SettingsSaveActions form={form} /> : null}
             </View>
-          ) : null}
-          {/* Every tab stays mounted: a half-written broadcast or an action result survives a tab switch. */}
-          <View style={active === 'status' ? tabStyle : styles.hidden}>
-            <StatusTab data={data} monitor={monitor} />
-          </View>
-          <View style={active === 'actions' ? tabStyle : styles.hidden}>
-            <ActionsTab budgets={budgets} />
-          </View>
-          <View style={active === 'broadcast' ? tabStyle : styles.hidden}>
-            <BroadcastTab students={data.students} />
-          </View>
-          <View style={active === 'settings' ? tabStyle : styles.hidden}>
-            <SettingsTab form={form} teachers={data.teachers} callsConfigured={data.callsConfigured} />
-          </View>
-        </>
-      ) : isLoadFailed(panel) ? (
-        <LoadFailure query={panel} testID="panel-error" />
-      ) : (
-        <LoadingState variant="cards" count={3} accessibilityLabel={m.common.a11y.loading} testID="panel-loading" />
-      )}
+            {strained.map((budget) => (
+              <Notice
+                key={budget.key}
+                tone={budget.state === 'out' ? 'error' : 'warning'}
+                text={format(m.developer.status.budgetSpent, { name: t.status.budgets[budget.key].label, percent: budget.percent })}
+                testID={`panel-budget-notice-${budget.key}`}
+              />
+            ))}
+            {/* Cached values stay on screen when a refresh fails (offline): say so instead of replacing them. */}
+            {refreshFailure ? (
+              <Notice tone="error" text={errorText(refreshFailure.error, m.developer.panel.refreshFailed)} testID="panel-refresh-error" />
+            ) : null}
+            {theme.tablet && active === 'settings' && statusRowShown ? (
+              <View style={styles.statusLine}>
+                <SettingsStatusLine form={form} />
+                <RetryWaitLine seconds={form.waitSeconds} testID="settings-wait" />
+              </View>
+            ) : null}
+            {/* Every tab stays mounted: a half-written broadcast or an action result survives a tab switch. */}
+            <View style={active === 'status' ? tabStyle : styles.hidden}>
+              <StatusTab data={data} monitor={monitor} />
+            </View>
+            <View style={active === 'actions' ? tabStyle : styles.hidden}>
+              <ActionsTab budgets={budgets} />
+            </View>
+            <View style={active === 'broadcast' ? tabStyle : styles.hidden}>
+              <BroadcastTab students={data.students} />
+            </View>
+            <View style={active === 'settings' ? tabStyle : styles.hidden}>
+              <SettingsTab form={form} teachers={data.teachers} callsConfigured={data.callsConfigured} />
+            </View>
+          </>
+        ) : isLoadFailed(panel) ? (
+          <LoadFailure query={panel} testID="panel-error" />
+        ) : (
+          <LoadingState variant="cards" count={3} accessibilityLabel={m.common.a11y.loading} testID="panel-loading" />
+        )}
+      </Screen>
+      {/* Beside the screen, whose tree is another one in a narrow window: what is begun in them outlives a turn and a split. */}
       {form ? (
         <PhotoRetentionDialog
           question={form.question}
@@ -179,7 +182,7 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
           testID="settings-retention-dialog"
         />
       ) : null}
-    </Screen>
+    </>
   );
 }
 

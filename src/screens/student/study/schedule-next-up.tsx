@@ -14,8 +14,10 @@ import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, CardPressArea, Divider, FactLine, Icon, ListRow, PressableScale, Text, accessibilityLabelOf, useInsideSurface } from '@/ui';
 
 import { alsoPending, type DeadlineItem } from './deadline-model';
+import { HomeworkTopics } from './homework-topics';
 import { clashingLessons, countdownText, lessonEnd, lessonWhen, teachersLine, topicsLine } from './schedule-model';
 import type { HomeworkStates } from './use-homework-states';
+import { useLessonCardTexts } from './use-lesson-card-texts';
 
 export type ScheduleNextUpProps = {
   /** The student's own lessons (enrolled or assigned). */
@@ -56,7 +58,9 @@ export function hasNextUp(lessons: readonly ScheduleLessonDto[], deadlines: read
  * moved says «перенесено» before its time until it begins: here the time is looked at, not in the bell (Саша came an hour late).
  *
  * The homework is a row of «дз», not a card with a bar: 137 pt of it pushed the last week of the month under the dock (Софья). It says
- * what that row says: a photo that was not handed in, a check that runs. How many days are left is only spoken: the date says it.
+ * what that row says: a photo that was not handed in, a check that runs. How many days are left is only spoken: the date says it. Of one
+ * the teacher has named himself the topics are a small line under the name. A student who has never had a homework has no card about it:
+ * «обзор» and «дз» have said so, and here it pushed the month down (Тимур).
  *
  * No word stands over the name (98 §3.7): the day and the countdown say that it is the next one. Only a state does — «Идёт
  * сейчас», «просрочено 3 дня». The name leaves out the day and the time of an auto-title («Математика»): they are under it.
@@ -67,6 +71,7 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
   const { dict, m, locale, zone } = useI18n();
   const t = dict.schedule.nextUp;
   const copy = m.student.schedule;
+  const cardTexts = useLessonCardTexts();
   const moveOf = useLessonMove();
   // Inside a tablet panel the card is a soft panel and pads like one (`Card`): both cards keep one left edge.
   const nested = useInsideSurface();
@@ -109,7 +114,7 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
         : phase === 'overtime'
           ? format(t.noteOvertime, { time: time(new Date(end.getTime() + LESSON_OPEN_AFTER_MS)) })
           : null;
-    const leaders = teachersLine(lesson, { ...dict.schedule.card, noTeacher: '' }) || null;
+    const leaders = teachersLine(lesson, { ...cardTexts, noTeacher: '' }) || null;
     const topics = topicsLine(lesson, t);
     const name = studentLessonName(lesson, copy.individual);
     const moved = moveOf(lesson) ? copy.moved : null;
@@ -150,7 +155,7 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
                 ),
                 when,
                 countdown === null ? null : (
-                  <Text key="countdown" variant="smallStrong" color="textStrong" tabular testID="schedule-next-countdown">
+                  <Text key="countdown" variant="smallStrong" color="textStrong" testID="schedule-next-countdown">
                     {countdown}
                   </Text>
                 ),
@@ -173,7 +178,7 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
         ) : (
           <Hint>
             <Text variant="small" color="textMuted" style={pad}>
-              {format(t.noteUpcoming, { minutes: LESSON_OPEN_BEFORE_MS / 60_000 })}
+              {format(copy.noteUpcoming, { minutes: LESSON_OPEN_BEFORE_MS / 60_000 })}
             </Text>
           </Hint>
         )}
@@ -227,11 +232,11 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
 
   const deadlineCard = (() => {
     if (!deadline) {
-      // No homework was ever issued: «несданных нет» would sound like praise (owner, 09.12.2026).
-      const neverIssued = deadlines.length === 0;
+      // No homework was ever issued: «несданных нет» would sound like praise (owner, 09.12.2026), and there is nothing else to say.
+      if (deadlines.length === 0) return null;
       return (
         <Card testID="schedule-next-deadline-empty">
-          <Text variant="cardTitle">{neverIssued ? t.noHomeworkYetTitle : t.noDeadlineTitle}</Text>
+          <Text variant="cardTitle">{t.noDeadlineTitle}</Text>
           <Hint>
             <Text variant="small" color="textMuted" style={styles.gapTop}>
               {t.noDeadlineHint}
@@ -260,25 +265,28 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
       // One row in a card of its own; in a tablet's panel the card is the soft one, like the lesson over it.
       <Card padded={false} style={nested ? null : styles.row} testID="schedule-next-deadline-card">
         <ListRow
-          title={keepLead(item.label)}
+          title={keepLead(item.name)}
           titleLines={2}
           subtitleNode={
-            // A day or less left: the owner's warning colour (94 R25, the one sanctioned yellow outside a status).
-            <FactLine
-              color={running ? 'textMuted' : overdue ? 'redText' : due.urgent ? 'yellowText' : 'textMuted'}
-              facts={[
-                state === null ? null : running ? (
-                  state.text
-                ) : (
-                  <Text key="state" variant="smallStrong" color="label">
-                    {state.text}
-                  </Text>
-                ),
-                running ? null : keepTimes(due.text),
-                more,
-              ]}
-              testID="schedule-next-deadline-due"
-            />
+            <View style={styles.homeworkLines}>
+              <HomeworkTopics topics={item.topics} />
+              {/* A day or less left: the owner's warning colour (94 R25, the one sanctioned yellow outside a status). */}
+              <FactLine
+                color={running ? 'textMuted' : overdue ? 'redText' : due.urgent ? 'yellowText' : 'textMuted'}
+                facts={[
+                  state === null ? null : running ? (
+                    state.text
+                  ) : (
+                    <Text key="state" variant="smallStrong" color="label">
+                      {state.text}
+                    </Text>
+                  ),
+                  running ? null : keepTimes(due.text),
+                  more,
+                ]}
+                testID="schedule-next-deadline-due"
+              />
+            </View>
           }
           right={
             <Text variant="small" color="textMuted" tabular numberOfLines={1} testID="schedule-next-deadline-done">
@@ -305,6 +313,7 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
 
 const useStyles = makeStyles((t) => ({
   stack: { gap: t.space.block },
+  homeworkLines: { gap: t.space.xxxs },
   row: { paddingVertical: t.tablet ? t.space.sm : t.space.xxs },
   lessonArea: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.card },
   lessonTexts: { flex: 1, minWidth: 0, gap: t.space.xxs },

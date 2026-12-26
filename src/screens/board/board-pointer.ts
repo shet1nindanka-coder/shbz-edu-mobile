@@ -502,6 +502,11 @@ export class BoardPointer {
     this.presence.sendPointer(this.ui.page, null);
   }
 
+  /** A finger draws or moves something: the sheet does not go from under it. */
+  get busy(): boolean {
+    return this.gesture !== null;
+  }
+
   /** Every pointer is gone (the sheet lost its touches): drop whatever ran. */
   reset(): void {
     this.dropGesture();

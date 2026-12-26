@@ -80,7 +80,8 @@ number → one or two words. Each visible string must pass «would the screen be
   it is a `<Hint>`.
 - **Dates are short**: «24 нояб., 16:00» (`shortDateTime`), no seconds, never «МСК». A lesson says its day in words:
   «сегодня, 17:00», «завтра, 17:00», «пт, 18 декабря, 18:30» (`formatLessonWhen`); a past moment of a feed is «16:37»,
-  «вчера, 15:30», «14 дек., 11:20» (`formatPastMoment`). **A year is written only when the date is more than 300 days away**
+  «вчера, 15:30», «14 дек., 11:20» (`formatPastMoment`); one that stands alone — when a photo was sent, a mark set, a row of the bell
+  written — says today too, «сегодня, 16:30» (`pastMomentInWords`), and only the developer's journal has seconds. **A year is written only when the date is more than 300 days away**
   (`yearMatters`), not whenever the calendar year differs.
 - **A consequence is not a hint** (owner 23.12.2026): «Видят учителя и ИИ, ученик — нет» under the note about a student, «Весь набор
   заменится новым» stay with the hints off.
@@ -133,6 +134,8 @@ All tokens live in `src/theme/colors.ts` (values of the mockups' `a.css`). Read 
 | `textMuted` | `#5f646b` | `#a3a8b0` | captions |
 | `line` / `line2` | `#ececee` / `#dcdee1` | `#24272c` / `#363a41` | row hairline / control outline |
 | `softBg` / `soft2` | `#f4f5f6` / `#eceef0` | `#191b1f` / `#24272c` | panel in a card / neutral fill |
+| `rowSelected` | `#f4f5f6` | `#2a2e34` | the row whose content the panel beside the list shows, the chosen row of a menu |
+| `segBg` / `segActiveBg` | `#eceef0` / `#ffffff` | `#24272c` / `#41464f` | track of a switch between views / its chosen half |
 | `accentSolid` | `#0d7a57` | `#5fe6ac` | accent as text (links) |
 | `onAccent` | `#06281c` | `#06281c` | text on the mint gradient |
 | green `Soft` / `Text` / `Solid` | `#e6f6ed` / `#0f6b41` / `#1b9e63` | `#143024` / `#5fe6ac` / `#36e0a4` | «решено» |
@@ -142,6 +145,11 @@ All tokens live in `src/theme/colors.ts` (values of the mockups' `a.css`). Read 
 | `glass` / `glassLine` | `rgba(255,255,255,.62)` / `.9` | `rgba(30,33,38,.6)` / `rgba(255,255,255,.14)` | dock, round header buttons |
 | `glassClear` / `glassPressed` | `rgba(255,255,255,.14)` / `rgba(236,236,240,.85)` | `rgba(255,255,255,.12)` / `rgba(70,70,70,.62)` | lenses (dock, switch, segment), pressed glass |
 | `glassSurface` / `glassEdge` | `rgba(250,250,252,.86)` / `rgba(0,0,0,.08)` | `rgba(28,28,31,.86)` / `rgba(255,255,255,.08)` | sheets, dialogs, menus / the 0.5 pt edge line |
+
+**What is chosen stands out by light** (ten test people, round 6). The chosen half of a segment is lighter than its track in both themes: in
+the dark one it had been darker and read as a hole. A chosen row is lighter than the card in the dark theme and a soft grey on the white
+card of the light one: it could not be told from the others in the dark. Nothing else marks it: no strip at the
+edge, no colour. The chosen day and the chosen number stay the ink tile.
 
 **One accent:** the mint gradient `#5ac8ea → #36e0a4` (`gradients.accent`) — only for the main action
 and for progress (primary button, progress fill, switch "on", the avatar of the signed-in user, the icon
@@ -220,7 +228,7 @@ switches.
 |---|---|
 | Heights (`sizes.control`) | **52** the main action of a screen, the profile avatar · **44** buttons, inputs, number tiles, marks, round header buttons · **36** compact buttons in rows, segments, list avatars (the touch target is still 44) · **28** status labels, counters, the switch |
 | Radii (`radii`) | **8** `sm` labels, a segment · **12** `md` everything that is pressed · **16** `lg` a panel inside a card · **24** `xl` cards and sheets · **round** `full` dock, avatars, progress bars |
-| Type (`typography`) | **34 / 24** screen title tablet / phone · **20 / 17** card title · **15** body, buttons · **13** captions · **12** labels · **11** dock labels |
+| Type (`typography`) | **34 / 24** screen title tablet / phone, 24 on a tablet too when it does not fit one line (`pageTitleLong`) · **20 / 17** card title · **15** body, buttons · **13** captions · **12** labels · **11** dock labels |
 | Spacing (`space`) | 2 `xxxs` · 4 `xxs` · 8 `xs`/`sm` · 12 `md` · 16 `lg` · 24 `xl` · 32 `xxl` |
 | Screen gutter | phone 16, tablet 24 (`space.gutter`) |
 | Icons | Lucide, stroke 2, sizes 16 · 20 · 24 (`sizes.icon`) |
@@ -229,6 +237,10 @@ The theme exists for two **layout classes**: `phone` and `tablet` (window width 
 shared; a few tokens differ and components pick them up from the theme without branching:
 `typography.pageTitle` 24 / 34, `typography.sectionTitle` 17 / 20, `space.gutter` 16 / 24, `space.card`
 16 / 24, `space.block` 12 / 16. `theme.tablet` is true on a tablet.
+
+Two widths of a tablet are told apart, and no page has a number of its own for it: from **1000 pt** on (`WIDE_TABLET_MIN_WIDTH`,
+`useWideTablet()`) — an iPad on its side, not one held upright and not a half of the screen — there is room for more than two panels:
+controls beside a title, columns of 2 : 3 in a form, rows in pairs, four marks in a row, a sheet of two columns.
 
 Font: **Onest** (`@expo-google-fonts/onest`), one `fontFamily` per weight (400 / 500 / 600 / 700 / 800,
 900 for the logo).
@@ -239,6 +251,7 @@ Font: **Onest** (`@expo-google-fonts/onest`), one `fontFamily` per weight (400 /
 |---|---|
 | A screen | `<Screen header={…}>` — grey page with the glow, scrolls, pads the dock. The header scrolls with the content; the strip under the clock is the page itself once more (its colour and its glow) with a soft lower edge (`StatusStrip`): scrolled content dissolves there, at rest it cannot be seen. Blocks are spaced by `space.block` automatically. |
 | Header of a section root | `<ShellAppBar title aside />` (`@/screens/shell`) — the title and the three round buttons; under them where its longest word has no room beside them |
+| A long title on a tablet | what does not fit **one** line of its column at 34 is 24 / 28, the title of a phone, broken at its dot: «Открытое занятие» / «Логарифмические уравнения» beside three buttons was three lines of 34 and a quarter of the window. `ScreenHeader` does it by the width it has; the buttons stay where they hang |
 | Header of a pushed screen | `<DetailAppBar title titleNode backTitle right aside asideMinWindow />` — «‹ back» link above the title (`titleNode` — titles that switch pages, «ЕГЭ · ОГЭ»). A wide `aside` (the four tabs of a student's card) names the least window of a tablet that has room for it beside the title (`asideMinWindow`, at the default text size); in a narrower one it stands in a row under the title, as on a phone |
 | A card | `<Card>` — on the page it is THE card (white, radius 24, shadow); inside a card it becomes a soft panel (radius 16), on a sheet a panel of the card's colour (the soft fill is the glass's own and has no edge there). Two floors only: page → card → panel. `dashed` = an invitation / empty slot. |
 | A card of rows | `<ListCard accessibilityLabel>` with `<ListRow title subtitle meta right left chevron subtitleTone onPress />` |
@@ -261,14 +274,16 @@ Font: **Onest** (`@expo-google-fonts/onest`), one `fontFamily` per weight (400 /
 | People | `<Avatar name tone="neutral" />` (36, lists) · `<Avatar name />` (44 / 52, mint: the signed-in user or the person the screen is about) |
 | Switch between views | `<Segmented options value onChange fill />` (44 track, 36 segments); names that do not fit a phone get a `shortLabel` («Добавить · Изменить · Заменить»), the whole one is spoken — never «Добавить к наб…» |
 | Fields | `<TextField>` (44; `size="lg"` 52 on the login form), `<TextArea>`, `<Select>`, `<DateTimeField>`, `<Switch label trailing />`. Fields of a form stand under one another: one left edge (12), one text size (15), one colour of the labels (`Text variant="label"` as it is — a group's own label too). A date shrinks rather than lose its year |
-| Photos to be read | `<PhotoGrid size="reading" photos onOpen />` where a teacher marks a number: whole pictures from the file itself. One is 420 high on a tablet and 240 on a phone, a page wide (a shot on its side gets a wide frame of the same height); several — two in a row on a tablet, up to three on a phone. The small cropped squares stay where a photo only proves that something is attached |
+| Photos to be read | `<PhotoGrid size="reading" photos onOpen />` where a teacher marks a number: whole pictures from the file itself. One is 420 high on a tablet and 240 on a phone, a page wide (a shot on its side gets a wide frame of the same height); several — two in a row on a tablet, up to three on a phone. `columns` — that many whole pages on the full width (the photos' own column of a wide sheet); `compact` — the frame of a phone on a tablet, where the marks stand right under the photos. The small cropped squares stay where a photo only proves that something is attached |
 | A number to pick | `<NumberSelectCard>`: at the right end of its first row «уровень 2», when the code of the number has a level, then the status |
-| Details of a row | `<BottomSheet visible title subtitle footer onClose>` — radius 24, a centred 520 card on a tablet. Over a `footer` the body ends 12 above the line by itself: a sheet adds no bottom padding of its own (one with `scroll={false}` keeps the distance of its list). Everything in it starts under its title: rows take `inset={0}`, and only the fill of a pressed or a chosen one goes past that line. The soft fill is the colour of the glass, so what needs an edge there has the card's (`useOnSheet()`) |
-| Tablet panels | `<Screen scroll={!theme.tablet} maxWidth="full">` + `<Panels><Panel weight header footer tabletOnly /></Panels>`; `<ListRow selected />` marks the row shown in the next panel. A hairline divides the content from the fixed `header` / `footer` only while some of it is hidden there: a panel that fits stays clean, one that does not says that it scrolls. A calendar with the picked day fills its panel: `contentStyle={{ paddingBottom: 0 }}` |
+| Details of a row | `<BottomSheet visible title subtitle titleAction footer size place onClose>` — radius 24, a 520 card on a tablet: in the middle, or where the hand is — `place="bottom"` for what a button at the bottom calls («Сделать фото» of a homework and of the whiteboard; the button of a lesson is higher, and there it is in the middle), `place="topRight"` under the round buttons of a header (the bell). A sheet slides over the edge it is nearer to and never fades: a see-through parent takes the blur from the glass. `size="wide"` — up to 960 and two columns (`<SheetSplit head aside tail>`: the words 2 parts, the photos 3), only in a window of 1000 and more that lies on its side; everywhere else it is the usual sheet. A turn moves the same sheet and mounts nothing anew. `titleAction` — a control in the row of the title, 16 away from ✕, under the title when it has no room beside it. Over a `footer` the body ends 12 above the line by itself: a sheet adds no bottom padding of its own (one with `scroll={false}` keeps the distance of its list). Everything in it starts under its title: rows take `inset={0}`, and only the fill of a pressed or a chosen one goes past that line. The soft fill is the colour of the glass, so what needs an edge there has the card's (`useOnSheet()`) |
+| Tablet panels | `<Screen scroll={!theme.tablet} maxWidth="full">` + `<Panels><Panel weight header footer tabletOnly /></Panels>`; `<ListRow selected />` marks the row shown in the next panel. A hairline divides the content from the fixed `header` / `footer` only while some of it is hidden there: a panel that fits stays clean, one that does not says that it scrolls. **Without a footer the lower edge dissolves**, 56 pt, while there is more below (test people, round 6: six topics looked like five, the cut fell on a hairline — and half that height lay on the air under the fifth); no arrow, no words. `footerAt="content"` — the button of a form stands right under its last field, and is pinned to the edge only when the form is higher than the panel: never use it where the content changes its height under the finger. `scroll={false}` — the body scrolls itself (`<FilePane>`). A calendar with the picked day fills its panel: `contentStyle={{ paddingBottom: 0 }}`, `floor="soft"` |
+| A file in a panel | `<FilePane file onOpenFull />` in a `<Panel scroll={false}>`: a picture on the whole width, a PDF in the reader of the platform, else the page that hands it to another app. No name and no caption: the title of the panel has said it |
+| A statement read from a distance | `<MathContent size="large">` — 20 on a line of 36, text and formulas: the number of a lesson on a student's tablet, which lies on the desk beside his notebook. Everywhere else 15 / 28 |
 | Empty / loading / error | `<EmptyState>`, `<LoadingState variant="list">`, `<LoadFailure>`, `<Notice tone>`: `error`, `warning`, `success`, and `neutral` — nothing is broken, only to be known («Набор прежний»): the soft fill, on a sheet the card's colour with a hairline, no colour of a status; a notice of a failed refresh over shown data only when `refreshFailureOf(query)` says so — no connection and a `503` are silent. An action the person has pressed says WHAT was not done (`failedActionText`: «Не удалось удалить занятие.»), never «нет связи»: that is the strip's, and it is not true any more when the connection is back |
 | No internet | the strip over the app (`OfflineBannerHost`): one line, «Нет интернета с 17:45», after a start without a connection «Нет интернета · данные на 17:45». It lies over the status bar and takes no room: nothing on a page moves when the connection blinks. Over a video call it is dark, as the call is (`useDarkOfflineStrip`). What says the same under it is not said while it is there: «Связь прервалась» of a call, «Нет связи» of the whiteboard. A page that has nothing to show yet is a grey card with the same words and «Откроется само, когда связь вернётся» (`LoadFailure` by itself): nothing is broken, so nothing is red |
 | Something has not been saved | what the person has made is never dropped in silence: a shot waits on the phone for his next press (`unsentPhotos`), a begun form is there again (`useKeptForm`), a mark that was lost is named with «Повторить» (`<LostMarksToast>`, a floating card over the dock, one at a time). Only a typed note goes by itself |
-| A floating card | `<UndoToast>`: over the dock, one at a time, with a hairline and the shadow of a sheet — white on white it read as one more row. What was **not** done is in the soft red of a `Notice` (`tone="error"`), what was done and can be taken back stays white. Beside the window of a call when that stands high enough, never across the list (`toastPlace`). One that stays until it is answered (`stays`) gives the page its height to be scrolled on. In the foot of a tablet's panel the same card lies in the flow (`<UndoCard>`) |
+| A floating card | `<UndoToast>`: over the dock, one at a time, with a hairline and the shadow of a sheet — white on white it read as one more row. What was **not** done is in the soft red of a `Notice` (`tone="error"`), what was done and can be taken back stays white. Beside the window of a call when that stands high enough, never across the list (`toastPlace`). On a phone from edge to edge, over a pinned button; on a tablet in the lower left corner, half of the window at most: over the end of the list whose row was pressed, never over «Открыть» of the other panel. One that stays until it is answered (`stays`) gives the page its height to be scrolled on. In the foot of a tablet's panel the same card lies in the flow (`<UndoCard>`) |
 
 Status names are the site's words (owner 09.12.2026, docs/spec/94-sync-contract.md R3), `m.common.statuses`:
 «решено / с ошибками / не решено / не отмечено» next to a number, «Решено / С ошибками / Не решено / Не
@@ -289,6 +304,27 @@ opened by a tap alone. The panel closes after the jump. A
 pushed screen on a phone shows only the link, the title and its own controls; a tablet keeps the three
 buttons. The buttons (the «⋯» of a page, a tablet's controls beside the title) stand at **one place on every screen**: a title
 of two lines or a subtitle grows down, the buttons do not follow it. The main button of a section under its title fills the row.
+
+**The window became wider or narrower** (an iPad is turned, or shares its screen; thirteen test people, round 6). What a page is
+looks different on the two sides of 768 pt; what the person is doing does not. One rule for every page:
+
+1. **What was opened by hand stays open.** The panel is the thing itself — a homework, a theory file, the numbers of a student, the
+   record of a call: in a narrow window it is the page or the sheet of that very thing, on the same number and at the same place. The
+   panel is only a preview of a page — «Ученики», «Темы», «Занятия», «Черновики»: the narrow window shows the list with that row
+   filled (`selected`) and in sight; nothing is pushed by itself.
+2. **What the page had opened by itself** — the first row of a list — pops nothing up: the narrow window shows the list.
+3. **Back in the wide window** the panel shows what was opened last in either of the two: they have one memory, not one each. With two,
+   a tablet that was split showed another student with four live marks under him.
+4. **Sheets, dialogs, menus, viewers and the crop stand beside `<Screen>`**, in one fragment with it and at the same place in every
+   return of the page — never inside a `Screen` whose `scroll` changes or that has two returns by `theme.tablet`: on the other side of
+   768 pt it is another tree, and everything in it is mounted anew. What was typed, picked and scrolled lives in the page.
+   `tests/windows-beside-screen.test.ts` holds it, with a short list of the places that may stand inside.
+5. **✕ closes for good**: the next change of the window does not open it again. Closed is also what he has left by «‹ назад» of a narrow window
+   and a card he has folded himself; the panel of a wide window still shows it, and a press there, or something more typed in it, makes it
+   his again. The only homework there is has no list on a tablet, so it counts as opened by hand.
+
+A zoomed photo, a sheet of theory and the whiteboard follow the same thought: what was seen in the middle is seen after the turn, as large as
+it was (`turnedView`, `usePicturePlace`, `viewAfterResize`). A field that is written in keeps its caret.
 
 **Dock** (`DockHost` / `Dock`, `src/navigation/dock.tsx`): a glass capsule at the bottom, on a phone and
 on a tablet. It is one overlay above the whole role tree and settings, not a navigator's tab bar; the lit
@@ -321,7 +357,8 @@ stack whichever device shows it in the dock.
 is drawn once, by `CallHost` in the root layout; it stands above the dock by `useDockFrame()` and never hides content
 for good: every `Screen` gets its height + 8 of extra room at the bottom, folded or open (`setFloatingInset`), except the board, a tablet page of panels (`scroll={false}`: half of the screen would stay empty,
 §1.7) — there the window is dragged to the other side or folded into its capsule. A pinned footer is not covered: the window
-stands above it, and above the footer of a tablet's panel (`usePinnedFooterInset`). For the same reason a
+stands above it, and above the footer of a tablet's panel — only of the one it would lie on (`usePinnedFooters`, `floorAt`): at the other
+side it goes down to the dock. For the same reason a
 full-screen page is a **card** of the root stack, never an iOS modal (`fullScreenModal` is a window of its own, above the
 call), and a card is never pushed over the two sheet routes — the bell and the number search close first.
 
@@ -404,14 +441,25 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   a tablet without a single current lesson the section opens by itself, or the second panel would be empty. In the staff's «Расписание»
   the lessons of today that are over are folded in the panel of the day, while something is on or still ahead (from two on: one alone stays in its
   place). A student has the same row under his «Расписание»: his own past lessons, the last one first.
-- **Tablet:** two panels side by side — the list card on the left (the selected row has a soft fill), the
+- **Tablet:** two panels side by side — the list card on the left (the selected row has the fill `rowSelected`), the
   detail card on the right, both stretched to the dock (`flex: 1`). Use `theme.tablet`. The overview of the teacher is not built so — next.
+  The panel that previews a page has its way in at the top, right under the name («Открыть доску», «Открыть»), and under it the thing
+  itself — the class of a lesson, the numbers of a draft: at the foot of the panel the button stood half a screen away from the row, over
+  an empty card. **A press on the row that is selected already opens its page.**
+- **An iPad on its side** (from 1000 pt, §3) is wide and low: a list of short rows goes there **in pairs inside one card**, line by line,
+  with one hairline under both — the rest of the day, «Требует внимания» and «Ученики» of the overview, the students a lesson is made for —,
+  or the chip stood a metre away from its name. It is one card still: two blocks of different length never stand side by side (§1.7). What would take a row
+  of its own over the content — a field with its button, the links beside a search — shares one there.
+- **A form on a tablet** («Новое занятие», «Новое ДЗ») is two panels, who and when on the left, the tasks on the right. The two kinds of a
+  lesson have the same panels: the switch between them changes only what is different. The button stands right under the last field
+  (`footerAt="content"`) — not where a grid of numbers changes its height with every topic: there it is pinned to the edge.
 - **«Обзор» of the teacher** (`teacher.home`; owner 23 – 24.12.2026, docs/spec/99-sync-contract.md §7.2): **one feed** of three full-width
   cards on a phone and on a tablet, the page scrolls. The nearest lesson with its one button, «Перейти к занятию» (the student's word for the
   same page; the page itself has the other «Доска»); while it is on — «Идёт до 17:20 · 3 ученика», and a second lesson that is on beside it is a
   row «Идёт  Открытое занятие · …». Under a hairline of the same card what comes after it: one lesson is a line «Дальше: Даша Белова · 17:40–18:25», several of today are «Дальше сегодня» with up to four
   rows «17:40–18:25  Даша Белова» (till when, or the breaks have to be counted in the head) and «Ещё сегодня: 1», which opens the schedule. Then «Требует внимания». Then «Ученики» — on a tablet two columns **inside** the card —
-  eight at first, «Показать ещё 1» unfolds them in place, «Список учеников» leads to the section. «Занятие сегодня в 17:40» under a
+  eight at first, «Показать ещё 1» unfolds them in place, «Список учеников» leads to the section. On an iPad on its side «Требует внимания» goes in
+  pairs as well. «Занятие сегодня в 17:40» under a
   student is only the teacher's own lesson.
 
   CORRECTION (test people, round 4): a lone lesson of today beyond the four is the fifth row; «Ещё сегодня: N» begins with two, and opens
@@ -437,7 +485,9 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   one lesson menu, somebody else's with its facts and one button, «Вести занятие» / «Вести тоже». **A lesson is not made here**
   (the owner removed it 24.12.2026; it does not come back): «Новое занятие» is in «Занятия».
   There is no «Календарь | Занятия» switch and no legend (the marks are named in the accessibility labels).
-  A tablet puts the month on the left and the lists on the right, in two equal panels for every role.
+  A tablet puts the month on the left and the lists on the right, in two equal panels for every role. **A day that is pressed is seen
+  whole there too** (`useDayPanelReveal({ inPanel })`, round 6): on an iPad on its side the month leaves the day two rows and a half, so the
+  left panel moves by the smallest distance that shows its end, at most until its head stands at the top. In sight already — nothing moves.
   CORRECTION (test people, round 4), for every role unless it says otherwise:
   **today is always read «идёт → впереди → закончилось»**, in the panel of the day and in «Занятия» (`todayOrder`); two and more
   finished ones are folded, and the fold stands last. A **student's past is pale**: a day that is over has no fill, its figure and its marks are muted —
@@ -446,6 +496,19 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   picked day's, there is no panel of a day under it. An **empty day** leads on, not back to today: «Ближайшее — 1 января →», or «← Ближайшее — сегодня»
   when nothing is later (`jumpDay`). A **homework** of a day is a row like every other: its name, its deadline, «0/3». The staff's list says
   the same of the day that is open beside it («Вт, 29 дек. — выше, под календарём») as the student's.
+  CORRECTION (test people, round 6), a **student's** page: **today begins with his own lessons**, on and ahead, and only then come those of
+  others (`studentToday`); the staff keep the rule above. While «Можно записаться» is not at the top, one line over the month — on a tablet over
+  the lists — leads to it, «Можно записаться · 9» with a chevron down and the number of rows that stand there, in the look of «Просрочено: 1» of «дз» but in ink. A finished lesson has the glyph of
+  a file where the seats of a coming one stand, while the PDF of its board is kept. A homework the teacher has named shows its topics small and
+  grey under the name. One who has never had a homework has no card about it here. On a phone **the month stands still while day after day is
+  pressed** (`useDayRoom`): the page keeps the room of the highest day it has shown, and moves again only when the name of the day is out of sight.
+- **«Теория» on a tablet**: one press on a topic, and its file is there — the right panel is the file (`FilePane`) under the topic's name and
+  two outlined buttons, the full screen and download or share. Only the selected one is downloaded.
+- **The page of a number** of a student (`student.number`): the last of its rows leads to the theory of its topic. A tablet has two panels — the
+  statement, what was said of it and the note on the left (3), the ways from it on the right (2); without any the left one alone.
+- **«ЕГЭ · ОГЭ»**: the titles have no line under them, on both pages they stand where every title does. What the frame means stands **over** the table
+  («Профильный уровень · Порог: 5 первичных → 27 тестовых, в рамке»), which has as many columns as its own width takes; the arrows of a column stand one
+  under another.
 - **A homework draft** (`planner.draftNew`, `planner.draftBoard`; owner 23.12.2026: «из частей занятия») is built like a lesson: the
   form of «Новое занятие» (who — when — tasks by the AI or by hand on the number grid), then a page with the state in the
   subtitle («Черновик · ученик его не видит»), **one** main button («Выдать ДЗ»), the deadline as an `outline` button that opens a sheet («Срок:
@@ -471,7 +534,9 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   «Автопроверка: на фото не нашли» of the last photos, and under it what was said before, by its name — «Прошлая проверка:
   перерешай». A row of the bell that has named its numbers goes on naming them after the next check (`check-record`). «Не нашли» is
   said only of a number the photos could have held: never of a solved one, never of one the teacher has added since. The page of
-  the number says all this in the same words.
+  the number says all this in the same words. **«Проверит учитель» is over when he has marked the number after the check** — also when his mark
+  is «не решено» and the device had never seen another one (Илья, round 6): the red word then means «do it again». A number whose statement is
+  broken is not in «Перерешать», here and in the bell: «Ошибка в условии: 220».
 - **A mark is taken off by a second press on it** — in every place where a teacher marks, one line beside the buttons says so for 8 s, «Отметка снята
   · Вернуть» (`ClearedMark`, `@/components/cleared-mark`): over them where they stand on the bottom edge of a sheet or a panel, under them on a
   page, so the buttons do not leave the finger. **The marks are words everywhere**, also in the rows of a homework: a turned-back arrow was read as
@@ -483,7 +548,10 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   button, «Дальше: № 305» to the next number that waits, or «Готово». **No room is kept for a line that is not said**: the foot stands on the
   bottom edge and grows upwards, so the marks and the button do not move. A lesson's window names the student: «№ 010206 · Полина Морозова».
   On a wide screen the window has its full height from the start (`BottomSheet`: a `footer` with a `scrollKey`): it stands in the middle, and as
-  high as its content it moved «Дальше» with every number.
+  high as its content it moved «Дальше» with every number. **On an iPad on its side it is wide** (round 6): the statement with its answer and the
+  words of the AI on the left, the photos on the right, whole pages two in a row, and in the foot the marks and «Дальше» in one line; what is
+  said over them goes across both. In 520 the notebook was cut at the marks and two thirds of the screen were dark. While a video call runs
+  the microphone stands beside the title of a lesson's number: the sheet covers the window of the call.
 - **«Проверка ДЗ»** of a teacher: the numbers that wait for a mark or have none are rows with their three marks, the others are tiles under
   them. The line of a number ends with a chevron: a bare «302» over three buttons did not look like something to press. The student's
   question is on the card of the homework, not only inside the number, and stays when the number is marked: **nothing that stands over
@@ -523,8 +591,8 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   17:10»; while it is open «Видеозвонок · Артём» — the first name of the only one inside — or people and their number, muted (never a figure in a
   circle: that is of unread things), a mint dot + «В звонке» for the one who is in it, nothing
   when there is no call today. With a large OS font they stand one under the other; one alone fills the row. On a tablet
-  the lesson board keeps them in the header from 1180 pt on, the action of the moment beside them; a narrower one gives
-  them a row under the header, or a long title is left a word of width.
+  the lesson board keeps them in the header from 1000 pt on, and from 1180 the action of the moment beside them (under it — under the class,
+  as on a phone); a narrower one gives them a row under the header, or a long title is left a word of width.
 - **A homework of a student opens at its top.** Bringing it to its statement at once was tried on a small phone in round 5 and taken back: the way back and
   the name of the homework were gone. Only the row about a result in the bell opens it on the number. While a check runs its photos stand in two groups —
   «Ещё не сдано» first, then «Сдано в 17:52» and right under it the fold «Сдано раньше · 2».
@@ -541,11 +609,17 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
     main button (52), which says what one comes in with («Войти в звонок», «Войти без микрофона») and never moves when a problem appears. A problem of the camera is a card over the picture with one button; after a refused entry the
     main button itself becomes the way out («Повторить», «Перенести звонок сюда»).
   - *The stage:* one large tile, or a grid (a leader in a group starts with the grid); the own tile in the corner one to
-    one, first in the strip in a group, last in the grid, always in sight. Top left «свернуть»; top centre one message at a
+    one, first in the strip in a group, last in the grid, always in sight. The others of a tablet stand in a column at the right while it lies
+    on its side, in a row over the bar when it is held upright. For a pupil the teacher is the first of them; for 700 ms after another
+    speaker has become large a press on a small tile is for who stood there before (`pressedTile`). Top left «свернуть»; top centre one message at a
     time; on the right a rail — rotate, pin, «+», «−»; at the bottom one capsule of round 52 buttons: microphone · flip ·
     camera · «⋯» · leave. The phone stays upright: a lying picture is turned with «Повернуть».
   - *The window:* a dark card, radius 24, 200 wide on a phone, 280 on a tablet up to half of the screen; its height depends on the width
-    and the device, never on who is shown. Dragged by its header, it goes to the nearer side on release and holds on to the nearer edge, top or
+    and the device, never on who is shown: 4:3, and a square on a teacher's tablet, who reads notebooks in it. On a tablet the small tiles always
+    have their row, so nothing lies on the picture; «Открепить» is in its header, and «Повернуть» stands in what the picture leaves empty — one that
+    fills the window has none for a pupil. Until it is moved it stands at the bottom right, on a teacher's tablet over the pages at the
+    bottom left, under the class; one that lies on its side has no room under the names, and the window keeps to the inner edge of the class,
+    over the ends of the scales (`firstPlace`). What is remembered is of the one who is signed in, not of the device. Dragged by its header, it goes to the nearer side on release and holds on to the nearer edge, top or
     bottom; a tap on the picture opens the page. It shows somebody **with a picture**: who speaks with the camera off is heard, his name says it.
     Buttons 44; for 400 ms after it has changed its form they take no press. It has a place, and «свёрнуто», of its own over the pages and over
     the whiteboard, and both are remembered; at first it is folded on a phone's whiteboard, on a low phone and over the page of a leader's tablet.
@@ -581,7 +655,11 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   or says why it cannot be handed in («№ 010206 уже принят»), with «Выбрать номер»; «Сдать обведённое?» when it is not known. In the sheet of numbers
   each has its statement; the frame stays when the hand-in failed. **A student follows the teacher until he moves the board himself**: his page
   arrows and the first touch of a tool leave him at his own place, and «К учителю» on the sheet brings him back in one press — on a phone nothing of a
-  call may stand in its row. On a phone the followed sheet is read, not chased: it moves only for a line the teacher writes and for a thing he points at with
+  call may stand in its row. That he follows is the lit eye with the round of the teacher in it, taken out of the row of people (a tablet). While the
+  board is open the end of a check is said there, «№ 010213: Принято» (two that end together, together); «Мои номера» in his «⋯» has every number with its statement.
+  **A tablet that is turned or split shows what was seen** (`viewAfterResize`): the middle stays, what was whole is whole, smaller if it must
+  be, and turned back it stands as it stood; «Показать всё» fits between the islands. A picture never lands on what is drawn, and in the place of
+  one that has not loaded stands a grey box with «Фото не загрузилось». On a phone the followed sheet is read, not chased: it moves only for a line the teacher writes and for a thing he points at with
   the laser, never after his mouse or over empty paper, and the statement of a problem is not left cut at the edge. The answer of the board
   («Решение сдано») is on a phone at the top, where the question was. A selection rectangle outlines what it will take while it is drawn. When the board closes its PDF is kept for
   seven days («PDF доски»: in the lesson sheet, under the board's «⋯», in the notification) and opens on a screen of its

@@ -11,9 +11,9 @@ import { CallBar, CallControl, useDeviceItems, type CallBarItem } from './call-b
 import { CallMessageLine } from './call-message';
 import { CallProblemCard } from './call-problem';
 import { useWindowDragGesture, type WindowDrag } from './call-video';
-import type { CallLayout } from './layout';
+import type { CallLayout, Rect } from './layout';
 import { callProblem, type CallMessage } from './logic';
-import { CAPSULE_NAME, type WindowSide } from './window-logic';
+import { CAPSULE_NAME, besidePicture, type WindowSide } from './window-logic';
 
 /** Mint while connected, yellow while the connection is being made (the dot of the whiteboard is the precedent). */
 function ConnectionDot({ snapshot }: { snapshot: CallSnapshot }) {
@@ -54,6 +54,10 @@ export type CallWindowChromeProps = {
   /** Who is large; the lesson when it is the viewer himself. */
   name: string;
   main: CallTile | null;
+  /** How far its picture is turned, in degrees. */
+  rotation: number;
+  /** He reads notebooks in the window: «Повернуть» is always there for him. */
+  leader: boolean;
   side: WindowSide;
   drag: WindowDrag;
   message: CallMessage | null;
@@ -72,7 +76,7 @@ export type CallWindowChromeProps = {
 
 /** Everything of the floating window that is not a picture (95 §3.9.3). */
 export function CallWindowChrome(props: CallWindowChromeProps) {
-  const { engine, snapshot, layout, name, main, side, drag, message, settling, onCollapse, onExpand, onLeave, onRetry, onResize, onResizeBy } = props;
+  const { engine, snapshot, layout, name, main, rotation, leader, side, drag, message, settling, onCollapse, onExpand, onLeave, onRetry, onResize, onResizeBy } = props;
   const theme = useTheme();
   const styles = useStyles();
   const { dict } = useI18n();
@@ -84,6 +88,7 @@ export function CallWindowChrome(props: CallWindowChromeProps) {
   ];
   const video = layout.main ?? layout.body;
   const pinned = main !== null && main.key === snapshot.pinnedKey;
+  const rotateAt = rotatePlace({ video, aspect: main?.video?.aspect ?? 1, turned: rotation % 180 !== 0, leader });
 
   return (
     <>
@@ -94,7 +99,9 @@ export function CallWindowChrome(props: CallWindowChromeProps) {
             {name}
           </Text>
         </DragHandle>
-        <View pointerEvents={settling ? 'none' : 'auto'}>
+        <View style={styles.headerButtons} pointerEvents={settling ? 'none' : 'auto'}>
+          {/* On the picture it lay on what the teacher had written (Артём). */}
+          {theme.tablet && pinned ? <HeaderButton icon="pin" label={t.tile.unpin} selected onPress={() => engine.setPinned(null)} testID="call-window-unpin" /> : null}
           <HeaderButton icon="chevronDown" label={t.floating.collapse} onPress={onCollapse} testID="call-window-collapse" />
         </View>
       </View>
@@ -116,10 +123,9 @@ export function CallWindowChrome(props: CallWindowChromeProps) {
         {problem ? <CallProblemCard problem={problem} engine={engine} compact onRetry={onRetry} onHide={problem.source === 'join' ? onLeave : () => engine.dismissDeviceProblems()} /> : <CallMessageLine message={message} room={video.width - 2 * theme.space.xs} compact />}
       </View>
 
-      {theme.tablet && main?.video ? (
-        <View style={[styles.over, styles.chips, side === 'right' ? { left: GRIP } : { right: GRIP }, { top: video.y + video.height - (GRIP + CHIP) / 2 }]} pointerEvents={settling ? 'none' : 'box-none'}>
+      {theme.tablet && main?.video && rotateAt ? (
+        <View style={[styles.over, side === 'right' ? { left: rotateAt.aside } : { right: rotateAt.aside }, { top: rotateAt.top }]} pointerEvents={settling ? 'none' : 'box-none'}>
           <Chip icon="rotateCw" label={t.tile.rotate} onPress={() => engine.rotate(main.key)} testID="call-window-rotate" />
-          {pinned ? <Chip icon="pin" label={t.tile.unpin} selected onPress={() => engine.setPinned(null)} testID="call-window-unpin" /> : null}
         </View>
       ) : null}
 
@@ -136,6 +142,19 @@ export function CallWindowChrome(props: CallWindowChromeProps) {
 const ACTIVATE = [{ name: 'activate' }];
 const CHIP = 36;
 const GRIP = 44;
+
+/**
+ * «Повернуть» stands beside the picture, over the grip, or under it, next to the grip: on it a pupil's window hid a line of what the teacher
+ * showed. A picture that fills the window lies as it should, and a pupil has no button there — the page of the call has it; a leader, who
+ * reads the notebooks of others, keeps his in any case.
+ */
+function rotatePlace({ video, aspect, turned, leader }: { video: Rect; aspect: number; turned: boolean; leader: boolean }): { aside: number; top: number } | null {
+  const empty = besidePicture(video, aspect, turned);
+  const bottom = video.y + video.height;
+  if (empty.x >= CHIP) return { aside: Math.min((empty.x - CHIP) / 2, (GRIP - CHIP) / 2), top: bottom - GRIP - CHIP };
+  if (empty.y >= CHIP) return { aside: GRIP, top: bottom - CHIP - (empty.y - CHIP) / 2 };
+  return leader ? { aside: GRIP, top: bottom - (GRIP + CHIP) / 2 } : null;
+}
 const RESIZE_STEP = 40;
 const GRIP_STROKE = 4;
 /** Two parallel strokes across the corner of the picture, each from its side to its bottom edge, a little away from both. */
@@ -172,24 +191,37 @@ function Grip({ side, bottom, onResize, onResizeBy }: { side: WindowSide; bottom
   );
 }
 
-function Chip({ icon, label, selected = false, onPress, testID }: { icon: IconName; label: string; selected?: boolean; onPress: () => void; testID: string }) {
+/** A plain disc and no glass: on the picture of a call the glass of a browser had dark corners round it. */
+function Chip({ icon, label, onPress, testID }: { icon: IconName; label: string; onPress: () => void; testID: string }) {
   const theme = useTheme();
   const styles = useStyles();
   return (
-    <Glass variant="regular" flat>
-      <PressableScale accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }} hitSlop={(theme.sizes.minTouch - CHIP) / 2} onPress={onPress} style={[styles.chip, selected ? styles.chipOn : null]} testID={testID}>
-        <Icon name={icon} size={theme.sizes.icon.sm} color={selected ? 'tabActiveText' : 'textStrong'} />
-      </PressableScale>
-    </Glass>
+    <PressableScale accessibilityRole="button" accessibilityLabel={label} hitSlop={(theme.sizes.minTouch - CHIP) / 2} onPress={onPress} style={styles.chip} testID={testID}>
+      <Icon name={icon} size={theme.sizes.icon.sm} color="textStrong" />
+    </PressableScale>
   );
 }
 
-function HeaderButton({ icon, label, onPress, testID }: { icon: IconName; label: string; onPress: () => void; testID: string }) {
+function HeaderButton({ icon, label, selected, onPress, testID }: { icon: IconName; label: string; selected?: boolean; onPress: () => void; testID: string }) {
   const theme = useTheme();
   const styles = useStyles();
   return (
-    <PressableScale accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.headerButton} pressedStyle={styles.pressed} testID={testID}>
-      <Icon name={icon} size={theme.sizes.icon.md} color="label" />
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={selected === undefined ? undefined : { selected }}
+      onPress={onPress}
+      style={styles.headerButton}
+      pressedStyle={styles.pressed}
+      testID={testID}
+    >
+      {selected ? (
+        <View style={styles.headerOn}>
+          <Icon name={icon} size={theme.sizes.icon.sm} color="tabActiveText" />
+        </View>
+      ) : (
+        <Icon name={icon} size={theme.sizes.icon.md} color="label" />
+      )}
     </PressableScale>
   );
 }
@@ -252,9 +284,18 @@ const useStyles = makeStyles((t) => ({
   pressed: { backgroundColor: t.colors.glassPressed },
   over: { position: 'absolute' },
   message: { padding: t.space.xs },
-  chips: { flexDirection: 'row', gap: t.space.xs },
-  chip: { width: CHIP, height: CHIP, borderRadius: t.radii.full, alignItems: 'center', justifyContent: 'center' },
-  chipOn: { backgroundColor: t.colors.tabActiveBg },
+  headerButtons: { flexDirection: 'row' },
+  headerOn: { width: t.sizes.control.xs, height: t.sizes.control.xs, borderRadius: t.radii.full, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.tabActiveBg },
+  chip: {
+    width: CHIP,
+    height: CHIP,
+    borderRadius: t.radii.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: t.colors.glassSolid,
+    borderWidth: t.borders.hairline,
+    borderColor: t.colors.line2,
+  },
   grip: { position: 'absolute', width: GRIP, height: GRIP },
   // Two slanting strokes across the corner, the mark of a corner that is pulled: light, with a dark edge that is seen on a notebook.
   gripStroke: {

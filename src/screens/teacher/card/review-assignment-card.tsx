@@ -102,7 +102,7 @@ export function ReviewAssignmentCard({ studentId, assignment, expanded, folded, 
       <HomeworkAiEditStatus studentId={studentId} assignment={assignment} aiEdit={aiEdit} testID={`review-ai-edit-status-${assignment.id}`} />
       {expanded ? (
         <View style={styles.body}>
-          <ReviewHomework assignment={assignment} now={now} {...review} />
+          <ReviewHomework studentId={studentId} assignment={assignment} now={now} {...review} />
         </View>
       ) : null}
     </Card>

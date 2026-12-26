@@ -59,6 +59,12 @@ describe("homeworks of the schedule", () => {
     assert.equal(english[0]?.label, "Homework 3 · Логарифмы");
   });
 
+  // Полина, round 6: «Логарифмы: работа над ошибками · Логарифмические уравнения» in one weight was read as two homeworks.
+  it("the topics stand apart from a name the teacher has given, and nowhere twice", () => {
+    const parts = toDeadlineItems([homework({ id: "own", title: "Подготовка к контрольной" }), homework({ id: "auto", orderInTopic: 2 })], "ru").map(({ id, name, topics }) => [id, name, topics]);
+    assert.deepEqual(parts, [["auto", "ДЗ 2 · Логарифмы", null], ["own", "Подготовка к контрольной", "Логарифмы"]]);
+  });
+
   // The server sends them in the order they were set; the list of homeworks puts the newer first, and so does the schedule.
   it("of two with one deadline the newer stands first", () => {
     assert.deepEqual(toDeadlineItems([homework({ id: "older" }), homework({ id: "newer" })], "ru").map((item) => item.id), ["newer", "older"]);
@@ -189,9 +195,10 @@ describe("what a lesson has said of a number, on its page", () => {
       texts,
     );
 
+  // «Перерешай» named by the lesson: under «не решено» of a homework it did not say whose word it is (Вера, round 6).
   it("while the lesson is on — the words and the remark of its card", () => {
     const on = (item: Pick<LessonItemDto, "result" | "submission">, checkedAt: string | null = null) => lessonWord({ status: null, item, record: null, checkedAt, now }, texts);
-    assert.deepEqual(on({ result: null, submission: wrong }), { tone: "RED", text: "Перерешай", remark: "Ошибка в знаке." });
+    assert.deepEqual(on({ result: null, submission: wrong }), { tone: "RED", text: "На занятии: перерешай", remark: "Ошибка в знаке." });
     assert.equal(on({ result: "SOLVED", submission: null })?.text, "Принято");
     // Полина: a photo was being checked, and the page said «Задан на занятии» and nothing else.
     for (const status of ["PENDING", "CHECKING"] as const) {
@@ -232,6 +239,19 @@ describe("server clock", () => {
     assert.equal(correctedNow(null, received, 42), 42);
     assert.equal(correctedNow("garbage", received, 42), 42);
     assert.equal(correctedNow(serverNow, 0, 42), 42);
+  });
+
+  // Даша, round 6: the rows said «Идёт сейчас» and the card over them «Вход открыт», until the next tick of the page's clock.
+  it("is never earlier than the answer that has just come", () => {
+    const received = Date.parse("2026-12-27T13:40:00.400Z");
+    const serverNow = "2026-12-27T13:40:00.000Z";
+    // The page's clock ticked at 16:39:40 for the last time.
+    assert.equal(correctedNow(serverNow, received, received - 20_400), Date.parse(serverNow));
+    // An ordinary tick, after the answer.
+    assert.equal(correctedNow(serverNow, received, received + 19_600), Date.parse(serverNow) + 19_600);
+    // The device clock was set back by an hour: the time goes on from there and does not freeze at the answer.
+    const back = received - 3_600_000;
+    assert.equal(correctedNow(serverNow, received, back + 20_000) - correctedNow(serverNow, received, back), 20_000);
   });
 });
 

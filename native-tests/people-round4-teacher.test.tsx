@@ -218,6 +218,8 @@ describe('«Занятия» of a student', () => {
 describe('less words', () => {
   it('a draft over the homework is «Черновик»; that the student does not see it is said to a screen reader', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
+    // Three of them are one closed row (round 6).
+    await tap(app, '#student-drafts-toggle');
     const [draft] = idsOf(app, /^student-draft-/);
     expect(textAt(app, draft!)).toMatch(/Черновик/);
     expect(textAt(app, draft!)).not.toContain('не видит');

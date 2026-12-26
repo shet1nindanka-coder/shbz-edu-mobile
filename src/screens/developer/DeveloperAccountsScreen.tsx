@@ -241,6 +241,15 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
     },
   });
 
+  // The form stands in the panel of a tablet and in a sheet of a narrow window: one that has been begun goes with the window.
+  const [wasTablet, setWasTablet] = useState(theme.tablet);
+  if (theme.tablet !== wasTablet) {
+    setWasTablet(theme.tablet);
+    const begun = [createForm.name, createForm.login, createForm.password].some((value) => value.trim() !== '');
+    if (theme.tablet && overlay?.kind === 'create') setOverlay(null);
+    if (!theme.tablet && overlay === null && begun) setOverlay({ kind: 'create' });
+  }
+
   const rows: Row[] =
     page?.role === 'teachers'
       ? page.rows.map((teacher) => ({ kind: 'teacher', teacher }))
@@ -467,59 +476,59 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
         ) : (
           list
         )}
-
-        <CreateAccountSheet visible={overlay?.kind === 'create'} form={createForm} onClose={closeOverlay} onClosed={openQueued} />
-        <CredentialsSheet
-          credentials={overlay?.kind === 'credentials' ? overlay.credentials : null}
-          title={
-            createdRole === 'TEACHER' ? dict.students.actions.createAccount.teacherCreated : dict.students.actions.createAccount.studentCreated
-          }
-          onDone={() => {
-            const role = overlay?.kind === 'credentials' ? overlay.role : 'STUDENT';
-            closeOverlay();
-            // The new account must be on screen with the banner: its tab opens.
-            setState((current) => withRole(current, role === 'TEACHER' ? 'teachers' : 'students'));
-            announce({ tone: 'success', text: role === 'TEACHER' ? t.notices.teacherCreated : t.notices.studentCreated });
-            // The site returns the focus to the form's first field (the next account is typed right away). On a
-            // phone the form's sheet is closed by now; on a tablet the panel's field takes it once the sheet is gone.
-            if (theme.tablet) setTimeout(() => nameRef.current?.focus(), motion.duration.sheetOut);
-          }}
-        />
-
-        <TeacherActionsSheet
-          teacher={overlay?.kind === 'teacher' ? overlay.teacher : null}
-          onClose={closeOverlay}
-          onSelect={onTeacherAction}
-          onClosed={openQueued}
-        />
-        <ResetTeacherPasswordSheet
-          teacher={overlay?.kind === 'resetTeacher' ? overlay.teacher : null}
-          onClose={closeOverlay}
-          onDone={() => {
-            closeOverlay();
-            announce({ tone: 'success', text: t.notices.teacherPasswordReset });
-          }}
-          onMissing={(message) => {
-            closeOverlay();
-            invalidate();
-            announce({ tone: 'error', text: message });
-          }}
-        />
-        <DeleteTeacherDialog
-          teacher={overlay?.kind === 'deleteTeacher' ? overlay.teacher : null}
-          onClose={closeOverlay}
-          onDeleted={() => {
-            closeOverlay();
-            invalidate();
-            announce({ tone: 'success', text: t.notices.teacherDeleted });
-          }}
-          onMissing={(message) => {
-            closeOverlay();
-            invalidate();
-            announce({ tone: 'error', text: message });
-          }}
-        />
       </Screen>
+      {/* Beside the screen, whose tree is another one in a narrow window: what is typed in them outlives a turn and a split. */}
+      <CreateAccountSheet visible={overlay?.kind === 'create'} form={createForm} onClose={closeOverlay} onClosed={openQueued} />
+      <CredentialsSheet
+        credentials={overlay?.kind === 'credentials' ? overlay.credentials : null}
+        title={
+          createdRole === 'TEACHER' ? dict.students.actions.createAccount.teacherCreated : dict.students.actions.createAccount.studentCreated
+        }
+        onDone={() => {
+          const role = overlay?.kind === 'credentials' ? overlay.role : 'STUDENT';
+          closeOverlay();
+          // The new account must be on screen with the banner: its tab opens.
+          setState((current) => withRole(current, role === 'TEACHER' ? 'teachers' : 'students'));
+          announce({ tone: 'success', text: role === 'TEACHER' ? t.notices.teacherCreated : t.notices.studentCreated });
+          // The site returns the focus to the form's first field (the next account is typed right away). On a
+          // phone the form's sheet is closed by now; on a tablet the panel's field takes it once the sheet is gone.
+          if (theme.tablet) setTimeout(() => nameRef.current?.focus(), motion.duration.sheetOut);
+        }}
+      />
+
+      <TeacherActionsSheet
+        teacher={overlay?.kind === 'teacher' ? overlay.teacher : null}
+        onClose={closeOverlay}
+        onSelect={onTeacherAction}
+        onClosed={openQueued}
+      />
+      <ResetTeacherPasswordSheet
+        teacher={overlay?.kind === 'resetTeacher' ? overlay.teacher : null}
+        onClose={closeOverlay}
+        onDone={() => {
+          closeOverlay();
+          announce({ tone: 'success', text: t.notices.teacherPasswordReset });
+        }}
+        onMissing={(message) => {
+          closeOverlay();
+          invalidate();
+          announce({ tone: 'error', text: message });
+        }}
+      />
+      <DeleteTeacherDialog
+        teacher={overlay?.kind === 'deleteTeacher' ? overlay.teacher : null}
+        onClose={closeOverlay}
+        onDeleted={() => {
+          closeOverlay();
+          invalidate();
+          announce({ tone: 'success', text: t.notices.teacherDeleted });
+        }}
+        onMissing={(message) => {
+          closeOverlay();
+          invalidate();
+          announce({ tone: 'error', text: message });
+        }}
+      />
       {starRefusal ? (
         <UndoToast key={`refused-${starRefusal.id}`} text={starRefusal.text} tone="error" undoLabel={m.common.actions.retry} onUndo={() => retryStar(starRefusal)} testID="accounts-star-refused" />
       ) : unstarred.toast ? (

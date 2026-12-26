@@ -78,6 +78,8 @@ export function PhotoThumb({
     <Image
       source={source}
       contentFit="cover"
+      // The number of the problem is written at the top of the sheet: cut from the middle, a tile showed everything but it (Саша).
+      contentPosition="top"
       transition={150}
       // In a recycling list the tile must not flash the previous photo.
       recyclingKey={localUri ?? fileId}

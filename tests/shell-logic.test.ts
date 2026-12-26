@@ -12,7 +12,9 @@ import { formatWait, secondsLeft } from "@/components/retry-wait/use-countdown";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { getMobileDictionary } from "@/i18n/mobile";
 import { emptyFieldOf, keepsPassword, loginFailureOf, loginFailureText, loginWaitMinutes, type LoginErrorTexts } from "@/screens/shell/login-error";
+import { roleWord } from "@/screens/shell/role-word";
 import { SAME_CRASH_MS, crashedAgain, planRetry, rememberRetry } from "@/screens/shell/route-retry";
+import { passwordFormProblem } from "@/screens/shell/settings/password-problem";
 import { fixedOffsetZone } from "@/domain/time-zone";
 import { shell as shellStrings } from "@/i18n/mobile/shell";
 import { student as studentStrings } from "@/i18n/mobile/student";
@@ -25,6 +27,7 @@ import {
   homeworkChange,
   homeworkNews,
   newsKey,
+  rowTime,
   studentRowTarget,
   studentRowText,
   unreadOfHomework,
@@ -239,8 +242,50 @@ describe("rows of the bell (97-sync-student-shell §2.12)", () => {
     const facts = (text: string) => bodyFacts(text).map((fact) => fact.replaceAll("\u00a0", "_"));
     assert.deepEqual(facts("Верно: 113 · На фото не нашли: 121"), ["Верно: 113", "На фото не нашли: 121"]);
     assert.deepEqual(facts("ДЗ 2 · Логарифмы · 3 фото ждут проверки"), ["ДЗ_2_·_Логарифмы", "3_фото ждут проверки"]);
+    // Кирилл, round 6: “until Sat” at the end of a line, “2 January” on the next.
+    assert.deepEqual(facts("You can download the whiteboard PDF until Sat 2 January, 19:00"), ["You can download the whiteboard PDF until Sat_2_January,_19:00"]);
+    assert.deepEqual(facts("Номер 204 · до сб, 2 января, 19:00"), ["Номер 204", "до сб,_2_января,_19:00"]);
     // The words of a message stay as they are written.
     assert.equal(heldText("Завтра занятия не будет, приходите в пятницу"), "Завтра занятия не будет, приходите в пятницу");
+  });
+});
+
+// Софья, round 6: yesterday was a date in the bell alone.
+describe("when a row of the bell has come", () => {
+  const zone = fixedOffsetZone(180);
+  const NOW = Date.parse("2026-12-27T13:30:00.000Z");
+  const said = (minutesAgo: number, locale: "ru" | "en" = "ru") => {
+    const dict = getDictionary(locale);
+    return rowTime(new Date(NOW - minutesAgo * 60_000).toISOString(), NOW, dict.student.notifications, dict.planner.common.days, locale, zone).replaceAll("\u00a0", " ");
+  };
+  it("within the hour in minutes, then today, yesterday, a short date", () => {
+    assert.deepEqual([said(0), said(5), said(59)], ["только что", "5 мин назад", "59 мин назад"]);
+    assert.deepEqual([said(120), said(21 * 60 + 30), said(3 * 1440)], ["сегодня, 14:30", "вчера, 19:00", "24 дек., 16:30"]);
+    assert.deepEqual([said(5, "en"), said(120, "en"), said(21 * 60 + 30, "en")], ["5 min ago", "today, 14:30", "yesterday, 19:00"]);
+  });
+});
+
+// Тимур, Вера, round 6: «Новый пароль: минимум 8 символов…» of an empty «Текущий пароль».
+describe("the form of a new password", () => {
+  const owner = { name: "Вера Гусева", login: "vera.g@example.com" };
+  const problem = (currentPassword: string, newPassword: string, confirmPassword: string) => passwordFormProblem({ currentPassword, newPassword, confirmPassword }, owner);
+  it("names the first thing that is wrong, in the order of the fields", () => {
+    assert.deepEqual(problem("", "vera2013", "vera2013"), { field: "current", reason: "currentEmpty" });
+    assert.deepEqual(problem("x", "vera2013", "vera2013"), { field: "new", reason: "fromName" });
+    assert.deepEqual(problem("x", "", ""), { field: "new", reason: "tooShort" });
+    assert.deepEqual(problem("x", "abcdefgh", ""), { field: "new", reason: "noDigit" });
+    assert.deepEqual(problem("x", "qwerty12", ""), { field: "new", reason: "common" });
+    assert.deepEqual(problem("x", "zebra-orbit-77", ""), { field: "repeat", reason: "repeatEmpty" });
+    assert.deepEqual(problem("x", "zebra-orbit-77", "zebra-orbit-7"), { field: "repeat", reason: "mismatch" });
+    assert.equal(problem("x", "zebra-orbit-77", "zebra-orbit-77"), null);
+  });
+});
+
+describe("who a person is, beside his name", () => {
+  const word = (name: string, role: "STUDENT" | "TEACHER" = "STUDENT", locale: "ru" | "en" = "ru") => roleWord({ name, role }, getDictionary(locale).roles, shellStrings[locale].settings.roleStudentFemale);
+  it("«ученица» of a girl; a name that does not say it keeps «ученик»", () => {
+    assert.deepEqual([word("Полина Морозова"), word("Тимур Новиков"), word("Саша")], ["ученица", "ученик", "ученик"]);
+    assert.deepEqual([word("Анна Петрова", "TEACHER"), word("Полина Морозова", "STUDENT", "en")], ["учитель", "student"]);
   });
 });
 

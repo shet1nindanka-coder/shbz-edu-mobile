@@ -82,15 +82,15 @@ export type LessonWordTexts = {
   handedIn: string;
   /** «Сдано на занятии {when}, отметку поставит учитель» */
   waits: string;
-  /** «На занятии: перерешай» */
+  /** «На занятии: перерешай», of the lesson that is on as well: a bare «Перерешай» did not say whose word it is (Вера). */
   redo: string;
   /** «сегодня в 17:36» */
   when: (submittedAt: string) => string;
 };
 
 /**
- * What a lesson has said of the number, for its own page. While the lesson is on — its card there, word for word, «Проверяется…» too
- * (Полина: the page said «Перерешай» without the remark, and nothing at all of a photo that was being checked). When it is over (`record`) — that the solution was handed in and who marks it, or that it is to
+ * What a lesson has said of the number, for its own page. While the lesson is on — what its card says there, «Проверяется…» and the remark
+ * too (Полина: nothing at all of a photo that was being checked). When it is over (`record`) — that the solution was handed in and who marks it, or that it is to
  * be solved again: five minutes after «1 у учителя» the page said «в твоих ДЗ его нет» (Софья). A mark ends it, and so does a week;
  * that a teacher has confirmed «не решено» since cannot be told. `checkedAt` — when what a homework says of the number was handed in:
  * the newer one speaks. Null — nothing to say.
@@ -111,7 +111,9 @@ export function lessonWord(
     if (isOlder(item.submission?.submittedAt)) return null;
     if (isCheckRunning(item.submission?.status)) return { tone: "waiting", text: t.checking, remark: null };
     const failed = lessonFailure(item);
-    return failed ? { tone: "muted", text: t.failure(failed.errorCode), remark: null } : lessonOutcome(item, t.outcome);
+    if (failed) return { tone: "muted", text: t.failure(failed.errorCode), remark: null };
+    const outcome = lessonOutcome(item, t.outcome);
+    return outcome?.tone === "RED" ? { ...outcome, text: t.redo } : outcome;
   }
   if (!record || status === "GREEN" || status === "YELLOW" || isOlder(record.submittedAt)) return null;
   if (now - Date.parse(record.submittedAt) >= LESSON_TOLD_MS) return null;

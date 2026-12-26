@@ -21,14 +21,13 @@ import { format } from '@/lib/i18n/format';
 import { SHARE_IS_DOWNLOAD } from '@/services/files/file-actions';
 import { useFileService } from '@/services/files/file-service-context';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, IconButton, Notice, ProgressBar, Spinner, Text, accessibilityLabelOf, useAnnounce } from '@/ui';
+import { IconButton, Notice, Spinner, Text, accessibilityLabelOf } from '@/ui';
 
-import { FileHandOff } from './file-hand-off';
-import { PdfView } from './pdf-view';
+import { DocumentPage } from './document-page';
+import { PageMessage } from './page-message';
 import { useDescribedFiles } from './use-described-files';
-import { useFileDownload } from './use-file-download';
 import { useFileActions, type FileActions } from './use-file-share';
-import { fileTypeLabel, viewerFileKind, viewerFileName, type ViewerFile } from './viewer-file';
+import { viewerFileKind, viewerFileName, type ViewerFile } from './viewer-file';
 import { ZoomableImage } from './zoomable-image';
 
 export type FileViewerProps = {
@@ -101,7 +100,8 @@ export function FileViewer({ files: givenFiles, initialIndex = 0, title, spokenT
   }, [pageWidth, files.length]);
 
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (pageWidth <= 0) return;
+    // A window that has just been turned scrolls by itself, its pages still of the old width: nobody has gone to another photo.
+    if (pageWidth <= 0 || Math.abs(event.nativeEvent.layoutMeasurement.width - pageWidth) >= 1) return;
     const next = clampIndex(Math.round(event.nativeEvent.contentOffset.x / pageWidth), files.length);
     if (next !== safeIndex) {
       setIndex(next);
@@ -379,78 +379,6 @@ function ImagePage({
   );
 }
 
-function DocumentPage({ file, kind, actions }: { file: ViewerFile; kind: 'pdf' | 'docx' | 'other'; actions: FileActions }) {
-  const styles = useStyles();
-  const { dict, m } = useI18n();
-  const download = useFileDownload(file);
-  const opening = actions.pending?.action === 'open' && actions.pending.fileId === file.id;
-  const openExternally = () => void actions.openExternally(file);
-
-  if (download.status === 'error') {
-    return (
-      <PageMessage
-        text={download.message ?? m.common.files.downloadFailed}
-        actionLabel={m.common.actions.retry}
-        onAction={download.retry}
-      />
-    );
-  }
-
-  if (download.status !== 'ready') {
-    const progress = download.status === 'loading' ? download.progress : null;
-    return (
-      <View style={[styles.page, styles.centered]}>
-        <Text variant="smallMedium" color="textMuted" align="center">
-          {kind === 'pdf' ? dict.student.pdf.loading : m.common.files.downloading}
-        </Text>
-        {progress === null ? (
-          <Spinner size={20} />
-        ) : (
-          <View style={styles.progress}>
-            <ProgressBar
-              value={Math.round(progress * 100)}
-              transition="linear"
-              accessibilityLabel={m.common.files.downloading}
-            />
-          </View>
-        )}
-      </View>
-    );
-  }
-
-  if (kind === 'pdf') {
-    return (
-      <View style={styles.page}>
-        <PdfView uri={download.uri} name={viewerFileName(file, m.common.files.untitled)} onOpenExternally={openExternally} opening={opening} />
-      </View>
-    );
-  }
-
-  return (
-    <FileHandOff
-      name={viewerFileName(file, m.common.files.untitled)}
-      typeLabel={fileTypeLabel(file)}
-      hint={kind === 'docx' ? m.common.files.docxHint : m.common.files.previewUnavailable}
-      onOpenExternally={openExternally}
-      opening={opening}
-    />
-  );
-}
-
-function PageMessage({ text, actionLabel, onAction }: { text: string; actionLabel: string; onAction: () => void }) {
-  const styles = useStyles();
-  // `role="alert"` speaks it on web; VoiceOver needs it said (iOS has no live regions).
-  useAnnounce(text);
-  return (
-    <View style={[styles.page, styles.centered]}>
-      <Text variant="small" color="textMuted" align="center" accessibilityRole="alert">
-        {text}
-      </Text>
-      <Button variant="outline" label={actionLabel} onPress={onAction} style={styles.retry} />
-    </View>
-  );
-}
-
 const useStyles = makeStyles((t) => ({
   root: { flex: 1, backgroundColor: t.colors.cardBg },
   header: {
@@ -481,8 +409,6 @@ const useStyles = makeStyles((t) => ({
     justifyContent: 'center',
     pointerEvents: 'none',
   },
-  progress: { width: '100%', maxWidth: 280, alignSelf: 'center' },
-  retry: { alignSelf: 'center' },
   arrow: { position: 'absolute', top: '50%', marginTop: -t.sizes.iconCircle / 2 },
   arrowLeft: { left: 10 },
   arrowRight: { right: 10 },

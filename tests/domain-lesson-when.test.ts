@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { getDictionary } from "@/i18n/get-dictionary";
-import { formatLessonWhen, formatPastMoment, lessonRowDay } from "@/domain/lesson-when";
+import { formatLessonWhen, formatPastMoment, lessonRowDay, pastMomentInWords } from "@/domain/lesson-when";
 import { fixedOffsetZone } from "@/domain/time-zone";
 
 const ru = getDictionary("ru").planner.common.days;
@@ -46,6 +46,16 @@ test("[MOBILE] a far date has its year in both languages", () => {
   assert.equal(formatLessonWhen(at("2025-12-14T08:20:00Z"), later, "en", en, MSK), "Sun, 14 December 2025, 11:20");
   // Another calendar year is not enough: 3 января is clear on 31 December.
   assert.equal(formatLessonWhen(at("2027-01-03T14:00:00Z"), at("2026-12-31T09:00:00Z"), "ru", ru, MSK), "вс, 3 января, 17:00");
+});
+
+test("[MOBILE] pastMomentInWords: a moment that stands alone says today too, and has no seconds", () => {
+  assert.equal(pastMomentInWords(at("2026-12-16T13:30:48Z"), now, "ru", ru, MSK), "сегодня, 16:30");
+  assert.equal(pastMomentInWords(at("2026-12-16T13:30:48Z"), now, "en", en, MSK), "today, 16:30");
+  assert.equal(pastMomentInWords(at("2026-12-15T13:30:00Z"), now, "ru", ru, MSK), "вчера, 16:30");
+  assert.equal(pastMomentInWords(at("2026-12-10T10:01:00Z"), now, "ru", ru, MSK), "10 дек., 13:01");
+  assert.equal(pastMomentInWords(at("2025-12-14T08:20:00Z"), now, "ru", ru, MSK), "14 дек. 2025, 11:20");
+  // The device is a minute behind the server, over midnight.
+  assert.equal(pastMomentInWords(at("2026-12-16T21:00:10Z"), at("2026-12-16T20:59:50Z"), "ru", ru, MSK), "сегодня, 00:00");
 });
 
 test("[MOBILE] lessonRowDay: the day of a schedule row starts with a capital", () => {

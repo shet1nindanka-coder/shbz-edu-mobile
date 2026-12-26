@@ -14,6 +14,7 @@ import { PlanStatusBlock } from '../shared/plan-status-block';
 import { RevealTile, type TileReveal } from '../shared/reveal-tile';
 import { SetActions } from '../shared/set-actions';
 import { SetSummary } from '../shared/set-summary';
+import { useTileColumns } from '../shared/use-tile-columns';
 import { awaitsMark, boardTileStatus, splitParts } from './board-logic';
 import type { SignalView } from './use-board-signal';
 import type { ParticipantBusy } from './use-lesson-board';
@@ -58,7 +59,7 @@ export type ParticipantDetailProps = {
   aiPick?: { label: string; prominent: boolean; onPress: () => void };
   /** «+ Добавить номер»: not on a finished lesson's empty set (`canAddToParticipant`). */
   canAdd: boolean;
-  /** A lesson that is over: nobody has looked at the last solution of this number (`unseenSolution`). */
+  /** Nobody has looked at the last solution of this red number (`unseenSolution`). */
   isUnseen: (item: LessonBoardItem) => boolean;
   onSelect: (item: LessonBoardItem) => void;
   onRetry: () => void;
@@ -108,6 +109,7 @@ export function ParticipantDetail({
   const empty = participant.items.length === 0;
   const { main, extra } = splitParts(participant.items);
   const cardRef = useRef<ViewInstance>(null);
+  const { columns, dense, onLayout } = useTileColumns();
 
   const tile = (item: LessonBoardItem) => (
     <RevealTile key={item.homeworkNumberId} homeworkNumberId={item.homeworkNumberId} reveal={reveal} cardRef={cardRef}>
@@ -138,7 +140,7 @@ export function ParticipantDetail({
   const retryDisabled = busy !== undefined || planBlocked;
 
   return (
-    <View style={styles.body} testID={`lesson-participant-${participant.id}`}>
+    <View style={styles.body} onLayout={onLayout} testID={`lesson-participant-${participant.id}`}>
       {top}
 
       {attendance || presence || signal ? (
@@ -192,8 +194,8 @@ export function ParticipantDetail({
       {!empty ? (
         // No captions of the parts: the extra numbers stand apart as in the scale of the row, and their card says «дополнительный».
         <View style={styles.sets}>
-          {main.length > 0 ? <TileGrid>{main.map(tile)}</TileGrid> : null}
-          {extra.length > 0 ? <TileGrid>{extra.map(tile)}</TileGrid> : null}
+          {main.length > 0 ? <TileGrid columns={columns} dense={dense}>{main.map(tile)}</TileGrid> : null}
+          {extra.length > 0 ? <TileGrid columns={columns} dense={dense}>{extra.map(tile)}</TileGrid> : null}
         </View>
       ) : !split && !planState.pending && !retryOffered ? (
         <EmptyState variant="plain" title={lessonStatus === 'FINISHED' ? common.noTasksFinished : common.noTasksYet} testID={`lesson-participant-empty-${participant.id}`} />

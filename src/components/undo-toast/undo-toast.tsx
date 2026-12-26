@@ -13,6 +13,7 @@ import {
   setFloatingCardRoom,
   useDockInset,
   useFloatingWindow,
+  usePinnedFooters,
   useStatusAnnouncement,
 } from '@/ui';
 
@@ -38,9 +39,9 @@ export type UndoToastProps = {
 };
 
 /**
- * The floating "done — Undo" card (a student taken off the favorites): bottom centre, above the list and the dock, beside the window
- * of a running call or over it (`toastPlace`), never blocking them. It is a sibling of the `Screen`, not a part of what scrolls. The
- * owner decides how long it stays and removes it.
+ * The floating "done — Undo" card (a student taken off the favorites): above the dock and a pinned button, in the middle of a phone and
+ * at the left of a tablet, beside the window of a running call or over it (`toastPlace`), never blocking them. It is a sibling of the
+ * `Screen`, not a part of what scrolls. The owner decides how long it stays and removes it.
  */
 export function UndoToast({ stays = false, ...card }: UndoToastProps) {
   const styles = useStyles();
@@ -48,14 +49,25 @@ export function UndoToast({ stays = false, ...card }: UndoToastProps) {
   const { width, height } = useWindowDimensions();
   const dock = useDockInset();
   const window = useFloatingWindow();
-  const { narrow, ...place } = toastPlace({ window, screen: { width, height }, bottom: theme.space.sm + dock, gutter: theme.space.gutter, gap: theme.space.sm });
+  const footers = usePinnedFooters();
+  const { tablet, space } = theme;
+  const { narrow, ...place } = toastPlace({
+    window,
+    screen: { width, height },
+    // On a tablet it lies in the corner of the panel, a little off its edges: flush with them, it cut the round corner off.
+    bottom: dock + (tablet ? space.lg : space.sm),
+    gutter: space.gutter + (tablet ? space.md : 0),
+    gap: theme.space.sm,
+    footers,
+    tablet,
+  });
   const [cardHeight, setCardHeight] = useState(0);
   // Beside the window the page has its room already.
   const room = stays && !narrow ? cardHeight + theme.space.sm : 0;
   useEffect(() => setFloatingCardRoom(room), [room]);
   useEffect(() => () => setFloatingCardRoom(0), []);
   return (
-    <View style={[styles.layer, place]} onLayout={stays ? (event) => setCardHeight(event.nativeEvent.layout.height) : undefined}>
+    <View style={[styles.layer, tablet ? styles.layerLeft : null, place]} onLayout={stays ? (event) => setCardHeight(event.nativeEvent.layout.height) : undefined}>
       <Enter>
         <UndoCard {...card} narrow={narrow} style={theme.shadows.popover} />
       </Enter>
@@ -104,6 +116,7 @@ export function UndoCard({ text, note, undoLabel, onUndo, undoDisabled = false, 
 
 const useStyles = makeStyles((t) => ({
   layer: { position: 'absolute', alignItems: 'center', pointerEvents: 'box-none' },
+  layerLeft: { alignItems: 'flex-start' },
   toast: {
     flexDirection: 'row',
     alignItems: 'center',

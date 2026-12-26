@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 
 import { qk, useApi } from '@/api';
@@ -11,7 +11,7 @@ import { unsentPhotos, useUnsentOfLesson } from '@/providers';
 import { useServerNow } from '@/services/clock';
 import type { UnsentPhoto } from '@/services/unsent-photos';
 import { makeStyles, useTheme } from '@/theme';
-import { Card, Icon, Notice, Panel, Panels, PressableScale, Text, TextButton, floatingWindow, useDockInset, useEventAnnouncement, useFloatingInset } from '@/ui';
+import { Card, Icon, Notice, Panel, Panels, PressableScale, Screen, Text, TextButton, floatingWindow, useDockInset, useEventAnnouncement, useFloatingInset } from '@/ui';
 
 import { isTyping } from './is-typing';
 import { KeptRoom } from './kept-room';
@@ -34,6 +34,7 @@ const BUTTON_SETTLE_MS = 700;
 const NO_SHOTS: readonly UnsentPhoto[] = [];
 
 export type LessonLiveProps = {
+  header: ReactNode;
   data: GetLessonResponse;
   lesson: ActiveLessonDto;
   /** The student's whole schedule, as far as it is known: his requests to join other lessons. */
@@ -46,8 +47,8 @@ export type LessonLiveProps = {
   asked?: string;
   /** Text of a failed re-read while the cached lesson stays on screen. */
   refreshError: string | null;
-  /** The scroller of the page (a phone): it brings the main button out from under the window of a call. */
-  scrollRef: RefObject<ScrollViewInstance | null>;
+  refreshing: boolean;
+  onRefresh: () => void;
 };
 
 /**
@@ -61,8 +62,11 @@ export type LessonLiveProps = {
  *
  * The shots of a number lie in one place from the camera until the lesson has taken them (`@/services/unsent-photos`): the window that
  * shows them, a hand-in that has not arrived, another tab and a restart find the same ones, and only their own ✕ erases them.
+ *
+ * It draws the `Screen` itself, and its windows — the source of a photo, the crop, «Решение № 402» — beside it: a tablet that is split
+ * swaps the panels for a page, and the number he was on and the shots he was looking at stay (round 6).
  */
-export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked, refreshError, scrollRef }: LessonLiveProps) {
+export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live, asked, refreshError, refreshing, onRefresh }: LessonLiveProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -208,6 +212,8 @@ export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked,
   // The window of a call opens on the lower half of the page, where the main button is: when the window comes or grows, when another
   // number is picked and when the button changes, the page goes up by as much as is missing, never past the numbers. Not while he types.
   const dockInset = useDockInset();
+  // The scroller of the page on a phone.
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const windowRoom = useFloatingInset();
   const numbersRef = useRef<ViewInstance>(null);
   const submitRef = useRef<ViewInstance>(null);
@@ -315,47 +321,60 @@ export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked,
       extraTotal={parts.extra.length}
       withTeacher={items.filter(waitsForTeacher).length}
       notSent={unsentIds.size}
-      note={locked && lockLine ? m.studentWork.lesson.extraLocked : null}
+      // On a tablet the lock stands in the other panel, a screen away: it answers beside itself.
+      note={!theme.tablet && locked && lockLine ? m.studentWork.lesson.extraLocked : null}
     />
   );
   const noItems = (
-    <Card dashed testID="lesson-no-items">
-      <Text variant="small" color="textMuted">
-        {overtime ? m.studentWork.lesson.noItemsOver : m.studentWork.lesson.noItems}
-      </Text>
-    </Card>
+    <Text variant="small" color="textMuted" testID="lesson-no-items">
+      {overtime ? m.studentWork.lesson.noItemsOver : m.studentWork.lesson.noItems}
+    </Text>
   );
 
-  return (
+  const page = (
     <View style={[styles.root, theme.tablet ? styles.rootWide : null]} testID="lesson-live">
       {theme.tablet ? (
         // Tablet (docs/design/glass-over-paper.md §1 rule 7): the current number on the left, the plan of
-        // the lesson — its numbers by topic — on the right, both down to the dock.
-        <>
-          {notices}
-          {summary}
-          <Panels>
-            {card ?? <Panel weight={3}>{noItems}</Panel>}
-            <Panel
-              weight={2}
-              header={
-                <Text variant="sectionTitle" accessibilityRole="header">
-                  {m.studentWork.lesson.plan}
-                </Text>
-              }
-              testID="lesson-items"
-            >
-              <LessonPlan items={items} currentId={currentId} sendingId={state.uploadingItemId} unsentIds={unsentIds} onSelect={select} />
-              {locked}
-            </Panel>
-          </Panels>
-        </>
-      ) : (
+        // the lesson — its numbers by topic — on the right, both down to the dock. A plan of nothing is not drawn.
         <>
           {notices}
           {summary}
           {items.length === 0 ? (
-            noItems
+            <Panels>
+              <Panel>{noItems}</Panel>
+            </Panels>
+          ) : (
+            <Panels>
+              {card}
+              <Panel
+                weight={2}
+                header={
+                  <Text variant="sectionTitle" accessibilityRole="header">
+                    {m.studentWork.lesson.plan}
+                  </Text>
+                }
+                testID="lesson-items"
+              >
+                <LessonPlan items={items} currentId={currentId} sendingId={state.uploadingItemId} unsentIds={unsentIds} onSelect={select} />
+                {locked ? (
+                  <View style={styles.lockRow}>
+                    {locked}
+                    {lockLine ? (
+                      <Text variant="smallStrong" color="label" numberOfLines={2} style={styles.lockLine} testID="lesson-extra-locked-line">
+                        {m.studentWork.lesson.extraLocked}
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : null}
+              </Panel>
+            </Panels>
+          )}
+        </>
+      ) : (        <>
+          {notices}
+          {summary}
+          {items.length === 0 ? (
+            <Card dashed>{noItems}</Card>
           ) : (
             // The tiles are the progress: «Закрыто 1 из 3» is said to a screen reader, not printed above them.
             <View ref={numbersRef} collapsable={false}>
@@ -366,12 +385,31 @@ export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked,
           {card ? <KeptRoom card={card} /> : null}
         </>
       )}
+    </View>
+  );
+
+  return (
+    <>
+      <Screen
+        testID="student-lesson-screen"
+        header={header}
+        // A tablet shows the lesson as two panels down to the dock: the page itself does not scroll.
+        scroll={!theme.tablet}
+        maxWidth={theme.tablet ? 'full' : undefined}
+        scrollRef={scrollRef}
+        onRefresh={onRefresh}
+        refreshing={refreshing}
+      >
+        {page}
+      </Screen>
 
       <PhotoSourceSheet
         visible={source.sheetOpen}
         onClose={source.closeSheet}
         onSelect={source.select}
         title={m.common.photos.add}
+        // The button is on the card of the number, in the upper half of a tablet.
+        place="center"
         cameraAccessibilityLabel={target ? format(t.takePhotoAria, { number: target.number }) : undefined}
       />
       {/* Photos added from the open preview are cropped in a window presented from the preview's own. */}
@@ -395,7 +433,7 @@ export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked,
         onClose={closePreview}
         overlay={previewOpen ? source.cropSheet : null}
       />
-    </View>
+    </>
   );
 }
 
@@ -419,4 +457,7 @@ const useStyles = makeStyles((t) => ({
   },
   // Among the tiles of a phone it is as wide as they are.
   lockedPlan: { alignSelf: 'flex-start' },
+  // As high as the tile from the start: two lines of small text fit it, and nothing moves when they come.
+  lockRow: { height: t.sizes.tile, flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  lockLine: { flex: 1, minWidth: 0 },
 }));

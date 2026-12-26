@@ -15,7 +15,7 @@ import { useAppNavigation, useRefetchOnFocus, type ScreenParams } from '@/naviga
 import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
 import { downloadedFileUri, shareFile } from '@/services/files';
 import { usePullRefresh } from '@/services/query';
-import { makeStyles, useTheme } from '@/theme';
+import { WIDE_TABLET_MIN_WIDTH, makeStyles, useTheme } from '@/theme';
 import { Button, Card, Chip, EmptyState, FactLine, IconButton, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, Text, TextButton, widthForText } from '@/ui';
 
 import {
@@ -63,7 +63,7 @@ export type StatsMainScreenProps = ScreenParams['stats.main'];
  * upright iPad has less: the period stands in the line of its dates, or the title would wrap and the header of this page
  * be a row higher than on the two next to it.
  */
-const PERIOD_IN_HEADER_MIN_WINDOW = 1000;
+const PERIOD_IN_HEADER_MIN_WINDOW = WIDE_TABLET_MIN_WIDTH;
 
 /**
  * `stats.main` — the developer's statistics, third version (docs/spec/95-sync-developer.md C1–C4, §3.6.1; owner
@@ -208,20 +208,22 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
 
   if (!view || !data) {
     return (
-      <Screen testID="stats-main-screen" header={header} maxWidth="full">
-        {periodInHeader ? null : (
-          <View style={styles.rangeRow}>
-            <View style={styles.rangeText} />
-            {periodButton}
-          </View>
-        )}
-        {stats.isError || isWaitingForNetwork(stats) ? (
-          <LoadFailure query={stats} testID="stats-error" />
-        ) : (
-          <LoadingState count={4} accessibilityLabel={m.common.a11y.loading} testID="stats-loading" />
-        )}
+      <>
+        <Screen testID="stats-main-screen" header={header} maxWidth="full">
+          {periodInHeader ? null : (
+            <View style={styles.rangeRow}>
+              <View style={styles.rangeText} />
+              {periodButton}
+            </View>
+          )}
+          {stats.isError || isWaitingForNetwork(stats) ? (
+            <LoadFailure query={stats} testID="stats-error" />
+          ) : (
+            <LoadingState count={4} accessibilityLabel={m.common.a11y.loading} testID="stats-loading" />
+          )}
+        </Screen>
         {periodSheet}
-      </Screen>
+      </>
     );
   }
 
@@ -410,7 +412,6 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
 
   const sheets = (
     <>
-      {periodSheet}
       <HowToSheet block={howTo} onClose={() => setHowTo(null)} />
       <HoursSheet row={view.hours.find((row) => row.id === hoursId) ?? null} onClose={() => setHoursId(null)} />
       <NotCreditedSheet visible={notCreditedOpen} lines={view.notCredited?.lines ?? []} onClose={() => setNotCreditedOpen(false)} />
@@ -444,40 +445,41 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
     </>
   );
 
-  if (theme.tablet) {
-    return (
-      <Screen testID="stats-main-screen" header={header} scroll={false} maxWidth="full">
-        <View style={styles.tablet}>
-          {intro}
-          <Panels testID="stats-panels">
-            <Panel refreshing={refreshing} onRefresh={refresh} testID="stats-panel-main">
-              <View style={styles.sections}>
-                {hours}
-                {work}
-              </View>
-            </Panel>
-            <Panel refreshing={refreshing} onRefresh={refresh} testID="stats-panel-side">
-              <View style={styles.sections}>
-                {progress}
-                {footer}
-              </View>
-            </Panel>
-          </Panels>
-        </View>
-        {sheets}
-      </Screen>
-    );
-  }
-
   return (
-    <Screen testID="stats-main-screen" header={header} maxWidth="full" refreshing={refreshing} onRefresh={refresh}>
-      {intro}
-      <Card>{hours}</Card>
-      <Card>{progress}</Card>
-      <Card>{work}</Card>
-      {footer}
+    <>
+      {theme.tablet ? (
+        <Screen testID="stats-main-screen" header={header} scroll={false} maxWidth="full">
+          <View style={styles.tablet}>
+            {intro}
+            <Panels testID="stats-panels">
+              <Panel refreshing={refreshing} onRefresh={refresh} testID="stats-panel-main">
+                <View style={styles.sections}>
+                  {hours}
+                  {work}
+                </View>
+              </Panel>
+              <Panel refreshing={refreshing} onRefresh={refresh} testID="stats-panel-side">
+                <View style={styles.sections}>
+                  {progress}
+                  {footer}
+                </View>
+              </Panel>
+            </Panels>
+          </View>
+        </Screen>
+      ) : (
+        <Screen testID="stats-main-screen" header={header} maxWidth="full" refreshing={refreshing} onRefresh={refresh}>
+          {intro}
+          <Card>{hours}</Card>
+          <Card>{progress}</Card>
+          <Card>{work}</Card>
+          {footer}
+        </Screen>
+      )}
+      {/* Beside the screen and at one place in every form of the page: a chosen period and an open row outlive a turn and a split. */}
+      {periodSheet}
       {sheets}
-    </Screen>
+    </>
   );
 }
 

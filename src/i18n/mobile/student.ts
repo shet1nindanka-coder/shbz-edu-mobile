@@ -37,6 +37,8 @@ const ru = {
     streakFailed: "Не удалось загрузить огонёк.",
     // Title of the week card over its bare figures (98 R9); the site says it in one sentence, which is the spoken name.
     weekTitle: "За 7 дней",
+    // The same card without marks: the site's words, and in English its own ones («No problems done» — none is left to do?).
+    weekEmpty: "За 7 дней ни одного номера",
     // «Мой прогресс» without marks: one line; the site's long `studentHome.progress.empty` goes into the Hint.
     progressEmpty: "Отметок пока нет",
     // What a topic row of «Мой прогресс» opens: the sheet with the topic's numbers.
@@ -79,10 +81,30 @@ const ru = {
     checkReading: "Автопроверка: загружаем"
   },
   info: {
-    // Under the table of points: what the framed cell means. With the hints on the site's sentence stands there.
-    threshold: "В рамке — порог: {primary} первичных, {secondary} тестовых"
+    // Over the table of points: what the framed cell means. With the hints on the site's sentence stands there.
+    threshold: "Порог: {primary} первичных → {secondary} тестовых, в рамке",
+    // The start of that line: which of the two EGE exams it is, and in English what the EGE is.
+    level: "Профильный уровень"
   },
   schedule: {
+    // Words of the site's lesson card (`dict.schedule.card`), spread over them (`useLessonCardTexts`). The Russian ones are the site's own (a
+    // test compares them); the English ones say what will happen: “Cancel my place” stood beside “Keep my place”, and cancel means «do
+    // nothing» in every other window.
+    card: {
+      teacher: "Ведёт {name}",
+      teachers: "Ведут: {names}",
+      assignedBadge: "Назначено учителем",
+      signUp: "Записаться",
+      cancel: "Отменить запись",
+      cancelStarted: "Запись не отменить: занятие идёт",
+      cancelConfirmTitle: "Отменить запись?",
+      cancelConfirmKeep: "Не отменять"
+    },
+    // The button that answers «Отменить запись?»; while it runs.
+    cancelConfirm: "Отменить запись",
+    cancelPending: "Отменяем…",
+    // Under the card of the next lesson, with the hints on (`dict.schedule.nextUp.noteUpcoming`).
+    noteUpcoming: "Вход откроется за {minutes} мин до начала.",
     // The sheet of an own lesson that is ahead: where and when one goes in. {when} is one of the three below it.
     entry: "Вход — во вкладке «Занятие», {when}",
     // The same sheet over that very tab.
@@ -125,8 +147,16 @@ const ru = {
     // The other one is a lesson he has asked to be let into.
     busyAsked: "Ты уже ждёшь ответа: {title}, {time}",
     busyMore: "{busy} и ещё {n}",
-    // Goes on from either of them before a sign-up or a request.
-    busyOpens: "На странице «Занятие» откроется то, что началось раньше.",
+    // Goes on from either of them before a sign-up or a request: which of the two «Занятие» opens (`opensInsteadOf`).
+    opens: {
+      this: "На странице «Занятие» откроется это, а не твоё.",
+      yours: "На странице «Занятие» откроется твоё: оно раньше.",
+      // The other one is not his yet.
+      thisFirst: "На странице «Занятие» откроется это: оно раньше.",
+      other: "На странице «Занятие» откроется то: оно раньше.",
+      // They begin at one time.
+      either: "На странице «Занятие» откроется одно из них."
+    },
     // His own request is sent already, and another one waits for the same hour.
     askedToo: "В это же время у тебя есть ещё просьба: {title}, {time}",
     // «Потом: …» of the overview when a second lesson goes at the same time.
@@ -145,7 +175,12 @@ const ru = {
     deadlineMore: "и ещё {n} ДЗ",
     overdueTotal: "всего просрочено: {n}",
     // The fold at the end of the page: the month has lessons of others that are over too.
-    pastMine: "Мои прошедшие занятия ({n})"
+    pastMine: "Мои прошедшие занятия ({n})",
+    // Spoken of a finished lesson whose PDF is still kept: the glyph of a file at the right of its row.
+    hasPdf: "есть PDF доски",
+    // The title of the lessons to sign up for (the site's `sections.canSignUp`), and the line over the month that leads to them.
+    canSignUp: "Можно записаться",
+    toSignUp: "{title} · {n}"
   }
 };
 
@@ -170,9 +205,10 @@ const en: typeof ru = {
     greetingNoName: "Hi",
     streakFailed: "Could not load the streak.",
     weekTitle: "Last 7 days",
+    weekEmpty: "Nothing solved in 7 days",
     progressEmpty: "No marks yet",
     progressSheetA11y: "{topic}: problems of the topic",
-    starterHomework: "Your teacher sets the homework; it appears in “Homework”.",
+    starterHomework: "Your teacher assigns homework; it appears in “Homework”.",
     openLessonsForms: [
       "You can sign up for an open lesson: there is {n} in the schedule.",
       "You can sign up for an open lesson: there are {n} in the schedule."
@@ -188,20 +224,34 @@ const en: typeof ru = {
     inNamedHomework: "Part of the homework “{homework}”",
     wasInHomework: "Was in {homework}",
     wasInNamedHomework: "Was in the homework “{homework}”",
-    atLesson: "Set at the lesson",
-    nowhere: "Not set now: none of your homework has it",
+    atLesson: "Assigned at the lesson",
+    nowhere: "This problem isn’t in your homework now",
     neverSet: "It was in none of your homework",
     handedInAtLesson: "Submitted at the lesson {when}",
     waitsAfterLesson: "Submitted at the lesson {when}; the teacher sets the mark",
     redoAfterLesson: "At the lesson: solve again",
-    checkReading: "Auto-check: loading"
+    checkReading: "AI check: loading"
   },
   info: {
-    threshold: "Framed: the pass mark, {primary} raw, {secondary} scaled"
+    threshold: "Pass mark: {primary} raw = {secondary} scaled (framed)",
+    level: "EGE: Unified State Exam, Year 11, advanced maths"
   },
   schedule: {
-    entry: "Enter in the “Lesson” tab {when}",
-    entryHere: "Enter on this page {when}",
+    card: {
+      teacher: "With {name}",
+      teachers: "With {names}",
+      assignedBadge: "Scheduled by your teacher",
+      signUp: "Sign up for this lesson",
+      cancel: "Leave this lesson",
+      cancelStarted: "The lesson is on, you can’t leave it",
+      cancelConfirmTitle: "Leave this lesson?",
+      cancelConfirmKeep: "Stay"
+    },
+    cancelConfirm: "Leave",
+    cancelPending: "Leaving…",
+    noteUpcoming: "You can join {minutes} min before the start.",
+    entry: "Join in the “Lesson” tab {when}",
+    entryHere: "Join on this page {when}",
     entryToday: "from {time}",
     entryTomorrow: "tomorrow from {time}",
     entryDate: "on {date} from {time}",
@@ -209,14 +259,14 @@ const en: typeof ru = {
     moved: "moved",
     seatsFree: "{taken} signed up, there is room for everyone",
     seatsFreeNone: "There is room for everyone",
-    canCancel: "You can cancel until the lesson starts",
+    canCancel: "You can leave until the lesson starts",
     fullWait: "If a place becomes free, “{action}” appears here",
     cancelSeat: "Another student may take your place.",
     cancelNumbers: "The problems your teacher has chosen for you will be lost.",
-    cancelled: "Sign-up cancelled",
+    cancelled: "You are no longer signed up",
     failed: {
       signUp: "You are not signed up",
-      cancel: "Not cancelled, you are still on the list",
+      cancel: "You have not left, you are still signed up",
       requestJoin: "Request not sent",
       withdrawRequest: "Request not withdrawn"
     },
@@ -224,10 +274,16 @@ const en: typeof ru = {
     pastOwn: "Your lesson · over",
     reminderOn: "We will remind you 10 minutes before",
     reminderAsk: "Remind me 10 minutes before lessons",
-    busy: "You already have at this time: {title}, {time}",
+    busy: "You have another lesson at this time: {title}, {time}",
     busyAsked: "You are already waiting for an answer: {title}, {time}",
     busyMore: "{busy} and {n} more",
-    busyOpens: "The Lesson page opens the one that began first.",
+    opens: {
+      this: "The Lesson page will open this one, not yours.",
+      yours: "The Lesson page will open yours: it starts earlier.",
+      thisFirst: "The Lesson page will open this one: it starts earlier.",
+      other: "The Lesson page will open that one: it starts earlier.",
+      either: "The Lesson page will open one of them."
+    },
     askedToo: "At the same time you have also asked to join: {title}, {time}",
     followingMore: "and {n} more at this time",
     requestJoin: "Ask to join the lesson",
@@ -239,7 +295,10 @@ const en: typeof ru = {
     nextDeadline: "Next deadline",
     deadlineMore: "and {n} more",
     overdueTotal: "overdue in total: {n}",
-    pastMine: "My past lessons ({n})"
+    pastMine: "My past lessons ({n})",
+    hasPdf: "whiteboard PDF available",
+    canSignUp: "Open lessons",
+    toSignUp: "{title} · {n}"
   }
 };
 

@@ -11,6 +11,7 @@ export { appFonts, useAppFonts, type AppFontsState } from './fonts';
 export { makeStyles } from './make-styles';
 export {
   TABLET_MIN_WIDTH,
+  WIDE_TABLET_MIN_WIDTH,
   borders,
   layoutClassFor,
   radii,

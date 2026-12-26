@@ -3,12 +3,13 @@ import { BackHandler } from 'react-native';
 
 import type { ExamKind } from '@/domain/exam-kind';
 import { EGE_PROFILE_MIN_PRIMARY, EGE_PROFILE_SCALE, getEgeProfileTasks, getOgeGrades, getOgeTasks } from '@/domain/exam-scores';
+import { keepEnd } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useScreenFocused } from '@/navigation';
 import { useHintsEnabled } from '@/providers';
 import { DetailAppBar, HeadingSwitch, ShellAppBar } from '@/screens/shell';
 import { makeStyles, useTheme } from '@/theme';
-import { Enter, Panels, Screen, Text } from '@/ui';
+import { Enter, FactLine, Panels, Screen, Text } from '@/ui';
 
 import { ExamSection } from './study/exam-section';
 import { GradeList } from './study/grade-list';
@@ -30,8 +31,10 @@ export type StudentInfoScreenProps = {
  * the profile, not this very page: «‹ Назад» of the profile came back here, and there was no way out of the two. The back
  * button of Android does the same.
  *
- * The pass threshold is the framed chip of the scale; what the frame means stands under it always, in one short line — with the
- * hints on it is the site's fuller sentence, which is part of that chip's accessible name.
+ * The pass threshold is the framed chip of the scale; what the frame means stands over the table always, in one short line after
+ * «Профильный уровень» — under it, it was past the edge of a phone, and it is what they come for. With the hints on it is the site's
+ * fuller sentence, which is part of that chip's accessible name. The header has no line under its titles: empty on «ОГЭ», it raised them
+ * over the round buttons. In English that line says what the exam is, on both pages.
  */
 export function StudentInfoScreen({ exam }: StudentInfoScreenProps) {
   const styles = useStyles();
@@ -69,10 +72,7 @@ export function StudentInfoScreen({ exam }: StudentInfoScreenProps) {
       testID="exam-switch"
     />
   );
-  // «Профильный уровень»; nothing to add about the OGE in Russian. The line keeps the height of the longer text on both
-  // pages, or the titles would jump under the finger that has pressed one of them.
-  const meta = (exam === 'oge' ? info.ogeMeta : info.egeMeta) || undefined;
-  const metaRoom = info.egeMeta.length > info.ogeMeta.length ? info.egeMeta : info.ogeMeta;
+  const copy = m.student.info;
 
   return (
     <Screen
@@ -81,9 +81,9 @@ export function StudentInfoScreen({ exam }: StudentInfoScreenProps) {
       maxWidth={theme.tablet ? 'full' : undefined}
       header={
         theme.tablet ? (
-          <ShellAppBar titleNode={titles} subtitle={meta} subtitleRoom={metaRoom} />
+          <ShellAppBar titleNode={titles} />
         ) : (
-          <DetailAppBar titleNode={titles} subtitle={meta} subtitleRoom={metaRoom} backTitle={m.shell.tabs.profile} onBack={backToProfile} />
+          <DetailAppBar titleNode={titles} backTitle={m.shell.tabs.profile} onBack={backToProfile} />
         )
       }
     >
@@ -95,12 +95,13 @@ export function StudentInfoScreen({ exam }: StudentInfoScreenProps) {
               <TaskScoringList items={getEgeProfileTasks(t)} />
             </ExamSection>
             <ExamSection title={t.scaleTitle} testID="exam-section-scale">
-              <ScoreScaleGrid rows={EGE_PROFILE_SCALE} highlightPrimary={EGE_PROFILE_MIN_PRIMARY} highlightLabel={thresholdLine ?? undefined} />
               {threshold ? (
-                <Text variant="hint" color="textMuted" style={styles.hint} testID="exam-scale-threshold">
-                  {hints ? thresholdLine : format(m.student.info.threshold, { primary: threshold.primary, secondary: threshold.secondary })}
-                </Text>
+                <FactLine
+                  facts={[copy.level, hints ? thresholdLine : format(copy.threshold, { primary: threshold.primary, secondary: threshold.secondary })]}
+                  testID="exam-scale-threshold"
+                />
               ) : null}
+              <ScoreScaleGrid rows={EGE_PROFILE_SCALE} highlightPrimary={EGE_PROFILE_MIN_PRIMARY} highlightLabel={thresholdLine ?? undefined} />
             </ExamSection>
           </Panels>
         ) : (
@@ -109,6 +110,11 @@ export function StudentInfoScreen({ exam }: StudentInfoScreenProps) {
               <TaskScoringList items={getOgeTasks(t)} />
             </ExamSection>
             <ExamSection title={t.gradesTitle} testID="exam-section-grades">
+              {info.ogeMeta ? (
+                <Text variant="small" color="textMuted" testID="exam-about">
+                  {keepEnd(info.ogeMeta)}
+                </Text>
+              ) : null}
               <GradeList items={getOgeGrades(t)} />
             </ExamSection>
           </Panels>
@@ -120,5 +126,4 @@ export function StudentInfoScreen({ exam }: StudentInfoScreenProps) {
 
 const useStyles = makeStyles((t) => ({
   fill: { flex: 1, minHeight: 0 },
-  hint: { marginTop: t.space.md },
 }));

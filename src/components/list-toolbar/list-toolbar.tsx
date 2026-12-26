@@ -3,13 +3,10 @@ import { View, useWindowDimensions } from 'react-native';
 
 import { lineWidth } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
-import { makeStyles, useTheme } from '@/theme';
+import { WIDE_TABLET_MIN_WIDTH, makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Button, Icon, IconButton, PressableScale, Text, TextField, chipColors, useStatusAnnouncement, useTextScale, widthForText } from '@/ui';
 
 import { TOOLBAR_SEARCH_DEBOUNCE_MS, choiceChanges, isOptionActive, type ToolbarChip, type ToolbarGroup } from './logic';
-
-/** A tablet's list is three fifths of the window: in a narrower one it has no room for a trailing action beside the two. */
-const ASIDE_IN_ROW_MIN_WINDOW = 1000;
 
 export type ListToolbarSearch = {
   value: string;
@@ -88,8 +85,8 @@ export function ListToolbar({
   useStatusAnnouncement(foundLabel);
   // A phone has no room for the search, the button with its count and a trailing action in one row: the search takes a row of its
   // own, as the site's search pill does on a phone; the button and the action share the next one. The list panel of an upright
-  // iPad is as narrow as a phone.
-  const crowded = theme.tablet ? window.width < widthForText(ASIDE_IN_ROW_MIN_WINDOW, window.fontScale) : true;
+  // iPad is as narrow as a phone: three fifths of a window under 1000 have no room for a trailing action beside the two.
+  const crowded = theme.tablet ? window.width < widthForText(WIDE_TABLET_MIN_WIDTH, window.fontScale) : true;
   const stacked = Boolean(search) && Boolean(aside) && crowded;
 
   return (
@@ -370,7 +367,7 @@ const useStyles = makeStyles((t) => ({
     marginHorizontal: -t.space.md,
     borderRadius: t.radii.md,
   },
-  optionSelected: { backgroundColor: t.colors.softBg },
+  optionSelected: { backgroundColor: t.colors.rowSelected },
   optionLabel: { flex: 1, minWidth: 0 },
   optionMark: { width: 16, alignItems: 'center' },
   footer: { flexDirection: 'row', gap: t.space.md },

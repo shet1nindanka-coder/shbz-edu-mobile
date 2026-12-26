@@ -4,7 +4,8 @@ export { AccentGradient, type AccentGradientProps } from './accent-gradient';
 export { AppBar, type AppBarProps } from './app-bar';
 export { Avatar, type AvatarProps } from './avatar';
 export { Badge, type BadgeProps, type BadgeTone } from './badge';
-export { BottomSheet, type BottomSheetProps } from './bottom-sheet';
+export { BottomSheet, useSheetWide, type BottomSheetProps } from './bottom-sheet';
+export { SheetSplit, type SheetSplitProps } from './sheet-split';
 export { OverlayCoverSlot, coveredAccessibilityProps, isOverlayCovered, setOverlayCover, useOverlayCovered } from './overlay-cover';
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './button';
 export { Card, CardPressArea, SurfaceScope, useInsideSurface, useOnSheet, type CardPressAreaProps, type CardProps, type CardVariant } from './card';
@@ -19,7 +20,10 @@ export {
   useFloatingInset,
   useFloatingWindow,
   usePinnedFooterInset,
+  usePinnedFooters,
   type FloatingWindow,
+  type FooterSpan,
+  type PinnedFooter,
 } from './dock-inset';
 export {
   Glass,
@@ -38,6 +42,7 @@ export { announceOnIOS, useAnnounce, useEventAnnouncement, useStatusAnnouncement
 export { useCloseOnBlur, useNavigationFocused } from './internal/close-on-blur';
 export { effectiveFontScale, minimumFontScaleFor, widthForText } from './font-scale';
 export { useTextScale, type TextScale } from './use-text-scale';
+export { useWideTablet } from './use-wide-tablet';
 export { CharCounter, type CharCounterProps } from './char-counter';
 export { CheckMark, type CheckMarkProps } from './check-mark';
 export { CheckRow, type CheckRowProps } from './check-row';
@@ -77,6 +82,7 @@ export { NavCard, type NavCardProps, type NavCardStat } from './nav-card';
 export { DenseTiles, NumberTile, STATUS_ICONS, type NumberTileProps } from './number-tile';
 export { Notice, type NoticeProps, type NoticeTone } from './notice';
 export { PageGlow, type PageGlowProps } from './page-glow';
+export { BOTTOM_FADE } from './internal/bottom-fade';
 export { Panel, Panels, type PanelProps, type PanelsProps } from './panels';
 export { PageHeader, type PageHeaderMetric, type PageHeaderProps } from './page-header';
 export { PasswordField, type PasswordFieldProps } from './password-field';

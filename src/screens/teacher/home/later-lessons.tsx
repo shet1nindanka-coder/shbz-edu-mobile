@@ -4,9 +4,10 @@ import { View } from 'react-native';
 import { factsOf, keepTogether, keepWhen } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { FactLine, Icon, PressableScale, SectionCaption, Text, useTextScale } from '@/ui';
+import { FactLine, Icon, PressableScale, SectionCaption, Text, useTextScale, useWideTablet } from '@/ui';
 
 import { lessonNameParts, type LaterLessons as LaterLessonsView } from './overview-model';
+import { PairRows, type PairRow } from './pair-rows';
 
 /** The width of «Логарифмические» in the text of a row: with less room beside the time a name goes under it, or it is torn. */
 const LONG_WORD = 136;
@@ -84,6 +85,7 @@ function TimeAndName({ time, who, live = false }: { time: string; who: string; l
 export function LaterLessons({ later, onOpen, onMore }: LaterLessonsProps) {
   const styles = useStyles();
   const theme = useTheme();
+  const wide = useWideTablet();
   const { dict } = useI18n();
   const t = dict.teacherHome.next;
 
@@ -123,24 +125,26 @@ export function LaterLessons({ later, onOpen, onMore }: LaterLessonsProps) {
       </View>
     );
   }
-  return (
-    <View style={[styles.block, styles.today]} testID="teacher-home-later">
-      <SectionCaption style={styles.caption}>{t.laterToday}</SectionCaption>
-      {later.rows.map((row) => (
-        <PressableScale
-          key={row.id}
-          accessibilityRole="button"
-          accessibilityLabel={`${row.timeSpoken}, ${row.who}`}
-          scaleTo={1}
-          onPress={() => onOpen(row)}
-          testID={`teacher-home-later-${row.id}`}
-          style={[styles.row, styles.named]}
-          pressedStyle={styles.pressed}
-        >
-          <TimeAndName time={row.time} who={row.who} />
-        </PressableScale>
-      ))}
-      {later.hidden > 0 ? (
+  const rows: PairRow[] = later.rows.map((row) => ({
+    key: row.id,
+    render: () => (
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={`${row.timeSpoken}, ${row.who}`}
+        scaleTo={1}
+        onPress={() => onOpen(row)}
+        testID={`teacher-home-later-${row.id}`}
+        style={[styles.row, styles.named]}
+        pressedStyle={styles.pressed}
+      >
+        <TimeAndName time={row.time} who={row.who} />
+      </PressableScale>
+    ),
+  }));
+  if (later.hidden > 0) {
+    rows.push({
+      key: 'more',
+      render: () => (
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel={format(t.moreToday, { n: later.hidden })}
@@ -155,7 +159,14 @@ export function LaterLessons({ later, onOpen, onMore }: LaterLessonsProps) {
           </Text>
           <Icon name="chevronRight" size={theme.sizes.icon.md} color="textMuted" />
         </PressableScale>
-      ) : null}
+      ),
+    });
+  }
+  return (
+    <View style={[styles.block, styles.today]} testID="teacher-home-later">
+      <SectionCaption style={styles.caption}>{t.laterToday}</SectionCaption>
+      {/* Five lessons are three lines of an iPad on its side: its window is the lowest. */}
+      {wide ? <PairRows rows={rows} /> : rows.map((row) => <Fragment key={row.key}>{row.render(false)}</Fragment>)}
     </View>
   );
 }

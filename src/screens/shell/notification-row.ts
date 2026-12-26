@@ -3,16 +3,17 @@ import type { NotificationItem, ScheduleLessonDto } from '@/api/types';
 import { lessonNameNearTime } from '@/domain/auto-title';
 import { checkedHomeworkIds, recordOfRow, type CheckRecord } from '@/domain/check-record';
 import { checkSummary, type CheckSummaryTexts } from '@/domain/check-summary';
-import { formatInZone } from '@/domain/dates';
+import { formatInZone, formatNotificationTime } from '@/domain/dates';
 import { breakQuotes, factsOf, keepDashes, keepDots, keepTimes } from '@/domain/keep-together';
 import { leftLessonOfNotice, lessonOfNotice, rowsOfLesson, startBefore, type LessonMove } from '@/domain/lesson-move';
-import { DAY_MS } from '@/domain/moscow-time';
+import { pastMomentInWords, type NearDayTexts } from '@/domain/lesson-when';
+import { DAY_MS, HOUR_MS } from '@/domain/moscow-time';
 import { NOTIFICATION_TYPES, renderNotificationText } from '@/domain/notification-text';
 import { studentLessonName, topicFact, type TopicFactTexts } from '@/domain/student-lesson-name';
 import { capitalized } from '@/domain/text';
 import { zonedDayKey, type DisplayZone } from '@/domain/time-zone';
 import { getDictionary } from '@/i18n/get-dictionary';
-import { format, plural, type Locale } from '@/lib/i18n';
+import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 import type { AppLink } from '@/navigation/routes';
 
 /**
@@ -31,7 +32,24 @@ export function heldText(text: string): string {
   return keepDashes(keepTimes(text))
     .replace(/([—–]) (?=\d)/g, '$1\u00a0')
     .replace(/(ДЗ|№|Homework|No\.) (?=\d)/g, '$1\u00a0')
-    .replace(/(\d) (?=[A-Za-zА-Яа-яЁё])/g, '$1\u00a0');
+    .replace(/(\d) (?=[A-Za-zА-Яа-яЁё])/g, '$1\u00a0')
+    // «сб, 2 января», “Sat 2 January”: the weekday does not stay behind its date at the end of a line.
+    .replace(/(^|[\s\u00a0])((?:пн|вт|ср|чт|пт|сб|вс|Mon|Tue|Wed|Thu|Fri|Sat|Sun),?) (?=\d)/g, '$1$2\u00a0');
+}
+
+/**
+ * When a row has come: «только что», «5 мин назад» within the hour, then as everywhere in the app — «сегодня, 14:30», «вчера, 19:00»,
+ * «24 дек., 11:01» (the site writes yesterday as a date).
+ */
+export function rowTime(
+  createdAt: string,
+  now: number,
+  texts: Pick<Dictionary['student']['notifications'], 'justNow' | 'minutesAgo' | 'today' | 'dateTime'>,
+  days: NearDayTexts,
+  locale: Locale,
+  zone: DisplayZone,
+): string {
+  return now - Date.parse(createdAt) < HOUR_MS ? formatNotificationTime(createdAt, texts, locale, now, zone) : pastMomentInWords(createdAt, now, locale, days, zone);
 }
 
 /**

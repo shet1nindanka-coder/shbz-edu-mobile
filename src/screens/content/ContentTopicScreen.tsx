@@ -69,47 +69,49 @@ export function ContentTopicScreen({ topicId }: ContentTopicScreenProps) {
   const topic = data?.topic;
 
   return (
-    <Screen
-      testID="content-topic-screen"
-      header={
-        <DetailAppBar
-          // «Тема» stands in until the topic is read.
-          title={topic?.title ?? m.content.topic.title}
-          subtitle={topic?.description || undefined}
-          backTitle={m.shell.tabs.topics}
-          right={
-            isDeveloper && topic ? (
-              <MoreButton variant="glass" name={topic.title} onPress={() => setActionsOpen(true)} testID="topic-actions" />
-            ) : undefined
-          }
-        />
-      }
-      // A tablet page does not scroll: each panel scrolls its own content down to the dock.
-      scroll={!theme.tablet}
-      maxWidth="full"
-      onRefresh={refresh}
-      refreshing={refreshing}
-    >
-      {topic ? (
-        <>
-          {refreshFailure && !deleted && !isTopicLeaving(topicId) ? (
-            <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="topic-refresh-error" />
-          ) : null}
-          <Panels>
-            <Panel weight={2} testID="topic-materials">
-              <TopicFiles theoryFile={topic.theoryFile} homeworkFile={topic.homeworkFile} onOpen={openFile} />
-            </Panel>
-            <Panel weight={3} testID="topic-numbers">
-              <TopicNumbers numbers={topic.homeworkNumbers} onOpenNumber={openNumber} />
-            </Panel>
-          </Panels>
-        </>
-      ) : failure ? (
-        <LoadFailure query={detail} testID="topic-error" />
-      ) : (
-        <LoadingState variant="cards" count={2} accessibilityLabel={m.common.a11y.loading} testID="topic-loading" />
-      )}
-
+    <>
+      <Screen
+        testID="content-topic-screen"
+        header={
+          <DetailAppBar
+            // «Тема» stands in until the topic is read.
+            title={topic?.title ?? m.content.topic.title}
+            subtitle={topic?.description || undefined}
+            backTitle={m.shell.tabs.topics}
+            right={
+              isDeveloper && topic ? (
+                <MoreButton variant="glass" name={topic.title} onPress={() => setActionsOpen(true)} testID="topic-actions" />
+              ) : undefined
+            }
+          />
+        }
+        // A tablet page does not scroll: each panel scrolls its own content down to the dock.
+        scroll={!theme.tablet}
+        maxWidth="full"
+        onRefresh={refresh}
+        refreshing={refreshing}
+      >
+        {topic ? (
+          <>
+            {refreshFailure && !deleted && !isTopicLeaving(topicId) ? (
+              <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="topic-refresh-error" />
+            ) : null}
+            <Panels>
+              <Panel weight={2} testID="topic-materials">
+                <TopicFiles theoryFile={topic.theoryFile} homeworkFile={topic.homeworkFile} onOpen={openFile} />
+              </Panel>
+              <Panel weight={3} testID="topic-numbers">
+                <TopicNumbers numbers={topic.homeworkNumbers} onOpenNumber={openNumber} />
+              </Panel>
+            </Panels>
+          </>
+        ) : failure ? (
+          <LoadFailure query={detail} testID="topic-error" />
+        ) : (
+          <LoadingState variant="cards" count={2} accessibilityLabel={m.common.a11y.loading} testID="topic-loading" />
+        )}
+      </Screen>
+      {/* Beside the screen, whose tree is another one in a narrow window: what is begun in them outlives a turn and a split. */}
       {isDeveloper ? (
         <>
           <TopicActionsSheet
@@ -134,6 +136,6 @@ export function ContentTopicScreen({ topicId }: ContentTopicScreenProps) {
           />
         </>
       ) : null}
-    </Screen>
+    </>
   );
 }

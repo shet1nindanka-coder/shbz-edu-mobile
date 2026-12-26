@@ -1,19 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { View, type ScrollViewInstance } from 'react-native';
+import { BackHandler, View, type ScrollViewInstance } from 'react-native';
 
 import { qk, useApi } from '@/api';
-import { FileCard, useFileActions, type ViewerFile } from '@/components/files';
+import { FilePane, createPicturePlace, useFileActions, type ViewerFile } from '@/components/files';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
-import { useI18n } from '@/i18n';
-import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type ScreenParams } from '@/navigation';
-import { ShellAppBar } from '@/screens/shell';
+import { format, useI18n } from '@/i18n';
+import { useAppNavigation, useRefetchOnFocus, useScreenFocused, useTabAgain, type ScreenParams } from '@/navigation';
+import { DetailAppBar, ShellAppBar } from '@/screens/shell';
+import { SHARE_IS_DOWNLOAD } from '@/services/files';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { EmptyState, Icon, ListCard, LoadingState, Notice, Panel, Panels, Screen, Text, TextField } from '@/ui';
+import { Card, EmptyState, Icon, IconButton, ListCard, LoadingState, Notice, Panel, Panels, Screen, Text, TextField, type IconButtonProps } from '@/ui';
 
 import { RefreshError, staleDataFailure } from './study/refresh-error';
-import { TheoryCard, type TheoryTopic } from './study/theory-card';
+import { TheoryCard, isPreviewableTheory, type TheoryTopic } from './study/theory-card';
 import { shouldDropTheoryLink, theoryLinkStep } from './study/theory-link';
 
 function viewerFileOf(topic: TheoryTopic): ViewerFile {
@@ -35,8 +36,9 @@ export type StudentTheoryScreenProps = NonNullable<ScreenParams['student.theory'
  * the list by title. A PDF or an image opens in the full-screen viewer titled with the topic; a DOCX is
  * downloaded and handed to another app. Nothing is fetched from the file service until a row is pressed.
  *
- * A tablet shows the list in the left panel and the selected topic — its title and its file — in the
- * right one.
+ * A tablet shows the list in the left panel and the file of the selected topic in the right one, whole (`FilePane`): one press on a topic,
+ * as on a phone, and only the selected one is downloaded. Its two buttons — the full-screen viewer, download or share — stand beside its
+ * title. In a window that has become narrow the topic he has picked himself stands in the place of the list, with «‹ Теория» back to it.
  *
  * `?topic={id}` (a homework's «Теория по теме», the site's `#topic-{id}` anchor; 93-sync-student §3.8): the
  * list scrolls to that topic and its row has the soft fill for a moment; a tablet selects it and scrolls
@@ -50,8 +52,12 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
   const t = dict.student.theory;
   // Tablet: the topic shown in the right panel; null = the first of the list.
   const [pickedId, setPickedId] = useState<string | null>(null);
+  // He has pressed it himself on a tablet: only then a narrow window goes on with its file. A phone never comes to it.
+  const [byHand, setByHand] = useState(false);
   const navigation = useAppNavigation();
   const fileActions = useFileActions();
+  // Read on through a turn and a split: the pane of the file is another one then.
+  const [filePlace] = useState(createPicturePlace);
   const [filter, setFilter] = useState('');
 
   const library = useQuery({
@@ -81,6 +87,7 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
     setFollowedId(step.topicId);
     setFilter('');
     setPickedId(step.topicId);
+    setByHand(theme.tablet);
     setLitId(step.topicId);
   }
   const dropLink = shouldDropTheoryLink({ followedId, litId }, { topicId, focused });
@@ -102,7 +109,31 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
     };
   }, [litId, theme.space.block, theme.motion.duration.freshMark]);
 
-  const open = (topic: TheoryTopic) => navigation.openFiles([viewerFileOf(topic)], { title: topic.title });
+  const alone = !theme.tablet && byHand ? (topics?.find((topic) => topic.id === pickedId) ?? null) : null;
+  const isAlone = alone !== null;
+  useEffect(() => {
+    if (!isAlone || !focused) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setByHand(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [isAlone, focused]);
+
+  // «теория» pressed once more over the file: its list.
+  useTabAgain(() => {
+    if (isAlone) setByHand(false);
+  });
+
+  const pick = (topic: TheoryTopic) => {
+    setPickedId(topic.id);
+    setByHand(true);
+  };
+  const open = (topic: TheoryTopic) => {
+    // The wide window and the narrow one have one memory: back in the wide one the panel shows what was opened last.
+    setPickedId(topic.id);
+    navigation.openFiles([viewerFileOf(topic)], { title: topic.title });
+  };
   const download = (topic: TheoryTopic) => void fileActions.openExternally(viewerFileOf(topic));
 
   const filterField = (
@@ -118,14 +149,48 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
     />
   );
 
+  const fileError = fileActions.error ? (
+    <Notice tone="error" text={fileActions.error} onDismiss={fileActions.dismissError} dismissLabel={m.common.actions.close} testID="theory-file-error" />
+  ) : null;
+  // Of the selected topic, beside its title: outlined in a panel, glass in a header.
+  const fileButtons = (topic: TheoryTopic, variant?: IconButtonProps['variant']) => (
+    <>
+      {isPreviewableTheory(topic.theoryFile.mimeType) ? (
+        <IconButton icon="maximize" variant={variant} accessibilityLabel={format(m.student.theory.openAria, { title: topic.title })} onPress={() => open(topic)} testID="theory-file-open" />
+      ) : null}
+      <IconButton
+        icon={SHARE_IS_DOWNLOAD ? 'download' : 'share'}
+        variant={variant}
+        accessibilityLabel={SHARE_IS_DOWNLOAD ? format(m.student.theory.downloadAria, { title: topic.title }) : m.common.files.share}
+        loading={fileActions.pending?.fileId === topic.theoryFile.id}
+        onPress={() => void fileActions.share(viewerFileOf(topic))}
+        testID="theory-file-share"
+      />
+    </>
+  );
+
+  if (alone) {
+    return (
+      <Screen
+        testID="student-theory-screen"
+        header={<DetailAppBar title={alone.title} backTitle={m.shell.tabs.theory} onBack={() => setByHand(false)} right={fileButtons(alone, 'glass')} />}
+        scroll={false}
+      >
+        {fileError}
+        <Card padded={false} style={styles.alone}>
+          <FilePane file={viewerFileOf(alone)} onOpenFull={() => open(alone)} place={filePlace} testID="theory-file" />
+        </Card>
+      </Screen>
+    );
+  }
+
   if (theme.tablet && topics && topics.length > 0) {
-    const selected = shown.find((topic) => topic.id === pickedId) ?? shown[0] ?? null;
+    // Of all the topics, not of the found ones: every letter of the search would download another file.
+    const selected = topics.find((topic) => topic.id === pickedId) ?? topics[0] ?? null;
     return (
       <Screen testID="student-theory-screen" header={<ShellAppBar title={m.shell.tabs.theory} />} scroll={false} maxWidth="full">
         {refreshFailure ? <RefreshError error={refreshFailure.error} testID="theory-refresh-error" /> : null}
-        {fileActions.error ? (
-          <Notice tone="error" text={fileActions.error} onDismiss={fileActions.dismissError} dismissLabel={m.common.actions.close} testID="theory-file-error" />
-        ) : null}
+        {fileError}
         <Panels>
           <Panel
             weight={2}
@@ -143,8 +208,8 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
                   <TheoryCard
                     key={topic.id}
                     topic={topic}
-                    onOpen={(picked) => setPickedId(picked.id)}
-                    onDownload={(picked) => setPickedId(picked.id)}
+                    onOpen={pick}
+                    onDownload={pick}
                     downloading={false}
                     selected={topic.id === selected?.id}
                     divider={index < shown.length - 1}
@@ -161,15 +226,24 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
               })
             )}
           </Panel>
-          <Panel weight={3} testID="theory-detail">
-            {selected ? (
-              <>
-                <Text variant="sectionTitle" accessibilityRole="header">
-                  {selected.title}
-                </Text>
-                <FileCard title={dict.topics.view.theory} file={viewerFileOf(selected)} onOpen={() => open(selected)} testID="theory-file" />
-              </>
-            ) : null}
+          <Panel
+            weight={3}
+            scroll={false}
+            padded={false}
+            edges
+            header={
+              selected ? (
+                <View style={styles.fileHead}>
+                  <Text variant="sectionTitle" accessibilityRole="header" style={styles.fileTitle} testID="theory-file-title">
+                    {selected.title}
+                  </Text>
+                  {fileButtons(selected)}
+                </View>
+              ) : undefined
+            }
+            testID="theory-detail"
+          >
+            {selected ? <FilePane file={viewerFileOf(selected)} onOpenFull={() => open(selected)} place={filePlace} testID="theory-file" /> : null}
           </Panel>
         </Panels>
       </Screen>
@@ -189,15 +263,7 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
       {topics ? (
         <>
           {refreshFailure ? <RefreshError error={refreshFailure.error} testID="theory-refresh-error" /> : null}
-          {fileActions.error ? (
-            <Notice
-              tone="error"
-              text={fileActions.error}
-              onDismiss={fileActions.dismissError}
-              dismissLabel={m.common.actions.close}
-              testID="theory-file-error"
-            />
-          ) : null}
+          {fileError}
           {topics.length === 0 ? (
             <EmptyState title={t.emptyTitle} testID="theory-empty" />
           ) : (
@@ -245,4 +311,8 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
 const useStyles = makeStyles((t) => ({
   filter: { paddingHorizontal: t.space.card, paddingTop: t.space.card },
   listPanel: { gap: 0, paddingVertical: t.space.sm },
+  // The buttons stand level with a title of one line; a longer one grows down.
+  fileHead: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.sm },
+  fileTitle: { flex: 1, minWidth: 0, paddingTop: (t.sizes.minTouch - (t.typography.sectionTitle.lineHeight ?? t.sizes.icon.lg)) / 2 },
+  alone: { flex: 1, minHeight: 0, overflow: 'hidden' },
 }));

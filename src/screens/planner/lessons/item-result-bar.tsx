@@ -43,12 +43,12 @@ export type ItemResultBarProps = {
 
 /**
  * Width of the bar from which the four options stand in one row with every label on one line («с ошибками»,
- * «with mistakes»): the student's panel of a landscape tablet. The panel of a 1024-pt portrait window is
+ * «with mistakes»): the student's panel of a landscape tablet, 508 wide in a window of 1180. The panel of a 1024-pt portrait window is
  * narrower and wraps «с ошибками» in a quarter of it.
  */
-const ONE_ROW_MIN_WIDTH = 520;
-/** Before the bar is measured: the window from which the student's panel is usually that wide. */
-const ONE_ROW_MIN_WINDOW = 1180;
+const ONE_ROW_MIN_WIDTH = 480;
+/** Before the bar is measured: the window from which the student's panel is that wide. */
+const ONE_ROW_MIN_WINDOW = 1124;
 
 /**
  * «Итог занятия» of the picked number (docs/spec/05-teacher-lessons-plans.md §1.3 "Result toggle"; layout:

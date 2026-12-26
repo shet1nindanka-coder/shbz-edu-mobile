@@ -131,7 +131,7 @@ export function NumberSearchScreen() {
                     </Text>
                   ) : null}
                   {view?.note ? (
-                    <Text variant="small" color="textMuted" tabular accessibilityLiveRegion="polite" style={styles.note} testID="number-search-none">
+                    <Text variant="small" color="textMuted" accessibilityLiveRegion="polite" style={styles.note} testID="number-search-none">
                       {view.note}
                     </Text>
                   ) : null}

@@ -10,7 +10,7 @@ import { makeStyles } from '@/theme';
 import { Text } from '@/ui';
 
 import { buildMathDocument, estimateMathHeight } from './math-html';
-import { clampFontScale, MATH_CARD_PADDING, MATH_LINE_HEIGHT } from './math-metrics';
+import { clampFontScale, MATH_CARD_PADDING, MATH_SIZES, type MathSize } from './math-metrics';
 import { MathText } from './math-text';
 import { MathView } from './math-view';
 
@@ -19,6 +19,8 @@ export type MathContentProps = {
   value: string;
   /** `card` (default) — the site's soft surface with padding; `bare` — content only. */
   variant?: 'card' | 'bare';
+  /** `large` — 20 on a line of 36, text and formulas alike: a statement that is read from a distance. Default `normal`, 15 / 28. */
+  size?: MathSize;
   /** Collapse to this many text lines (list rows). The content is cut, not scrolled. */
   maxCollapsedLines?: number;
   /**
@@ -35,32 +37,45 @@ export type MathContentProps = {
  * sees it before the lesson. Under the statement of a homework stands the verdict of the student's own work, and Илья read «Формула
  * записана с ошибкой» as said of his photo: to him it says whose the mistake is.
  */
-export function MathContent({ value, variant = 'card', maxCollapsedLines, brokenNote = true, testID }: MathContentProps) {
+export function MathContent({ value, variant = 'card', size = 'normal', maxCollapsedLines, brokenNote = true, testID }: MathContentProps) {
   const styles = useStyles();
   const { m } = useI18n();
   const student = useViewerRole() === 'STUDENT';
   const window = useWindowDimensions();
   const fontScale = clampFontScale(window.fontScale);
   const document = useMemo(() => buildMathDocument(value), [value]);
+  const metrics = MATH_SIZES[size];
+  const vars = useMemo(
+    () =>
+      size === 'normal'
+        ? undefined
+        : {
+            '--mc-font-size': `${Math.round(metrics.fontSize * fontScale * 100) / 100}px`,
+            '--mc-line-height': String(metrics.lineHeight / metrics.fontSize),
+          },
+    [size, metrics, fontScale],
+  );
 
   if (document.blocks.length === 0) return null;
 
-  const lineHeight = MATH_LINE_HEIGHT * fontScale;
+  const lineHeight = metrics.lineHeight * fontScale;
   const maxHeight = maxCollapsedLines && maxCollapsedLines > 0 ? Math.round(maxCollapsedLines * lineHeight) : null;
   // Screen readers get the source: typeset KaTeX is a pile of positioned glyphs.
   const label = value.trim();
 
   // The real width is only known after layout; the window width is close enough for a skeleton.
-  const estimate = document.hasMath ? estimateMathHeight(document.blocks, window.width - 64, lineHeight) : 0;
+  const estimate = document.hasMath ? estimateMathHeight(document.blocks, window.width - 64, lineHeight, metrics.fontSize) : 0;
 
   const content = document.hasMath ? (
     <MathView
       html={document.html}
-      value={value}
+      // The identity of the content for the height cache and the line breaks: the same text in another size is another height.
+      value={size === 'normal' ? value : `${size}:${value}`}
       estimatedHeight={maxHeight === null ? estimate : Math.min(maxHeight, estimate)}
       maxHeight={maxHeight}
       fontScale={fontScale}
       accessibilityLabel={label}
+      vars={vars}
       testID={variant === 'bare' ? testID : undefined}
     />
   ) : (
@@ -68,6 +83,7 @@ export function MathContent({ value, variant = 'card', maxCollapsedLines, broken
       blocks={document.blocks}
       maxLines={maxCollapsedLines && maxCollapsedLines > 0 ? maxCollapsedLines : undefined}
       maxHeight={maxHeight}
+      size={size}
       accessibilityLabel={label}
       testID={variant === 'bare' ? testID : undefined}
     />

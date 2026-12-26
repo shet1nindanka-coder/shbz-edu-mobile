@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { View, useWindowDimensions } from 'react-native';
+import { View } from 'react-native';
 
 import { failedActionText, isNetworkError, qk, useApi } from '@/api';
 import type { CreateHomeworkPlanInput, HomeworkPlanNewModel } from '@/api/types';
@@ -20,7 +20,7 @@ import { useNowTick } from '@/services/clock';
 import { rememberDeadline, rememberWish } from '@/services/homework-memory';
 import { useKeptForm } from '@/services/kept-forms';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, Button, Card, CheckRow, DateTimeField, ListRow, Notice, Panel, Panels, Screen, Segmented, Text, TextArea } from '@/ui';
+import { Avatar, Button, Card, CheckRow, DateTimeField, ListRow, Notice, Panel, Panels, Screen, Segmented, Text, TextArea, useWideTablet } from '@/ui';
 
 import { DurationStepper } from '../lessons/duration-stepper';
 import { checkedMemberIds, composeModeOf, toggleId } from '../lessons/new-lesson-logic';
@@ -52,9 +52,6 @@ export type DraftFormProps = {
   onChangeStudent?: () => void;
 };
 
-/** Narrower, two fifths of the window do not hold the date field beside its icon and the total time beside the stepper. */
-const ROOMY_MIN_WINDOW = 1000;
-
 /**
  * «Новое ДЗ» (97-sync-staff §2.6; owner 23.12.2026: «из частей занятия») — the form of «Новое занятие», for a homework: whom
  * it is for, until when, and the tasks: the AI selects them by a wish and the minutes a day, or the teacher ticks them in
@@ -71,7 +68,8 @@ const ROOMY_MIN_WINDOW = 1000;
 export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent }: DraftFormProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const roomy = useWindowDimensions().width >= ROOMY_MIN_WINDOW;
+  // Narrower, two fifths of the window do not hold the date field beside its icon and the total time beside the stepper.
+  const roomy = useWideTablet();
   const api = useApi();
   const queryClient = useQueryClient();
   const navigation = useAppNavigation();
@@ -364,7 +362,8 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
             {students}
             {when}
           </Panel>
-          <Panel weight={roomy ? 3 : 1} contentStyle={styles.fields} footer={actions}>
+          {/* As in the form of a lesson (`SoloLessonForm`). */}
+          <Panel weight={roomy ? 3 : 1} contentStyle={styles.fields} footer={actions} footerAt={mode === 'manual' ? 'bottom' : 'content'}>
             {tasks}
             {mode === 'manual' ? picker('inline') : null}
           </Panel>

@@ -1,4 +1,5 @@
-import { View } from 'react-native';
+import type { Ref } from 'react';
+import { View, type ViewInstance } from 'react-native';
 
 import type { TeacherStudentRow } from '@/api/types';
 import { studentRowDetailParts } from '@/domain/student-row-details';
@@ -24,6 +25,8 @@ export type StudentRowProps = {
   panel?: boolean;
   /** Hairline under the row; a `ListCard` switches it off on its last row. */
   divider?: boolean;
+  /** Of the row the page scrolls to (`useChosenRow`). */
+  rowRef?: Ref<ViewInstance>;
 };
 
 /**
@@ -34,7 +37,7 @@ export type StudentRowProps = {
  * login: nothing else tells them apart (95 §2.3 [DECISION]). The whole row opens the card; the star toggles at once.
  * A screen reader hears the login and the whole line.
  */
-export function StudentRow({ student, now, onPress, onToggleFavorite, selected = false, namesake = false, panel = false, divider }: StudentRowProps) {
+export function StudentRow({ student, now, onPress, onToggleFavorite, selected = false, namesake = false, panel = false, divider, rowRef }: StudentRowProps) {
   const theme = useTheme();
   const styles = useStyles();
   const { dict, locale, zone } = useI18n();
@@ -50,7 +53,7 @@ export function StudentRow({ student, now, onPress, onToggleFavorite, selected =
   // The star lies over the row, not inside it: a button in a button is invalid on the web, and a screen
   // reader reaches the two as separate controls. The row keeps an empty slot of the star's size on the right.
   return (
-    <View>
+    <View ref={rowRef} collapsable={false}>
       <ListRow
         left={<Avatar name={student.name} tone="neutral" />}
         title={student.name}

@@ -174,7 +174,7 @@ const useStyles = makeStyles((t) => ({
     paddingHorizontal: t.space.md,
     borderRadius: t.radii.md,
   },
-  optionActive: { backgroundColor: t.colors.softBg },
+  optionActive: { backgroundColor: t.colors.rowSelected },
   optionPressed: { backgroundColor: t.colors.tabHover },
   disabled: { opacity: 0.55 },
 }));

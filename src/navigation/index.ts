@@ -9,6 +9,7 @@
 //   navigateTo(link, role)   imperative form (reminder taps)
 //   useCurrentTab()          route name of the tab in front, null under an overlay or a pushed screen
 //   useScreenFocused()       the screen is the focused one (joins, keep-awake)
+//   useFrontPage()           focused, or covered by something of the root stack that was opened over it (a file, the bell)
 //   useScreenLive()          focused AND the app is in the foreground (interval polling)
 //   useVisit()               a number that grows with every return to the screen, from another page or to the app after a while
 //   useStillHere()           () => still mounted and focused: ask it before navigating when a request ends
@@ -52,6 +53,7 @@ export { Dock, DockHost, type DockProps } from './dock';
 export { dockFrame, type DockFrame, type DockFrameInput } from './dock-frame';
 export { useCurrentTab } from './use-current-tab';
 export { useDockFrame } from './use-dock-frame';
+export { useFrontPage } from './use-front-page';
 export { useRefetchOnFocus, type FocusQuery, type RefetchOnFocusOptions } from './use-refetch-on-focus';
 export { useScreenLive } from './use-screen-live';
 export { useStillHere } from './use-still-here';

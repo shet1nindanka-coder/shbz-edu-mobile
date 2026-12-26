@@ -33,6 +33,7 @@ import {
   numbersByTopic,
   openRequests,
   theoryOfLesson,
+  theoryOfNumber,
   theoryTopics,
   topicCount,
   requestRows,
@@ -90,7 +91,7 @@ describe("homework detail", () => {
 
   // Даша, round 2: the bell brought her to a homework with one more number, and nothing on the page said which.
   it("one fact under the bar: changed since the hand-in, solved before it, counted with mistakes", () => {
-    const quiet = { changedAt: null, handedInAt: null, completed: false, untouched: true, mistakes: 0 };
+    const quiet = { changedAt: null, handedInAt: null, completed: false, untouched: true, attached: 0, mistakes: 0 };
     const at = (hour: number) => `2026-12-26T${hour}:00:00.000Z`;
     assert.equal(homeworkFact(quiet), null);
     assert.equal(homeworkFact({ ...quiet, changedAt: at(12), mistakes: 2, completed: true }), "changed");
@@ -98,6 +99,8 @@ describe("homework detail", () => {
     // Handed in since: he has seen it.
     assert.equal(homeworkFact({ ...quiet, changedAt: at(12), handedInAt: at(13), untouched: false }), null);
     assert.equal(homeworkFact({ ...quiet, completed: true, mistakes: 1 }), "solvedBefore");
+    // Полина, round 6: «Сдавать ничего не нужно» stood over «Сдать на проверку · 10 фото».
+    assert.equal(homeworkFact({ ...quiet, completed: true, attached: 10 }), null);
     assert.equal(homeworkFact({ ...quiet, completed: true, untouched: false, handedInAt: at(11), mistakes: 1 }), "withMistakes");
     assert.equal(homeworkFact({ ...quiet, completed: true, untouched: false, handedInAt: at(11) }), null);
   });
@@ -136,6 +139,18 @@ describe("homework detail", () => {
       { topicId: "t2", topicTitle: "Производная", file },
     ]);
     assert.deepEqual(theoryTopics("t3", numbers.slice(3)), []);
+  });
+
+  // Саша, round 6: over an equation of «Показательные уравнения» the book opened «Квадратные функции», the only file of the homework.
+  it("the book opens the theory of the number on the card, and says when its topic has none", () => {
+    const topics = theoryTopics("t1", numbers);
+    assert.equal(theoryOfNumber(topics, numbers[0]).opens?.topicTitle, "Производная");
+    assert.equal(theoryOfNumber(topics, numbers[1]).opens?.topicTitle, "Квадратные функции");
+    assert.deepEqual(theoryOfNumber(topics, numbers[3]), { opens: null, absent: "Логарифмы" });
+    assert.deepEqual(theoryOfNumber(topics.slice(0, 1), numbers[3]), { opens: null, absent: "Логарифмы" });
+    // No number on the card yet: the only file there is, or the rows of all of them.
+    assert.equal(theoryOfNumber(topics.slice(0, 1), undefined).opens?.topicId, "t1");
+    assert.deepEqual(theoryOfNumber(topics, undefined), { opens: null, absent: null });
   });
 
   it("«Условие — в PDF» only without a statement and with the tasks file", () => {
@@ -204,8 +219,8 @@ describe("«Занятие» texts", () => {
     assert.equal(line("2026-11-16T14:00:00Z"), "В 16:55 здесь сами откроются номера");
     assert.equal(line("2026-11-17T14:00:00Z"), "Завтра в 16:55 здесь сами откроются номера");
     assert.equal(line("2026-11-21T09:00:00Z"), "21 ноября в 11:55 здесь сами откроются номера");
-    assert.equal(line("2026-11-17T14:00:00Z", "en"), "Tomorrow at 16:55 the problems open here by themselves");
-    assert.equal(line("2026-11-21T09:00:00Z", "en"), "On 21 November at 11:55 the problems open here by themselves");
+    assert.equal(line("2026-11-17T14:00:00Z", "en"), "Tomorrow at 16:55 the problems will open here automatically");
+    assert.equal(line("2026-11-21T09:00:00Z", "en"), "On 21 November at 11:55 the problems will open here automatically");
     // The days are those of the device: at one in the morning the lesson of the evening is today's.
     assert.equal(line("2026-11-17T14:00:00Z", "ru", Date.parse("2026-11-16T22:00:00Z")), "В 16:55 здесь сами откроются номера");
   });

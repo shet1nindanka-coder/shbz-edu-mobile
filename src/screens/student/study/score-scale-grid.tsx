@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 
 import type { ScoreRow } from '@/domain/exam-scores';
-import { makeStyles } from '@/theme';
+import { makeStyles, useTheme } from '@/theme';
 import { Icon, Text, widthForText } from '@/ui';
 
 export type ScoreScaleGridProps = {
@@ -12,10 +13,15 @@ export type ScoreScaleGridProps = {
   highlightLabel?: string;
 };
 
-/** Three columns (02 S5 "Phone translation"); two on the narrowest phones, where «30 → 100» does not fit a third of the row. */
-const COLUMNS = 3;
-const NARROW_COLUMNS = 2;
-const NARROW_BELOW_WIDTH = 360;
+/** What «30 → 100» takes with its chip. */
+const COLUMN_WIDTH = 103;
+const MIN_COLUMNS = 2;
+const MAX_COLUMNS = 5;
+
+/** As many columns as the grid itself has room for: the table of 32 marks is seen whole on an iPad on its side, and was two screens long there. */
+export function scaleColumns(width: number, fontScale: number): number {
+  return Math.min(MAX_COLUMNS, Math.max(MIN_COLUMNS, Math.floor(width / widthForText(COLUMN_WIDTH, fontScale))));
+}
 
 function chunk<T>(list: readonly T[], size: number): T[][] {
   const rows: T[][] = [];
@@ -23,14 +29,21 @@ function chunk<T>(list: readonly T[], size: number): T[][] {
   return rows;
 }
 
-/** «Первичные → тестовые»: a three-column grid of `{raw} → {scaled}` chips (02 S5). */
+/**
+ * «Первичные → тестовые»: a grid of `{raw} → {scaled}` chips (02 S5). The arrows of a column stand one under another: both figures are set
+ * to the arrow, which stands in the middle of its chip.
+ */
 export function ScoreScaleGrid({ rows, highlightPrimary, highlightLabel }: ScoreScaleGridProps) {
   const styles = useStyles();
+  const theme = useTheme();
   const window = useWindowDimensions();
-  // The chips hold numbers drawn with the OS font size: three of them need more room at a larger one.
-  const columns = window.width < widthForText(NARROW_BELOW_WIDTH, window.fontScale) ? NARROW_COLUMNS : COLUMNS;
+  const [width, setWidth] = useState<number | null>(null);
+  // Until it is measured: the card of a phone, one of the two panels of a tablet. The rows are not dealt anew before his eyes.
+  const { gutter, card, lg } = theme.space;
+  const page = window.width - 2 * gutter;
+  const columns = scaleColumns(width ?? (theme.tablet ? (page - lg) / 2 : page) - 2 * card, window.fontScale);
   return (
-    <View style={styles.grid} testID="exam-scale-grid">
+    <View onLayout={(event) => setWidth(Math.round(event.nativeEvent.layout.width))} style={styles.grid} testID="exam-scale-grid">
       {chunk(rows, columns).map((line) => (
         <View key={line[0]?.primary} style={styles.line}>
           {line.map((row) => (
@@ -43,11 +56,11 @@ export function ScoreScaleGrid({ rows, highlightPrimary, highlightLabel }: Score
               style={[styles.chip, row.primary === highlightPrimary ? styles.highlight : null]}
               testID={`exam-scale-${row.primary}`}
             >
-              <Text variant="bodyBold" tabular>
+              <Text variant="bodyBold" tabular align="right" style={styles.figure}>
                 {row.primary}
               </Text>
               <Icon name="forward" size={16} color="textMuted" />
-              <Text variant="smallStrong" color="textMuted" tabular>
+              <Text variant="smallStrong" color="textMuted" tabular style={styles.figure}>
                 {row.secondary}
               </Text>
             </View>
@@ -70,17 +83,17 @@ const useStyles = makeStyles((t) => ({
     minHeight: t.sizes.minTouch,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: t.space.sm,
-    paddingHorizontal: t.space.sm,
+    gap: t.space.xxs,
+    paddingHorizontal: t.space.xxs,
     paddingVertical: t.space.md,
     borderRadius: t.radii.lg,
     borderWidth: t.borders.interactive,
     borderColor: 'transparent',
     backgroundColor: t.colors.softBg,
   },
+  figure: { flex: 1 },
   // The pass threshold: an ink outline, not a colour of its own.
   highlight: { borderColor: t.colors.textStrong },
   // The chip's own padding and border: the free width is shared after them, and an empty box without them got less of it.
-  filler: { flex: 1, paddingHorizontal: t.space.sm, borderWidth: t.borders.interactive, borderColor: 'transparent' },
+  filler: { flex: 1, paddingHorizontal: t.space.xxs, borderWidth: t.borders.interactive, borderColor: 'transparent' },
 }));

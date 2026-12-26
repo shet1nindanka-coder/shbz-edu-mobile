@@ -73,6 +73,24 @@ describe("the line when a check has ended", () => {
     for (const asked of [null, "207", "211"]) assert.deepEqual(line([result("204", "CORRECT")], numbers, asked), ["success", "Верно: 204"]);
   });
 
+  // Вера, round 6: «Верно: 112» stood in the same yellow as «На фото не нашли: 113» and looked like a mistake.
+  it("each thing has the colour of its tiles, and the line of the bell is the same things joined", () => {
+    const numbers = [mark("112", "GREEN"), mark("204", "YELLOW"), mark("207", "RED"), mark("211", null), mark("113", null)];
+    const summary = checkSummary([result("112", "CORRECT"), result("204", "CORRECT"), result("207", "INCORRECT"), result("211", "UNCERTAIN")], numbers, words);
+    assert.deepEqual(
+      summary?.lines.map((entry) => entry.tone),
+      ["GREEN", "YELLOW", "RED", "waiting", "muted"],
+    );
+    assert.equal(summary?.lines.map((entry) => entry.text).join("\u00a0· "), summary?.text);
+  });
+
+  it("a mistake in the statement is not in the red line, and in no colour of a mark", () => {
+    const summary = checkSummary([{ ...result("220", "INCORRECT"), broken: true }], [mark("220", "RED")], words);
+    assert.deepEqual([summary?.tone, summary?.lines], ["warning", [{ tone: "muted", text: "Ошибка в\u00a0условии:\u00a0220" }]]);
+    // The teacher has counted it: nothing is said, as of any verdict he has overruled.
+    assert.equal(checkSummary([{ ...result("220", "INCORRECT"), broken: true }], [mark("220", "GREEN")], words), null);
+  });
+
   it("says whether a yellow number is named: the figure under the bar would repeat it", () => {
     assert.equal(checkSummary([result("207", "CORRECT")], [mark("207", "YELLOW")], words)?.counted, true);
     assert.equal(checkSummary([result("204", "CORRECT")], [mark("204", "GREEN"), mark("207", "YELLOW")], words)?.counted, false);

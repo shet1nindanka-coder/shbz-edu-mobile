@@ -1,6 +1,7 @@
 // The «⋯» sheet of the whiteboard (93-sync-whiteboard §3.8.10): the title, the status and until when the board is open head it where the
 // title island has no room for them; then who is online (tap = follow), the follow toggle of a student, the leader's
-// actions (phone and tablet portrait), zoom with the percent (phone), «Показать всё» and «Клетка».
+// actions (phone and tablet portrait), zoom with the percent (phone), «Показать всё» and «Клетка». A student has «Мои номера» over them.
+import { useState } from 'react';
 import { View } from 'react-native';
 
 import { SheetActionSeparator } from '@/components/action-sheet';
@@ -70,13 +71,17 @@ export type BoardMenuSheetProps = {
   onFit: () => void;
   grid: boolean;
   onGrid: () => void;
+  /** «Мои номера» of a student; null — the lesson has none, or it is not known. */
+  onNumbers: (() => void) | null;
 };
 
 export function BoardMenuSheet(props: BoardMenuSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.whiteboard;
-  const { layout, leader } = props;
+  const { layout, leader, onNumbers } = props;
+  // iOS opens a window only when the one before it has gone.
+  const [next, setNext] = useState<(() => void) | null>(null);
   const self = props.student ? m.board.you : t.follow.self;
   const icon = (name: IconName) => (
     <View style={styles.icon}>
@@ -88,9 +93,26 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
     action();
   };
   return (
-    <BottomSheet visible={props.visible} onClose={props.onClose} closeLabel={m.common.actions.close} title={layout.phone ? props.title : t.menu} scroll>
+    <BottomSheet
+      visible={props.visible}
+      onClose={props.onClose}
+      onClosed={() => {
+        next?.();
+        setNext(null);
+      }}
+      closeLabel={m.common.actions.close}
+      title={layout.phone ? props.title : t.menu}
+      scroll
+    >
       <View style={styles.body}>
         {layout.keptUntil ? null : <BoardStatus connection={props.connection} closed={props.closed} until={props.until} />}
+
+        {onNumbers ? (
+          <View>
+            <MenuRow title={m.board.menu.myNumbers} left={icon('list')} onPress={run(() => setNext(() => onNumbers))} />
+            <SheetActionSeparator />
+          </View>
+        ) : null}
 
         <View accessibilityLabel={format(t.online, { names: props.people.map((person) => person.name).join(', ') })}>
           {props.people.map((person) => (
@@ -142,7 +164,8 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
         ) : null}
 
         <SheetActionSeparator />
-        {layout.compact ? (
+        {/* On a tablet it stands on the sheet, at the bottom left. */}
+        {layout.phone ? (
           <View style={styles.zoom}>
             <BoardToolButton icon="minus" label={t.actions.zoomOut} onPress={props.onZoomOut} />
             <BoardZoomPercent store={props.store} onFit={run(props.onFit)} />

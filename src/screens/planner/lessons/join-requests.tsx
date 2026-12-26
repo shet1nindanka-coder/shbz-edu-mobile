@@ -1,11 +1,11 @@
-import { View, useWindowDimensions } from 'react-native';
+import { View } from 'react-native';
 
 import type { JoinDecision, LessonJoinRequestRow } from '@/api/types';
 import { formatClockTime } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Card, Icon, Spinner, Text, TextButton, accessibilityLabelOf, useStatusAnnouncement } from '@/ui';
+import { Button, Card, Icon, Spinner, Text, TextButton, accessibilityLabelOf, useStatusAnnouncement, useWideTablet } from '@/ui';
 
 import type { JoinAnswer, JoinAnswers } from './board-logic';
 
@@ -20,8 +20,6 @@ export type JoinRequestsProps = {
   onUndo: (requestId: string) => void;
 };
 
-/** Half of a narrower tablet has no room for the name beside two buttons: «Мария / Волкова», «Просьба в / 17:24». */
-const BESIDE_MIN_WINDOW = 1000;
 
 /**
  * «Просятся на занятие» (the site's `LessonJoinRequests`): late students of a running open lesson who asked
@@ -34,10 +32,10 @@ const BESIDE_MIN_WINDOW = 1000;
  */
 export function JoinRequests({ requests, answers, disabled, flat = false, onAnswer, onUndo }: JoinRequestsProps) {
   const styles = useStyles();
-  const theme = useTheme();
   const { dict, m } = useI18n();
   const t = dict.schedule.board;
-  const beside = useWindowDimensions().width >= BESIDE_MIN_WINDOW && theme.tablet;
+  // Half of a narrower tablet has no room for the name beside two buttons: «Мария / Волкова», «Просьба в / 17:24».
+  const beside = useWideTablet();
   const content = (
     <>
       {/* A title has no count (98 §3.2): every request is on the screen; how many there are is spoken. */}

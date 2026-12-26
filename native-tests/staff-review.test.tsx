@@ -83,7 +83,7 @@ describe('the «⋯» of a student (glass-over-paper §7)', () => {
     const more = all(node(app, 'students-summary'), (candidate) => /^student-actions-usr_/.test(String(candidate.props.testID)))[0];
     await tap(app, `#${String(more.props.testID)}`);
     await app.settle();
-    expect(menuOf(app, 'student-actions-sheet')).toEqual(['Сменить пароль']);
+    expect(menuOf(app, 'student-actions-sheet')).toEqual(['Выдать ДЗ', 'Сменить пароль']);
   });
 });
 

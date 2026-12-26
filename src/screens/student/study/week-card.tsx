@@ -31,7 +31,7 @@ export type WeekCardProps = {
 export function WeekCard({ streak: cached, today, barHeight = 44, fill = false, testID }: WeekCardProps) {
   const styles = useStyles();
   const { dict, m, locale } = useI18n();
-  const weekly = dict.student.weekly;
+  const weekly = { ...dict.student.weekly, weekEmpty: m.student.home.weekEmpty };
   const statuses = dict.studentHome.progress.statuses;
   const streak = streakForDay(cached, today);
   const texts = streakTexts(streak, weekly, locale);

@@ -1,12 +1,16 @@
 import { skipToken, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 
 import { qk, useApi } from '@/api';
 import type { GetHomeworkResponse, NotificationItem } from '@/api/types';
-import { homeworkChangedAt, keepCheckRecord, type CheckRecord } from '@/domain/check-record';
+import { findBrokenFormulas } from '@/components/math/latex-formulas';
+import { homeworkChangedAt, homeworkTimes, keepCheckRecord, numbersToAsk, type CheckRecord } from '@/domain/check-record';
+import { MINUTE_MS } from '@/domain/moscow-time';
 import { PERSIST_MAX_AGE_MS } from '@/services/query';
 
 const NO_RECORDS: readonly CheckRecord[] = [];
+/** The page of a homework and the row of the bell ask about the same number: one answer serves both. */
+const ASKED_FOR_MS = 5 * MINUTE_MS;
 
 // Not `qk(…)`: there are no such methods. The shape of a key is what lets its entry onto the disk; a sign-out takes them all.
 const recordsKey = (assignmentId: string) => ['studentWork', 'checkRecords', assignmentId] as const;
@@ -21,20 +25,51 @@ export function useBellRows(): readonly NotificationItem[] | undefined {
 
 /**
  * The checks of one homework that have ended, the newest first, with the one `homework` — its page as it is now — has at the
- * moment (`keepCheckRecord`). Kept on the device beside the page, like the verdicts of its numbers. Nothing is requested.
+ * moment (`keepCheckRecord`). Kept on the device beside the page, like the verdicts of its numbers. The one thing that is requested is
+ * the page of a number that is «не решено» and waits for the teacher (`numbersToAsk`): did he set that after the check? Until
+ * the answer is there, and without one, the number goes on waiting for him.
  */
 export function useCheckRecords(assignmentId: string, homework: GetHomeworkResponse['assignment'] | undefined): readonly CheckRecord[] {
+  const api = useApi();
   const queryClient = useQueryClient();
   const rows = useBellRows();
   const { data: kept = NO_RECORDS } = useQuery<readonly CheckRecord[]>({ queryKey: recordsKey(assignmentId), ...KEPT });
   const { data: askedId = null } = useQuery<string>({ queryKey: askedKey(assignmentId), ...KEPT });
-  const records = keepCheckRecord(kept, homework, { changedAt: homeworkChangedAt(rows ?? [], assignmentId), askedId });
+  const broken = useMemo(() => brokenStatements(homework), [homework]);
+  const facts = { changedAt: homeworkChangedAt(rows ?? [], assignmentId), askedId, broken };
+  const seen = keepCheckRecord(kept, homework, facts);
+  const asked = numbersToAsk(seen, homework);
+  const pages = useQueries({
+    queries: asked.map(({ number, leftAt }) => ({
+      queryKey: qk('studentStudy', 'getNumberDetail', number),
+      queryFn: () => api.studentStudy.getNumberDetail(number),
+      // The page of the number as it was before the check knows nothing of a mark after it. A new mark makes it stale by itself
+      // (realtime); one set while the app was closed is found by the next visit.
+      staleTime: (query: { state: { dataUpdatedAt: number } }) => (query.state.dataUpdatedAt > Date.parse(leftAt ?? '') ? ASKED_FOR_MS : 0),
+    })),
+  });
+  const numberRows = new Map(
+    pages.flatMap(({ data, dataUpdatedAt }, index) => {
+      // Read before the check it is an older row, on its way to be read again: nothing is to be compared with it.
+      if (!data || dataUpdatedAt <= Date.parse(asked[index]?.leftAt ?? '')) return [];
+      const { id, statusUpdatedAt, note, deadlineAt } = data.number;
+      return [[id, { updatedAt: statusUpdatedAt, note, deadlineAt }] as const];
+    }),
+  );
+  const records = numberRows.size === 0 ? seen : keepCheckRecord(kept, homework, { ...facts, rows: numberRows, assignedAt: homeworkTimes(rows ?? []) });
   // Before the bell is read, whether the homework has been changed since the check is not known: that is not to be remembered.
   const settled = rows !== undefined;
   useEffect(() => {
     if (settled && records !== kept) queryClient.setQueryData(recordsKey(assignmentId), records);
   }, [assignmentId, kept, queryClient, records, settled]);
   return records;
+}
+
+/** The numbers the last check has judged wrong and whose statement cannot be read: the student has not made that mistake. */
+function brokenStatements(homework: GetHomeworkResponse['assignment'] | undefined): ReadonlySet<string> {
+  const wrong = new Set(homework?.latestCheck?.results.filter((result) => result.verdict === 'INCORRECT').map((result) => result.homeworkNumberId));
+  const numbers = homework?.numbers.filter((number) => wrong.has(number.homeworkNumberId) && findBrokenFormulas(number.conditionLatex ?? '').length > 0) ?? [];
+  return new Set(numbers.map((number) => number.homeworkNumberId));
 }
 
 /** The records of several homeworks, as they are kept: for the rows of the bell. */

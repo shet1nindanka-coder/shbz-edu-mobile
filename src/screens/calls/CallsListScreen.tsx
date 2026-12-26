@@ -4,6 +4,7 @@ import { View, type ScrollViewInstance } from 'react-native';
 
 import { HIGHLIGHT_FLASH_MS, errorText, qk, useApi } from '@/api';
 import type { ParentCallStudentOverview, ParentCallsQuery, RecordCallResponse } from '@/api/types';
+import { useChosenRow } from '@/components/chosen-row';
 import { useListPage } from '@/components/list-portions';
 import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { useSeenRows } from '@/components/stable-list';
@@ -42,7 +43,8 @@ import { CallHistoryPanel } from './panels/call-history-panel';
 import { RecordCallPanel } from './panels/record-call-panel';
 import { HistorySheet } from './sheets/history-sheet';
 import { RecordCallSheet, type RecordCallTarget } from './sheets/record-call-sheet';
-import { lostSaveArrived } from './sheets/call-draft';
+import { useRecordCall } from './sheets/use-record-call';
+import { lostSaveArrived, type CallDraft } from './sheets/call-draft';
 import { useCallDrafts, useCallDraftStore } from './sheets/use-call-drafts';
 
 /** Route params of `calls.list` (docs/spec/00-unified-contract.md §3; `ScreenParams` in src/navigation/routes.ts). */
@@ -86,7 +88,8 @@ type Overlay = { kind: 'record'; target: RecordCallTarget } | { kind: 'history';
  *
  * Phone: one card of rows; a row opens a sheet — the record form with the earlier calls under it for a
  * teacher, the history alone for a developer (of a student nobody has called yet too: in one list every row answers a
- * tap, 99 §6.1). Tablet: the list is the left panel; the right one is about the
+ * tap, 99 §6.1). The window may become narrow while a call is being written (a split iPad): the form is one, and goes from the panel into the
+ * sheet and back with everything in it; a student the panel had opened by itself is not brought along. Tablet: the list is the left panel; the right one is about the
  * selected student — the form with the history (teacher) or the history alone (developer). After «Сохранить» the
  * form spins until the reloaded list arrives, then the sheet closes on the row's new state.
  *
@@ -117,8 +120,16 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
   // A saved call is seen in its row; a screen reader hears it.
   const announceEvent = useEventAnnouncement();
   const [overlay, setOverlay] = useState<Overlay | null>(null);
-  // Tablet: the student the right panel is about; the first row until one is picked.
+  // The student opened last. Tablet: the right panel is about him; the first row until one is picked.
   const [pickedId, setPickedId] = useState<string | null>(null);
+  // … and the teacher has not closed him since: in a window that becomes narrow he is in the sheet.
+  const [opened, setOpened] = useState(false);
+  // Closed over a call that is typed and not saved: his form opens by itself again only when something more has been typed in it.
+  const [closed, setClosed] = useState<{ id: string; draft: CallDraft | undefined } | null>(null);
+  // In the other window his row stands elsewhere: it comes into sight with him.
+  const chosen = useChosenRow(pickedId, scrollRef, scrollRef);
+  // Which press has opened his form (`RecordCallTarget`).
+  const [opening, setOpening] = useState(0);
   // From a saved call until the list has reloaded: the row is about to change its state and place.
   const [settling, setSettling] = useState(false);
   const [flashId, setFlashId] = useState<string | null>(null);
@@ -265,6 +276,7 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
     if (response.student) put(response.student);
     // Tablet: the panel stays with the student of the call just recorded.
     if (panels) setPickedId(target.studentId);
+    else setOpened(false);
     // The form spins until the list has the new state (the site's «форма ждёт свежих данных»): closing at
     // once would show the row's previous state for a moment.
     await reloadAfterChange();
@@ -275,6 +287,7 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
 
   /** The journal has the call whose answer was lost: the same end as after a saved one. */
   const onArrived = (target: RecordCallTarget) => {
+    if (!panels) setOpened(false);
     setOverlay((current) => (current?.kind === 'record' && current.target.studentId === target.studentId ? null : current));
     void queryClient.invalidateQueries({ queryKey: qk('teacherStudents', 'getTeacherHome') });
     void queryClient.invalidateQueries({ queryKey: qk('shell', 'listNotifications') });
@@ -296,7 +309,7 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
   }, [settledKey, forget]);
 
   const onMissing = (message: string, target: RecordCallTarget) => {
-    setOverlay(null);
+    closeSheet();
     // Shown rows are kept, but this student no longer exists.
     drop(target.studentId);
     announce({ tone: 'error', text: message });
@@ -306,12 +319,24 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
   const openRecord = (student: ParentCallStudentOverview) => {
     // The banner of the previous refusal would read as the result of this call.
     setNotice(null);
-    if (panels) setPickedId(student.studentId);
-    else setOverlay({ kind: 'record', target: { studentId: student.studentId, studentName: student.studentName } });
+    openStudent(student);
   };
-  const openHistory = (student: ParentCallStudentOverview) => {
-    if (panels) setPickedId(student.studentId);
-    else setOverlay({ kind: 'history', studentId: student.studentId });
+  /** What stands beside the list on a tablet is a sheet over it in a narrow window. */
+  const overlayOf = ({ studentId: id, studentName }: ParentCallStudentOverview, press: number): Overlay =>
+    canRecord ? { kind: 'record', target: { studentId: id, studentName, opening: press } } : { kind: 'history', studentId: id };
+  const openStudent = (student: ParentCallStudentOverview) => {
+    // The student whose form stands in the panel already: it goes on.
+    const press = student.studentId === selected?.studentId ? opening : opening + 1;
+    setOpening(press);
+    setPickedId(student.studentId);
+    setOpened(true);
+    setClosed(null);
+    if (!panels) setOverlay(overlayOf(student, press));
+  };
+  const closeSheet = () => {
+    if (pickedId !== null) setClosed({ id: pickedId, draft: drafts[pickedId] });
+    setOpened(false);
+    setOverlay(null);
   };
 
   // The sheets follow the live row; a student that left the list closes the history.
@@ -320,10 +345,32 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
   const recordTarget = overlay?.kind === 'record' ? overlay.target : null;
   const recordStudent = liveRow(recordTarget?.studentId);
   // Tablet: a picked student that left the list gives the panel back to the first row.
-  const selected = panels ? (liveRow(pickedId) ?? students?.[0] ?? null) : null;
+  const inPanel = liveRow(pickedId) ?? students?.[0] ?? null;
+  const selected = panels ? inPanel : null;
   // What the second panel shows. A search that finds nobody leaves the student who was there: the panel would vanish and
   // the search field stretch over the whole window while it is typed in.
   const lastSelected = useLatched(selected);
+  // An empty answer after a search, a filter or on the favorites tab is not «no students yet».
+  const emptyText = studentListEmpty(state, data?.scope ?? null, dict.students);
+  const beside = selected ?? (emptyText ? lastSelected : null);
+
+  // One form for the panel and the sheet.
+  const target = !canRecord ? null : !panels ? recordTarget : beside ? { studentId: beside.studentId, studentName: beside.studentName, opening } : null;
+  const form = useRecordCall({ target, student: panels ? beside : recordStudent, onSaved, onArrived, readAgain, onMissing, clearOnSaved: panels });
+
+  // The window became narrow or wide.
+  const [wasPanels, setWasPanels] = useState(panels);
+  if (panels !== wasPanels) {
+    setWasPanels(panels);
+    const draft = inPanel && canRecord ? drafts[inPanel.studentId] : undefined;
+    const typed = draft !== undefined && !(closed?.id === inPanel?.studentId && closed?.draft === draft);
+    const byHand = inPanel !== null && ((opened && inPanel.studentId === pickedId) || typed);
+    setOverlay(!panels && byHand ? overlayOf(inPanel, opening) : null);
+    if (!panels && byHand) {
+      setPickedId(inPanel.studentId);
+      setOpened(true);
+    }
+  }
 
   // ── pieces ─────────────────────────────────────────────────────────────────────────────────────
   // The empty state leads to the students section; a developer has accounts instead.
@@ -362,8 +409,9 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
       selected={selected?.studentId === student.studentId}
       divider={index < students.length - 1}
       // A read-only viewer opens the history; before the first call the sheet and the panel say so.
-      onPress={canRecord ? openRecord : openHistory}
+      onPress={canRecord ? openRecord : openStudent}
       onLayout={noteRow}
+      rowRef={chosen.rowId === student.studentId ? chosen.rowRef : undefined}
     />
   ));
 
@@ -389,17 +437,14 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
       {canRecord && !panels ? (
         <RecordCallSheet
           target={recordTarget}
+          form={form}
           student={recordStudent}
           login={loginOf(recordStudent)}
           settling={settling}
-          onClose={() => setOverlay(null)}
-          onSaved={onSaved}
-          onArrived={onArrived}
-          readAgain={readAgain}
-          onMissing={onMissing}
+          onClose={closeSheet}
         />
       ) : null}
-      <HistorySheet student={historyStudent} login={loginOf(historyStudent)} onClose={() => setOverlay(null)} />
+      <HistorySheet student={historyStudent} login={loginOf(historyStudent)} onClose={closeSheet} />
     </>
   );
 
@@ -437,8 +482,6 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
       testID="calls-toolbar"
     />
   );
-  // An empty answer after a search, a filter or on the favorites tab is not «no students yet».
-  const emptyText = studentListEmpty(state, resolvedScope, dict.students);
 
   // Loading, a failure and an empty answer stand under the toolbar, on a tablet inside the panel of the list: the header
   // and the field stay where they are while the answer comes.
@@ -492,87 +535,85 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
     />
   ) : null;
 
-  if (panels) {
-    const beside = selected ?? (emptyText ? lastSelected : null);
-    return (
-      <Screen testID="calls-list-screen" header={header} scroll={false} maxWidth="full">
-        <Panels>
-          <Panel edges weight={3} padded={false} scrollRef={scrollRef} refreshing={refreshing} onRefresh={refresh} testID="calls-list">
-            <View style={styles.panelHead}>
-              {hasNotices ? notices : null}
-              {toolbar}
-              {summary}
-            </View>
-            {filled ? (
-              <>
-                <View
-                  onLayout={(event) => {
-                    layout.current.header = 0;
-                    layout.current.list = event.nativeEvent.layout.y;
-                  }}
-                  style={switching ? styles.stale : null}
-                >
-                  {rows}
-                </View>
-                {footer}
-              </>
-            ) : (
-              <View style={styles.panelBody}>{placeholder}</View>
-            )}
-          </Panel>
-          {beside && canRecord ? (
-            <RecordCallPanel weight={2} student={beside} login={loginOf(beside)} settling={settling} onSaved={onSaved} onArrived={onArrived} readAgain={readAgain} onMissing={onMissing} />
-          ) : beside ? (
-            <CallHistoryPanel weight={2} student={beside} login={loginOf(beside)} />
-          ) : students || isLoadFailed(overview) ? null : (
-            // The place of the record form while the list loads: the first panel does not shrink when it arrives.
-            <Panel weight={2}>
-              <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} />
-            </Panel>
-          )}
-        </Panels>
-        {sheets}
-      </Screen>
-    );
-  }
-
   return (
-    <Screen
-      testID="calls-list-screen"
-      header={
-        <View
-          onLayout={(event) => {
-            layout.current.header = event.nativeEvent.layout.height;
-          }}
-        >
-          {header}
-        </View>
-      }
-      scrollRef={scrollRef}
-      // A failed first load is retried by its own button; a pull has nothing to refresh before the data.
-      onRefresh={data || isLoadFailed(overview) ? refresh : undefined}
-      refreshing={refreshing}
-    >
-      {notices}
-      {toolbar}
-      {filled ? (
-        <>
-          {summary}
-          <View
-            onLayout={(event) => {
-              layout.current.list = event.nativeEvent.layout.y;
-            }}
-            style={switching ? styles.stale : null}
-          >
-            <ListCard testID="calls-list">{rows}</ListCard>
-          </View>
-          {footer}
-        </>
+    <>
+      {panels ? (
+        <Screen testID="calls-list-screen" header={header} scroll={false} maxWidth="full">
+          <Panels>
+            <Panel edges weight={3} padded={false} scrollRef={scrollRef} refreshing={refreshing} onRefresh={refresh} testID="calls-list">
+              <View style={styles.panelHead}>
+                {hasNotices ? notices : null}
+                {toolbar}
+                {summary}
+              </View>
+              {filled ? (
+                <>
+                  <View
+                    onLayout={(event) => {
+                      layout.current.header = 0;
+                      layout.current.list = event.nativeEvent.layout.y;
+                    }}
+                    style={switching ? styles.stale : null}
+                  >
+                    {rows}
+                  </View>
+                  {footer}
+                </>
+              ) : (
+                <View style={styles.panelBody}>{placeholder}</View>
+              )}
+            </Panel>
+            {beside && canRecord ? (
+              <RecordCallPanel weight={2} student={beside} form={form} login={loginOf(beside)} settling={settling} />
+            ) : beside ? (
+              <CallHistoryPanel weight={2} student={beside} login={loginOf(beside)} />
+            ) : students || isLoadFailed(overview) ? null : (
+              // The place of the record form while the list loads: the first panel does not shrink when it arrives.
+              <Panel weight={2}>
+                <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} />
+              </Panel>
+            )}
+          </Panels>
+        </Screen>
       ) : (
-        placeholder
+        <Screen
+          testID="calls-list-screen"
+          header={
+            <View
+              onLayout={(event) => {
+                layout.current.header = event.nativeEvent.layout.height;
+              }}
+            >
+              {header}
+            </View>
+          }
+          scrollRef={scrollRef}
+          // A failed first load is retried by its own button; a pull has nothing to refresh before the data.
+          onRefresh={data || isLoadFailed(overview) ? refresh : undefined}
+          refreshing={refreshing}
+        >
+          {notices}
+          {toolbar}
+          {filled ? (
+            <>
+              {summary}
+              <View
+                onLayout={(event) => {
+                  layout.current.list = event.nativeEvent.layout.y;
+                }}
+                style={switching ? styles.stale : null}
+              >
+                <ListCard testID="calls-list">{rows}</ListCard>
+              </View>
+              {footer}
+            </>
+          ) : (
+            placeholder
+          )}
+        </Screen>
       )}
       {sheets}
-    </Screen>
+    </>
   );
 }
 

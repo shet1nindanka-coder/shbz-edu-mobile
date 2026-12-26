@@ -132,7 +132,7 @@ export function lessonMenuRows(
       key: 'leave',
       label: own.lessonMenu.stopLeading,
       icon: 'logout',
-      ...(leave === 'late' ? { disabled: true, disabledLabel: card.releaseStarted } : blockedBy(waits.leave)),
+      ...(leave === 'late' ? { disabled: true, disabledLabel: own.lessonMenu.stopLeadingLate } : blockedBy(waits.leave)),
     });
   }
   rows.push({

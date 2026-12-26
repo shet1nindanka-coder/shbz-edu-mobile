@@ -8,7 +8,7 @@ import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { groupByStatus, shortNumber, tilePrefixLength, type StatusKey } from '@/domain/number-focus';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, Icon, NumberTile, PressableScale, STATUS_ICONS, Text } from '@/ui';
+import { BottomSheet, Icon, NumberTile, PressableScale, STATUS_ICONS, Text, useSheetWide } from '@/ui';
 
 import { freshestVerdicts, nextToMark, numberPhotos, numberWaits, type LostHere, type OpenDoubts } from './review-logic';
 import { ReviewNumberCard } from './review-number-card';
@@ -39,8 +39,13 @@ export type ReviewNumbersSheetProps = {
   onClose: () => void;
   /** After the exit animation: the screen opens the status history only now (two modals never overlap). */
   onClosed?: () => void;
-  /** A tile of the grid was pressed, «Дальше: № 305», or «Все номера» of the details (`null`). */
+  /** Nobody had looked at the photos when the homework was opened, and the numbers that are done with since (`nextToMark`). */
+  unseen: boolean;
+  done: ReadonlySet<string>;
+  /** A tile of the grid was pressed, or «Все номера» of the details (`null`). */
   onShow: (numberId: string | null) => void;
+  /** «Дальше: № 305». */
+  onNext: (numberId: string) => void;
   onStatus: (homeworkNumberId: string, status: HomeworkNumberStatus | null) => void;
   onHistory: (homeworkNumberId: string) => void;
 };
@@ -67,7 +72,10 @@ export function ReviewNumbersSheet({
   blocked,
   onClose,
   onClosed,
+  unseen,
+  done,
   onShow,
+  onNext,
   onStatus,
   onHistory,
 }: ReviewNumbersSheetProps) {
@@ -132,9 +140,9 @@ export function ReviewNumbersSheet({
         error={numberErrors[number.homeworkNumberId]}
         lost={lost.get(number.homeworkNumberId)}
         onRetry={() => onRetryLost(number.homeworkNumberId)}
-        next={nextToMark(assignment, number.homeworkNumberId, doubts)}
+        next={nextToMark(assignment, number.homeworkNumberId, doubts, { unseen, done })}
         onStatus={(status) => onStatus(number.homeworkNumberId, status)}
-        onNext={onShow}
+        onNext={onNext}
         onDone={onClose}
       />
     );
@@ -191,6 +199,8 @@ export function ReviewNumbersSheet({
       onClosed={onClosed}
       closeLabel={m.common.actions.close}
       title={number ? format(dict.students.review.number, { n: number.number }) : m.common.numbers.all}
+      // The grid as well: the window must not change under the finger between it and a number.
+      size="wide"
       scrollKey={numberId ?? 'all'}
       footer={footer}
       testID="review-numbers-sheet"
@@ -209,10 +219,11 @@ export function ReviewNumbersSheet({
   );
 }
 
-/** Whole numbers stand in three equal columns; the three-digit tails of a long set are small, seven to a phone row. */
+/** Whole numbers stand in three equal columns, in a wide sheet in four; the three-digit tails of a long set are small, seven to a phone row. */
 function Tiles({ whole, children }: { whole: boolean; children: ReactNode }) {
   const styles = useStyles();
-  return whole ? <TileGrid>{children}</TileGrid> : <View style={styles.tiles}>{children}</View>;
+  const wide = useSheetWide();
+  return whole ? <TileGrid columns={wide ? 4 : 3}>{children}</TileGrid> : <View style={styles.tiles}>{children}</View>;
 }
 
 const useStyles = makeStyles((t) => ({

@@ -1,5 +1,6 @@
 // "Add a photo" action sheet: camera or gallery (docs/spec/03-student-homework-lesson.md — "the add tile
-// opens an action sheet Camera / Photo library"). The caller runs the picker of its choice.
+// opens an action sheet Camera / Photo library"). The caller runs the picker of its choice. On a tablet it stands at the bottom edge: the
+// button that opens it is there, and the middle of the window is a third of the screen away. Where the button is higher the page says so.
 import { SheetActionRow } from '@/components/action-sheet';
 import { useI18n } from '@/i18n';
 import { BottomSheet, markNoEnter } from '@/ui';
@@ -13,6 +14,8 @@ export type PhotoSourceSheetProps = {
   onSelect: (source: PhotoSource) => void;
   /** Sheet title. Default `m.common.photos.add`. */
   title?: string;
+  /** Where the card of a tablet stands: near the button that opens it. Default `bottom`. */
+  place?: 'bottom' | 'center';
   /** What a screen reader says for the camera row (the site's `photos.takePhotoAria`). Default: the row's title. */
   cameraAccessibilityLabel?: string;
   /** What a screen reader says for the gallery row. Default: the row's title. */
@@ -24,6 +27,7 @@ export function PhotoSourceSheet({
   onClose,
   onSelect,
   title,
+  place = 'bottom',
   cameraAccessibilityLabel,
   libraryAccessibilityLabel,
 }: PhotoSourceSheetProps) {
@@ -33,7 +37,7 @@ export function PhotoSourceSheet({
     onSelect(source);
   };
   return (
-    <BottomSheet visible={visible} onClose={onClose} closeLabel={m.common.actions.close} title={title ?? m.common.photos.add}>
+    <BottomSheet visible={visible} onClose={onClose} closeLabel={m.common.actions.close} title={title ?? m.common.photos.add} place={place}>
       <SheetActionRow
         label={m.common.photos.takePhoto}
         icon="camera"

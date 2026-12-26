@@ -30,7 +30,9 @@ import {
   pickTopic,
   selectedByTopic,
   toggleSelection,
+  unfinishedHomeworkNumbers,
   unmarkedLessonNumbers,
+  unsolvedCount,
   withConditions,
   EMPTY_ASSIGN_FORM,
   isAssignForm,
@@ -44,6 +46,7 @@ import {
   lessonCardTexts,
   otherTeacherLessonAt,
   lessonSetInOrder,
+  lessonsForSummary,
   lessonGroup,
   lessonPlanState,
   planRequestDeviceAnchor,
@@ -59,6 +62,7 @@ import {
 } from "../src/screens/teacher/card/lessons-logic";
 import {
   applyStatuses,
+  attachedPhotos,
   buildReviewRows,
   claimWrites,
   countVerdicts,
@@ -67,12 +71,15 @@ import {
   hasDiagnostics,
   homeworkWaits,
   injectionResults,
+  isCorrection,
   isDoubtOpen,
   isAssignmentCompleted,
   latestDoneCheck,
   checkedNumbers,
+  contestedMarks,
   missingNumbers,
   nextCardVisit,
+  NOTHING_SEEN,
   nextToMark,
   numberPhotos,
   numberWord,
@@ -82,6 +89,7 @@ import {
   photoGalleryGroups,
   photosWait,
   releaseWrites,
+  rememberHomeworks,
   reviewAssignmentGroup,
   reviewOrder,
   reviewRowIndex,
@@ -102,6 +110,7 @@ import {
   overviewLessonResult,
   lessonExtraTopics,
   markedCounts,
+  offsetToShow,
   overviewMistakes,
   speedOptions,
   weekBarHeights,
@@ -304,7 +313,7 @@ describe("review: what waits for the teacher, in the words of the overview", () 
 
   it("is a doubt of the AI on a number nobody has marked", () => {
     const hw = assignment("a", { "1": null, "2": null, "3": "GREEN" }, { checks: [check("c", "DONE", { "1": "UNCERTAIN", "3": "UNCERTAIN" })] });
-    assert.deepEqual(homeworkWaits(hw), { numbers: 1, photos: false });
+    assert.deepEqual(homeworkWaits(hw), { numbers: 1, photos: null });
     assert.deepEqual(asideOf(hw), ["waiting", "на проверку · 1 номер"]);
   });
 
@@ -319,19 +328,19 @@ describe("review: what waits for the teacher, in the words of the overview", () 
     assert.equal(isDoubtOpen(candidate.checkedAt, [entry("2026-11-10T09:00:09.000Z", "uncertain"), before]), true, "the check itself has written its doubt down");
     assert.equal(isDoubtOpen(candidate.checkedAt, [entry("2026-11-10T10:00:00.000Z", "reaffirmed"), before]), false, "the same mark once more is an answer");
 
-    assert.deepEqual(homeworkWaits(hw, new Set(["n1"])), { numbers: 1, photos: false });
+    assert.deepEqual(homeworkWaits(hw, new Set(["n1"])), { numbers: 1, photos: null });
     assert.deepEqual(asideOf(hw, new Set(["n1"])), ["waiting", "на проверку · 1 номер"]);
   });
 
   it("is not a red number: the student is at work on it", () => {
     const hw = assignment("a", { "1": "RED", "2": "RED" }, { checks: [check("c", "DONE", { "1": "INCORRECT", "2": "UNCERTAIN" })] });
-    assert.deepEqual(homeworkWaits(hw), { numbers: 0, photos: false });
+    assert.deepEqual(homeworkWaits(hw), { numbers: 0, photos: null });
     assert.deepEqual(asideOf(hw), ["photos", "фото нет"]);
   });
 
   it("is photos nobody has looked at; one mark does not make the other numbers done", () => {
     const sent = (statuses: Parameters<typeof assignment>[1], reviewedAt: string | null) => assignment("a", statuses, { photoGallery: gallery({ pending: ["f1"], reviewedAt }) });
-    assert.deepEqual(asideOf(sent({ "1": null, "2": null }, null)), ["waiting", "Ждут проверки"]);
+    assert.deepEqual(asideOf(sent({ "1": null, "2": null }, null)), ["waiting", "ИИ не проверил · фото вчера"]);
     assert.deepEqual(asideOf(sent({ "1": "GREEN", "2": null }, "2026-11-15T10:00:00.000Z")), ["unmarked", "без отметки · 1 номер"]);
     assert.equal(asideOf(sent({ "1": "GREEN", "2": "YELLOW" }, "2026-11-15T10:00:00.000Z")), null, "done: nothing to say");
   });
@@ -1039,7 +1048,7 @@ describe("review: the head of a homework card", () => {
   });
 
   it("marks a checked photo batch sent after the deadline (93 §2.8.4)", () => {
-    const g = { ...ru.student.photos.gallery, checkedByAi: mru.teacher.review.checkedByAi };
+    const g = { ...ru.student.photos.gallery, ...mru.teacher.review };
     const photo = (id: string) => ({ fileId: id, originalName: `${id}.jpg` });
     const groups = photoGalleryGroups(
       {
@@ -1070,14 +1079,14 @@ describe("review: the head of a homework card", () => {
   });
 
   it("attached photos a teacher has marked after are «Проверены учителем» (99 §7.4)", () => {
-    const g = { ...ru.student.photos.gallery, checkedByAi: mru.teacher.review.checkedByAi };
+    const g = { ...ru.student.photos.gallery, ...mru.teacher.review };
     const gallery = { pending: [{ fileId: "p1", originalName: "p1.jpg" }], newestAt: "2026-11-20T10:00:00.000Z", reviewedAt: "2026-11-20T11:00:00.000Z", checked: [], total: 1 };
     assert.deepEqual(
       photoGalleryGroups(gallery, null, g, (iso) => iso).map((group) => group.label),
       ["Проверены учителем · 2026-11-20T11:00:00.000Z"],
     );
     // One mark makes them so: while a number is left, it says how far he has got.
-    assert.deepEqual(photoGalleryGroups(gallery, null, g, () => "D", "отмечено 1 из 2").map((group) => group.label), ["Проверены учителем · D · отмечено 1 из 2"]);
+    assert.deepEqual(photoGalleryGroups(gallery, null, g, () => "D", { marked: "отмечено 1 из 2" }).map((group) => group.label), ["Проверены учителем · D · отмечено 1 из 2"]);
     assert.equal(photosWait(gallery), false);
     assert.equal(photosWait({ ...gallery, reviewedAt: null }), true);
     assert.equal(photosWait({ pending: [], reviewedAt: null }), false);
@@ -1285,5 +1294,199 @@ describe("about: what stands beside the note while it saves itself", () => {
     assert.equal(profileFieldState({ ...field, settled: true }), "saved");
     // A speed that waits does not make the note unsaved.
     assert.equal(profileFieldState({ ...field, settled: true, sending: true }), "saved");
+  });
+});
+
+// ───────────────────────────── the sixth walk of the test people (docs/qa/round-06.md) ─────────────────────────────
+
+describe("review: whose turn it is with the attached photos", () => {
+  const ru = getDictionary("ru");
+  const mru = getMobileDictionary("ru");
+  const en = getMobileDictionary("en");
+  const now = Date.parse("2026-11-16T09:00:00.000Z");
+  const msk = fixedOffsetZone(180);
+  const photo = (fileId: string) => ({ fileId, originalName: `${fileId}.jpg` });
+  const run = (status: TeacherHomeworkCheck["status"], ids: string[]): TeacherHomeworkCheck => ({ ...check("c", status), createdAt: "2026-11-16T08:37:00.000Z", photos: ids.map((id) => ({ ...photo(id), deleted: false })) as TeacherHomeworkCheck["photos"] });
+  const sent = (checks: TeacherHomeworkCheck[], reviewedAt: string | null = null) => assignment("a", { "1": null, "2": null }, { checks, photoGallery: gallery({ pending: ["f1", "f2"], reviewedAt }) });
+  const asideOf = (hw: TeacherHomeworkAssignment, at = now) => reviewSummary(hw, at, "ru", ru, mru, msk).aside;
+
+  it("the AI reads them: a quiet word, nothing is asked of the teacher", () => {
+    for (const status of ["PENDING", "CHECKING"] as const) {
+      const hw = sent([run(status, ["f1", "f2"])]);
+      assert.deepEqual(attachedPhotos(hw), { state: "running", at: "2026-11-16T08:37:00.000Z" });
+      assert.deepEqual(asideOf(hw), { kind: "checking", text: "ИИ проверяет" });
+    }
+    // A check of photos that are not attached any more says nothing of these.
+    assert.equal(attachedPhotos(sent([run("CHECKING", ["other"])]))?.state, "waits");
+  });
+
+  it("nobody does — the check broke off, or was never asked for: the chip says how old they are", () => {
+    for (const checks of [[], [run("FAILED", ["f1", "f2"])]]) {
+      const hw = sent(checks);
+      assert.deepEqual(attachedPhotos(hw), { state: "waits", at: "2026-11-15T09:00:00.000Z" });
+      assert.deepEqual(asideOf(hw), { kind: "waiting", text: "ИИ не проверил · фото вчера" });
+      assert.equal(asideOf(hw, now - 24 * 3_600_000)?.text, "ИИ не проверил · фото сегодня");
+      assert.equal(asideOf(hw, now + 6 * 24 * 3_600_000)?.text, "ИИ не проверил · фото 15 нояб.");
+    }
+  });
+
+  it("the teacher has marked after them: as before", () => {
+    const hw = sent([run("FAILED", ["f1", "f2"])], "2026-11-16T08:00:00.000Z");
+    assert.equal(attachedPhotos(hw), null);
+    assert.equal(asideOf(hw)?.kind, "photos");
+  });
+
+  it("says the same over the photos, with the time", () => {
+    const texts = { ...ru.student.photos.gallery, ...mru.teacher.review };
+    const label = (hw: TeacherHomeworkAssignment) => photoGalleryGroups(hw.photoGallery, null, texts, () => "вчера, 12:00", { attached: attachedPhotos(hw) })[0].label;
+    assert.equal(label(sent([run("CHECKING", ["f1"])])), "ИИ проверяет · отправлены вчера, 12:00");
+    assert.equal(label(sent([])), "ИИ не проверил · фото вчера, 12:00");
+    assert.equal(label(sent([], "2026-11-16T08:00:00.000Z")), "Проверены учителем · вчера, 12:00");
+  });
+
+  it("the chips of this tab and of the overview are the same words in English too", () => {
+    const enDict = getDictionary("en");
+    const words = (hw: TeacherHomeworkAssignment) => reviewSummary(hw, now, "en", enDict, en, msk).aside?.text;
+    assert.equal(words(assignment("a", { "1": null }, { checks: [check("c", "DONE", { "1": "UNCERTAIN" })] })), "To review · 1 problem");
+    assert.equal(words(assignment("a", { "1": "GREEN", "2": null, "3": null }, { photoGallery: gallery({ checked: { c: ["f1"] } }) })), "Unmarked · 2 problems");
+    assert.equal(words(sent([])), "Not checked by AI · photos yesterday");
+  });
+});
+
+describe("review: over the photos it is said who has corrected the AI", () => {
+  const texts = { ...getDictionary("ru").student.photos.gallery, ...getMobileDictionary("ru").teacher.review };
+  const homework = (statuses: Record<string, HomeworkNumberStatus | null>) =>
+    assignment("a", statuses, { checks: [check("new", "DONE", { "2": "CORRECT" }), check("old", "DONE", { "1": "INCORRECT", "2": "INCORRECT", "3": "UNCERTAIN" })], photoGallery: gallery({ checked: { new: ["b"], old: ["a"] } }) });
+
+  const contested = (statuses: Record<string, HomeworkNumberStatus | null>) => contestedMarks(homework(statuses)).map((mark) => [mark.checkId, mark.homeworkNumberId]);
+
+  it("only a mark that argues with the freshest check is asked about", () => {
+    assert.deepEqual(contested({ "1": "RED", "2": "GREEN", "3": null }), []);
+    assert.deepEqual(contested({ "1": "YELLOW", "2": "GREEN", "3": null }), [["old", "n1"]]);
+    assert.deepEqual(contested({ "1": "RED", "2": "RED", "3": null }), [["new", "n2"]]);
+    // A mark that was taken off corrects nothing, and a doubt was no word of the AI to correct.
+    assert.deepEqual(contested({ "1": null, "2": "GREEN", "3": "GREEN" }), []);
+    // «Верно» of a number that was red before is yellow by the check itself: nobody has corrected it (five homeworks of the demo class said so).
+    assert.deepEqual(contested({ "1": "RED", "2": "YELLOW", "3": null }), []);
+  });
+
+  it("the history tells whether the mark is his: a check never lowers one", () => {
+    const [mark] = contestedMarks(homework({ "1": "YELLOW", "2": "GREEN", "3": null }));
+    const before = new Date(Date.parse(mark.checkedFrom) - 60_000).toISOString();
+    const after = new Date(Date.parse(mark.checkedFrom) + 60_000).toISOString();
+    const entry = (createdAt: string, source: "teacher" | "lesson_teacher" | "homework_check", decision: "changed" | "reaffirmed" | "downgrade_blocked", status: HomeworkNumberStatus = "YELLOW") => ({ createdAt, source, decision, status });
+    // Yellow from before, and the check has left it alone.
+    assert.equal(isCorrection(mark, [entry(after, "homework_check", "downgrade_blocked"), entry(before, "teacher", "changed")]), false);
+    assert.equal(isCorrection(mark, [entry(after, "homework_check", "downgrade_blocked"), entry(before, "homework_check", "changed")]), false);
+    assert.equal(isCorrection(mark, []), false, "not read yet");
+    // He has changed it, or has said the same once more over the AI's «неверно»; on a lesson as well.
+    for (const his of [entry(after, "teacher", "changed"), entry(after, "teacher", "reaffirmed"), entry(after, "lesson_teacher", "changed")]) {
+      assert.equal(isCorrection(mark, [his, entry(after, "homework_check", "downgrade_blocked")]), true);
+    }
+    // The mark that is on the screen has not been written yet.
+    assert.equal(isCorrection(mark, [entry(after, "teacher", "changed", "GREEN")]), false);
+  });
+
+  it("in the caption, before when they were sent", () => {
+    const hw = homework({ "1": "YELLOW", "2": "GREEN", "3": null });
+    const labels = photoGalleryGroups(hw.photoGallery, null, texts, () => "D", { corrected: new Set(["old"]) }).map((group) => group.label);
+    assert.deepEqual(labels, ["Проверил ИИ · отправлены D", "Проверил ИИ, исправил учитель · отправлены D"]);
+  });
+});
+
+describe("review: what a visit remembers of a homework", () => {
+  const open = (hw: TeacherHomeworkAssignment, touched = false) => [{ assignment: hw, doubts: new Set<string>(), touched }];
+
+  it("a number that stood as a row stays one; a later one joins, none leaves", () => {
+    const photos = { photoGallery: gallery({ pending: ["p1"] }) };
+    const first = rememberHomeworks(NOTHING_SEEN, open(assignment("a", { "1": "RED", "2": null, "3": "GREEN" }, photos)));
+    assert.deepEqual(first.a.rows, ["n1", "n2"]);
+    const marked = rememberHomeworks(first, open(assignment("a", { "1": "GREEN", "2": null, "3": "GREEN" }, photos), true));
+    assert.equal(marked, first, "nothing new: the same object, or every render would start another one");
+    const more = rememberHomeworks(first, open(assignment("a", { "1": "GREEN", "2": null, "3": "RED" }, photos), true));
+    assert.deepEqual(more.a.rows, ["n1", "n2", "n3"]);
+  });
+
+  it("the line about the marks of earlier work stays when the first number is marked", () => {
+    const before = rememberHomeworks(NOTHING_SEEN, open(assignment("a", { "1": "RED", "2": null })));
+    assert.equal(before.a.oldMarks, true);
+    assert.equal(rememberHomeworks(before, open(assignment("a", { "1": "RED", "2": "GREEN" }), true)).a.oldMarks, true);
+    // Marks made here are no earlier work; nor are those of a homework whose photos are here.
+    assert.equal(rememberHomeworks(NOTHING_SEEN, open(assignment("a", { "1": "RED" }), true)).a.oldMarks, false);
+    assert.equal(rememberHomeworks(NOTHING_SEEN, open(assignment("a", { "1": "RED" }, { photoGallery: gallery({ pending: ["p1"] }) }))).a.oldMarks, false);
+  });
+
+  it("photos nobody had looked at are remembered after the mark that has closed them", () => {
+    const sent = (reviewedAt: string | null) => assignment("a", { "1": "RED" }, { photoGallery: gallery({ pending: ["p1"], reviewedAt }) });
+    const first = rememberHomeworks(NOTHING_SEEN, open(sent(null)));
+    assert.equal(first.a.unseen, true);
+    assert.equal(rememberHomeworks(first, open(sent("2026-11-16T09:00:00.000Z"))).a.unseen, true);
+    assert.equal(rememberHomeworks(NOTHING_SEEN, open(sent("2026-11-16T09:00:00.000Z"))).a.unseen, false);
+  });
+});
+
+describe("review: «Дальше» through the red numbers of photos nobody had looked at", () => {
+  const photos = { photoGallery: gallery({ pending: ["p1"] }) };
+  const polina = assignment("a", { "204": "RED", "207": "RED", "210": "GREEN", "212": null }, photos);
+  const next = (hw: TeacherHomeworkAssignment, id: string, round: Parameters<typeof nextToMark>[3]) => nextToMark(hw, id, new Set(), round)?.number ?? null;
+
+  it("first those without a mark, then the red ones, each once; solved ones never", () => {
+    assert.equal(next(polina, "n204", { unseen: true }), "212");
+    const marked = applyStatuses(polina, { n212: "GREEN" });
+    assert.equal(next(marked, "n212", { unseen: true, done: new Set(["n212"]) }), "204", "round the end");
+    assert.equal(next(marked, "n204", { unseen: true, done: new Set(["n212", "n204"]) }), "207");
+    // Marked red once more, or left as it was after «Дальше» had led there: it is done with.
+    assert.equal(next(marked, "n207", { unseen: true, done: new Set(["n212", "n204", "n207"]) }), null);
+  });
+
+  it("as before when the photos had been looked at, and where there are none", () => {
+    const marked = applyStatuses(polina, { n212: "GREEN" });
+    assert.equal(next(marked, "n204", { unseen: false }), null);
+    assert.equal(next({ ...marked, photoGallery: gallery({}) }, "n204", { unseen: true }), null);
+  });
+});
+
+describe("assign: what a number says before it is given twice", () => {
+  const now = Date.parse("2026-12-27T13:30:00.000Z");
+  const hw = (statuses: Record<string, HomeworkNumberStatus | null>, deadlineAt: string | null) => assignment("a", statuses, { deadlineAt });
+
+  it("finds it in a homework that is over and not done; the latest deadline of several", () => {
+    const found = unfinishedHomeworkNumbers(
+      [
+        hw({ "118": "RED", "120": null, "124": "GREEN" }, "2026-12-25T17:00:00.000Z"),
+        hw({ "118": "RED" }, "2026-12-20T17:00:00.000Z"),
+        // Done, or still ahead: `inHomeworkUntil` speaks of that one.
+        hw({ "130": "YELLOW" }, "2026-12-20T17:00:00.000Z"),
+        hw({ "131": null }, "2027-01-02T17:00:00.000Z"),
+      ],
+      now,
+    );
+    assert.deepEqual([...found], [["n118", "2026-12-25T17:00:00.000Z"], ["n120", "2026-12-25T17:00:00.000Z"]]);
+  });
+
+  it("a homework without a deadline is named without a date, unless another one has it", () => {
+    assert.deepEqual([...unfinishedHomeworkNumbers([hw({ "1": null, "2": null }, null), hw({ "2": "RED" }, "2026-12-25T17:00:00.000Z")], now)], [["n1", null], ["n2", "2026-12-25T17:00:00.000Z"]]);
+  });
+
+  it("the sheet of the topics counts what is «не решено», not what is unmarked", () => {
+    const topic = { numbers: [{ status: "RED" }, { status: "RED" }, { status: null }, { status: "GREEN" }] } as AssignBoardTopic;
+    assert.equal(unsolvedCount(topic), 2);
+  });
+});
+
+describe("the student beside the list", () => {
+  it("is asked about the lesson he is at first; a lesson without a time stands last", () => {
+    const lesson = (id: string, startsAt: string | null) => ({ id, startsAt });
+    const lessons = [lesson("none", null), lesson("tomorrow", "2026-12-28T14:00:00.000Z"), lesson("on", "2026-12-27T13:00:00.000Z"), lesson("today", "2026-12-27T17:00:00.000Z"), lesson("none2", null)];
+    assert.deepEqual(lessonsForSummary(lessons, ({ id }) => id === "on").map(({ id }) => id), ["on", "today", "tomorrow", "none", "none2"]);
+  });
+});
+
+describe("about: the note stays in sight when the window changes", () => {
+  it("its card stands whole above the dock; one higher than the room is shown from its top", () => {
+    const room = { top: 130, bottom: 730 };
+    assert.equal(offsetToShow({ y: 1500, height: 200 }, room, 12), 130 + 1500 + 200 + 12 - 730);
+    assert.equal(offsetToShow({ y: 100, height: 200 }, room, 12), 0, "it is there already");
+    assert.equal(offsetToShow({ y: 1500, height: 900 }, room, 12), 1488);
   });
 });

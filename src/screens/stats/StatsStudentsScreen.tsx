@@ -210,7 +210,7 @@ export function StatsStudentsScreen({ topic: topicParam, q: qParam, onBack }: St
             {list}
           </Panel>
           {beside ? (
-            <Panel testID="stats-journey-panel" footer={<JourneyCardLink onPress={() => openCard(beside.id)} />}>
+            <Panel testID="stats-journey-panel" footerAt="content" footer={<JourneyCardLink onPress={() => openCard(beside.id)} />}>
               <Text variant="sectionTitle" accessibilityRole="header">
                 {beside.name}
               </Text>

@@ -4,6 +4,7 @@ import { View, type ScrollViewInstance } from 'react-native';
 
 import { errorText, isNetworkError, qk, useApi } from '@/api';
 import type { TeacherStudentRow } from '@/api/types';
+import { useChosenRow } from '@/components/chosen-row';
 import { useListPage } from '@/components/list-portions';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { UndoToast } from '@/components/undo-toast';
@@ -42,7 +43,7 @@ import {
 import { ResetPasswordSheet } from './students/reset-password-sheet';
 import { StudentActionsSheet, type StudentActionsTarget } from './students/student-actions-sheet';
 import { StudentRow } from './students/student-row';
-import { StudentSummary, StudentSummaryActions } from './students/student-summary';
+import { StudentSummary, StudentSummaryHead } from './students/student-summary';
 import { withNamedFavorites } from './students/unstarred';
 import { useLatched } from './students/use-latched';
 import { useOnLeave } from './students/use-on-leave';
@@ -76,7 +77,9 @@ const NOTICE_SCROLL_DELAY_MS = 200;
  * favorites leaves the row in its place and offers «Вернуть» (`useUnstarred`). A phone row opens the student's
  * card on «Об ученике»; a tablet shows the list on the left, its toolbar on top of the same panel — as on the twin page
  * «Звонки», so the field stands still when the title switches between them — and the selected student's summary on the
- * right, with the login and the password reset behind its "⋯". Deleting a student is the developer's.
+ * right, with «Выдать ДЗ», the login and the password reset behind its "⋯"; a press on the row that is selected already opens his card.
+ * Whoever was opened last is the one in the panel, also when the window has grown since, and in a window that became narrow his row
+ * stays marked (`useChosenRow`). Deleting a student is the developer's.
  */
 export function TeacherStudentsScreen() {
   const styles = useStyles();
@@ -103,8 +106,10 @@ export function TeacherStudentsScreen() {
   });
   // The sheet to open once the current one has finished closing.
   const queued = useRef<Overlay | null>(null);
-  // The student whose summary the tablet's second panel shows; null = the first of the list.
+  // The student opened last: the tablet's second panel shows him; null = the first of the list.
   const [pickedId, setPickedId] = useState<string | null>(null);
+  const panelRef = useRef<ScrollViewInstance>(null);
+  const chosen = useChosenRow(pickedId, scrollRef, panelRef);
   // Stars toggled but not yet confirmed: the row shows the new state at once (the site's `useOptimistic`).
   const [starred, setStarred] = useState<ReadonlyMap<string, boolean>>(new Map());
 
@@ -217,6 +222,10 @@ export function TeacherStudentsScreen() {
 
   const openStudent = (student: { id: string }) => navigation.open({ screen: 'teacher.student.about', studentId: student.id });
 
+  const onAssign = (student: StudentActionsTarget) => {
+    closeOverlay();
+    navigation.open({ screen: 'teacher.student.assign', studentId: student.id });
+  };
   const onResetPassword = (student: StudentActionsTarget) => {
     // The banner of the previous action would read as the result of this one.
     setNotice(null);
@@ -232,17 +241,24 @@ export function TeacherStudentsScreen() {
   // (The row of the answer, not of `list`: a starred one is a new object at every render.)
   const lastSelected = useLatched(page?.students.find((student) => student.id === selected?.id) ?? null);
 
+  const onRow = (student: { id: string }) => {
+    chosen.unmark();
+    setPickedId(student.id);
+    // A second press on the row whose summary is shown asks for more of him.
+    if (!theme.tablet || student.id === selected?.id) openStudent(student);
+  };
   const rows = (list ?? []).map((student, index, all) => (
     <StudentRow
       key={student.id}
       student={student}
       now={now}
-      onPress={theme.tablet ? (picked) => setPickedId(picked.id) : openStudent}
+      onPress={onRow}
       onToggleFavorite={toggleFavorite}
       namesake={namesakes.has(student.id)}
-      selected={theme.tablet && student.id === selected?.id}
+      selected={theme.tablet ? student.id === selected?.id : student.id === chosen.markedId}
       panel={theme.tablet}
       divider={index < all.length - 1}
+      rowRef={student.id === chosen.rowId ? chosen.rowRef : undefined}
     />
   ));
 
@@ -370,7 +386,7 @@ export function TeacherStudentsScreen() {
 
         {theme.tablet ? (
           <Panels testID="students-panels">
-            <Panel edges weight={3} padded={false} refreshing={refreshing} onRefresh={refresh} testID="students-list">
+            <Panel edges weight={3} padded={false} scrollRef={panelRef} refreshing={refreshing} onRefresh={refresh} testID="students-list">
               <View style={styles.panelHead}>{toolbar}</View>
               {list && list.length > 0 ? (
                 <>
@@ -382,7 +398,7 @@ export function TeacherStudentsScreen() {
               )}
             </Panel>
             {beside ? (
-              <Panel weight={2} footer={<StudentSummaryActions student={beside} onActions={(student) => setOverlay({ kind: 'actions', student })} />} testID="students-summary">
+              <Panel weight={2} header={<StudentSummaryHead student={beside} onActions={(student) => setOverlay({ kind: 'actions', student })} />} contentStyle={styles.summary} testID="students-summary">
                 <StudentSummary
                   // Another student must not show this one's reads while its own are on their way.
                   key={beside.id}
@@ -411,39 +427,39 @@ export function TeacherStudentsScreen() {
             )}
           </>
         )}
-
-        <StudentActionsSheet student={overlay?.kind === 'actions' ? overlay.student : null} onClose={closeOverlay} onResetPassword={onResetPassword} onClosed={openQueued} />
-        <CreateStudentSheet
-          visible={overlay?.kind === 'create'}
-          onClose={closeOverlay}
-          onCreated={(credentials) => {
-            holdCredentials(userId, credentials);
-            switchOverlay({ kind: 'credentials', credentials });
-          }}
-          onClosed={openQueued}
-        />
-        <CredentialsSheet
-          credentials={overlay?.kind === 'credentials' ? overlay.credentials : null}
-          title={dict.students.createForm.createdTitle}
-          onDone={() => {
-            releaseCredentials();
-            closeOverlay();
-            announce({ tone: 'success', text: mt.created });
-          }}
-        />
-        <ResetPasswordSheet
-          student={overlay?.kind === 'reset' ? overlay.student : null}
-          onClose={closeOverlay}
-          onDone={() => {
-            closeOverlay();
-            announce({ tone: 'success', text: mt.passwordChanged });
-          }}
-          onMissing={(message) => {
-            closeOverlay();
-            announce({ tone: 'error', text: message });
-          }}
-        />
       </Screen>
+      {/* Beside the screen, whose tree is another one in a narrow window: a half-typed new student was gone with a split. */}
+      <StudentActionsSheet student={overlay?.kind === 'actions' ? overlay.student : null} onClose={closeOverlay} onAssign={onAssign} onResetPassword={onResetPassword} onClosed={openQueued} />
+      <CreateStudentSheet
+        visible={overlay?.kind === 'create'}
+        onClose={closeOverlay}
+        onCreated={(credentials) => {
+          holdCredentials(userId, credentials);
+          switchOverlay({ kind: 'credentials', credentials });
+        }}
+        onClosed={openQueued}
+      />
+      <CredentialsSheet
+        credentials={overlay?.kind === 'credentials' ? overlay.credentials : null}
+        title={dict.students.createForm.createdTitle}
+        onDone={() => {
+          releaseCredentials();
+          closeOverlay();
+          announce({ tone: 'success', text: mt.created });
+        }}
+      />
+      <ResetPasswordSheet
+        student={overlay?.kind === 'reset' ? overlay.student : null}
+        onClose={closeOverlay}
+        onDone={() => {
+          closeOverlay();
+          announce({ tone: 'success', text: mt.passwordChanged });
+        }}
+        onMissing={(message) => {
+          closeOverlay();
+          announce({ tone: 'error', text: message });
+        }}
+      />
       {starRefusal ? (
         <UndoToast key={`refused-${starRefusal.id}`} text={starRefusal.text} tone="error" undoLabel={m.common.actions.retry} onUndo={() => retryStar(starRefusal)} testID="students-star-refused" />
       ) : unstarred.toast ? (
@@ -469,6 +485,8 @@ const useStyles = makeStyles((t) => ({
   // The list panel of a tablet, as on «Звонки»: the toolbar over rows that bring their own padding and hairlines.
   panelHead: { paddingHorizontal: t.space.card, paddingTop: t.space.lg, paddingBottom: t.space.xs },
   panelBody: { paddingHorizontal: t.space.card, paddingTop: t.space.md },
+  // The lists stand off the button over them.
+  summary: { paddingTop: t.space.lg },
   // The rows of the previous selection while the new one loads (the site's `.shbz-list-results`).
   stale: { opacity: 0.55 },
 }));

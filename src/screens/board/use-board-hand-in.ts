@@ -15,6 +15,8 @@ export type BoardHandIn = {
   /** The numbers of the cards in the frame. */
   framed: string[];
   question: HandInQuestion;
+  /** The statement of the number the frame is handed in as; null — not known, or it has none. */
+  condition: string | null;
 };
 
 export function useBoardHandIn(input: {
@@ -41,5 +43,7 @@ export function useBoardHandIn(input: {
 
   const numbers = enabled && data?.active?.lessonId === lessonId ? data.active.items : null;
   const framed = area ? framedNumbers(items, area) : [];
-  return { numbers, framed, question: handInQuestion(numbers, framed) };
+  const question = handInQuestion(numbers, framed);
+  const condition = question.kind === 'number' ? (numbers?.find((item) => item.id === question.itemId)?.conditionLatex?.trim() ?? '') : '';
+  return { numbers, framed, question, condition: condition || null };
 }

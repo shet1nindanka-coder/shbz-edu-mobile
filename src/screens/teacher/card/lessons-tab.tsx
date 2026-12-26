@@ -1,6 +1,6 @@
-import { FlashList } from '@shopify/flash-list';
-import { useState } from 'react';
-import { RefreshControl, View } from 'react-native';
+import { FlashList, type FlashListRef } from '@shopify/flash-list';
+import { useRef, useState } from 'react';
+import { RefreshControl, View, type ScrollViewInstance } from 'react-native';
 
 import { errorText } from '@/api';
 import type { LessonItemResult, TeacherStudentLesson } from '@/api/types';
@@ -27,6 +27,7 @@ import { LessonCard } from './lesson-card';
 import { LessonComposeCard } from './lesson-compose-card';
 import { LessonDetail } from './lesson-detail';
 import { buildLessonRows, lessonCardTexts, lessonGroup, type LessonItem, type LessonRow } from './lessons-logic';
+import { useLanding } from './use-landing';
 import { useOtherTeacherLesson, useTeacherSchedule } from './use-other-lesson';
 import { useStudentGone } from './use-student-gone';
 import { useStudentLessons } from './use-student-lessons';
@@ -53,7 +54,8 @@ const lessonKey = (lesson: TeacherStudentLesson) => lesson.id;
  * and the ways out to the lesson board, the handout and a homework from the results. What is over is hidden under
  * «Прошедшие занятия (N)» (owner 23.12.2026), closed on every visit; a lesson that ends meanwhile stays where it is.
  * A phone lists the lessons as cards that unfold; a tablet lists them on the left and shows the selected one on the
- * right, and with nothing ahead it opens the past ones by itself: its second panel must not be empty.
+ * right, and with nothing ahead it opens the past ones by itself: its second panel must not be empty. The lesson the teacher has opened goes
+ * from one arrangement to the other (`useLanding`).
  * An empty segment says why, hints on or off: a teacher sees only the lessons he leads. When the nearest lesson of the student is
  * with another teacher, one line under the lessons ahead says so (`useOtherTeacherLesson`): the list of students names it. The first
  * show waits for it, or it would push «Прошедшие занятия» down under the finger; one that comes later stands last, where it moves nothing.
@@ -85,8 +87,15 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
   // Every lesson starts collapsed; local view state is reset when the screen is opened again.
   const [expandedIds, setExpandedIds] = useState<readonly string[]>([]);
   const [addFor, setAddFor] = useState<string | null>(null);
-  // The lesson the tablet's second panel shows; null = the first of the list.
+  // The lesson the teacher has gone to himself: the tablet's second panel shows it; null = the first of the list.
   const [pickedId, setPickedId] = useState<string | null>(null);
+  // … and the one he has folded on the narrow page since: the panel of a wide window still shows it, the next narrow one does not open it again.
+  const [closedId, setClosedId] = useState<string | null>(null);
+  const pick = (id: string) => {
+    setPickedId(id);
+    setClosedId(null);
+  };
+  const openId = pickedId === closedId ? null : pickedId;
   // The fold of the past lessons as the teacher left it during this visit.
   const [pastToggle, setPastToggle] = useState<{ visit: number; open: boolean } | null>(null);
 
@@ -103,12 +112,37 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
   const rows = lessons ? buildLessonRows(groups, pastOpen, otherLesson === null ? null : other.late ? 'last' : 'inPlace') : NO_ROWS;
   const studentsOf = (lesson: TeacherStudentLesson) => schedule?.find((entry) => entry.id === lesson.id)?.taken ?? null;
 
+  // One that is over stands under the fold, which a tablet may have opened by itself.
+  const listRef = useRef<FlashListRef<LessonRow>>(null);
+  // The list panel of a tablet, and where its rows stand.
+  const panelRef = useRef<ScrollViewInstance>(null);
+  const rowTops = useRef(new Map<string, number>());
+  const rowHeight = theme.sizes.row;
+  useLanding({
+    openId,
+    unfold: (id) => {
+      setExpandedIds((current) => (current.includes(id) ? current : [...current, id]));
+      if (groups.get('past')?.some((lesson) => lesson.id === id)) setPastToggle({ visit, open: true });
+    },
+    indexOf: (id) => rows.findIndex((row) => row.kind === 'lesson' && row.lesson.id === id),
+    land: (id, index) => {
+      void listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0 });
+      panelRef.current?.scrollTo({ y: Math.max(0, (rowTops.current.get(id) ?? 0) - rowHeight), animated: false });
+    },
+  });
+
   const addLesson = lessons?.find((lesson) => lesson.id === addFor) ?? null;
   const waitSeconds = Math.max(controller.waits.result.seconds, controller.waits.items.seconds, controller.waits.plan.seconds);
 
   const { refreshing, refresh } = usePullRefresh([list]);
 
-  const toggle = (id: string) => setExpandedIds((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
+  const toggle = (id: string) => {
+    const opens = !expandedIds.includes(id);
+    setExpandedIds(opens ? [...expandedIds, id] : expandedIds.filter((entry) => entry !== id));
+    // The one unfolded last is what a wide window shows.
+    if (opens) pick(id);
+    else if (id === pickedId) setClosedId(id);
+  };
 
   const textsOf = (row: Extract<LessonRow, { kind: 'lesson' }>) => lessonCardTexts(row.lesson, row.folded, controller.now, locale, dict, zone, studentsOf(row.lesson));
 
@@ -127,9 +161,14 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
     planBlocked: controller.waits.plan.waiting,
     handout,
     onDismissError: () => controller.dismissError(lesson.id),
-    onOpen: () => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id }),
+    // On him: in a class he had to be looked for once more.
+    onOpen: () => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id, studentId }),
+    onOpenItem: (item: LessonItem) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id, studentId, homeworkNumberId: item.homeworkNumberId }),
     onRetry: () => controller.regenerate(lesson),
-    onResult: (item: LessonItem, result: LessonItemResult | null) => controller.markResult(lesson, item, result),
+    onResult: (item: LessonItem, result: LessonItemResult | null) => {
+      pick(lesson.id);
+      controller.markResult(lesson, item, result);
+    },
     // As on the site: the set minus this problem is saved at once (a `409 blockedNumbers` shows in the card).
     onRemove: (item: LessonItem) => controller.removeItem(lesson, item),
     onAdd: () => setAddFor(lesson.id),
@@ -180,7 +219,11 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
     <DisclosureRow
       label={format(t.pastLessons, { n: row.count })}
       expanded={row.open}
-      onToggle={() => setPastToggle({ visit, open: !row.open })}
+      onToggle={() => {
+        setPastToggle({ visit, open: !row.open });
+        // Folded with the lesson he was in: it is closed with it.
+        if (row.open && groups.get('past')?.some((lesson) => lesson.id === pickedId)) setClosedId(pickedId);
+      }}
       testID="student-lessons-past"
     />
   );
@@ -189,6 +232,7 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
   if (!theme.tablet) {
     content = (
       <FlashList
+        ref={listRef}
         data={rows}
         keyExtractor={(row) => row.key}
         getItemType={(row) => row.kind}
@@ -246,6 +290,7 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
             <Panel
               weight={2}
               padded={false}
+              scrollRef={panelRef}
               header={<View style={styles.panelCompose}>{compose}</View>}
               accessibilityLabel={t.title}
               contentStyle={styles.listPanel}
@@ -262,18 +307,19 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
                 const { lesson } = row;
                 const texts = textsOf(row);
                 return (
-                  <ListRow
-                    key={row.key}
-                    title={nameLines(texts.title)}
-                    titleLines={3}
-                    subtitleNode={<LessonCaption texts={texts} />}
-                    accessibilityLabel={`${lesson.title}. ${texts.spoken}`}
-                    selected={lesson.id === selected?.id}
-                    // A lesson above the fold has no line under it: the fold is not a row of the list.
-                    {...panelRow(lesson.id === selected?.id, rows[index + 1]?.kind === 'lesson')}
-                    onPress={() => setPickedId(lesson.id)}
-                    testID={`student-lesson-toggle-${lesson.id}`}
-                  />
+                  <View key={row.key} onLayout={(event) => rowTops.current.set(lesson.id, event.nativeEvent.layout.y)}>
+                    <ListRow
+                      title={nameLines(texts.title)}
+                      titleLines={3}
+                      subtitleNode={<LessonCaption texts={texts} />}
+                      accessibilityLabel={`${lesson.title}. ${texts.spoken}`}
+                      selected={lesson.id === selected?.id}
+                      // A lesson above the fold has no line under it: the fold is not a row of the list.
+                      {...panelRow(lesson.id === selected?.id, rows[index + 1]?.kind === 'lesson')}
+                      onPress={() => pick(lesson.id)}
+                      testID={`student-lesson-toggle-${lesson.id}`}
+                    />
+                  </View>
                 );
               })}
             </Panel>
