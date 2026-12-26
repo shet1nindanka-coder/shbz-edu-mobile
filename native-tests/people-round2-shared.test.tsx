@@ -147,7 +147,10 @@ describe('the foot under the marks of a number', () => {
   it('the line is heard once: the place under an open window of the same number is silent, and stays so when it closes', async () => {
     const { rntl, wrap } = harness();
     const { AccessibilityInfo } = require('react-native') as typeof import('react-native');
-    const spoken = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => undefined);
+    // iOS speaks through the first, Android through the second.
+    const spoken = jest.fn();
+    const queued = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation((text) => spoken(text));
+    const plain = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation((text) => spoken(text));
     const { MarkMeaning } = require('@/components/mark-footer') as typeof import('@/components/mark-footer');
     const line = (props: { shown: boolean; silent?: boolean }) => wrap(<MarkMeaning redo="не решил" {...props} />);
     const view = await rntl.render(line({ shown: false, silent: true }));
@@ -158,7 +161,8 @@ describe('the foot under the marks of a number', () => {
     await view.rerender(line({ shown: false }));
     await view.rerender(line({ shown: true }));
     expect(spoken).toHaveBeenCalledTimes(1);
-    spoken.mockRestore();
+    queued.mockRestore();
+    plain.mockRestore();
     await view.unmount();
   });
 });
