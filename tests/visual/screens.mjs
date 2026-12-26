@@ -169,5 +169,7 @@ export const DEVICES = [
   { name: 'tablet', width: 1024, height: 1366, insets: { top: 24, bottom: 20 }, scheme: 'dark', locale: 'ru' },
   // An iPad held upright: the narrowest window with the tablet layout.
   { name: 'narrow', width: 820, height: 1180, insets: { top: 24, bottom: 20 }, scheme: 'light', locale: 'ru' },
+  // The same iPad on its side: the lowest window of a tablet, where a header or a row of buttons too many takes the page.
+  { name: 'wide', width: 1180, height: 820, insets: { top: 24, bottom: 20 }, scheme: 'light', locale: 'ru' },
   { name: 'english', width: 390, height: 844, insets: { top: 47, bottom: 34 }, scheme: 'light', locale: 'en', snapshot: false },
 ];
