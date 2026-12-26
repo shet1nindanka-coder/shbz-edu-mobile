@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { errorText } from '@/api';
+import { failedActionText } from '@/api';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { MAX_PASSWORD_LENGTH } from '@/domain/password-policy';
 import { format, useI18n } from '@/i18n';
@@ -83,7 +83,7 @@ export function PasswordResetSheet({
     },
     onError: (failure) => {
       limit.note(failure);
-      const text = errorText(failure, saveFailedText);
+      const text = failedActionText(failure, saveFailedText);
       if (isGone(failure)) {
         setPassword('');
         setError(null);

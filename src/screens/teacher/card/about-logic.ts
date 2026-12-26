@@ -107,3 +107,31 @@ export function aiNoteValue(note: string): string | null {
 export function homeworkNames(assignments: readonly Pick<TeacherHomeworkAssignment, 'title' | 'orderInTopic' | 'mainTopicTitle' | 'createdAt'>[], locale: Locale): ReadonlyMap<number, string> {
   return new Map(assignments.map((assignment) => [Date.parse(assignment.createdAt), homeworkAssignmentLabel(assignment, locale)]));
 }
+
+/** The words of `m.common.noteState`. */
+export type ProfileFieldState = 'saving' | 'saved' | 'queued' | 'retrying';
+
+/**
+ * What stands beside the name of a field of «Заметка и скорость», only once it has been touched. `waiting` — the very value waits on the
+ * device; `settled` — the server has it. Between two letters it is neither, and nothing is said; a refusal is said under the field.
+ */
+export function profileFieldState({
+  touched,
+  refused,
+  waiting,
+  settled,
+  sending,
+  online,
+}: {
+  touched: boolean;
+  refused: boolean;
+  waiting: boolean;
+  settled: boolean;
+  sending: boolean;
+  online: boolean;
+}): ProfileFieldState | null {
+  if (!touched || refused) return null;
+  // Without a connection a try that has begun stands still: it is not «Сохраняем…».
+  if (waiting) return !online ? 'queued' : sending ? 'saving' : 'retrying';
+  return settled ? 'saved' : null;
+}

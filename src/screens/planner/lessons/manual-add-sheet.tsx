@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
@@ -12,6 +12,7 @@ import { makeStyles } from '@/theme';
 import { BottomSheet, Button, LoadingState, Notice } from '@/ui';
 
 import { PickedSummary } from '../shared/picked-summary';
+import { QuestionRefusal } from '../shared/question-refusal';
 import { addPickerTopics } from './board-logic';
 
 export type ManualAddSheetProps = {
@@ -27,11 +28,16 @@ export type ManualAddSheetProps = {
   inHomeworkUntil: Readonly<Record<string, IsoDateTime>>;
   /** The topic of the bank the sheet opens on: the one of this set (`topicOfSet`), not the first of the bank. */
   topicOf: (bank: readonly LessonBankTopic[]) => string | null;
+  /** The limit of the set saves is cooling down (`429`): the owner keeps it, a reopened sheet is still locked. */
+  waitSeconds: number;
   onClose: () => void;
   /** The sheet has left the screen: the place to bring back the sheet it was opened from. */
   onClosed?: () => void;
-  /** The picked numbers, in the order they were picked, to the end of the main or the extra part. */
-  onAdd: (homeworkNumberIds: string[], toExtra: boolean) => void;
+  /**
+   * The picked numbers, in the order they were picked, to the end of the main or the extra part. Resolves to null — they are in the set —
+   * or to the words of the refusal: the sheet stays with everything picked, and the same button is the retry.
+   */
+  onAdd: (homeworkNumberIds: string[], toExtra: boolean) => Promise<string | null>;
 };
 
 /** The shared number bank changes rarely: one read serves every board of the session. */
@@ -42,15 +48,24 @@ const BANK_STALE_MS = 10 * 60 * 1000;
  * minus the student's numbers — a topic select and the grid of cards with statements, no status badges (the
  * bank knows none), the «уже в ДЗ до …» footnote — with several numbers picked at once, then «В основную» /
  * «В доп.». The whole set is saved (`saveLessonItems`). A part that cannot take the picked numbers is locked and the
- * line above the buttons says how many places it has left; when neither can take one more, nothing else is picked.
+ * line above the buttons says how many places it has left; when neither can take one more, nothing else is picked. It waits for the
+ * answer: closed at the press, ten picked numbers were gone with the first lost connection.
  */
-export function ManualAddSheet({ visible, studentName, existingIds, mainCount, extraCount, inHomeworkUntil, topicOf, onClose, onClosed, onAdd }: ManualAddSheetProps) {
+export function ManualAddSheet({ visible, studentName, existingIds, mainCount, extraCount, inHomeworkUntil, topicOf, waitSeconds, onClose, onClosed, onAdd }: ManualAddSheetProps) {
   const styles = useStyles();
   const api = useApi();
   const { dict, m } = useI18n();
   const t = dict.planner.lessonManualAdd;
   const tc = dict.planner.lessonCompose;
   const common = dict.planner.common;
+
+  /** The part the numbers are on their way to. */
+  const [saving, setSaving] = useState<'main' | 'extra' | null>(null);
+  // The set as it was at the press: the numbers that have just reached it stay picked while the sheet slides away.
+  const [set, setSet] = useState({ existingIds, mainCount, extraCount });
+  if (visible && saving === null && (set.existingIds !== existingIds || set.mainCount !== mainCount || set.extraCount !== extraCount)) {
+    setSet({ existingIds, mainCount, extraCount });
+  }
 
   const bank = useQuery({
     queryKey: qk('planner', 'getNumberBank'),
@@ -59,7 +74,7 @@ export function ManualAddSheet({ visible, studentName, existingIds, mainCount, e
     staleTime: BANK_STALE_MS,
   });
   const bankTopics = bank.data?.topics;
-  const topics = useMemo(() => (bankTopics ? addPickerTopics(bankTopics, existingIds, inHomeworkUntil) : null), [bankTopics, existingIds, inHomeworkUntil]);
+  const topics = useMemo(() => (bankTopics ? addPickerTopics(bankTopics, set.existingIds, inHomeworkUntil) : null), [bankTopics, set.existingIds, inHomeworkUntil]);
 
   const [pickedIds, setPickedIds] = useState<string[]>([]);
   // A number that has meanwhile reached the set (another device, an AI pick) is no longer offered.
@@ -67,7 +82,7 @@ export function ManualAddSheet({ visible, studentName, existingIds, mainCount, e
   const picked = useMemo(() => pickedIds.filter((id) => offered.has(id)), [pickedIds, offered]);
   const pickedTopics = topics ? countSelectedTopics(topics, picked) : 0;
 
-  const room = planItemsRoom(mainCount, extraCount);
+  const room = planItemsRoom(set.mainCount, set.extraCount);
   const mainBlocked = picked.length > room.main;
   const extraBlocked = picked.length > room.extra;
   const limits = [
@@ -76,28 +91,56 @@ export function ManualAddSheet({ visible, studentName, existingIds, mainCount, e
     picked.length >= room.pick ? format(tc.limitReached, { max: LIMITS.maxItemsPerPart }) : null,
   ].flatMap((line) => (line ? [line] : []));
 
-  const add = (toExtra: boolean) => {
-    if (picked.length === 0 || (toExtra ? extraBlocked : mainBlocked)) return;
-    onAdd(picked, toExtra);
-    onClose();
+  const [refusal, setRefusal] = useState<string | null>(null);
+  /** A change of the choice: what was refused is not what is picked any more. */
+  const choose = (next: (current: string[]) => string[]) => {
+    setRefusal(null);
+    setPickedIds(next);
   };
+
+  const add = async (toExtra: boolean) => {
+    if (saving !== null || picked.length === 0 || (toExtra ? extraBlocked : mainBlocked)) return;
+    setRefusal(null);
+    setSaving(toExtra ? 'extra' : 'main');
+    const refused = await onAdd(picked, toExtra);
+    setSaving(null);
+    if (refused === null) onClose();
+    else setRefusal(refused);
+  };
+  // Only the answer was lost: all of them are in the set that has been read again, and there is nothing left to press.
+  const arrived = visible && refusal !== null && pickedIds.length > 0 && topics !== null && picked.length === 0;
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
+  useEffect(() => {
+    if (arrived) close.current();
+  }, [arrived]);
+
+  const blocked = saving !== null || picked.length === 0 || waitSeconds > 0;
 
   return (
     <BottomSheet
       visible={visible}
-      onClose={onClose}
+      // Also on blur: numbers on their way keep the sheet, their answer has no other place.
+      onClose={() => {
+        if (saving === null) onClose();
+      }}
+      dismissible={saving === null}
       onClosed={() => {
         setPickedIds([]);
+        setRefusal(null);
         onClosed?.();
       }}
       closeLabel={m.common.actions.close}
       title={[t.label, studentName].filter(Boolean).join(' · ')}
       footer={
         <View style={styles.footer}>
-          <PickedSummary count={picked.length} topics={pickedTopics} limits={limits} onClear={() => setPickedIds([])} testID="lesson-add" />
+          <QuestionRefusal error={refusal} seconds={waitSeconds} testID="lesson-add-refusal" />
+          <PickedSummary count={picked.length} topics={pickedTopics} limits={limits} disabled={saving !== null} onClear={() => choose(() => [])} testID="lesson-add" />
           <View style={styles.buttons}>
-            <Button label={t.toMain} disabled={picked.length === 0 || mainBlocked} onPress={() => add(false)} testID="lesson-add-to-main" style={styles.button} />
-            <Button label={t.toExtra} variant="outline" disabled={picked.length === 0 || extraBlocked} onPress={() => add(true)} testID="lesson-add-to-extra" style={styles.button} />
+            <Button label={t.toMain} loading={saving === 'main'} disabled={blocked || mainBlocked} onPress={() => add(false)} testID="lesson-add-to-main" style={styles.button} />
+            <Button label={t.toExtra} variant="outline" loading={saving === 'extra'} disabled={blocked || extraBlocked} onPress={() => add(true)} testID="lesson-add-to-extra" style={styles.button} />
           </View>
         </View>
       }
@@ -108,8 +151,9 @@ export function ManualAddSheet({ visible, studentName, existingIds, mainCount, e
           topics={topics}
           initialTopicId={bankTopics ? topicOf(bankTopics) : null}
           selectedIds={picked}
-          onToggle={(id) => setPickedIds((current) => togglePickedId(current, id))}
+          onToggle={(id) => choose((current) => togglePickedId(current, id))}
           remaining={room.pick - picked.length}
+          disabled={saving !== null}
           layout="inline"
           testID="lesson-add"
         />

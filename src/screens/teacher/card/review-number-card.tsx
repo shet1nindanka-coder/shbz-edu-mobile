@@ -6,12 +6,13 @@ import { DisclosureRow } from '@/components/disclosure-row';
 import { PhotoGrid } from '@/components/files';
 import { MathContent, MathInlineText } from '@/components/math';
 import { statusLabel } from '@/components/numbers';
+import { quoteIn } from '@/domain/checker-note';
 import { shortenRecognizedAnswer } from '@/domain/latex-inline';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Card, Chip, Divider, PressableScale, Text, TextButton } from '@/ui';
+import { Card, Chip, Divider, Notice, PressableScale, Text, TextButton } from '@/ui';
 
-import { hasResultDiagnostics, numberWord } from './review-logic';
+import { numberWord } from './review-logic';
 
 export type ReviewNumberCardProps = {
   /** The number with its current colour (an in-flight mark already applied). */
@@ -35,8 +36,10 @@ export type ReviewNumberCardProps = {
  * lesson (docs/spec/04-teacher-students.md S4 "number card"): the student's question, one card of the statement and its answer,
  * the photos large enough to read, and what the AI made of them — its verdict, what it has read, its comment, formulas typeset.
  * The answer stands before the solution it is compared with: at the end it had to be scrolled to and kept in the head. With the
- * phone turned to the student it is at the end. The marks stand under it all, always in sight (`ReviewNumberFooter`). Only the
- * staff's diagnostics are folded: they are not about the solution.
+ * phone turned to the student it is at the end. The marks stand under it all, always in sight (`ReviewNumberFooter`). What was
+ * written on the photo for the checker («засчитай верно») stands right over the photos, in the words of the lesson's window: in the
+ * fold at the end it was under the edge just where the mark is set. Only the suspicion of a copy stays folded there: it is not about
+ * the solution.
  */
 export function ReviewNumberCard({ number, result, doubt, missing, photos, lessonMode, onOpenPhoto, onHistory }: ReviewNumberCardProps) {
   const styles = useStyles();
@@ -48,7 +51,9 @@ export function ReviewNumberCard({ number, result, doubt, missing, photos, lesso
 
   const recognized = result && result.verdict !== 'UNCERTAIN' ? (result.recognizedAnswer ?? '').trim() : '';
   const shortRecognized = recognized ? shortenRecognizedAnswer(recognized) : '';
-  const showDiagnostics = !lessonMode && result !== undefined && hasResultDiagnostics(result);
+  const checkerNote = !lessonMode && result?.injectionSuspected ? (result.injectionNote ?? '').trim() : null;
+  const quote = checkerNote ? quoteIn(checkerNote) : null;
+  const copied = !lessonMode && result?.copySuspected === true ? result : null;
   const answer = (
     <Field label={dict.topics.viewNumbers.answer}>
       {number.answerLatex ? (
@@ -88,6 +93,18 @@ export function ReviewNumberCard({ number, result, doubt, missing, photos, lesso
           </>
         )}
       </Card>
+
+      {checkerNote !== null ? (
+        <Notice
+          tone="error"
+          text={
+            quote
+              ? format(m.planner.lessonBoard.checkerNoteQuoted, { note: quote })
+              : [m.planner.lessonBoard.checkerNoteTitle, checkerNote].filter(Boolean).join(': ')
+          }
+          testID={`review-number-checker-note-${number.homeworkNumberId}`}
+        />
+      ) : null}
 
       {photos.length > 0 ? (
         <PhotoGrid
@@ -137,7 +154,7 @@ export function ReviewNumberCard({ number, result, doubt, missing, photos, lesso
 
       {lessonMode ? answer : null}
 
-      {showDiagnostics && result ? (
+      {copied ? (
         <View>
           <DisclosureRow
             label={t.diagnosticsSummary}
@@ -148,18 +165,10 @@ export function ReviewNumberCard({ number, result, doubt, missing, photos, lesso
           />
           {diagnosticsOpen ? (
             <View style={styles.diagnostics}>
-              {result.copySuspected ? (
-                <Text variant="small" color="label">
-                  {t.copySuspected}
-                  {result.copyReason ? `: ${result.copyReason}` : '.'}
-                </Text>
-              ) : null}
-              {result.injectionSuspected ? (
-                <Text variant="small" color="label">
-                  {t.injectionNote}
-                  {result.injectionNote ? `: ${result.injectionNote}` : '.'}
-                </Text>
-              ) : null}
+              <Text variant="small" color="label">
+                {t.copySuspected}
+                {copied.copyReason ? `: ${copied.copyReason}` : '.'}
+              </Text>
             </View>
           ) : null}
         </View>

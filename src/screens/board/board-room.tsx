@@ -40,6 +40,7 @@ import { useCurrentUser } from '@/providers';
 import { useNowTick } from '@/services/clock';
 import { useFileService } from '@/services/files';
 import { useKeepScreenAwake } from '@/services/keep-awake';
+import { useIsOnline } from '@/services/network';
 import { pickFromCamera, pickFromLibrary, type PickResult } from '@/services/photos';
 import { makeStyles, useTheme } from '@/theme';
 import { Dialog, Text } from '@/ui';
@@ -75,6 +76,7 @@ import {
   pageItemsOf,
   submitWindowOpen,
   toolButtonWidth,
+  type BoardBanner,
 } from './board-logic';
 import { forgetBoard, openingPage, recallBoard, rememberBoard } from './board-memory';
 import { BoardMenuSheet } from './board-menu-sheet';
@@ -152,6 +154,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
   const window = useWindowDimensions();
   const layout = boardLayout(window.width, theme.tablet);
   const active = useAppActive();
+  const online = useIsOnline();
 
   const { engine, presence, viewStore, snapshot, members } = useBoardSync({
     lessonId,
@@ -721,7 +724,10 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
     role,
     state,
     connection: snapshot.connection,
+    online,
+    waiting: snapshot.waiting,
   });
+  const bannerText = (shown: BoardBanner) => (shown.kind === 'closed' ? t.banners.closed[shown.reason] : shown.kind === 'queued' ? m.board.queued : t.banners[shown.kind]);
   const closesAt = { time: formatInZone(view.closesAt, 'time', locale, zone) ?? '' };
   const until = view.closesAt ? { short: format(m.board.openUntilShort, closesAt), full: format(m.board.openUntil, closesAt) } : null;
 
@@ -733,7 +739,8 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
   const showProps = canDraw && hasBoardProps(tool);
   const showSelection = tool === 'select' && selected.length > 0;
   const showSubmit = tool === 'submit' && submitArea !== null && submitArea.page === page;
-  const showWayBack = !closed && !showSelection && !showSubmit && hasWayBack({ role, following, members });
+  // Without the stream nobody can be followed: the button did nothing and lay on the statement.
+  const showWayBack = !closed && online && snapshot.connection !== 'offline' && !showSelection && !showSubmit && hasWayBack({ role, following, members });
 
   // On a phone at the top, where the question of «Сдать» has just stood: at the bottom the folded window of a call lies on it.
   const toastView = toast ? (
@@ -791,7 +798,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
       </View>
 
       <View pointerEvents="box-none" style={[styles.topCentre, { top: insets.top + gap + topIslandHeight + gap, ...edges }]}>
-        {banner ? <BoardBannerPill calm={banner.kind === 'locked'} text={banner.kind === 'closed' ? t.banners.closed[banner.reason] : t.banners[banner.kind]} /> : null}
+        {banner ? <BoardBannerPill calm={banner.kind === 'locked' || banner.kind === 'queued'} text={bannerText(banner)} /> : null}
         {followed ? <BoardFollowPill name={followed.name} userId={followed.userId} student={!leader} onStop={() => follow.follow(null)} /> : null}
         {showWayBack ? <BoardToTeacher onPress={toTeacher} /> : null}
         {showSelection ? (

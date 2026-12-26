@@ -1,5 +1,5 @@
 // A deleted lesson leaves every list in the memory at once (test people, round 4: «сработало или нет?»), and a window that changes a
-// lesson waits for the page under it — not for ever (`src/screens/planner/shared/invalidate`).
+// lesson waits for the page under it — not for ever (`src/screens/planner/shared/invalidate`, `untilReadAgain`).
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -9,7 +9,8 @@ import { QueryClient } from "@tanstack/query-core";
 
 import type { LessonListItem, LessonListResponse, PlatformScheduleResponse, ScheduleLessonDto } from "@/api/types";
 import { fixedOffsetZone } from "@/domain/time-zone";
-import { dropLesson, listWithoutLesson, platformWithoutLesson, untilReadAgain } from "@/screens/planner/shared/invalidate";
+import { dropLesson, listWithoutLesson, platformWithoutLesson } from "@/screens/planner/shared/invalidate";
+import { untilReadAgain } from "@/services/query/until-read-again";
 
 const MSK = fixedOffsetZone(180);
 const NOW = "2026-12-26T13:30:00.000Z";

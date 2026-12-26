@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useEffect, useRef, useState } from 'react';
 import { View, type ScrollViewInstance } from 'react-native';
 
-import { errorText, qk, useApi } from '@/api';
+import { errorText, isNetworkError, qk, useApi } from '@/api';
 import type { TeacherStudentRow } from '@/api/types';
 import { useListPage } from '@/components/list-portions';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
@@ -45,6 +45,8 @@ import { StudentRow } from './students/student-row';
 import { StudentSummary, StudentSummaryActions } from './students/student-summary';
 import { withNamedFavorites } from './students/unstarred';
 import { useLatched } from './students/use-latched';
+import { useOnLeave } from './students/use-on-leave';
+import { useStarRefusal, type StarPress, type StarRefusal } from './students/use-star-refusal';
 import { useUnstarred } from './students/use-unstarred';
 
 type ListNotice = { tone: 'success' | 'error'; text: string };
@@ -127,6 +129,10 @@ export function TeacherStudentsScreen() {
   useRefetchOnFocus([students]);
   const studentsFailure = loadFailureOf(students);
 
+  const refused = useStarRefusal();
+  // Read or not, a banner is about something pressed before the teacher went elsewhere.
+  useOnLeave(() => setNotice(null));
+
   const { refreshing, refresh: reread } = usePullRefresh([students]);
   const refresh = () => {
     unstarred.clear();
@@ -142,8 +148,11 @@ export function TeacherStudentsScreen() {
   }, [notice]);
 
   const favorite = useMutation({
-    mutationFn: (input: { id: string; favorite: boolean }) => api.teacherStudents.setStudentFavorite(input.id, input.favorite),
-    onMutate: (input) => setStarred((current) => new Map(current).set(input.id, input.favorite)),
+    mutationFn: (input: StarPress) => api.teacherStudents.setStudentFavorite(input.id, input.favorite),
+    onMutate: (input) => {
+      refused.clear();
+      setStarred((current) => new Map(current).set(input.id, input.favorite));
+    },
     onError: (error, input) => {
       unstarred.forget(input.id);
       setStarred((current) => {
@@ -151,10 +160,9 @@ export function TeacherStudentsScreen() {
         next.delete(input.id);
         return next;
       });
-      announce({
-        tone: 'error',
-        text: errorText(error, dict.students.favorites.failed),
-      });
+      refused.note(input, error);
+      // Perhaps only the answer was lost: the list shows the star as it is.
+      if (isNetworkError(error)) invalidateStudents(queryClient);
     },
     onSuccess: (_result, input) => {
       // The favorites tab, its count, the home and the calls follow the star.
@@ -179,7 +187,15 @@ export function TeacherStudentsScreen() {
       unstarred.takeOff(row, list.findIndex((student) => student.id === row.id));
       setState((current) => withNamedFavorites(current, scope));
     }
-    favorite.mutate({ id: row.id, favorite: !row.favorite });
+    favorite.mutate({ id: row.id, name: row.name, favorite: !row.favorite });
+  };
+
+  // The star is as it was asked for after all (the list was read again): nothing has failed.
+  const starRefusal = refused.refusal && list?.find((row) => row.id === refused.refusal?.id)?.favorite !== refused.refusal.favorite ? refused.refusal : null;
+  const retryStar = ({ id, name, favorite: wanted }: StarRefusal) => {
+    const row = list?.find((student) => student.id === id);
+    if (row) toggleFavorite(row);
+    else favorite.mutate({ id, name, favorite: wanted });
   };
 
   const closeOverlay = () => {
@@ -428,7 +444,9 @@ export function TeacherStudentsScreen() {
           }}
         />
       </Screen>
-      {unstarred.toast ? (
+      {starRefusal ? (
+        <UndoToast key={`refused-${starRefusal.id}`} text={starRefusal.text} tone="error" undoLabel={m.common.actions.retry} onUndo={() => retryStar(starRefusal)} testID="students-star-refused" />
+      ) : unstarred.toast ? (
         <UndoToast
           // Another student is another message: it comes in anew and is spoken.
           key={unstarred.toast.id}
@@ -438,7 +456,7 @@ export function TeacherStudentsScreen() {
             const { toast } = unstarred;
             if (!toast) return;
             unstarred.forget(toast.id);
-            favorite.mutate({ id: toast.id, favorite: true });
+            favorite.mutate({ ...toast, favorite: true });
           }}
           testID="students-unstarred"
         />

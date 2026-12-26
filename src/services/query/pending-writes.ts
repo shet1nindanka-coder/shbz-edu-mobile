@@ -3,7 +3,7 @@
  *
  * WHY: mutations fail fast offline (see `query-client.ts`). For most actions that is right — the user sees
  * the error and decides. A typed draft is different: losing a note because the train entered a tunnel is
- * not acceptable (docs/spec/02-student-study.md Q12). Such a write is put here instead of being thrown
+ * not acceptable (docs/spec/02-student-study.md Q12), nor is the teacher's note about a student. Such a write is put here instead of being thrown
  * away: it is kept on the device, shown as "will be saved when you are back online", and sent when the
  * connection returns.
  *

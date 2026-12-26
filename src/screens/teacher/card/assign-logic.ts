@@ -126,6 +126,41 @@ export function canAssign(selectedCount: number, deadline: string): boolean {
   return selectedCount > 0 && deadline.trim() !== '';
 }
 
+/**
+ * What is chosen on the tab and not issued. It outlives the tab (`useKeptForm`): every segment of the card is a page of its own, and one
+ * look at «ДЗ» emptied it.
+ */
+export type AssignForm = {
+  /** The topic whose numbers are shown. */
+  topicId: string | null;
+  /** In the order they were pressed, of any topics. */
+  selected: readonly string[];
+  /** A wall-clock value of the device. */
+  deadline: string;
+  title: string;
+};
+export const EMPTY_ASSIGN_FORM: AssignForm = { topicId: null, selected: [], deadline: '', title: '' };
+
+export function isAssignForm(value: unknown): value is AssignForm {
+  if (typeof value !== 'object' || value === null) return false;
+  const { topicId, selected, deadline, title } = value as Record<string, unknown>;
+  return (topicId === null || typeof topicId === 'string') && Array.isArray(selected) && selected.every((id) => typeof id === 'string') && typeof deadline === 'string' && typeof title === 'string';
+}
+
+/** A topic that was only looked at is no homework. */
+export function isAssignFormEmpty(form: AssignForm): boolean {
+  return form.selected.length === 0 && form.deadline === '' && form.title.trim() === '';
+}
+
+/** The deadline of a homework begun yesterday may be over by now: it is asked for anew. `openedAt` — when the page was opened. */
+export function liveDeadline(deadline: string, openedAt: number, zone: DisplayZone = DEVICE_ZONE): string {
+  const at = parseLocalDateTimeInput(deadline, zone);
+  return at && at.getTime() > openedAt ? deadline : '';
+}
+
+/** Where the begun homework of a student lies. */
+export const assignFormOf = (studentId: string) => ({ member: 'teacherStudents', name: 'assign', id: studentId }) as const;
+
 export type AssignDraft = { studentId: string; selected: readonly string[]; deadline: string; title: string };
 
 /**

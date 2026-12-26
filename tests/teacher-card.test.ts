@@ -32,6 +32,10 @@ import {
   toggleSelection,
   unmarkedLessonNumbers,
   withConditions,
+  EMPTY_ASSIGN_FORM,
+  isAssignForm,
+  isAssignFormEmpty,
+  liveDeadline,
 } from "../src/screens/teacher/card/assign-logic";
 import * as store from "../src/screens/teacher/card/kept-reports";
 import {
@@ -82,6 +86,10 @@ import {
   reviewOrder,
   reviewRowIndex,
   unmarkedCount,
+  checkMoments,
+  lostHere,
+  lostMarkKey,
+  lostMarkOf,
 } from "../src/screens/teacher/card/review-logic";
 import { issuedText, reviewSummary } from "../src/screens/teacher/card/review-summary";
 import { keepFirstSeenGroup, rememberGroups } from "../src/domain/stable-list";
@@ -97,6 +105,7 @@ import {
   overviewMistakes,
   speedOptions,
   weekBarHeights,
+  profileFieldState,
 } from "../src/screens/teacher/card/about-logic";
 
 // ───────────────────────────── builders ─────────────────────────────
@@ -336,20 +345,32 @@ describe("review: what waits for the teacher, in the words of the overview", () 
     assert.deepEqual(asideOf(assignment("a", { "1": "RED", "2": null })), ["photos", "фото нет"]);
   });
 
-  it("names the student's questions under numbers that are still to be solved", () => {
-    const questionOf = (notes: Record<string, string>, statuses: Parameters<typeof assignment>[1], marked?: ReadonlySet<string>) => {
+  it("names the student's questions under numbers that are still to be solved, and under solved ones until they are read", () => {
+    const questionOf = (notes: Record<string, string>, statuses: Parameters<typeof assignment>[1], view: { marked?: ReadonlySet<string>; read?: Record<string, string>; now?: number } = {}) => {
       const hw = assignment("a", statuses);
       for (const number of hw.numbers) number.note = notes[number.number] ?? "";
-      return reviewSummary(hw, 0, "ru", ru, getMobileDictionary("ru"), fixedOffsetZone(180), { marked }).question;
+      const { now = Date.parse(hw.createdAt), ...seen } = view;
+      return reviewSummary(hw, now, "ru", ru, getMobileDictionary("ru"), fixedOffsetZone(180), seen).question;
     };
     const unsolved = { "1": null, "2": "RED", "3": null, "4": null, "5": null } as const;
     assert.equal(questionOf({ "1": "  " }, unsolved), null);
     assert.deepEqual(questionOf({ "2": "что решать?" }, unsolved), { text: "Вопрос к № 2", numberId: "n2" });
     assert.equal(questionOf({ "1": "а", "2": "б" }, unsolved)?.text, "Вопросы: № 1, 2");
     assert.equal(questionOf({ "1": "а", "2": "б", "3": "в", "4": "г", "5": "д" }, unsolved)?.text, "Вопросы: № 1, 2, 3 и ещё 2");
-    assert.equal(questionOf({ "1": "понял, спасибо" }, { "1": "YELLOW" }), null);
+    // The AI has made it green the moment it was handed in: nobody has seen the question yet.
+    const asked = { "1": "куда девать ОДЗ?" };
+    assert.deepEqual(questionOf(asked, { "1": "YELLOW" }), { text: "Вопрос к № 1", numberId: "n1" });
+    assert.equal(questionOf(asked, { "1": "YELLOW" }, { read: { n1: "куда девать ОДЗ?" } }), null);
+    // Written anew it is unread again.
+    assert.equal(questionOf(asked, { "1": "YELLOW" }, { read: { n1: "куда девать?" } })?.text, "Вопрос к № 1");
+    // An unsolved number is asked about also after the question was read.
+    assert.equal(questionOf(asked, { "1": "RED" }, { read: { n1: "куда девать ОДЗ?" } })?.text, "Вопрос к № 1");
     // Marked a moment ago: the line stays, or the buttons under it leave the finger.
-    assert.equal(questionOf({ "1": "понял, спасибо" }, { "1": "YELLOW" }, new Set(["n1"]))?.text, "Вопрос к № 1");
+    assert.equal(questionOf(asked, { "1": "YELLOW" }, { marked: new Set(["n1"]), read: { n1: "куда девать ОДЗ?" } })?.text, "Вопрос к № 1");
+    // A solved number of a homework of last month is history.
+    const later = Date.parse(assignment("a", unsolved).createdAt) + 31 * 24 * 60 * 60_000;
+    assert.equal(questionOf(asked, { "1": "GREEN" }, { now: later }), null);
+    assert.equal(questionOf(asked, { "1": "RED" }, { now: later })?.text, "Вопрос к № 1");
   });
 });
 
@@ -656,9 +677,12 @@ describe("lessons segment", () => {
 
   it("a lesson with another teacher is a line under the lessons ahead, over the fold; an empty list says it itself (test people, round 4)", () => {
     const groups = keepFirstSeenGroup([lesson({ id: "planned" }), lesson({ id: "over", status: "FINISHED" })], new Map(), key, lessonGroup);
-    assert.deepEqual(buildLessonRows(groups, true, true).map((row) => row.key), ["planned", "other", "past", "over"]);
-    assert.deepEqual(buildLessonRows(keepFirstSeenGroup([lesson({ status: "FINISHED" })], new Map(), key, lessonGroup), false, true).map((row) => row.key), ["other", "past"]);
-    assert.deepEqual(buildLessonRows(new Map(), false, true), []);
+    assert.deepEqual(buildLessonRows(groups, true, "inPlace").map((row) => row.key), ["planned", "other", "past", "over"]);
+    assert.deepEqual(buildLessonRows(keepFirstSeenGroup([lesson({ status: "FINISHED" })], new Map(), key, lessonGroup), false, "inPlace").map((row) => row.key), ["other", "past"]);
+    // It came after the list was on the screen: nothing above it moves.
+    assert.deepEqual(buildLessonRows(groups, false, "last").map((row) => row.key), ["planned", "past", "other"]);
+    assert.deepEqual(buildLessonRows(groups, true, "last").map((row) => row.key), ["planned", "past", "over", "other"]);
+    assert.deepEqual(buildLessonRows(new Map(), false, "inPlace"), []);
 
     const now = Date.parse("2026-11-16T09:00:00.000Z");
     const at = "2026-11-16T14:40:00.000Z";
@@ -1175,5 +1199,91 @@ describe("about: how the facts read", () => {
     assert.deepEqual(options[10], { value: "10", label: "10 — быстро", shortLabel: "10 из 10" });
     assert.equal(aiNoteValue("   "), null);
     assert.equal(aiNoteValue("  медленно читает  "), "медленно читает");
+  });
+});
+
+describe("review: a mark that was not saved (test people, round 5)", () => {
+  const lost = [
+    { key: lostMarkKey("a", "n1"), value: "RED" },
+    { key: lostMarkKey("b", "n1"), value: null },
+    { key: lostMarkKey("a", "n2"), value: "GREEN" },
+  ];
+
+  it("belongs to the homework it was made in", () => {
+    assert.deepEqual([...lostHere(lost, "a")], [["n1", "RED"], ["n2", "GREEN"]]);
+    assert.deepEqual([...lostHere(lost, "b")], [["n1", null]]);
+    assert.equal(lostHere(lost, "c").size, 0);
+    assert.deepEqual(lostMarkOf({ key: lostMarkKey("a", "n2") }), { assignmentId: "a", homeworkNumberId: "n2" });
+  });
+
+  it("goes before everything else beside the figures, on a finished homework too", () => {
+    const aside = (statuses: Parameters<typeof assignment>[1], count: number) =>
+      reviewSummary(assignment("a", statuses), 0, "ru", getDictionary("ru"), getMobileDictionary("ru"), fixedOffsetZone(180), { lost: count }).aside;
+    assert.deepEqual(aside({ "1": null }, 2), { kind: "lost", text: "не сохранилось: 2" });
+    assert.deepEqual(aside({ "1": "GREEN" }, 1), { kind: "lost", text: "не сохранилось: 1" });
+    assert.equal(aside({ "1": "GREEN" }, 0), null);
+  });
+});
+
+describe("review: the time of a check in the history", () => {
+  const run = { id: "c1", createdAt: "2026-12-27T14:03:00.000Z", checkedAt: "2026-12-27T14:04:00.000Z" };
+  const gallery = { checked: [{ checkId: "c1", sentAt: "2026-12-27T14:02:00.000Z" }] };
+
+  it("is that of the hand-in, the same as over the photos", () => {
+    assert.deepEqual(checkMoments(run, gallery), { sentAt: "2026-12-27T14:02:00.000Z", checkedAt: null });
+    // The photos have been deleted: the run was asked for at about that time.
+    assert.equal(checkMoments(run, { checked: [] }).sentAt, run.createdAt);
+    assert.equal(checkMoments({ ...run, checkedAt: null }, gallery).checkedAt, null);
+  });
+
+  it("names the answer too when it came long after", () => {
+    const late = "2026-12-27T14:32:00.000Z";
+    assert.deepEqual(checkMoments({ ...run, checkedAt: late }, gallery), { sentAt: "2026-12-27T14:02:00.000Z", checkedAt: late });
+  });
+});
+
+describe("assign: a homework that was begun", () => {
+  const begun = { topicId: "t1", selected: ["n1", "n2"], deadline: "2026-12-30T20:00", title: "Логарифмы к среде" };
+
+  it("is kept once something is chosen, not for a topic that was looked at", () => {
+    assert.equal(isAssignFormEmpty(EMPTY_ASSIGN_FORM), true);
+    assert.equal(isAssignFormEmpty({ ...EMPTY_ASSIGN_FORM, topicId: "t2", title: "  " }), true);
+    assert.equal(isAssignFormEmpty({ ...EMPTY_ASSIGN_FORM, selected: ["n1"] }), false);
+    assert.equal(isAssignFormEmpty({ ...EMPTY_ASSIGN_FORM, deadline: begun.deadline }), false);
+  });
+
+  it("is read back only in its own shape", () => {
+    assert.equal(isAssignForm(begun), true);
+    assert.equal(isAssignForm({ ...begun, selected: "n1" }), false);
+    assert.equal(isAssignForm({ ...begun, selected: [1] }), false);
+    assert.equal(isAssignForm({ topicId: null }), false);
+    assert.equal(isAssignForm(null), false);
+  });
+
+  it("loses a deadline that is over, and only that", () => {
+    const msk = fixedOffsetZone(180);
+    assert.equal(liveDeadline(begun.deadline, Date.parse("2026-12-29T10:00:00.000Z"), msk), begun.deadline);
+    assert.equal(liveDeadline(begun.deadline, Date.parse("2026-12-30T17:00:00.000Z"), msk), "");
+    assert.equal(liveDeadline("", 0, msk), "");
+  });
+});
+
+describe("about: what stands beside the note while it saves itself", () => {
+  const field = { touched: true, refused: false, waiting: false, settled: false, sending: false, online: true };
+
+  it("says nothing before the first letter, between two letters and beside a refusal", () => {
+    assert.equal(profileFieldState({ ...field, touched: false, settled: true }), null);
+    assert.equal(profileFieldState(field), null);
+    assert.equal(profileFieldState({ ...field, refused: true, waiting: true }), null);
+  });
+
+  it("follows the draft to the server", () => {
+    assert.equal(profileFieldState({ ...field, waiting: true, sending: true }), "saving");
+    assert.equal(profileFieldState({ ...field, waiting: true, online: false }), "queued");
+    assert.equal(profileFieldState({ ...field, waiting: true, sending: true, online: false }), "queued");
+    assert.equal(profileFieldState({ ...field, waiting: true }), "retrying");
+    assert.equal(profileFieldState({ ...field, settled: true }), "saved");
+    // A speed that waits does not make the note unsaved.
+    assert.equal(profileFieldState({ ...field, settled: true, sending: true }), "saved");
   });
 });

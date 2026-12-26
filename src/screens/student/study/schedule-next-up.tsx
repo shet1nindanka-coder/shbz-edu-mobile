@@ -6,7 +6,7 @@ import { formatInZone } from '@/domain/dates';
 import { deadlineCaption } from '@/domain/deadline-caption';
 import { factsOf, keepLead, keepTimes, nameLines } from '@/domain/keep-together';
 import { LESSON_OPEN_AFTER_MS, LESSON_OPEN_BEFORE_MS } from '@/domain/lesson-status';
-import { countdownParts, dayOffset, pickFollowingLesson, pickNextDeadline, pickNextLesson } from '@/domain/schedule-view';
+import { dayOffset, pickFollowingLesson, pickNextDeadline, pickNextLesson } from '@/domain/schedule-view';
 import { studentLessonName } from '@/domain/student-lesson-name';
 import { format, plural, useI18n } from '@/i18n';
 import { Hint, useLessonMove } from '@/providers';
@@ -14,7 +14,8 @@ import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, CardPressArea, Divider, FactLine, Icon, ListRow, PressableScale, Text, accessibilityLabelOf, useInsideSurface } from '@/ui';
 
 import { alsoPending, type DeadlineItem } from './deadline-model';
-import { clashingLessons, lessonEnd, lessonWhen, teachersLine, topicsLine } from './schedule-model';
+import { clashingLessons, countdownText, lessonEnd, lessonWhen, teachersLine, topicsLine } from './schedule-model';
+import type { HomeworkStates } from './use-homework-states';
 
 export type ScheduleNextUpProps = {
   /** The student's own lessons (enrolled or assigned). */
@@ -26,6 +27,8 @@ export type ScheduleNextUpProps = {
   variant?: 'full' | 'lesson';
   /** The deadline half (`full` only). */
   deadlines?: readonly DeadlineItem[];
+  /** «фото не сдано», «новое» of the homeworks (`useHomeworkStates`). */
+  homeworkStates?: HomeworkStates;
   /** There are open lessons on the page: a student without a lesson is told to sign up, not promised that some will appear. */
   canSignUp?: boolean;
   /** The server-corrected clock, ticking every 20 s (site `TICK_MS`). */
@@ -52,12 +55,13 @@ export function hasNextUp(lessons: readonly ScheduleLessonDto[], deadlines: read
  * alone says «Индивидуальное» in both places: «Потом: Математика» under «Математика» was taken for the same lesson. One the teacher has
  * moved says «перенесено» before its time until it begins: here the time is looked at, not in the bell (Саша came an hour late).
  *
- * The homework is a row of «дз», not a card with a bar: 137 pt of it pushed the last week of the month under the dock (Софья).
+ * The homework is a row of «дз», not a card with a bar: 137 pt of it pushed the last week of the month under the dock (Софья). It says
+ * what that row says: a photo that was not handed in, a check that runs. How many days are left is only spoken: the date says it.
  *
  * No word stands over the name (98 §3.7): the day and the countdown say that it is the next one. Only a state does — «Идёт
  * сейчас», «просрочено 3 дня». The name leaves out the day and the time of an auto-title («Математика»): they are under it.
  */
-export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], canSignUp = false, now, onEnterLesson, onOpenLesson, onOpenHomework }: ScheduleNextUpProps) {
+export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], homeworkStates, canSignUp = false, now, onEnterLesson, onOpenLesson, onOpenHomework }: ScheduleNextUpProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -95,14 +99,8 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], canS
     const start = new Date(lesson.startsAt);
     const end = lessonEnd(lesson);
     const when = whenOf(lesson);
-    const left = countdownParts(start.getTime() - now);
     const open = phase !== 'upcoming';
-    const countdown =
-      open || left.days > 0
-        ? null
-        : left.hours > 0
-          ? format(t.inHours, { h: left.hours, m: left.minutes })
-          : format(t.inMinutes, { m: left.minutes });
+    const countdown = open ? null : countdownText(start.getTime() - now, { ...t, inHoursOnly: dict.planner.lessonBoard.live.inHours });
     const kicker = phase === 'live' ? t.kickerLive : phase === 'entry' ? t.kickerEntry : phase === 'overtime' ? t.kickerOvertime : null;
     // The phase notes carry a time; the note of a lesson that is still ahead only explains (the Hint).
     const note =
@@ -245,7 +243,7 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], canS
 
     const { item, overdue } = deadline;
     // The words of the homework's own page: «до среды, 20:00», «завтра до 20:00», «просрочено 3 дня». That it is the nearest is seen
-    // by its place, and said. How many days are left is said from two on: beside «завтра» and «сегодня» it was the same word twice.
+    // by its place, and said. How many days are left is spoken from two on: beside «завтра» and «сегодня» it is the same word twice.
     const due = deadlineCaption(item.deadlineAt, false, now, locale, m.common.deadline, zone, { withTime: true });
     const daysLeft = dayOffset(new Date(item.deadlineAt), nowDate, zone);
     const leftLabel = overdue || daysLeft < 2 ? null : format(plural(locale, daysLeft, t.deadlineLeftForms), { n: daysLeft });
@@ -254,6 +252,8 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], canS
     // One of them is shown: how many there are — of that day, or overdue — when there is more than one.
     const also = alsoPending(deadlines, item, overdue, now, zone);
     const more = also === 0 ? null : overdue ? format(copy.overdueTotal, { n: also + 1 }) : format(copy.deadlineMore, { n: also });
+    const state = homeworkStates?.get(item.assignmentId) ?? null;
+    const running = state?.running === true;
     const progress = format(t.deadlineProgress, { solved: item.solvedNumbers, total: item.totalNumbers });
 
     return (
@@ -264,7 +264,21 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], canS
           titleLines={2}
           subtitleNode={
             // A day or less left: the owner's warning colour (94 R25, the one sanctioned yellow outside a status).
-            <FactLine color={overdue ? 'redText' : due.urgent ? 'yellowText' : 'textMuted'} facts={[keepTimes(due.text), leftLabel, more]} testID="schedule-next-deadline-due" />
+            <FactLine
+              color={running ? 'textMuted' : overdue ? 'redText' : due.urgent ? 'yellowText' : 'textMuted'}
+              facts={[
+                state === null ? null : running ? (
+                  state.text
+                ) : (
+                  <Text key="state" variant="smallStrong" color="label">
+                    {state.text}
+                  </Text>
+                ),
+                running ? null : keepTimes(due.text),
+                more,
+              ]}
+              testID="schedule-next-deadline-due"
+            />
           }
           right={
             <Text variant="small" color="textMuted" tabular numberOfLines={1} testID="schedule-next-deadline-done">
@@ -274,7 +288,7 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], canS
           inset={nested ? theme.space.lg : undefined}
           divider={false}
           onPress={onOpenHomework ? () => onOpenHomework(item) : undefined}
-          accessibilityLabel={accessibilityLabelOf([item.label, overdue ? null : copy.nextDeadline, due.text, dueDate, leftLabel, progress, more])}
+          accessibilityLabel={accessibilityLabelOf([item.label, state?.text, overdue ? null : copy.nextDeadline, due.text, dueDate, leftLabel, progress, more])}
           testID="schedule-next-deadline"
         />
       </Card>

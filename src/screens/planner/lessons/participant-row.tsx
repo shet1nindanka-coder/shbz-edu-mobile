@@ -1,17 +1,19 @@
 import { View } from 'react-native';
 
-import type { ClassOverviewRow } from '@/domain/lesson-class-overview';
 import type { DerivedLessonStatus } from '@/domain/lesson-status';
 import { makeStyles, useTheme } from '@/theme';
 import { FactLine, Icon, PressableScale, Spinner, Text, accessibilityLabelOf } from '@/ui';
 
+import type { ClassRow } from './board-logic';
 import { PresenceAvatar } from './presence-avatar';
 import { SegmentScale } from './segment-scale';
 import type { ClassRowView } from './use-board-signal';
 
 export type ParticipantRowProps = {
-  row: ClassOverviewRow;
+  row: ClassRow;
   view: ClassRowView;
+  /** His numbers with a solution nobody has looked at, part by part (a lesson that is over). */
+  unseen?: { main: readonly boolean[]; extra: readonly boolean[] };
   lessonStatus: DerivedLessonStatus;
   /** The AI plan of this student is being built: the set is not there yet. */
   planPending: boolean;
@@ -24,13 +26,14 @@ export type ParticipantRowProps = {
 /**
  * One student of the lesson (docs/design/glass-over-paper.md §7 «The class on the lesson board»; owner 22.12.2026): four
  * lines, a deliberate exception to «a row is a title and one caption» — the name with «3/7» on the right, his OWN topic where
- * the lesson is not called by it, the scale of his numbers, and one signal only when the teacher is needed. Before the lesson
+ * the lesson is not called by it, the scale of his numbers, and one signal only when the teacher is needed: marks that were not saved
+ * before anything about the student. Before the lesson
  * there is neither scale nor «3/7»: «Логарифмы · 7 номеров» under the name. The whole row opens the student's numbers.
  *
  * After the lesson the figure counts what is solved and has the check of «решено» before it: a minute earlier the same «7/9» counted
  * what was marked, and «4/9» in its place read as lost marks.
  */
-export function ParticipantRow({ row, view, lessonStatus, planPending, selected = false, divider = true, onPress }: ParticipantRowProps) {
+export function ParticipantRow({ row, view, unseen, lessonStatus, planPending, selected = false, divider = true, onPress }: ParticipantRowProps) {
   const styles = useStyles();
   const theme = useTheme();
   const live = lessonStatus === 'ACTIVE';
@@ -85,7 +88,7 @@ export function ParticipantRow({ row, view, lessonStatus, planPending, selected 
         ) : null}
         {row.total > 0 && lessonStatus !== 'PLANNED' ? (
           <View style={styles.scale}>
-            <SegmentScale main={row.main} extra={row.extra} selected={selected} testID={`lesson-participant-scale-${row.id}`} />
+            <SegmentScale main={row.main} extra={row.extra} unseen={unseen} selected={selected} testID={`lesson-participant-scale-${row.id}`} />
           </View>
         ) : null}
         {signal ? (

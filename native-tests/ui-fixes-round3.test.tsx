@@ -75,12 +75,12 @@ describe('announcements for VoiceOver (#233)', () => {
     await view.unmount();
   });
 
-  it('an undo toast says what happened and that it can be undone (iOS)', async () => {
+  it('an undo toast says what happened and that it can be undone, on both phones', async () => {
     const { rntl, wrap } = harness();
     const { UndoToast } = require('@/components/undo-toast') as typeof import('@/components/undo-toast');
     const spy = announcements();
     const view = await rntl.render(wrap(<UndoToast text="№ 12 убран из набора" undoLabel="Отменить" onUndo={() => undefined} />));
-    expect(spy.spoken()).toEqual(isIos() ? ['№ 12 убран из набора. Отменить'] : []);
+    expect(spy.spoken()).toEqual(['№ 12 убран из набора. Отменить']);
     spy.restore();
     await view.unmount();
   });

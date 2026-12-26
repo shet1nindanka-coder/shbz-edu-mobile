@@ -6,8 +6,8 @@ import { makeStyles } from '@/theme';
 export type KeptRoomProps = {
   /** The card that gives way to another one of another height: the number whose tile is pressed. */
   card: ReactNode;
-  /** What stands under it, to the end of the page. */
-  children: ReactNode;
+  /** What stands under it, to the end of the page; left out — the card is the last thing. */
+  children?: ReactNode;
 };
 
 /**
@@ -31,11 +31,11 @@ export function KeptRoom({ card, children }: KeptRoomProps) {
       return next === known[part] ? known : { ...known, [part]: next };
     });
   };
-  const kept = room.tallest > 0 && room.below > 0 ? room.tallest + styles.parts.gap + room.below : 0;
+  const kept = !children ? room.tallest : room.tallest > 0 && room.below > 0 ? room.tallest + styles.parts.gap + room.below : 0;
   return (
     <View style={[styles.parts, { minHeight: kept }]}>
       {card ? <View onLayout={measure('tallest')}>{card}</View> : null}
-      <View onLayout={measure('below')}>{children}</View>
+      {children ? <View onLayout={measure('below')}>{children}</View> : null}
     </View>
   );
 }

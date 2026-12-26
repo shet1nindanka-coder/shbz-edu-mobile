@@ -135,7 +135,12 @@ one due the day after tomorrow off the home; «ДЗ» shows the server's attenti
    - Failed photos take places: `free = max − photos − pending` (sending and failed).
    - After **any** failed upload the detail is re-read in the background: only the answer may have been lost, and the
      photos may already be attached.
-   - The list lives while the screen is mounted, as on the site. Leaving the homework drops unsent photos.
+   - ~~The list lives while the screen is mounted, as on the site. Leaving the homework drops unsent photos.~~
+     **CORRECTION (round 5 of the test people, 26.12.2026):** that was a decision of this spec, not of the owner. A shot is written down on the
+     phone the moment it is taken, before the crop window, and stays until the server has it or the student takes it off: a look at «обзор» or
+     a closed app loses nothing (`src/services/unsent-photos`, `useUnsentPhotos` of `@/providers`). It goes up once by itself right after it is taken;
+     without an answer it waits («{n} фото не загружено») for his next press — «Загрузить» or the big button. Nothing is sent again because the
+     connection is back (96 R38). `failed` is a refusal of the server alone.
 4. **Parts of up to 15 MB.** Several photos heavier than 15 MB together are sent as several requests, one after
    another, in order (`splitBySize`). Today both the picker (`preparePhotos` → `photosTooLarge`) and the block refuse
    them. A single photo over 15 MB still gets `dict.student.lessonView.photosTooLarge` and becomes `failed`.
@@ -156,6 +161,8 @@ one due the day after tomorrow off the home; «ДЗ» shows the server's attenti
    would throw away the only copy of the shots. When only the answer was lost, the number shows a newer hand-in at the
    next read of the lesson, and the notice goes by itself. A refusal with a wait (`rateLimited`, `queueFull`) says
    «Повторить можно через …» under the button it locks, on the card of every number — not above the whole tab.
+   **CORRECTION (round 5, 26.12.2026):** the shots of a number are kept on the phone as those of a homework are (item 3), through leaving the
+   lesson and a restart. They go when the lesson has taken them, or when the lesson or the number is closed; they are not sent by themselves.
 7. **Format by content.** The server recognises PNG, JPEG, WEBP, GIF, TIFF, HEIC, AVIF and PDF by the first 64 bytes
    (`extensionByContent`, `withRealFormat`): «Скриншот.jpg» that is a PNG is accepted. Bytes that are none of these
    are refused with `convertFailed` and the name. The app is **already safe** on its side (every picked photo is
@@ -495,7 +502,9 @@ live lesson, its state and the schedule.
 `CLICK_SHIELD_MS = 350` lives next to the crop sheet. `lib/latex-formulas.ts` (`findBrokenFormulas`) is the content
 area's: it warns the developer, the student never sees it.
 
-**[MOBILE]** The photo batch of §2.2 is a pure reducer with tests, `src/screens/student/work/photo-batch.ts`:
+**[MOBILE]** The photo batch of §2.2 is a pure reducer with tests, `src/screens/student/work/photo-batch.ts`.
+**CORRECTION (round 5 of the test people, 26.12.2026): the reducer is gone.** The shots lie in `src/services/unsent-photos` (the store and the
+sender), the pure helpers in `src/domain/photo-batch.ts`; what follows is history:
 
 ```ts
 export type BatchPhoto = { key: string; file: PhotoUpload; status: "sending" | "failed" };
@@ -575,7 +584,8 @@ No new `ScreenId`, route or dock item in this area; no route parameter changes.
 **S1 — Photo block of a homework, top to bottom:** title and «3/10» · the notice (not sent / partly added) · the grid:
 attached photos, photos being sent (dimmed), failed photos (red edge, ✕), the add tile · the progress line while a part
 is being sent. The percentage is of the current part.
-- `PhotoThumb` with `failed`: border `redSolid`, no tap to open, `removeLabel = photos.removeFailedAria`. A photo being
+- `PhotoThumb` with `failed`: border `redSolid`, `removeLabel = photos.removeFailedAria`; it opens as any other (round 5: whether it is the
+  right one to take off is seen in the viewer). A photo being
   sent has no ✕ (as today).
 - A screen reader hears `notSentForms` once when a part fails (`useEventAnnouncement`).
 
@@ -632,7 +642,7 @@ scroll to the day panel uses `measureLayout`, as «Теория» does.
 | `src/mock/members/student-study.ts` | student | M14, M18 |
 | `src/screens/student/StudentHomeScreen.tsx`, `study/deadline-model.ts` | student | §2.1 item 1 |
 | `src/screens/student/StudentHomeworksScreen.tsx`, `work/logic.ts` | student | §2.1 item 2; `lessonParts`, `pickLessonItemId`, `applyLessonState`; `shortenRecognizedAnswer` moves out |
-| `src/screens/student/work/{homework-photos-block,use-photo-source}.tsx`, `photo-batch.ts` (new) | student | §2.2 |
+| `src/screens/student/work/{homework-photos-block,use-photo-source}.tsx`, `photo-batch.ts` (new; since round 5 `src/services/unsent-photos`, `src/domain/photo-batch.ts`) | student | §2.2 |
 | `src/screens/student/work/{use-live-lesson.ts,lesson-live.tsx,lesson-item-card.tsx}` | student | §2.2 item 6, §2.3, §2.5 item 2, §2.8 |
 | `src/screens/student/work/check-result-row.tsx` | student | `MathInlineText` |
 | `src/screens/student/StudentLessonScreen.tsx` | student (slot), calls (content) | §2.5 item 1 |
@@ -695,7 +705,7 @@ Mock tests:
 Screen logic tests:
 - `tests/student-work-logic.test.ts` (✎): `lessonParts` by `passed`, `pickLessonItemId` prefers open work,
   `applyLessonState` carries `passed` / `checkSkipped`; the `shortenRecognizedAnswer` cases move to the domain test.
-- `tests/student-photo-batch.test.ts` (new): the reducer and the parts of §3.5.
+- `tests/student-photo-batch.test.ts` (new; since round 5 `tests/unsent-photos.test.ts`, `tests/domain-photo-batch.test.ts`): the reducer and the parts of §3.5.
 - `tests/student-study-models.test.ts` (✎): `selectUpcoming(items, now)` and the overdue count.
 - `tests/student-schedule-model.test.ts` (+): `fewSeatsLeft` of a finished lesson is null.
 - `tests/math-parse.test.ts`, `tests/math-html.test.ts` (✎): a mark stays with its formula; a broken formula renders its

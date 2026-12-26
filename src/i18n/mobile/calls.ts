@@ -10,13 +10,22 @@ const ru = {
     due: "пора",
     overdue: "просрочено",
     // The caption of a row whose call is due before the parents were reached a single time.
-    never: "не звонили"
+    never: "не звонили",
+    // An unanswered try of today or yesterday: «не дозвонились сегодня».
+    noAnswer: "не дозвонились {ago}",
+    // Something is typed about a call to these parents, or it was sent without an answer: the journal does not have it.
+    unsaved: "звонок не записан"
   },
+  // The button of the list: «★ Избранные» is the name of the shorter list next door («Ученики»), here the students of the week's
+  // lessons are in it too. The sheet has the whole phrase.
+  scopeShort: "★ и занятия",
   form: {
     // The privacy promise next to the lock of the comment field (the site's label is just «Комментарий»). The
     // journal is shared by every teacher (and read by the developer); students and parents never see it.
     staffOnly: "только для учителей",
-    attemptHint: "Неудачная попытка не сбрасывает напоминание."
+    attemptHint: "Неудачная попытка не сбрасывает напоминание.",
+    // Without an answer. The site's line sends the teacher to look at the connection, and stays after it is back.
+    notSaved: "Звонок не сохранён. Попробуйте ещё раз."
   },
   log: {
     // Spoken when the record form closes on the saved call (the row changes where it stands; no banner).
@@ -43,11 +52,15 @@ const en: typeof ru = {
     historyEmptyAria: "No calls yet: {name}",
     due: "call",
     overdue: "overdue",
-    never: "never called"
+    never: "never called",
+    noAnswer: "no answer {ago}",
+    unsaved: "call not logged"
   },
+  scopeShort: "★ + lessons",
   form: {
     staffOnly: "teachers only",
-    attemptHint: "A failed attempt does not reset the reminder."
+    attemptHint: "A failed attempt does not reset the reminder.",
+    notSaved: "The call was not saved. Please try again."
   },
   log: {
     saved: "Call logged"

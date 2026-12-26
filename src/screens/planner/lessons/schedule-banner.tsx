@@ -8,12 +8,15 @@ import { Button, Card, DateTimeField, Text } from '@/ui';
 
 import { useDateTimeLabels } from '@/components/date-time';
 
+import { QuestionRefusal } from '../shared/question-refusal';
 import { moveReady } from './board-logic';
 
 export type ScheduleBannerProps = {
   pending: boolean;
-  /** The schedule limit is cooling down. */
-  disabled: boolean;
+  /** Why the last press did not work: the picked time stays in the field. */
+  error: string | null;
+  /** The schedule limit is cooling down: seconds until it may be pressed again. */
+  waitSeconds: number;
   /** «Кирилл Зайцев получит уведомление» (`toldLine`); null — nobody hears of the time. */
   told: string | null;
   /** `startsAt` as an ISO instant (read from the device wall clock of the picker). */
@@ -28,7 +31,7 @@ export type ScheduleBannerProps = {
  * lesson: a grey «Назначить время» said nothing. Whom the server writes to is said, as under «Перенести»; why the time matters is a
  * hint (off by default).
  */
-export function ScheduleBanner({ pending, disabled, told, onSchedule }: ScheduleBannerProps) {
+export function ScheduleBanner({ pending, error, waitSeconds, told, onSchedule }: ScheduleBannerProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.lessonBoard;
@@ -60,6 +63,7 @@ export function ScheduleBanner({ pending, disabled, told, onSchedule }: Schedule
           {told}
         </Text>
       ) : null}
+      <QuestionRefusal error={error} seconds={waitSeconds} testID="lesson-schedule" />
       {instant === null && !pending ? (
         <Button
           label={m.planner.lessonNew.setTime}
@@ -75,7 +79,7 @@ export function ScheduleBanner({ pending, disabled, told, onSchedule }: Schedule
           variant="outline"
           leftIcon="calendarCheck"
           loading={pending}
-          disabled={disabled}
+          disabled={waitSeconds > 0}
           onPress={() => {
             if (instant) onSchedule(instant.toISOString());
           }}

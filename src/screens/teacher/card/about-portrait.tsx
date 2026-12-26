@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { errorText, isNotFoundError, qk, useApi } from '@/api';
+import { failedActionText, isNotFoundError, qk, useApi } from '@/api';
 import type { StudentPortraitStatus } from '@/api/types';
 import { shortDateTime } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
@@ -51,7 +51,7 @@ export function AboutPortrait({ studentId, portrait, needsRefresh }: AboutPortra
         if (!result.pending) setPending(false);
       } catch (cause) {
         setPending(false);
-        if (force) setError(errorText(cause, t.failed));
+        if (force) setError(failedActionText(cause, t.failed));
       }
     },
     [api, studentId, t.failed],

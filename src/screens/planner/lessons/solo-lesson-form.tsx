@@ -1,8 +1,8 @@
 import type { FlashListRef } from '@shopify/flash-list';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 
-import { errorText } from '@/api';
+import { failedActionText } from '@/api';
 import type { LessonNewFormModel } from '@/api/types';
 import { LIMITS, META_LIMITS } from '@/api/types/limits';
 import { LessonNumberPicker, countSelectedTopics, type PickerRow } from '@/components/lesson-number-picker';
@@ -13,20 +13,20 @@ import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { Hint } from '@/providers';
 import { useNowTick } from '@/services/clock';
+import { useKeptForm } from '@/services/kept-forms';
 import { makeStyles, useTheme } from '@/theme';
 import { Avatar, Button, Card, ListRow, Notice, Panel, Panels, Screen, Segmented, Select, Text, TextArea, type SelectOption } from '@/ui';
 
+import { EMPTY_SOLO, hasPassed, isSoloDraft, sameForm, type SoloLessonDraft } from '../shared/begun-forms';
 import { PickedSummary } from '../shared/picked-summary';
 import { LessonWhenFields } from './lesson-when-fields';
 import {
-  EMPTY_LESSON_WHEN,
   buildAiLessonInput,
   buildManualLessonInput,
   composeModeOf,
   currentSpeed,
   lessonWhenProblem,
   toggleId,
-  type ComposeMode,
   type LessonWhen,
 } from './new-lesson-logic';
 import { useCreateLesson } from './use-create-lesson';
@@ -53,6 +53,9 @@ const NO_SPEED = 0;
  * the start is complete and in the future it is «Поставить время» and opens the date, and by hand without a number
  * it says over itself what is missing — a grey button said nothing. The student hears of the lesson at once, and
  * his row says so before it is made. Success opens the new lesson's board in place of the form.
+ *
+ * What has been typed waits for this student (`useKeptForm`): a look at the topics, or a closed app, used to empty the form. Only what is
+ * not true any more is left out — a time that has passed, numbers that are gone from the bank.
  */
 export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   const styles = useStyles();
@@ -67,19 +70,30 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
 
   const member = form.member;
   const topics = form.composeTopics;
-  const [when, setWhen] = useState<LessonWhen>(EMPTY_LESSON_WHEN);
+  const kept = useKeptForm<SoloLessonDraft>(
+    { member: 'planner', name: 'lesson', id: member.id },
+    { empty: EMPTY_SOLO, isForm: isSoloDraft, isEmpty: (value) => sameForm(value, EMPTY_SOLO) },
+  );
+  /** The form as it was sent: it stands under the spinner, and until the page of the lesson is there, though nothing is kept any more. */
+  const [sent, setSent] = useState<SoloLessonDraft | null>(null);
+  const draft = sent ?? kept.value;
+  const { when, mode: chosenMode, note: teacherNote } = draft;
+  const change = (patch: Partial<SoloLessonDraft>) => kept.change({ ...patch, studentName: member.name });
+  const changeWhen = (patch: Partial<LessonWhen>) => kept.change((current) => ({ ...current, studentName: member.name, when: { ...current.when, ...patch } }));
+  // Only of a form that was left: a time that passes while it stands open stays in the field, and the button says what to do.
+  const dropPassed = useRef(() => {
+    if (hasPassed(kept.value.when.startsAt, new Date())) changeWhen({ startsAt: '' });
+  });
+  useEffect(() => dropPassed.current(), []);
+  const inBank = useMemo(() => new Set(topics.flatMap((topic) => topic.numbers.map((number) => number.id))), [topics]);
+  const selectedIds = useMemo(() => draft.numberIds.filter((id) => inBank.has(id)), [draft.numberIds, inBank]);
   const [dateOpen, setDateOpen] = useState(false);
-  const [chosenMode, setChosenMode] = useState<ComposeMode | null>(null);
-  // `undefined` until the teacher picks: the speed follows the profile, re-read after the form opened.
-  const [pickedSpeed, setPickedSpeed] = useState<number | null | undefined>(undefined);
-  const [teacherNote, setTeacherNote] = useState('');
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  const create = useCreateLesson();
+  const create = useCreateLesson({ onCreated: kept.forget });
   const wait = useRetryWait();
   const mode = composeModeOf(chosenMode, form.aiAvailable, topics.length);
-  const speed = currentSpeed(member, pickedSpeed);
+  const speed = currentSpeed(member, draft.speed);
   const busy = create.isPending;
   const selectedTopics = useMemo(() => countSelectedTopics(topics, selectedIds), [topics, selectedIds]);
   // At most 40 numbers in a set: from there on the picker locks the unpicked cards and the footer says why.
@@ -102,16 +116,18 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
       return;
     }
     setError(null);
+    setSent(draft);
     const input =
       mode === 'ai'
         ? buildAiLessonInput({ studentId: member.id, teacherNote, speed }, when, zone)
         : buildManualLessonInput({ studentId: member.id, numberIds: selectedIds }, when, zone);
     create.mutate(input, {
       onError: (failure) => {
+        setSent(null);
         wait.note(failure);
         // `startsAtRequired`, `invalidStartsAt`, `startsAtInPast` (the form stood open until its time had passed),
         // `tooManyNumbers`, `studentNotFound`, `rateLimited`, no network — each with its own text.
-        setError(errorText(failure, mode === 'ai' ? t.createFailed : tc.composeFailed));
+        setError(failedActionText(failure, mode === 'ai' ? t.createFailed : tc.composeFailed));
       },
     });
   };
@@ -141,7 +157,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
             label={t.speedLabel}
             options={speedOptions}
             value={speed ?? NO_SPEED}
-            onChange={(value) => setPickedSpeed(value === NO_SPEED ? null : value)}
+            onChange={(value) => change({ speed: value === NO_SPEED ? null : value })}
             placeholder={t.speedNotSet}
             closeLabel={m.common.actions.close}
             sheetTitle={t.speedLabel}
@@ -161,7 +177,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   const whenFields = (
     <LessonWhenFields
       value={when}
-      onChange={(patch) => setWhen((current) => ({ ...current, ...patch }))}
+      onChange={changeWhen}
       dateOpen={dateOpen}
       onDateOpenChange={setDateOpen}
       student={member}
@@ -184,7 +200,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
           ]}
           value={mode}
           onChange={(next) => {
-            setChosenMode(next);
+            change({ mode: next });
             setError(null);
           }}
           disabled={busy}
@@ -196,7 +212,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
           label={t.noteLabel}
           placeholder={t.notePlaceholder}
           value={teacherNote}
-          onChangeText={setTeacherNote}
+          onChangeText={(note) => change({ note })}
           maxLength={META_LIMITS.maxTeacherNoteLength}
           disabled={busy}
           testID="lesson-new-note"
@@ -206,7 +222,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   );
 
   const toggle = (numberId: string) => {
-    setSelectedIds((current) => toggleId(current, numberId));
+    kept.change((current) => ({ ...current, studentName: member.name, numberIds: toggleId(current.numberIds.filter((id) => inBank.has(id)), numberId) }));
     setError(null);
   };
 
@@ -217,7 +233,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
         topics={selectedTopics}
         limits={roomLeft <= 0 ? [format(tc.limitReached, { max: LIMITS.maxItemsPerPart })] : []}
         disabled={busy}
-        onClear={() => setSelectedIds([])}
+        onClear={() => change({ numberIds: [] })}
         testID="lesson-new"
       />
     ) : null;

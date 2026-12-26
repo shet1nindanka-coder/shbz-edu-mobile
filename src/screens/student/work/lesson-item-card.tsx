@@ -1,11 +1,12 @@
-import { View, type StyleProp, type ViewStyle } from 'react-native';
+import type { Ref } from 'react';
+import { View, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
 
 import type { LessonItemDto } from '@/api/types';
 import { MathContent, MathInlineText } from '@/components/math';
 import { RetryWaitLine, type RetryWaitLineProps } from '@/components/retry-wait';
 import { keepEnd } from '@/domain/keep-together';
 import { checkErrorText } from '@/domain/solution-check-error-text';
-import { format, useI18n } from '@/i18n';
+import { format, plural, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
 import { Button, Card, Notice, ProgressBar, Spinner, Text, TextButton } from '@/ui';
@@ -27,15 +28,18 @@ export type LessonItemCardProps = {
   /** This item's photos are being uploaded. */
   uploading: boolean;
   uploadPercent: number;
-  /** Any upload is in flight, the lesson check is switched off, or a limit is cooling down. */
+  /** The lesson check is switched off, or a limit is cooling down. A solution of another number on its way locks nothing here. */
   submitDisabled: boolean;
   /** The cool-down that locks the button: said under it for as long as it lasts, whatever happens to the notice. */
   wait?: RetryWaitLineProps['wait'];
-  submitError: string | null;
-  /** The ✕ of that notice; left out while «Повторить» is offered. */
-  onDismissSubmitError?: () => void;
-  /** «Повторить»: sends the shots of the failed hand-in again; left out when a repeat cannot help. */
-  onResend?: () => void;
+  /** The last solution has not arrived; `reason` — the server's words, when it had any. Null — nothing to say. */
+  notArrived: { reason: string | null } | null;
+  /** The ✕ of that notice; left out while its shots are to be sent once more: only their own ✕ erases them. */
+  onDismissNotArrived?: () => void;
+  /** «Открыть фото» of that notice: to look at the shots, take one off, add one. Left out when there are none. */
+  onOpenPhotos?: () => void;
+  /** The shots go again with one press of the button, as they are. */
+  again: boolean;
   /** The camera / gallery could not give a photo for this item. */
   pickProblem: PickProblem | null;
   onDismissPickProblem: () => void;
@@ -43,9 +47,12 @@ export type LessonItemCardProps = {
   preparing: boolean;
   /** The student has solved it in a homework (`solvedInHomeworks`). */
   solvedInHomework: boolean;
-  /** Shots of this number that were taken and not sent: the button says so and opens them (`useLessonDrafts`). */
+  /** Shots of this number on the phone: the button says how many, and opens them or, with `again`, sends them. */
   kept: number;
   onSubmit: (item: LessonItemDto) => void;
+  /** The main button: the page looks whether it is in sight. */
+  submitRef?: Ref<ViewInstance>;
+  onSubmitLayout?: () => void;
   /** Layout of the card in its container (a tablet panel stretches it). */
   style?: StyleProp<ViewStyle>;
 };
@@ -56,7 +63,8 @@ export type LessonItemCardProps = {
  * lesson is of several, «дополнительный» (nothing above the cards says that, 98 §3.7); the outcome in one line, glyph and words
  * in the colour of the tile, or the running check; the statement, the check's remark, and the one main action of the screen:
  * «Сдать фото». The number in the button is said to a screen reader only. The control is visible only while the item can be
- * submitted; once there is nothing the student has to do about the number it is an ordinary one, not the call of the screen.
+ * submitted; once there is nothing the student has to do about the number it is an ordinary one, not the call of the screen. A solution
+ * that has not arrived waits here: the button sends it once more, it used to throw it away for a new shot.
  * The time left is of the lesson, not of the number, and stands in the line over the numbers.
  */
 export function LessonItemCard({
@@ -68,19 +76,22 @@ export function LessonItemCard({
   uploadPercent,
   submitDisabled,
   wait,
-  submitError,
-  onDismissSubmitError,
-  onResend,
+  notArrived,
+  onDismissNotArrived,
+  onOpenPhotos,
+  again,
   pickProblem,
   onDismissPickProblem,
   preparing,
   solvedInHomework,
   kept,
   onSubmit,
+  submitRef,
+  onSubmitLayout,
   style,
 }: LessonItemCardProps) {
   const styles = useStyles();
-  const { dict, m } = useI18n();
+  const { dict, m, locale } = useI18n();
   const t = dict.student.lessonView;
 
   const submission = item.submission;
@@ -93,7 +104,8 @@ export function LessonItemCard({
   const todo = outcome === null || outcome.tone === 'RED';
   const about = joinFacts([topicTitle, item.isExtra ? t.extraChip : null]);
   // With the teacher nothing is asked of him: «Пересдать» under «проверит учитель» called to do it again.
-  const again = waitsForTeacher(item) ? m.studentWork.lesson.resubmitOther : null;
+  const other = waitsForTeacher(item) ? m.studentWork.lesson.resubmitOther : null;
+  const sendAgain = again ? plural(locale, kept, m.studentWork.lesson.sendAgainForms) : null;
 
   return (
     <Card style={[styles.card, style]} testID={`lesson-item-${item.number}`}>
@@ -148,23 +160,14 @@ export function LessonItemCard({
         </Text>
       ) : null}
 
-      {/* The server's text only: the cool-down is told under the button it locks. */}
-      {submitError ? (
+      {/* The server's text only: the cool-down is told under the button it locks, and that there is no internet by the strip on top. */}
+      {notArrived ? (
         <Notice
           tone="error"
-          text={submitError}
-          action={
-            onResend ? (
-              <TextButton
-                label={dict.student.photos.retryUpload}
-                tone="danger"
-                disabled={submitDisabled}
-                onPress={onResend}
-                testID={`lesson-resend-${item.number}`}
-              />
-            ) : undefined
-          }
-          onDismiss={onDismissSubmitError}
+          title={m.studentWork.lesson.notArrived}
+          text={notArrived.reason ?? undefined}
+          action={onOpenPhotos ? <TextButton label={m.studentWork.lesson.openPhotos} tone="danger" onPress={onOpenPhotos} testID={`lesson-photos-${item.number}`} /> : undefined}
+          onDismiss={onDismissNotArrived}
           dismissLabel={m.common.actions.close}
           testID={`lesson-submit-error-${item.number}`}
         />
@@ -179,29 +182,34 @@ export function LessonItemCard({
               {keepEnd(m.studentWork.lesson.solvedInHomework)}
             </Text>
           ) : null}
-          <Button
-            label={
-              uploading
-                ? t.uploading
-                : preparing
-                  ? m.common.photos.preparing
-                  : kept > 0
-                    ? format(m.studentWork.lesson.submitKept, { n: kept })
-                    : submission
-                    ? (again ?? m.studentWork.lesson.resubmit)
-                    : m.studentWork.lesson.submit
-            }
-            // The card is of one number, so the button does not repeat it; a screen reader hears it.
-            accessibilityLabel={uploading || preparing ? undefined : again && kept === 0 ? `${again}, ${format(dict.common.numberSign, { n: item.number })}` : format(submission ? t.resubmit : t.submit, { number: item.number })}
-            size="lg"
-            variant={todo || kept > 0 || uploading ? 'primary' : 'outline'}
-            leftIcon="camera"
-            loading={uploading || preparing}
-            disabled={submitDisabled}
-            onPress={() => onSubmit(item)}
-            fullWidth
-            testID={`lesson-submit-${item.number}`}
-          />
+          <View ref={submitRef} collapsable={false} onLayout={onSubmitLayout}>
+            <Button
+              label={
+                uploading
+                  ? t.uploading
+                  : preparing
+                    ? m.common.photos.preparing
+                    : (sendAgain ??
+                      (kept > 0 ? format(m.studentWork.lesson.submitKept, { n: kept }) : submission ? (other ?? m.studentWork.lesson.resubmit) : m.studentWork.lesson.submit))
+              }
+              // The card is of one number, so the button does not repeat it; a screen reader hears it.
+              accessibilityLabel={
+                uploading || preparing
+                  ? undefined
+                  : sendAgain || kept > 0 || other
+                    ? `${sendAgain ?? (kept > 0 ? format(m.studentWork.lesson.submitKept, { n: kept }) : other)}, ${format(dict.common.numberSign, { n: item.number })}`
+                    : format(submission ? t.resubmit : t.submit, { number: item.number })
+              }
+              size="lg"
+              variant={todo || kept > 0 || uploading ? 'primary' : 'outline'}
+              leftIcon={again ? 'send' : 'camera'}
+              loading={uploading || preparing}
+              disabled={submitDisabled}
+              onPress={() => onSubmit(item)}
+              fullWidth
+              testID={`lesson-submit-${item.number}`}
+            />
+          </View>
           <RetryWaitLine wait={wait} style={styles.wait} testID="lesson-submit-wait" />
           {uploading ? (
             <ProgressBar

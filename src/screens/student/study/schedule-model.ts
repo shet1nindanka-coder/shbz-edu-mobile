@@ -2,21 +2,52 @@
 // `components/deadlines-calendar.tsx`, `components/schedule-lesson-list.tsx`; docs/spec/91-sync-student.md
 // §3.7, 97-sync-student-shell §2.6): which lessons stand in the one list and under which title, what a lesson row says and
 // offers, and the month grid with the marks of lessons and homework deadlines. Days are DEVICE-zone days (91 §2.12). No React.
-import type { ScheduleLessonDto } from "@/api/types";
+import type { ScheduleLessonDto, ScheduleResponse } from "@/api/types";
 import { formatInZone } from "@/domain/dates";
 import { keepNames, keepTimes } from "@/domain/keep-together";
-import { lessonOpensAt } from "@/domain/lesson-status";
-import { scheduleListParts, type ScheduleListParts } from "@/domain/open-lesson";
+import { LESSON_OPEN_AFTER_MS, lessonOpensAt } from "@/domain/lesson-status";
+import { resolveSignupState, scheduleListParts, type ScheduleListParts, type SignupState } from "@/domain/open-lesson";
 import { withDayFolded, type DayFoldedRow } from "@/domain/schedule-days";
-import { buildMonthWeeks, dayKeyOf, dayOffset, lessonPhase } from "@/domain/schedule-view";
-import { topicFact, type TopicFactTexts } from "@/domain/student-lesson-name";
+import { buildMonthWeeks, countdownParts, dayKeyOf, dayOffset, lessonPhase, pickNextLesson } from "@/domain/schedule-view";
+import { rowTopicFact, type TopicFactTexts } from "@/domain/student-lesson-name";
 import { capitalized } from "@/domain/text";
 import { nextZonedMidnight, zonedDayKey, zonedParts, type DisplayZone } from "@/domain/time-zone";
 import { WHITEBOARD_KEEP_AFTER_MS, whiteboardPdfExpiresAt } from "@/domain/whiteboard";
 import { format, type Locale } from "@/lib/i18n";
 
-// What a lesson is called and what it is about: shared with the bell.
-export { oneToOne, studentLessonName, topicFact } from "@/domain/student-lesson-name";
+// What a lesson is called: shared with the bell.
+export { studentLessonName } from "@/domain/student-lesson-name";
+
+// ───────────────────────────── the clock ─────────────────────────────
+
+/**
+ * The lessons as they stand now, and not as the last answer of the server had them: with no internet «Идёт сейчас» stood over a lesson
+ * for nine hours, with a live «Попроситься на занятие» (Саша). One that has begun is on: others' cannot be signed up for any more, only
+ * asked into; one whose time is out is over. What the server has moved ahead of the clock, a lesson finished early, stays as it is.
+ * `now` is the server's. The same array while there is nothing to move.
+ */
+export function asOfNow(lessons: readonly ScheduleLessonDto[], now: number): readonly ScheduleLessonDto[] {
+  const next = lessons.map((lesson) => lessonAsOfNow(lesson, now));
+  return next.some((lesson, index) => lesson !== lessons[index]) ? next : lessons;
+}
+
+function lessonAsOfNow(lesson: ScheduleLessonDto, now: number): ScheduleLessonDto {
+  const end = lessonEnd(lesson).getTime();
+  if (lesson.status !== "FINISHED" && now >= end) return withStatus(lesson, "FINISHED", now < end + LESSON_OPEN_AFTER_MS);
+  if (lesson.status === "PLANNED" && now >= Date.parse(lesson.startsAt)) return withStatus(lesson, "ACTIVE", true);
+  return lesson;
+}
+
+function withStatus(lesson: ScheduleLessonDto, status: ScheduleLessonDto["status"], openForWork: boolean): ScheduleLessonDto {
+  return { ...lesson, status, openForWork, signup: signupOf({ ...lesson, status }) };
+}
+
+/** What the student can do with an open lesson after something in it has changed: the server's own rule. */
+function signupOf(lesson: Pick<ScheduleLessonDto, "status" | "capacity" | "taken" | "enrolled" | "signup">): SignupState | null {
+  if (lesson.signup === null) return null;
+  const joinRequest = lesson.signup === "requested" ? "PENDING" : lesson.signup === "declined" ? "DECLINED" : null;
+  return resolveSignupState({ ...lesson, joinRequest });
+}
 
 // ───────────────────────────── lists ─────────────────────────────
 
@@ -190,18 +221,85 @@ export function lessonActions(
 }
 
 /**
+ * What the server has accepted, in the schedule the phone has: the window shows «Ты в списке» at once, also when the read after it
+ * does not come. That read brings the rest: who else has signed up, the topics.
+ */
+export function withAccepted(schedule: ScheduleResponse, lessonId: string, action: ScheduleMutation): ScheduleResponse {
+  const known = schedule.lessons.find((lesson) => lesson.id === lessonId);
+  if (!known || isActionDone(action, known)) return schedule;
+  return { ...schedule, lessons: schedule.lessons.map((lesson) => (lesson === known ? accepted(lesson, action) : lesson)) };
+}
+
+function accepted(lesson: ScheduleLessonDto, action: ScheduleMutation): ScheduleLessonDto {
+  switch (action) {
+    case "requestJoin":
+      return { ...lesson, signup: "requested" };
+    case "withdrawRequest":
+      return { ...lesson, signup: signupOf({ ...lesson, signup: "request" }) };
+    default: {
+      const enrolled = action === "signUp";
+      const next = { ...lesson, enrolled, taken: Math.max(0, lesson.taken + (enrolled ? 1 : -1)) };
+      // The set the teacher has made for him goes with the sign-up, and its topics with it.
+      return { ...next, topicTitles: enrolled ? next.topicTitles : [], signup: signupOf(next) };
+    }
+  }
+}
+
+/** The lesson stands as the action would have left it: of a request whose answer was lost the next read says that it has gone through. */
+export function isActionDone(action: ScheduleMutation, lesson: Pick<ScheduleLessonDto, "enrolled" | "signup">): boolean {
+  switch (action) {
+    case "signUp":
+      return lesson.enrolled;
+    case "cancel":
+      return !lesson.enrolled;
+    case "requestJoin":
+      return lesson.enrolled || lesson.signup === "requested";
+    case "withdrawRequest":
+      return lesson.signup !== "requested";
+  }
+}
+
+/**
+ * An own lesson that is open by its own clock while «Занятие» shows another one: at 17:36 the window of 17:40 said «Перейти к
+ * занятию», and the press led to the lesson that had just ended (Софья). Null — it is the shown one, or nothing is open yet. `opensAt`
+ * — when it takes the place of the other: it has begun, and the other one is out of its time; null — not any more.
+ */
+export function behindOther(lesson: ScheduleLessonDto, lessons: readonly ScheduleLessonDto[], now: number): { opensAt: Date | null } | null {
+  if (!lessonActions(lesson, now).goToLesson) return null;
+  const shown = pickNextLesson(
+    lessons.filter((other) => other.enrolled),
+    now,
+  )?.lesson;
+  if (!shown || shown.id === lesson.id) return null;
+  const opensAt = Math.max(Date.parse(lesson.startsAt), lessonEnd(shown).getTime());
+  return { opensAt: opensAt < lessonEnd(lesson).getTime() && opensAt > now ? new Date(opensAt) : null };
+}
+
+/**
+ * When «Занятие» will show an own lesson that is ahead: five minutes before its start, or — another one of his is still being finished
+ * there — at the start. The window of 17:40 promised 17:35 until that very minute, and then said 17:40 (Софья).
+ */
+export function opensInTab(lesson: ScheduleLessonDto, lessons: readonly ScheduleLessonDto[]): Date {
+  const opensAt = lessonOpensAt(lesson.startsAt);
+  return behindOther(lesson, lessons, opensAt.getTime())?.opensAt ?? opensAt;
+}
+
+/**
  * What an own lesson that is over says of its whiteboard when there is no PDF to open: «later» — the board closes an hour after
  * the end, and only then its PDF is made; «empty» — it is closed, and a sheet with nothing on it gives none; «expired» — the PDF is
- * kept for a week. «PDF доски нет» alone was read as a fault. Null: there is one, or the lesson is not over or not his.
+ * kept for a week. «PDF доски нет» alone was read as a fault. Null: there is one, or the lesson is not over or not his. `readAt` — when
+ * the server gave the lesson: read before the board was closed, it does not know whether there is one, and nothing is said.
  */
 export function boardPdfNote(
   lesson: Pick<ScheduleLessonDto, "enrolled" | "status" | "boardPdfUntil" | "startsAt" | "durationMinutes">,
   now: number,
+  readAt: number = now,
 ): "later" | "empty" | "expired" | null {
   if (!lesson.enrolled || lesson.status !== "FINISHED" || lesson.boardPdfUntil) return null;
   const closesAt = new Date(lessonEnd(lesson).getTime() + WHITEBOARD_KEEP_AFTER_MS);
   if (now < closesAt.getTime()) return "later";
-  return now < whiteboardPdfExpiresAt(closesAt).getTime() ? "empty" : "expired";
+  if (now >= whiteboardPdfExpiresAt(closesAt).getTime()) return "expired";
+  return readAt < closesAt.getTime() ? null : "empty";
 }
 
 /**
@@ -334,7 +432,7 @@ export function topicsLine(lesson: Pick<ScheduleLessonDto, "nameNearTime" | "top
 }
 
 /** Words of a row besides those of the lesson's card. */
-export type LessonRowTexts = TopicFactTexts & {
+export type LessonRowTexts = Pick<TopicFactTexts, "topicMore"> & {
   /** «перенесено», and of a lesson the teacher has set «Перенесено учителем». */
   moved: string;
   movedByTeacher: string;
@@ -373,7 +471,7 @@ export function lessonRowFacts(
       : null;
   return {
     lead: moved ? movedLead(lead, own, texts) : lead,
-    facts: known([lesson.status === "FINISHED" ? null : topicFact(lesson, texts), heldLeaders(lesson, texts)]),
+    facts: known([lesson.status === "FINISHED" ? null : rowTopicFact(lesson, texts), heldLeaders(lesson, texts)]),
     seats:
       // Of a lesson that is over nobody counts the places.
       lesson.isOpen && lesson.status !== "FINISHED" && lesson.capacity !== null && badge !== "fullBadge"
@@ -398,6 +496,17 @@ function movedLead(lead: LessonRowFacts["lead"], own: ReturnType<typeof ownState
 export function topicsBeyondTitle(title: string, topicTitles: readonly string[]): readonly string[] {
   const named = title.toLocaleLowerCase();
   return topicTitles.every((topic) => named.includes(topic.toLocaleLowerCase())) ? [] : topicTitles;
+}
+
+/**
+ * «через 2 ч 5 мин», «через 23 ч», «через 40 мин» until a lesson; null — more than a day, which the date says already. A zero is not
+ * written: «через 23 ч 0 мин» (Илья).
+ */
+export function countdownText(msLeft: number, texts: { inHours: string; inHoursOnly: string; inMinutes: string }): string | null {
+  const { days, hours, minutes } = countdownParts(msLeft);
+  if (days > 0) return null;
+  if (hours === 0) return format(texts.inMinutes, { m: minutes });
+  return minutes === 0 ? format(texts.inHoursOnly, { h: hours }) : format(texts.inHours, { h: hours, m: minutes });
 }
 
 /** «16:05–17:35», in the zone of the device. */
@@ -431,8 +540,8 @@ export function entryWhen(
   locale: Locale,
   zone: DisplayZone,
   texts: { today: string; tomorrow: string; date: string },
+  opensAt: Date = lessonOpensAt(startsAt),
 ): string {
-  const opensAt = lessonOpensAt(startsAt);
   const time = formatInZone(opensAt, "time", locale, zone) ?? "";
   const offset = dayOffset(opensAt, new Date(now), zone);
   if (offset <= 0) return format(texts.today, { time });

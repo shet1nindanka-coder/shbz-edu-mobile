@@ -106,45 +106,48 @@ export function RecordCallFields({ form }: { form: RecordCallForm }) {
           {m.calls.form.attemptHint}
         </Text>
       </Hint>
-
-      {form.error ? <Notice tone="error" text={form.error} testID="call-record-error" /> : null}
-      {/* Outside the error: the limiter bucket is the teacher's, so a form opened for another student
-          (which starts without an error) is locked too and must say until when. */}
-      <RetryWaitLine seconds={form.wait.seconds} testID="call-record-wait" />
     </View>
   );
 }
 
-export type RecordCallSaveButtonProps = {
+export type RecordCallSaveProps = {
   form: RecordCallForm;
   /** The list is reloading after a saved call: the next record waits for the new state. */
   settling: boolean;
 };
 
 /**
- * The one main action of the form — the gradient button. After a save it keeps spinning until the list shows
- * the call (the site: «форма ждёт свежих данных»), so the row never flashes its previous state.
+ * The one main action of the form — the gradient button — with the refusal of the last press right over it. After a save it keeps
+ * spinning until the list shows the call (the site: «форма ждёт свежих данных»), so the row never flashes its previous state.
  */
-export function RecordCallSaveButton({ form, settling }: RecordCallSaveButtonProps) {
+export function RecordCallSave({ form, settling }: RecordCallSaveProps) {
+  const styles = useStyles();
   const { dict } = useI18n();
   const t = dict.planner.calls;
   return (
-    <Button
-      // One word: the sheet is about one call. The site's «Сохранить звонок» is the spoken name.
-      label={form.pending ? t.saving : dict.common.save}
-      accessibilityLabel={form.pending ? t.saving : t.save}
-      size="lg"
-      fullWidth
-      onPress={form.submit}
-      loading={form.pending}
-      disabled={form.wait.waiting || settling}
-      testID="call-record-save"
-    />
+    <View style={styles.save}>
+      {form.error ? <Notice tone="error" text={form.error} testID="call-record-error" /> : null}
+      {/* Outside the error: the limiter bucket is the teacher's, so a form opened for another student
+          (which starts without an error) is locked too and must say until when. */}
+      <RetryWaitLine seconds={form.wait.seconds} testID="call-record-wait" />
+      <Button
+        // One word: the sheet is about one call. The site's «Сохранить звонок» is the spoken name.
+        label={form.pending ? t.saving : dict.common.save}
+        accessibilityLabel={form.pending ? t.saving : t.save}
+        size="lg"
+        fullWidth
+        onPress={form.submit}
+        loading={form.pending}
+        disabled={form.wait.waiting || settling}
+        testID="call-record-save"
+      />
+    </View>
   );
 }
 
 const useStyles = makeStyles((t) => ({
   form: { gap: t.space.md },
+  save: { gap: t.space.xs },
   field: { gap: t.space.xxs },
   // The date field belongs to «Другая дата»: closer to the choice than to the next field.
   day: { gap: t.space.xs },

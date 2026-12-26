@@ -15,11 +15,14 @@ import { DayHomeworks } from './day-homeworks';
 import type { DeadlineItem } from './deadline-model';
 import { OverToday, ScheduleLessonRow } from './schedule-lessons';
 import { relativeDay } from './schedule-model';
+import type { HomeworkStates } from './use-homework-states';
 
 export type ScheduleDayPanelProps = {
   dayKey: string;
   lessons: readonly ScheduleLessonDto[];
   deadlines: readonly DeadlineItem[];
+  /** What waits in them (`useHomeworkStates`). */
+  homeworkStates?: HomeworkStates;
   /** The day offered on an empty one (`jumpDay`); null = nothing ahead. */
   jumpKey: string | null;
   now: number;
@@ -40,7 +43,7 @@ export type ScheduleDayPanelProps = {
  * alone two finished lessons of others pushed the running one under the dock (Артём). Any other day is whole and by time. An empty
  * day says so and leads to the nearest one that has something.
  */
-export function ScheduleDayPanel({ dayKey, lessons, deadlines, jumpKey, now, onJump, onOpenLesson, onOpenHomework, onUnfoldOver }: ScheduleDayPanelProps) {
+export function ScheduleDayPanel({ dayKey, lessons, deadlines, homeworkStates, jumpKey, now, onJump, onOpenLesson, onOpenHomework, onUnfoldOver }: ScheduleDayPanelProps) {
   const styles = useStyles();
   const { dict, m, zone } = useI18n();
   const moveOf = useLessonMove();
@@ -67,7 +70,7 @@ export function ScheduleDayPanel({ dayKey, lessons, deadlines, jumpKey, now, onJ
       ) : (
         <>
           {rows(split.ahead, deadlines.length > 0 || split.over.length > 0)}
-          <DayHomeworks items={deadlines} now={now} onOpenHomework={onOpenHomework} divided={split.over.length > 0} />
+          <DayHomeworks items={deadlines} states={homeworkStates} now={now} onOpenHomework={onOpenHomework} divided={split.over.length > 0} />
           {split.folds ? <OverToday lessons={split.over} onOpenLesson={onOpenLesson} onUnfold={onUnfoldOver} /> : rows(split.over, false)}
         </>
       )}

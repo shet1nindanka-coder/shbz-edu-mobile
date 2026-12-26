@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 
-import type { LessonBoardSubmission } from '@/api/types';
+import type { LessonBoardSubmission, LessonItemResult } from '@/api/types';
 import { PhotoThumb } from '@/components/files';
 import { shortDateTime } from '@/domain/dates';
 import { keepTogether } from '@/domain/keep-together';
@@ -18,8 +18,10 @@ export type SubmissionInfoProps = {
   now: number;
   /** The lesson is running: "N min ago" is what matters. Otherwise the moment itself is shown. */
   live: boolean;
-  /** The number has no result yet: only then a remark is a request to mark it by hand. */
-  unmarked: boolean;
+  /** «Итог занятия» of the number. */
+  result: LessonItemResult | null;
+  /** Nobody has judged this solution: only then that the check could not read it is a request to mark it by hand. */
+  unread: boolean;
   /** Opens the photos of the submission full screen at `index`. */
   onOpenPhoto: (index: number) => void;
   /** «Решение и ответ»: what the AI has read next to the reference answer; absent while the check is running. */
@@ -36,8 +38,11 @@ export type SubmissionInfoProps = {
  * teacher-only remarks. Correct / incorrect verdicts set the result automatically, so only "not recognised", "not checked by the
  * AI" (the day's limit was over) and a note to the checker are spelled out — in red, because the number then waits for the
  * teacher, and in one short line each: what the note says stands in «Решение и ответ», beside the photo.
+ *
+ * A red number says when the AI has set it («ИИ: Ошибка»): one that had turned red while the teacher was away looked like a slip of her own
+ * hand. Only a red one — nobody asks who has set a green one, and a word at every number is noise.
  */
-export function SubmissionInfo({ submission, spentMinutes, now, live, unmarked, onOpenPhoto, onReview, numberLabel, testID }: SubmissionInfoProps) {
+export function SubmissionInfo({ submission, spentMinutes, now, live, result, unread, onOpenPhoto, onReview, numberLabel, testID }: SubmissionInfoProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -51,6 +56,8 @@ export function SubmissionInfo({ submission, spentMinutes, now, live, unmarked, 
   const when = live ? (ago === 0 ? t.justNow : format(t.minutesAgo, { n: ago })) : shortDateTime(submission.submittedAt, locale, zone, now);
   const spent = typeof spentMinutes === 'number' ? format(t.minutesOnNumber, { n: spentMinutes }) : null;
   const sent = format(t.submittedAgo, { ago: when });
+  const byAi = result === 'NOT_SOLVED' && submission.status === 'DONE' && !submission.checkSkipped && submission.verdict === 'INCORRECT';
+  const verdict = byAi ? dict.students.review.verdict.INCORRECT.chip : null;
 
   return (
     <View style={styles.block} testID={testID}>
@@ -76,14 +83,14 @@ export function SubmissionInfo({ submission, spentMinutes, now, live, unmarked, 
             <Spinner size={theme.sizes.icon.sm} color="accentSolid" />
           </View>
         ) : (
-          <FactLine facts={[keepTogether(when), spent ? keepTogether(spent) : null]} tabular accessibilityLabel={accessibilityLabelOf([sent, spent])} testID={testID ? `${testID}-when` : undefined} />
+          <FactLine facts={[verdict ? keepTogether(verdict) : null, keepTogether(when), spent ? keepTogether(spent) : null]} tabular accessibilityLabel={accessibilityLabelOf([verdict, sent, spent])} testID={testID ? `${testID}-when` : undefined} />
         )}
-        {submission.status === 'FAILED' ? (
+        {submission.status === 'FAILED' && unread ? (
           <Text variant="small" color="redText">
             {t.checkFailed}
           </Text>
         ) : null}
-        {unmarked && submission.status === 'DONE' && submission.verdict === 'UNCERTAIN' ? (
+        {unread && submission.status === 'DONE' && submission.verdict === 'UNCERTAIN' ? (
           // Once the number has a result it is settled: the photos and «Решение» are enough.
           <Text variant="small" color="redText">
             {submission.checkSkipped ? t.notChecked : t.uncertain}

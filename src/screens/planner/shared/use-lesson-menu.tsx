@@ -10,12 +10,16 @@ import { useAppNavigation } from '@/navigation';
 import { Dialog } from '@/ui';
 
 import { deleteQuestion, leaveQuestion, lessonMenuRows, type LessonMenuKey, type LessonMenuLesson } from './lesson-menu';
+import { QuestionRefusal } from './question-refusal';
 import { useLatched } from './use-latched';
 
 /** «Отказаться» or the deletion: the lists send them alike (`use-lesson-list-menu`), the board also leaves itself. */
 export type LessonMenuRequest = {
-  /** `done` — the answer has come, whatever it is: the question closes, a refusal is told on the page. */
-  run: (lesson: LessonMenuLesson, done: () => void) => void;
+  /**
+   * `done()` — it has worked, or there is nothing to press again and the page says why: the question closes. `done(error)` — refused: the
+   * question stays with the reason over its buttons.
+   */
+  run: (lesson: LessonMenuLesson, done: (error?: string) => void) => void;
   pending: boolean;
   wait: Pick<RetryWait, 'seconds' | 'waiting'>;
 };
@@ -26,6 +30,8 @@ export type LessonMenuOptions = {
   handout: Handout;
   leave: LessonMenuRequest;
   remove: LessonMenuRequest;
+  /** Whether the viewer still leads that lesson, by what was read last: after a refusal without an answer it may turn out that it had worked. */
+  stillThere?: (lessonId: string) => boolean;
 };
 
 export type LessonMenuAction = SheetAction & { key: LessonMenuKey };
@@ -46,7 +52,7 @@ export type LessonMenu = {
  * its own screen, «Отказаться вести» and the deletion ask first. Whose menu it is — the panel of «Занятия», the sheet of a schedule row or the
  * lesson board — is seen only in the two requests.
  */
-export function useLessonMenu({ now, handout, leave, remove }: LessonMenuOptions): LessonMenu {
+export function useLessonMenu({ now, handout, leave, remove, stillThere }: LessonMenuOptions): LessonMenu {
   const navigation = useAppNavigation();
   const { dict, m, locale, zone } = useI18n();
   const card = dict.schedule.card;
@@ -56,10 +62,25 @@ export function useLessonMenu({ now, handout, leave, remove }: LessonMenuOptions
   const [leaving, setLeaving] = useState<LessonMenuLesson | null>(null);
   const [deleting, setDeleting] = useState<LessonMenuLesson | null>(null);
   const [asking, setAsking] = useState(false);
+  /** Why the open question did not work; the next press and the closing take it away. */
+  const [refusal, setRefusal] = useState<string | null>(null);
   const ask = (put: () => void) => {
     setAsking(true);
+    setRefusal(null);
     put();
   };
+  const close = () => {
+    setLeaving(null);
+    setDeleting(null);
+  };
+  const run = (request: LessonMenuRequest, lesson: LessonMenuLesson | null) => {
+    if (!lesson || request.wait.waiting) return;
+    setRefusal(null);
+    request.run(lesson, (error) => (error === undefined ? close() : setRefusal(error)));
+  };
+  // Only the answer was lost: the lesson is gone from the list that has been read again.
+  const asked = leaving ?? deleting;
+  if (asked && refusal !== null && stillThere?.(asked.id) === false) close();
   // The questions keep their words while the dialog slides away.
   const left = useLatched(leaving);
   const deleted = useLatched(deleting);
@@ -116,15 +137,16 @@ export function useLessonMenu({ now, handout, leave, remove }: LessonMenuOptions
           confirmLabel={card.release}
           cancelLabel={confirm.cancel}
           pending={leave.pending}
+          confirmDisabled={leave.wait.waiting}
           // Stepping down destroys nothing: the lesson and its students stay (98 R28).
           tone="neutral"
-          onConfirm={() => {
-            if (leaving) leave.run(leaving, () => setLeaving(null));
-          }}
-          onCancel={() => setLeaving(null)}
+          onConfirm={() => run(leave, leaving)}
+          onCancel={close}
           onClosed={() => setAsking(false)}
           testID="lesson-leave-dialog"
-        />
+        >
+          <QuestionRefusal error={refusal} seconds={leave.wait.seconds} testID="lesson-leave" />
+        </Dialog>
         <Dialog
           visible={deleting !== null}
           title={dict.planner.lessonDelete.title}
@@ -133,13 +155,14 @@ export function useLessonMenu({ now, handout, leave, remove }: LessonMenuOptions
           pendingLabel={confirm.pending}
           cancelLabel={confirm.cancel}
           pending={remove.pending}
-          onConfirm={() => {
-            if (deleting) remove.run(deleting, () => setDeleting(null));
-          }}
-          onCancel={() => setDeleting(null)}
+          confirmDisabled={remove.wait.waiting}
+          onConfirm={() => run(remove, deleting)}
+          onCancel={close}
           onClosed={() => setAsking(false)}
           testID="lesson-delete-dialog"
-        />
+        >
+          <QuestionRefusal error={refusal} seconds={remove.wait.seconds} testID="lesson-delete" />
+        </Dialog>
       </>
     ),
   };

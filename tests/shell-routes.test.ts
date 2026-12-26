@@ -226,6 +226,11 @@ describe("links", () => {
       pathname: "/developer/lessons/[lessonId]",
       params: { lessonId: "l" },
     });
+    // «Нужен твой взгляд» of the overview: the same page with the window of the student over it.
+    assert.deepEqual(hrefFor({ screen: "planner.lessonBoard", lessonId: "l", studentId: "s" }, "TEACHER"), {
+      pathname: "/teacher/lessons/[lessonId]",
+      params: { lessonId: "l", studentId: "s" },
+    });
     assert.deepEqual(hrefFor({ screen: "calls.list" }, "DEVELOPER"), { pathname: "/developer/calls" });
     assert.deepEqual(hrefFor({ screen: "stats.main" }, "DEVELOPER"), { pathname: "/developer/panel/statistics" });
     assert.deepEqual(hrefFor({ screen: "planner.schedule" }, "TEACHER"), { pathname: "/teacher/schedule" });

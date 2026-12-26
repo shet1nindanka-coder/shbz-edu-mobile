@@ -169,6 +169,8 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
   const T = CALL_ROOM_TIMINGS;
   const rooms = new Map<string, Room>();
   const passes = new Map<string, { userId: string; lessonId: string; device: string; role: LessonCallRole; until: number }>();
+  /** Passes whose media will not connect: «network» of «Демо-данные». */
+  const blocked = new Set<string>();
   let passNo = 0;
   /** Nobody can enter before this moment: the link of the device is broken («Демо-данные»). */
   let brokenUntil = 0;
@@ -464,7 +466,7 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
 
   async function connect(lessonId: string, pass: LessonCallPass): Promise<DemoCallConnection> {
     await clock.sleep(T.mediaConnectMs);
-    if (!deps.isOnline() || core.now() < brokenUntil) throw errors.network();
+    if (!deps.isOnline() || core.now() < brokenUntil || blocked.delete(pass.token)) throw errors.network();
     // Used, expired, taken back by a closed call or a removal: the media server lets nobody in and does not say why.
     const grant = passes.get(pass.token);
     passes.delete(pass.token);
@@ -638,7 +640,6 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
       if (!DEVICE.test(device)) throw errors.invalidData();
       const armed = store.controls.callNextJoin;
       if (armed) store.patchControls({ callNextJoin: null });
-      if (armed === "network") throw errors.network();
       if (armed === "closed") throw closedError();
       if (store.controls.videoServer === "down") throw serverDownError();
       const mine = participantOf(lessonId, user.id);
@@ -654,6 +655,8 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
       passNo += 1;
       const token = `mock-pass-${passNo}`;
       passes.set(token, { userId: user.id, lessonId, device, role, until: core.now() + T.passMs });
+      // «Сеть не пускает в звонок»: the server answers and the media does not connect. A server that is silent is another thing.
+      if (armed === "network") blocked.add(token);
       return { url: `mock-call://${lessonCallRoomName("mock", lessonId)}`, token };
     },
     moderate(user, lessonId, input) {

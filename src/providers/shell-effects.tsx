@@ -24,8 +24,10 @@ import { useRealtimeBridge } from '@/services/realtime';
 
 import { HomeworkCheckFollower } from './homework-check-follower';
 import { useKeepLessonMoves } from './lesson-moves';
+import { useKeepLessonRecords } from './lesson-records';
 import { usePreferences } from './preferences-provider';
 import { useSession } from './session-provider';
+import { useKeepUnsentPhotos } from './unsent-photos';
 
 /** How often "now" is re-read for planning (a reminder whose time has passed drops out on the next tick). */
 const REMINDER_REPLAN_MS = 15 * 60 * 1000;
@@ -38,7 +40,7 @@ const DUE_CALLS = { scope: 'all', show: STUDENT_LIST_MAX } as const;
 
 /**
  * Background work of the shell while a user is signed in (00 §3.2 "Background calls"): the realtime
- * bridge, the local reminders, the check of a student's homework, his moved lessons and what opens after a sign-in. Renders nothing.
+ * bridge, the local reminders, the check of a student's homework, his moved lessons, his unsent photos and what opens after a sign-in. Renders nothing.
  */
 export function ShellEffects() {
   const { status, user, restored } = useSession();
@@ -50,6 +52,8 @@ export function ShellEffects() {
       <ReminderSync />
       {role === 'STUDENT' ? <HomeworkCheckFollower /> : null}
       {role === 'STUDENT' ? <LessonMoveKeeper /> : null}
+      {role === 'STUDENT' ? <LessonRecordKeeper /> : null}
+      {role === 'STUDENT' ? <UnsentPhotosKeeper /> : null}
       {restored ? null : <SignInLanding role={role} />}
     </>
   );
@@ -58,6 +62,18 @@ export function ShellEffects() {
 /** Remembers from what time a lesson was moved, for as long as the student is signed in. */
 function LessonMoveKeeper() {
   useKeepLessonMoves();
+  return null;
+}
+
+/** Remembers what a lesson has said of his hand-ins, for when it is over. */
+function LessonRecordKeeper() {
+  useKeepLessonRecords();
+  return null;
+}
+
+/** Shots that have reached the server after all, or whose homework or lesson is over, leave the device. */
+function UnsentPhotosKeeper() {
+  useKeepUnsentPhotos();
   return null;
 }
 

@@ -2,13 +2,14 @@ import { useMutation } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { isApiError, isRateLimited, useApi } from '@/api';
+import { failedActionText, isRateLimited, useApi } from '@/api';
 import { useDurationLock, useWaitText } from '@/components/retry-wait';
 import { validatePasswordChangeInput } from '@/domain/account-validation';
 import { keepEnd } from '@/domain/keep-together';
 import { MAX_PASSWORD_LENGTH, isPasswordFromName, passwordProblemText } from '@/domain/password-policy';
 import { useI18n } from '@/i18n';
 import { Hint, useCurrentUser, useSession } from '@/providers';
+import { isOnline } from '@/services/network';
 import { makeStyles } from '@/theme';
 import { Button, Notice, PasswordField, Text, type PasswordFieldProps } from '@/ui';
 
@@ -34,6 +35,9 @@ export type PasswordSectionProps = {
  * The rules stand under the new password from the start, and every field has an eye. The answer stands over the button, not over
  * the three fields: there it pushed the button off a small phone (Тимур); it goes as soon as he types again. Its place stays: the sheet is
  * scrolled to its end by then, and a form that got shorter pulled the field down from under his finger.
+ *
+ * Without a connection nothing has been changed, and it says so. With one, and no answer, it cannot know: the password may be the new
+ * one by now, and who types the old one at the next sign-in must have read that.
  */
 export function PasswordSection({ weak = false, onAnswer }: PasswordSectionProps) {
   const styles = useStyles();
@@ -70,6 +74,8 @@ export function PasswordSection({ weak = false, onAnswer }: PasswordSectionProps
   // Set before the request and cleared when it settles: `isPending` read in a handler is the last render's
   // value, so a second submit (return key + button) in the same frame would pass it.
   const inFlight = useRef(false);
+  // The request has left the phone, for all we know.
+  const sent = useRef(false);
   const change = useMutation({
     mutationFn: (input: { currentPassword: string; newPassword: string; confirmPassword: string }) =>
       api.shell.changePassword(input),
@@ -83,7 +89,7 @@ export function PasswordSection({ weak = false, onAnswer }: PasswordSectionProps
     },
     onError: (error) => {
       // The fields are kept: the user corrects one of them instead of typing all three again.
-      setResult({ tone: 'error', text: isApiError(error) ? error.message : m.common.errors.generic });
+      setResult({ tone: 'error', text: failedActionText(error, sent.current ? m.shell.settings.passwordUnknown : m.shell.settings.passwordNotChanged) });
       if (isRateLimited(error)) lock.start(error.retryAfterSeconds);
     },
     onSettled: () => {
@@ -110,6 +116,7 @@ export function PasswordSection({ weak = false, onAnswer }: PasswordSectionProps
     }
     setResult(null);
     inFlight.current = true;
+    sent.current = isOnline();
     change.mutate(input);
   };
 

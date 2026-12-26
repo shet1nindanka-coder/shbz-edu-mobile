@@ -12,6 +12,7 @@ import type { PhotoUpload } from "../src/api/types";
 import type { ImageData, StrokeData, WhiteboardState } from "../src/domain/whiteboard";
 import { BoardEngine, type BoardEngineApi, type BoardToast } from "../src/screens/board/board-engine";
 import { IMAGE_BUSY_PAUSE_MS, LIVE_STALE_MS, LONG_TIMEOUT_MS, SAVE_TIMEOUT_MS, SNAPSHOT_TIMEOUT_MS, type ClientOp } from "../src/screens/board/board-logic";
+import { createBoardParking } from "../src/services/board-outbox/board-parking";
 import { BOARD_STATE, FakeBoardApi, ManualClock, apiError, openView, settle, strokeItem } from "./board-support";
 
 const PEN: StrokeData = { tool: "pen", color: "#1f2328", width: 4, points: [0, 0, 5, 5, 10, 10] };
@@ -532,5 +533,118 @@ describe("board engine duplicate of a picture", () => {
     assert.deepEqual(copies, []);
     assert.deepEqual(uploads, []);
     assert.deepEqual(toasts, [{ kind: "generic" }]);
+  });
+});
+
+describe("a board left before its lines have arrived (round 5)", () => {
+  /** A phone whose connection the test turns off and on; `leave` is «К занятию». */
+  function phone() {
+    const room = setup({ role: "student" });
+    const listeners = new Set<(online: boolean) => void>();
+    const parking = createBoardParking<BoardEngine>((listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    });
+    const { api, clock, engine } = room;
+    const era = parking.era();
+    return {
+      ...room,
+      parking,
+      listeners,
+      online: () => listeners.forEach((listener) => listener(true)),
+      leave: () => parking.leave("artem les_live", engine, era),
+      drawOffline: async () => {
+        api.failWith = apiError("network", 0);
+        engine.create("STROKE", 0, PEN);
+        await clock.advance(0);
+      },
+    };
+  }
+
+  it("the outbox goes on: 2, 4 s, and at once when the connection is back; then the engine is let go", async () => {
+    const { api, clock, engine, parking, listeners, online, leave, drawOffline } = phone();
+    await drawOffline();
+    assert.equal(engine.getSnapshot().waiting, true);
+    leave();
+    assert.equal(parking.find("artem les_live"), engine);
+    api.failWith = apiError("network", 0);
+    await clock.advance(2000);
+    assert.equal(api.applied.length, 2, "tried again without the page");
+    online();
+    await clock.advance(0);
+    assert.equal(api.applied.length, 3, "not after the rest of the pause");
+    assert.deepEqual(createdIds(api.applied[2]), ["id1"]);
+    assert.equal(parking.find("artem les_live"), null);
+    assert.equal(listeners.size, 0);
+    assert.equal(clock.pending, 0, "no timer is left behind");
+  });
+
+  it("nothing but the outbox runs meanwhile: the board is not read for nobody", async () => {
+    const { api, clock, engine, leave, drawOffline } = phone();
+    await drawOffline();
+    leave();
+    const reads = api.boardReads;
+    api.nextResult = { skipped: 1, taken: [] };
+    await clock.advance(20_000);
+    assert.equal(engine.queued.length, 0);
+    assert.equal(api.boardReads, reads);
+  });
+
+  it("back before it is sent: the same engine with its line, and «Отменить» takes it off once", async () => {
+    const { api, clock, engine, parking, leave, drawOffline } = phone();
+    await drawOffline();
+    const added = engine.additions;
+    leave();
+    const back = parking.find("artem les_live");
+    assert.equal(back, engine);
+    parking.take("artem les_live");
+    engine.start();
+    engine.restoreAdditions(added);
+    api.board = openView([]);
+    engine.handleEvent({ type: "connected", clientId: "cAAAA1" } as never);
+    await clock.advance(0);
+    assert.ok(engine.items.has("id1"));
+    assert.equal(engine.getSnapshot().undo, 1);
+    assert.equal(engine.getSnapshot().waiting, false);
+    // Sent while he is on the board: it is not stopped under him.
+    await clock.advance(5000);
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    assert.deepEqual(createdIds(api.applied.at(-1) ?? []), ["id2"]);
+  });
+
+  it("a board that has closed takes nothing more, and nothing is asked of it again", async () => {
+    const { api, clock, parking, leave, drawOffline } = phone();
+    await drawOffline();
+    leave();
+    api.failWith = apiError("boardClosed", 410);
+    await clock.advance(2000);
+    assert.equal(api.applied.length, 2);
+    assert.equal(parking.find("artem les_live"), null);
+    await clock.advance(60_000);
+    assert.equal(api.applied.length, 2);
+  });
+
+  it("a picture on its way is waited for; a board with nothing to send is stopped at once", async () => {
+    const { clock, engine, parking, leave } = phone();
+    leave();
+    assert.equal(parking.find("artem les_live"), null);
+    engine.start();
+    engine.uploadImage({ uri: "file:///p.jpg", name: "p.jpg", mimeType: "image/jpeg", size: 10 } as PhotoUpload, { x: 0, y: 0, w: 1, h: 1 } as ImageData, 0);
+    leave();
+    assert.equal(parking.find("artem les_live"), engine);
+    await clock.advance(0);
+    assert.equal(parking.find("artem les_live"), null);
+  });
+
+  it("the sign-out drops what waits, also of a page that is still leaving: the next account sends nothing of it", async () => {
+    const { api, clock, parking, leave, drawOffline, online } = phone();
+    await drawOffline();
+    parking.forgetAll();
+    leave();
+    online();
+    await clock.advance(60_000);
+    assert.equal(api.applied.length, 1);
+    assert.equal(parking.find("artem les_live"), null);
   });
 });

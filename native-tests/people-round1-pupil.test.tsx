@@ -63,7 +63,7 @@ describe('the one button of a homework (Артём, Кирилл, Вера)', ()
     // The check has the photo: it cannot be taken back, and the page says when it went and that one need not wait.
     expect(named(app, /^Удалить фото/)).toHaveLength(0);
     expect(named(app, /^Открыть фото/)).toHaveLength(1);
-    expect(textIn(app, 'homework-photos-sent-at')).toMatch(/^Отправлены в \d{1,2}:\d\d$/);
+    expect(textIn(app, 'homework-photos-sent-at')).toMatch(/^Сдано в \d{1,2}:\d\d$/);
     expect(textIn(app, 'homework-check-leave')).toBe('Можно уйти: результат придёт в уведомления');
 
     await wait(app, 60_000, 'the check has ended');

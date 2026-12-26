@@ -409,7 +409,7 @@ describe('settings', () => {
     await tap(app, '#settings-account');
     await fill(app, '#settings-name', 'Имя Изменено');
     await tap(app, '#settings-save-name');
-    expect(hasTestId(app, 'settings-profile-notice')).toBe(true);
+    expect(hasTestId(app, 'settings-name-saved')).toBe(true);
     const profile = byTestId(app, 'settings-profile-row');
     expect(profile ? textOf(profile) : '').toContain('Имя Изменено');
     const prefs = await visit({ as, url: '/settings' });

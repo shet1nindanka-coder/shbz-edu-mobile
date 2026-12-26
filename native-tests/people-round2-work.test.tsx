@@ -156,7 +156,7 @@ describe('a homework that is done (Илья, Мария, Софья)', () => {
   it('calls to nothing: the photo in it may be handed in by a quiet button', async () => {
     const app = await visit({ as: 'maria@example.com', url: '/student/homeworks' });
     await tap(app, 'radio:Выполненные');
-    expect(String(byTestId(app, 'homework-card-hw_maria_legacy')?.props.accessibilityLabel)).not.toContain('фото не отправлено');
+    expect(String(byTestId(app, 'homework-card-hw_maria_legacy')?.props.accessibilityLabel)).not.toContain('фото не сдано');
     await tap(app, '#homework-card-hw_maria_legacy');
     expect(textIn(app, 'homework-overview-caption')).toBe('Сдавать ничего не нужно');
     expect(textIn(app, 'homework-check-start')).toBe('Сдать на проверку · 2 фото');
@@ -226,8 +226,9 @@ describe('photos of a homework (Илья, Полина, Кирилл, Мария
     await pick(app, 1);
     await tap(app, '#homework-check-start');
     await app.advance(1_500);
-    expect(textIn(app, 'homework-photos-sent-at')).toMatch(/^Отправлены в /);
-    expect(textIn(app, 'homework-sent-fold')).toBe(`Сданные фото · ${before}`);
+    expect(textIn(app, 'homework-photos-sent-at')).toMatch(/^Сдано в /);
+    // Everything over the fold is handed in as well now (Даша, round 5).
+    expect(textIn(app, 'homework-sent-fold')).toBe(`Сдано раньше · ${before}`);
     await wait(app, 60_000, 'the check has ended');
     expect(textIn(app, 'homework-sent-fold')).toBe(`Сданные фото · ${Number(before) + 1}`);
   });
@@ -317,7 +318,7 @@ describe('a tablet (Саша)', () => {
     const row = String(pressables(root(app)).find((node) => /^homework-card-/.test(String(node.props.testID)))?.props.testID);
     await tap(app, '#homework-hand-in');
     await pick(app, 1);
-    expect(textIn(app, row)).toContain('фото не отправлено');
+    expect(textIn(app, row)).toContain('фото не сдано');
     // The list is not answered any more: what it says is what the hand-in itself has told it.
     jest.spyOn(app.runtime.api.studentWork, 'listHomeworks').mockImplementation(() => new Promise(() => undefined));
     await app.rntl.fireEvent.press(byTestId(app, 'homework-check-start') as never);

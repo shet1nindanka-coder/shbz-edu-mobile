@@ -21,7 +21,7 @@ import { useBellHomeworks, useBellLessons, useMarkNotificationsRead, useNotifica
  *
  * A student's row names the homework and what came of it, or the lesson, when it is and who leads it, and leads to that result or to
  * the window of that lesson (`studentRowText`, `studentRowTarget`); the other unread rows about the same lesson are read with it. What
- * has been read is grey: bold beside semibold was told apart only by the dot.
+ * has been read is grey: bold beside semibold was told apart only by the dot. So is a homework the teacher has cancelled since.
  *
  * The list is the newest 20 and every older unread row (97-sync-student-shell §2.12), 120 at most: plain rows of the sheet's
  * scroll. Without a connection a tap still opens the target, which shows what is saved or says that there is no connection; the
@@ -75,7 +75,7 @@ export function NotificationsScreen() {
   const homeworks = useBellHomeworks(student ? (items ?? []) : []);
 
   const lessons = useBellLessons();
-  const texts = { ...m.shell.notifications, individual: m.student.schedule.individual, topicMore: dict.planner.lessonBoard.topicMore, topicAlso: m.student.schedule.topicAlso, topicsAlso: m.student.schedule.topicsAlso };
+  const texts = { ...m.shell.notifications, individual: m.student.schedule.individual, topicMore: dict.planner.lessonBoard.topicMore };
 
   const openRow = (item: NotificationItem) => {
     const rows = items ?? [];
@@ -124,7 +124,9 @@ export function NotificationsScreen() {
       ) : (
         items.map((item, index) => {
           const unread = item.readAt === null;
-          const { title, body } = student ? studentRowText(item, { rows: items, homeworks, ...lessons, texts, locale, zone }) : item;
+          const row = student ? studentRowText(item, { rows: items, ...homeworks, ...lessons, texts, locale, zone }) : null;
+          const { title, body } = row ?? item;
+          const news = unread && row?.over !== true;
           // «Новое: ДЗ 1 …» says it by itself.
           const isNew = unread && !title.startsWith(texts.unread) ? texts.unread : null;
           return (
@@ -148,7 +150,7 @@ export function NotificationsScreen() {
                 {/* As on the site's bell: the title, the whole text and, under it, when. A broadcast opens
                     nothing, and a cancelled lesson's target no longer shows it: the row is the only place
                     where the message can be read. */}
-                <Text variant={unread ? 'bodyBold' : 'bodyMedium'} color={unread ? 'textStrong' : 'textMuted'}>
+                <Text variant={news ? 'bodyBold' : 'bodyMedium'} color={news ? 'textStrong' : 'textMuted'}>
                   {heldTitle(title, !theme.tablet)}
                 </Text>
                 {body ? <FactLine facts={bodyFacts(body)} /> : null}

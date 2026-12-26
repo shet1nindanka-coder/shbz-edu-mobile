@@ -16,6 +16,10 @@ let deviceOnline = true;
 let simulatedOffline = false;
 const listeners = new Set<Listener>();
 let started = false;
+/** The connection has been there in this run: only then can it be said to have gone. */
+let wasOnline = false;
+/** When it went, epoch ms; null — it is there, or the app was opened without one. */
+let offlineSince: number | null = null;
 
 function effective(): boolean {
   return deviceOnline && !simulatedOffline;
@@ -24,6 +28,8 @@ function effective(): boolean {
 function publish(previous: boolean): void {
   const next = effective();
   if (next === previous) return;
+  offlineSince = next || !wasOnline ? null : Date.now();
+  if (next) wasOnline = true;
   onlineManager.setOnline(next);
   listeners.forEach((listener) => listener(next));
 }
@@ -32,6 +38,7 @@ function apply(state: Network.NetworkState): void {
   const previous = effective();
   deviceOnline = state.isConnected !== false && state.isInternetReachable !== false;
   publish(previous);
+  if (effective()) wasOnline = true;
 }
 
 /** Starts listening once; safe to call again. Returns nothing to stop — the monitor lives as long as the app. */
@@ -71,9 +78,16 @@ export function useIsOnline(): boolean {
   );
 }
 
+/** When the connection went in this run of the app, epoch ms; null — it is there, or was not there at the start. */
+export function useOfflineSince(): number | null {
+  const snapshot = () => offlineSince;
+  return useSyncExternalStore((notify) => subscribeOnline(notify), snapshot, snapshot);
+}
+
 /** Demo data screen: force the offline state (and back). */
 export function setSimulatedOffline(offline: boolean): void {
   const previous = effective();
+  if (previous) wasOnline = true;
   simulatedOffline = offline;
   publish(previous);
 }

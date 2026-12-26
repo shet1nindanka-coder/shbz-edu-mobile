@@ -23,16 +23,18 @@ export type LessonNumbersProps = {
   currentId: string | null;
   /** The number whose photos are on their way. */
   sendingId: string | null;
+  /** The numbers whose solution was sent and has not arrived. */
+  unsentIds: ReadonlySet<string>;
   onSelect: (itemId: string) => void;
 };
 
 /**
  * The tile of a number of the lesson, the same in the strip, the grid and the plan of a tablet: the colour of its outcome, the outline of
  * one that waits for the teacher, a ring while a hand-in is on its way or being checked — the old cross under it read as the answer to
- * the new photo. In words: «010203, решено», «010206, проверяется», «010208, проверит учитель»; an untouched number is just its number.
+ * the new photo —, a crossed cloud when it has not arrived: «не отправлено: 1» over the tiles did not say which. In words: «010203, решено», «010206, проверяется», «010208, проверит учитель»; an untouched number is just its number.
  */
-function LessonTile({ item, current, sending, onSelect, style }: { item: LessonItemDto; current: boolean; sending: boolean; onSelect: (itemId: string) => void; style?: StyleProp<ViewStyle> }) {
-  const { dict } = useI18n();
+function LessonTile({ item, current, sending, unsent, onSelect, style }: { item: LessonItemDto; current: boolean; sending: boolean; unsent: boolean; onSelect: (itemId: string) => void; style?: StyleProp<ViewStyle> }) {
+  const { dict, m } = useI18n();
   const { checking, results, verdicts } = dict.student.lessonView;
   const status = lessonTileStatus(item);
   const busy = sending || isCheckRunning(item.submission?.status);
@@ -50,9 +52,10 @@ function LessonTile({ item, current, sending, onSelect, style }: { item: LessonI
       waiting={waiting}
       skipped={skipped}
       busy={busy}
+      unsent={unsent}
       current={current}
       onPress={() => onSelect(item.id)}
-      accessibilityLabel={said ? `${item.number}, ${said}` : item.number}
+      accessibilityLabel={[item.number, said, unsent && !busy ? m.studentWork.lesson.notSentTile : null].filter(Boolean).join(', ')}
       testID={`lesson-tile-${item.number}`}
       style={style}
     />
@@ -69,14 +72,14 @@ export type LessonNumberStripProps = LessonNumbersProps & {
 
 /** The numbers of a lesson on a phone: all of them in two rows of equal tiles, or, when there are more, the strip (`lessonGridColumns`). */
 export function LessonPhoneNumbers(props: LessonNumberStripProps) {
-  const { items, currentId, sendingId, onSelect, accessibilityLabel, trailing } = props;
+  const { items, currentId, sendingId, unsentIds, onSelect, accessibilityLabel, trailing } = props;
   const columns = lessonGridColumns(items.length + (trailing ? 1 : 0), useWindowDimensions().width);
   if (columns === null) return <LessonNumberStrip {...props} />;
   return (
     <View accessibilityLabel={accessibilityLabel} testID="lesson-items">
       <TileGrid columns={columns}>
         {[
-          ...items.map((item) => <LessonTile key={item.id} item={item} current={item.id === currentId} sending={item.id === sendingId} onSelect={onSelect} />),
+          ...items.map((item) => <LessonTile key={item.id} item={item} current={item.id === currentId} sending={item.id === sendingId} unsent={unsentIds.has(item.id)} onSelect={onSelect} />),
           ...(trailing ? [<View key="trailing">{trailing}</View>] : []),
         ]}
       </TileGrid>
@@ -89,7 +92,7 @@ export function LessonPhoneNumbers(props: LessonNumberStripProps) {
  * of the card below stands in sight: the screen often opens on a number of the extra part, and its tile lay past the edge. The last
  * tile in sight is always cut by the edge (`stripRest`).
  */
-function LessonNumberStrip({ items, currentId, sendingId, onSelect, accessibilityLabel, trailing, visible }: LessonNumberStripProps) {
+function LessonNumberStrip({ items, currentId, sendingId, unsentIds, onSelect, accessibilityLabel, trailing, visible }: LessonNumberStripProps) {
   const styles = useStyles();
   const theme = useTheme();
   const reducedMotion = useReducedMotion();
@@ -161,7 +164,7 @@ function LessonNumberStrip({ items, currentId, sendingId, onSelect, accessibilit
     >
       {items.map((item, index) => (
         <View key={item.id} onLayout={measure(item.id, index)}>
-          <LessonTile item={item} current={item.id === currentId} sending={item.id === sendingId} onSelect={onSelect} />
+          <LessonTile item={item} current={item.id === currentId} sending={item.id === sendingId} unsent={unsentIds.has(item.id)} onSelect={onSelect} />
         </View>
       ))}
       {trailing ? <View onLayout={(event) => measure(TRAILING, items.length)(event)}>{trailing}</View> : null}
@@ -174,7 +177,7 @@ function LessonNumberStrip({ items, currentId, sendingId, onSelect, accessibilit
  * times. A lesson of one topic has it in the header (`lessonHeaderLine`), and the plan does not name it again. The extra part
  * starts a group of its own.
  */
-export function LessonPlan({ items, currentId, sendingId, onSelect }: LessonNumbersProps) {
+export function LessonPlan({ items, currentId, sendingId, unsentIds, onSelect }: LessonNumbersProps) {
   const styles = useStyles();
   const columns = useWindowDimensions().width >= THREE_IN_ROW_MIN_WINDOW ? 3 : 2;
   const severalTopics = lessonTopics(items).length > 1;
@@ -189,7 +192,7 @@ export function LessonPlan({ items, currentId, sendingId, onSelect }: LessonNumb
           ) : null}
           <TileGrid columns={columns}>
             {group.items.map((item) => (
-              <LessonTile key={item.id} item={item} current={item.id === currentId} sending={item.id === sendingId} onSelect={onSelect} style={styles.planTile} />
+              <LessonTile key={item.id} item={item} current={item.id === currentId} sending={item.id === sendingId} unsent={unsentIds.has(item.id)} onSelect={onSelect} style={styles.planTile} />
             ))}
           </TileGrid>
         </View>

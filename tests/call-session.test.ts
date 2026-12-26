@@ -174,7 +174,7 @@ describe("the check whose page was left", () => {
   });
 
   it("the way back that has failed in the window stays there with its reason, until its page has said it", () => {
-    const network: CallProblem = { kind: "network" };
+    const network: CallProblem = { kind: "network", offline: false };
     const { session, engines } = setUp();
     session.setStage(MATH.lessonId);
     session.open(MATH);
@@ -195,7 +195,7 @@ describe("the check whose page was left", () => {
   });
 
   it("the same for a call that was joined at once and minimised on the way in; a failure of the check itself is closed", () => {
-    const network: CallProblem = { kind: "network" };
+    const network: CallProblem = { kind: "network", offline: false };
     const { session, engines } = setUp();
     session.open(MATH, { joinNow: true });
     session.setStage(MATH.lessonId);
@@ -213,6 +213,21 @@ describe("the check whose page was left", () => {
     engines[1]?.to("preview", null, network);
     mock.timers.tick(CALL_ABANDON_MS);
     assert.equal(session.getState().call, null);
+  });
+
+  it("the internet is back while the reason stands in the window: the window goes, the offer to come back does not", async () => {
+    const { session, engines } = setUp({ ...MATH, userId: "usr_artem", at: NOW - 60_000 });
+    session.setUser("usr_artem");
+    await settle();
+    assert.equal(session.getState().resumable?.lessonId, MATH.lessonId);
+    session.open(MATH, { joinNow: true });
+    engines[0]?.to("connecting");
+    engines[0]?.to("preview", null, { kind: "network", offline: true });
+    engines[0]?.to("preview");
+    mock.timers.tick(CALL_ABANDON_MS);
+    await settle();
+    assert.equal(session.getState().call, null);
+    assert.equal(session.getState().resumable?.lessonId, MATH.lessonId);
   });
 
   it("a call that ended by itself stays on the screen until it is closed", () => {

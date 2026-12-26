@@ -100,6 +100,8 @@ export type BaseCallEngineOptions = {
   issuePass(takeover: boolean): Promise<LessonCallPass>;
   /** `lessonCalls.reportCallFailure`: fire and forget. */
   report(reason: LessonCallFailure, detail: string): void;
+  /** The internet of the device. */
+  connection: { isOnline(): boolean; subscribe(listener: (online: boolean) => void): () => void };
   /** What this engine can do. */
   features: Pick<CallSnapshot, "can" | "canFlip" | "demo">;
 };
@@ -119,6 +121,8 @@ export abstract class BaseCallEngine implements CallEngine {
   private status: CallStatus = "preview";
   private ended: CallEnd | null = null;
   private problem: CallProblem | null = null;
+  /** Waits for the internet while the problem is that there is none. */
+  private stopWaiting: (() => void) | null = null;
   private notice: CallSnapshot["notice"] = null;
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
   /** Bumped by every entry and exit. */
@@ -356,7 +360,7 @@ export abstract class BaseCallEngine implements CallEngine {
     const attempt = (this.attempt += 1);
     this.status = "connecting";
     this.ended = null;
-    this.problem = null;
+    this.setProblem(null);
     this.emit();
     // A call that is joined at once has no check before it, and an ended one has let the devices go.
     void (this.prepared ? this.startDevices() : this.prepare());
@@ -365,9 +369,22 @@ export abstract class BaseCallEngine implements CallEngine {
     } catch (error) {
       if (attempt !== this.attempt) return;
       this.status = "preview";
-      this.problem = this.problemOf(error);
+      this.setProblem(this.problemOf(error));
       this.emit();
     }
+  }
+
+  /** «Нет интернета» is true only while there is none. Back on, nobody enters by itself: the camera goes on by a press alone. */
+  private setProblem(problem: CallProblem | null): void {
+    this.problem = problem;
+    this.stopWaiting?.();
+    this.stopWaiting = null;
+    if (problem?.kind !== "network" || !problem.offline) return;
+    this.stopWaiting = this.options.connection.subscribe((online) => {
+      if (!online) return;
+      this.setProblem(null);
+      this.emit();
+    });
   }
 
   private async enter(attempt: number, takeover: boolean): Promise<void> {
@@ -387,23 +404,25 @@ export abstract class BaseCallEngine implements CallEngine {
     this.brokenRoom = null;
     this.me = room.me;
     this.status = "connected";
-    this.problem = null;
+    this.setProblem(null);
     this.ownLink = "good";
     this.publish();
     this.peopleChanged();
   }
 
   private problemOf(error: unknown): CallProblem {
+    const offline = !this.options.connection.isOnline();
     if (error instanceof ApiError) {
       if (error.code === "lessonCallElsewhere") return { kind: "elsewhere" };
       const kind = error.code === "network" ? "network" : error.status >= 500 ? "server" : null;
       // Closed, no seats, removed: the server's own words, and nothing for the journal.
       if (!kind) return { kind: "refused", text: error.message };
       this.options.report(kind, "token");
-      return { kind };
+      // The internet is there and our server is silent: no VPN has done that.
+      return offline ? { kind: "network", offline } : { kind: "server" };
     }
     this.options.report("network", error instanceof Error ? error.message : "");
-    return { kind: "network" };
+    return { kind: "network", offline };
   }
 
   private async rejoin(): Promise<void> {
@@ -461,7 +480,7 @@ export abstract class BaseCallEngine implements CallEngine {
     if (this.status === "ended") {
       this.status = "preview";
       this.ended = null;
-      this.problem = null;
+      this.setProblem(null);
       this.emit();
     }
     await this.join(options);
@@ -472,6 +491,7 @@ export abstract class BaseCallEngine implements CallEngine {
     this.disposed = true;
     this.attempt += 1;
     this.cameraOp += 1;
+    this.stopWaiting?.();
     (this.room ?? this.brokenRoom)?.leave();
     this.room = this.brokenRoom = null;
     void this.closeCamera();

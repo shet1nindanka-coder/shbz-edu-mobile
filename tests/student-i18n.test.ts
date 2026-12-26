@@ -40,7 +40,8 @@ function listSources(dir: string): string[] {
   });
 }
 
-const sources: string[] = listSources(SCREENS).map((file) => readFileSync(file, "utf8"));
+// The uploads of a homework are told of by the provider that keeps them.
+const sources: string[] = [...listSources(SCREENS), path.resolve(__dirname, "..", "src", "providers", "unsent-photos.tsx")].map((file) => readFileSync(file, "utf8"));
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -61,7 +62,7 @@ function isNamed(leafPath: string): boolean {
   const dot = leafPath.lastIndexOf(".");
   const section = leafPath.slice(0, dot);
   const key = leafPath.slice(dot + 1);
-  const alias = new RegExp(`const (\\w+) = ${escapeRegExp(section)};`);
+  const alias = new RegExp(`const (\\w+) = (?:m|getMobileDictionary\\(locale\\))${escapeRegExp(section.slice(1))};`);
   return sources.some((source) => {
     if (full.test(source)) return true;
     const local = alias.exec(source)?.[1];
@@ -82,8 +83,8 @@ describe("student mobile strings", () => {
 
   // The same words for another thing: the site's «За 7 дней» is a period of the staff's report, the student's week says its
   // figures in a sentence. The name of the key is fixed by 98 R9. The site's «Removing…» is of a person in a call,
-  // its “Sign-up cancelled” a row of the journal.
-  const OWN_WORDS = new Set(["m.student.home.weekTitle", "m.studentWork.photos.removing", "m.student.schedule.cancelled"]);
+  // its “Sign-up cancelled” a row of the journal, its «Вернуть» the «Redo» of the whiteboard.
+  const OWN_WORDS = new Set(["m.student.note.undo", "m.student.home.weekTitle", "m.studentWork.photos.removing", "m.student.schedule.cancelled"]);
 
   it("does not repeat a text of the site dictionary", () => {
     for (const [locale, site] of [["ru", ru], ["en", en]] as const) {

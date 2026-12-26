@@ -1,30 +1,44 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
-import { errorText, hasErrorCode, qk, useApi } from '@/api';
+import { ApiError, hasErrorCode, isNetworkError, qk, useApi } from '@/api';
 import type { GetHomeworkResponse, GetHomeworksResponse, StudentCheckDto } from '@/api/types';
 import { useRetryWait, type RetryWait } from '@/components/retry-wait';
 import { useI18n } from '@/i18n';
-import { mergeQueryData, refreshQueries } from '@/services/query';
+import { unsentPhotos } from '@/providers';
+import { isOnline } from '@/services/network';
+import { mergeLocalWrite, mergeQueryData, refreshQueries } from '@/services/query';
 import { useEventAnnouncement } from '@/ui';
 
+import { handInFailureStands, keepHandInFailure, serverReason, useHandInFailure, type HandInFailure } from './hand-in-failure';
 import { applyCheckToList, applyLatestCheck, applyStartedCheck, isCheckRunning } from './logic';
-import { mergeLocalWrite } from './merge-local-write';
 import { usePoller } from './use-poller';
 
 export type HomeworkCheckState = {
   /** `PENDING` / `CHECKING` and the status is still being followed. */
   running: boolean;
+  /** From the press until the server has answered for the hand-in: what is on the phone goes up first. */
   starting: boolean;
   /** Five polls in a row failed: the screen no longer knows the status. */
   pollBroken: boolean;
   retryPoll: () => void;
   start: () => void;
-  startError: string | null;
-  dismissStartError: () => void;
+  /** The last hand-in has not come through, and that is still true: also after the page has been left. */
+  failure: HandInFailure | null;
+  dismissFailure: () => void;
   /** Cool-down after `429 rateLimited` (hourly limit, daily budget) or `503 queueFull`. */
   limit: RetryWait;
 };
+
+/**
+ * Some photos have not reached the server, or it will not take them (`rejected`, a damaged file): nothing is handed in without them, or
+ * the marks were set by half of the work. The next press is his own decision: he has read by then which one it was.
+ */
+class PhotosLeftError extends Error {
+  constructor(readonly rejected: number) {
+    super();
+  }
+}
 
 /**
  * The AI check of a homework (docs/spec/03-student-homework-lesson.md §1 H2.b, §5.2; 90-addendum-5 A.6):
@@ -40,18 +54,21 @@ export function useHomeworkCheck(options: {
   loaded: boolean;
   /** The check is done and the marks it has set are still being read (`isSettling`): its end is told with them. */
   settling: boolean;
+  /** Everything a hand-in takes now, attached or on the phone alone. */
+  photos: number;
+  /** Photos wait that the running check does not have: they are what is said of it. */
+  others: boolean;
   /** The screen is focused and the app is in the foreground. */
   live: boolean;
   /** What a finished check has come to, in the words the page shows (`checkSummary`, the text of the failure); null — nothing. */
   outcomeOf: (check: StudentCheckDto) => string | null;
   onGone: () => void;
 }): HomeworkCheckState {
-  const { assignmentId, check, loaded, settling, live, outcomeOf, onGone } = options;
+  const { assignmentId, check, loaded, settling, photos, others, live, outcomeOf, onGone } = options;
   const api = useApi();
   const queryClient = useQueryClient();
-  const { dict, m } = useI18n();
-  const t = dict.student.check;
-  const [startError, setStartError] = useState<string | null>(null);
+  const { m } = useI18n();
+  const copy = m.studentWork.check;
   const limit = useRetryWait();
 
   const poll = useCallback(async () => {
@@ -91,22 +108,33 @@ export function useHomeworkCheck(options: {
   const inFlight = isCheckRunning(check?.status);
   const poller = usePoller({ active: inFlight && live, poll, resetKey: check?.id ?? null });
 
+  const checkId = check?.id ?? null;
   const start = useMutation({
-    mutationFn: () => api.studentWork.startHomeworkCheck(assignmentId),
-    onMutate: () => setStartError(null),
+    mutationFn: async (_press: Pick<HandInFailure, 'checkId' | 'photos'>) => {
+      // Without the internet nothing sets off: «Загружаем… 0%» would only come and go.
+      if (!isOnline()) throw ApiError.network('');
+      const { left, rejected } = await unsentPhotos.send(assignmentId);
+      if (left > 0 || rejected > 0) throw new PhotosLeftError(rejected);
+      return api.studentWork.startHomeworkCheck(assignmentId);
+    },
+    onMutate: () => keepHandInFailure(queryClient, assignmentId, null),
     onSuccess: (result) => {
       mergeLocalWrite<GetHomeworkResponse>(queryClient, qk('studentWork', 'getHomework', assignmentId), (detail) =>
         applyStartedCheck(detail, result.check),
       );
-      // The row in the list beside it on a tablet said «фото не отправлено» until the list had been read again.
+      // The row in the list beside it on a tablet said «фото не сдано» until the list had been read again.
       const listKey = qk('studentWork', 'listHomeworks');
       mergeQueryData<GetHomeworksResponse>(queryClient, listKey, (list) => applyCheckToList(list, assignmentId, result.check.status));
       void queryClient.invalidateQueries({ queryKey: listKey });
     },
-    onError: (failure) => {
+    // Written down by the options of the mutation, not of the press: they run also when the page is gone by then.
+    onError: (failure, press) => {
       if (hasErrorCode(failure, 'homeworkNotFound')) return onGone();
-      setStartError(errorText(failure, t.startFailed));
+      const rejected = failure instanceof PhotosLeftError ? failure.rejected : 0;
+      keepHandInFailure(queryClient, assignmentId, { ...press, photos: press.photos - rejected, reason: serverReason(failure), rejected: rejected > 0, spoken: false });
       limit.note(failure);
+      // Only the answer may have been lost: a check newer than the press says that it was handed in.
+      if (isNetworkError(failure)) void refreshQueries(queryClient, { queryKey: qk('studentWork', 'getHomework', assignmentId), exact: true });
       // The server sees another state than the screen (a check already runs, the batch changed, the
       // switch was turned off): read it again.
       if (hasErrorCode(failure, 'alreadyRunning', 'attachPhotosFirst', 'photosChanged', 'noNumbers', 'checkDisabled')) {
@@ -135,22 +163,37 @@ export function useHomeworkCheck(options: {
     announced.current = signature;
     // Nothing is announced for the state the screen opened with.
     if (previous === null || previous === signature) return;
-    if (running) announce(`${m.studentWork.check.sent}. ${m.studentWork.check.leave}`);
+    if (running) announce(`${copy.sent}. ${others ? copy.othersLater : copy.leave}`);
     else if (!isCheckRunning(check.status)) {
       const outcome = outcomeOf(check);
       if (outcome) announce(outcome);
     }
-  }, [announce, check, loaded, m, outcomeOf, running, settling]);
+  }, [announce, check, copy, loaded, others, outcomeOf, running, settling]);
 
-  const { mutate } = start;
+  // It stands until it has been handed in, closed, or is about other photos by now.
+  const kept = useHandInFailure(assignmentId);
+  const failure = !loaded || !handInFailureStands(kept, { checkId, photos }) ? null : kept;
+  const over = loaded && kept !== null && failure === null;
+  useEffect(() => {
+    if (over) keepHandInFailure(queryClient, assignmentId, null);
+  }, [assignmentId, over, queryClient]);
+  useEffect(() => {
+    if (!live || !failure || failure.spoken) return;
+    keepHandInFailure(queryClient, assignmentId, { ...failure, spoken: true });
+    announce([failure.rejected ? copy.failedRejected : copy.failed, failure.reason].filter(Boolean).join('. '));
+  }, [announce, assignmentId, copy, failure, live, queryClient]);
+
+  const { mutate, isPending } = start;
   return {
     running,
-    starting: start.isPending,
+    starting: isPending,
     pollBroken: inFlight && poller.broken,
     retryPoll: poller.retry,
-    start: useCallback(() => mutate(), [mutate]),
-    startError,
-    dismissStartError: useCallback(() => setStartError(null), []),
+    start: useCallback(() => {
+      if (!isPending) mutate({ checkId, photos });
+    }, [checkId, isPending, mutate, photos]),
+    failure,
+    dismissFailure: useCallback(() => keepHandInFailure(queryClient, assignmentId, null), [assignmentId, queryClient]),
     limit,
   };
 }

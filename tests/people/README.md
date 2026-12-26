@@ -19,6 +19,9 @@ node tests/people/phone.mjs save ilya /tmp/klass.json # школа, какой �
 node tests/people/phone.mjs start anna --from /tmp/klass.json --as teacher@example.com
 ```
 
+Планшет (`--device ipad`, `ipad-wide`) можно повернуть (`turn`) и поставить рядом другую программу (`split half|third|full`); любой
+аппарат сам переходит на тёмную тему вечером (`evening`).
+
 Каждая команда отвечает снимком экрана и списком того, что на нём можно прочесть и нажать. Остальные команды — в начале
 `phone.mjs`. Чего здесь нет: экранной клавиатуры, настоящего стекла iOS, звука и вибрации. Про них не судим.
 

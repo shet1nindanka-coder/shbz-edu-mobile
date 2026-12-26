@@ -43,7 +43,8 @@ export function AppSection() {
   const [biometricError, setBiometricError] = useState<string | null>(null);
   const [exactTiming, setExactTiming] = useState<ExactTimingState | null>(null);
   const [cacheCleared, setCacheCleared] = useState(false);
-  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [clearConfirm, setClearConfirm] = useState({ open: false, online: true });
+  const closeClearConfirm = () => setClearConfirm((current) => ({ ...current, open: false }));
 
   const mounted = useRef(true);
 
@@ -94,14 +95,12 @@ export function AppSection() {
     }
   };
 
-  // Offline the saved data is the only thing the app can show: clearing it asks first.
-  const requestClearCache = () => {
-    if (online) clearCache();
-    else setClearConfirmOpen(true);
-  };
+  // It asks first, always: that only copies go was read after they had gone (Саша). What was not sent is no copy and stays. Offline
+  // the copies are all the app can show, and the question says that. Asked with one connection, it is not reworded by the other.
+  const requestClearCache = () => setClearConfirm({ open: true, online });
 
   const clearCache = () => {
-    setClearConfirmOpen(false);
+    closeClearConfirm();
     clearServerAnswers(queryClient);
     try {
       clearFileCache();
@@ -225,7 +224,7 @@ export function AppSection() {
         ) : null}
         {pending.refused > 0 ? (
           <Text variant="small" color="yellowText" testID="settings-refused-writes">
-            {plural(locale, pending.refused, t.refusedForms)}
+            {plural(locale, pending.refused, user.role === 'STUDENT' ? t.refusedForms : t.refusedStaffForms)}
           </Text>
         ) : null}
         <Hint>
@@ -257,13 +256,14 @@ export function AppSection() {
         </Text>
       ) : null}
       <Dialog
-        visible={clearConfirmOpen}
-        title={t.clearCacheOfflineTitle}
-        description={t.clearCacheOfflineBody}
-        confirmLabel={t.clearCache}
+        visible={clearConfirm.open}
+        title={clearConfirm.online ? t.clearCacheTitle : t.clearCacheOfflineTitle}
+        description={clearConfirm.online ? t.clearCacheBody : t.clearCacheOfflineBody}
+        confirmLabel={clearConfirm.online ? t.clearCacheConfirm : t.clearCache}
         cancelLabel={m.common.actions.cancel}
+        tone={clearConfirm.online ? 'neutral' : undefined}
         onConfirm={clearCache}
-        onCancel={() => setClearConfirmOpen(false)}
+        onCancel={closeClearConfirm}
         testID="settings-clear-cache-confirm"
       />
     </View>

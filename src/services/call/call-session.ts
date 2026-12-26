@@ -165,7 +165,7 @@ export function createCallSession({ createEngine, storage, onLeft }: CallSession
       // Not started anew by every change of the snapshot, or a busy one would keep the camera on.
       abandonTimer ??= setTimeout(() => {
         abandonTimer = undefined;
-        if (isAbandoned()) close();
+        if (isAbandoned()) putAway();
       }, CALL_ABANDON_MS);
     }
   }
@@ -207,6 +207,20 @@ export function createCallSession({ createEngine, storage, onLeft }: CallSession
     set({ call: { lessonId, title, role, engine, straight: joinNow } });
     void (joinNow ? engine.join({ takeover }) : engine.prepare());
     followEngine();
+  }
+
+  /**
+   * Without its page nothing of it is needed. A way back that has failed for want of the internet is not a call he has left: once the
+   * connection is back the window with the reason gives way to «Вернуться в звонок».
+   */
+  function putAway(): void {
+    if (checking || !userId || state.call?.engine.getSnapshot().status !== "preview") {
+      close();
+      return;
+    }
+    release();
+    set({ call: null });
+    void readResumable(userId);
   }
 
   function close(): void {

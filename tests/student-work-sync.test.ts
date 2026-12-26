@@ -24,6 +24,8 @@ import {
   homeworkTitles,
   leadersLabel,
   marksAreOld,
+  mistakesOutOfSight,
+  newestDraftId,
   nameIsTopic,
   lessonHeaderLine,
   lessonTimeFact,
@@ -141,6 +143,24 @@ describe("homework detail", () => {
     assert.equal(conditionInPdf({ conditionLatex: "  ", topicTasksFile: file }), true);
     assert.equal(conditionInPdf({ conditionLatex: "x^2", topicTasksFile: file }), false);
     assert.equal(conditionInPdf({ conditionLatex: null, topicTasksFile: null }), false);
+  });
+});
+
+describe("what a homework opens with (round 5)", () => {
+  it("the number whose question has not gone yet, of two the newer; none — the usual first one", () => {
+    const drafts: Record<string, { updatedAt: number }> = { n2: { updatedAt: 5 }, n3: { updatedAt: 9 }, other: { updatedAt: 99 } };
+    const draftOf = (id: string) => drafts[id] ?? null;
+    assert.equal(newestDraftId(["n1", "n2", "n3"], draftOf), "n3");
+    assert.equal(newestDraftId(["n1", "n2"], draftOf), "n2");
+    assert.equal(newestDraftId(["n1"], draftOf), null);
+  });
+
+  it("«засчитано с ошибками» is said only of numbers that have no tile on the page", () => {
+    assert.equal(mistakesOutOfSight(3, false), false);
+    assert.equal(mistakesOutOfSight(6, false), false);
+    assert.equal(mistakesOutOfSight(12, false), true);
+    // A tablet shows them all.
+    assert.equal(mistakesOutOfSight(12, true), false);
   });
 });
 

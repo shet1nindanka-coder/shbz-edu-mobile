@@ -119,7 +119,7 @@ export function PlannerLessonsScreen() {
 
   const { refreshing, refresh } = usePullRefresh([lessons]);
 
-  const menu = useLessonListMenu({ now, testID: 'lessons' });
+  const menu = useLessonListMenu({ now, testID: 'lessons', leads: (lessonId) => data?.lessons.some((lesson) => lesson.id === lessonId) ?? true });
 
   const open = (lesson: LessonListItem) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id });
   const compose = () => navigation.open({ screen: 'planner.lessonNew' });
@@ -301,27 +301,30 @@ export function PlannerLessonsScreen() {
   );
 
   return (
-    <Screen
-      testID="planner-lessons-screen"
-      header={header}
-      bottomInset={false}
-      scroll={!theme.tablet}
-      maxWidth="full"
-      onRefresh={refresh}
-      refreshing={refreshing}
-    >
-      {notices}
-      {body}
+    <>
+      <Screen
+        testID="planner-lessons-screen"
+        header={header}
+        bottomInset={false}
+        scroll={!theme.tablet}
+        maxWidth="full"
+        onRefresh={refresh}
+        refreshing={refreshing}
+      >
+        {notices}
+        {body}
 
-      <ActionSheet
-        visible={theme.tablet && ofMenu !== null}
-        title={menuLesson?.title ?? ''}
-        actions={menuLesson ? menu.actionsOf(menuLessonOfListItem(menuLesson, viewer.id)) : []}
-        onClose={() => setMenuId(null)}
-        testID="lesson-detail-actions"
-      />
-      {menu.questions}
-    </Screen>
+        <ActionSheet
+          visible={theme.tablet && ofMenu !== null}
+          title={menuLesson?.title ?? ''}
+          actions={menuLesson ? menu.actionsOf(menuLessonOfListItem(menuLesson, viewer.id)) : []}
+          onClose={() => setMenuId(null)}
+          testID="lesson-detail-actions"
+        />
+        {menu.questions}
+      </Screen>
+      {menu.floating}
+    </>
   );
 }
 

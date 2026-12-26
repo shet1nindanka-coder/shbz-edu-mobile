@@ -13,6 +13,7 @@ import { CHECK_ERROR_CODES, LIMITS, type CheckErrorCode, type SolutionVerdict } 
 import { useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import {
+  clearUnsentPhotos,
   getDemoBackend,
   getDemoPersonas,
   setLoginPrefill,
@@ -23,6 +24,7 @@ import {
   type ForcedPlanOutcome,
   type MockControls,
 } from '@/providers';
+import { forgetParkedBoards } from '@/services/board-outbox';
 import { clearFileCache, forgetAllLocalFiles } from '@/services/files';
 import { forgetHomeworkMemory } from '@/services/homework-memory';
 import { clearNumberDrafts } from '@/services/number-drafts';
@@ -220,6 +222,8 @@ export function DemoDataScreen() {
       forgetAllLocalFiles();
       clearNumberDrafts();
       forgetHomeworkMemory();
+      void clearUnsentPhotos();
+      forgetParkedBoards();
       setNotice(m.shell.demo.resetDone);
     } finally {
       setResetting(false);

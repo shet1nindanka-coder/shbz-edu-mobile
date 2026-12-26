@@ -25,6 +25,7 @@ import { ScheduleCalendar } from './study/schedule-calendar';
 import { ScheduleDayPanel, useDaySpoken } from './study/schedule-day-panel';
 import { ScheduleLessonList, SchedulePastLessons } from './study/schedule-lessons';
 import {
+  asOfNow,
   bucketByDay,
   monthOf,
   monthOfDayKey,
@@ -35,6 +36,7 @@ import {
   type ScheduleMonth,
 } from './study/schedule-model';
 import { ScheduleNextUp, hasNextUp } from './study/schedule-next-up';
+import { useHomeworkStates } from './study/use-homework-states';
 import { useLessonSheet } from './study/use-lesson-sheet';
 import { useScrollTo, useShowUnder } from './work/use-scroll-to';
 
@@ -68,7 +70,8 @@ export type StudentDeadlinesScreenProps = NonNullable<ScreenParams['student.dead
  * scrolls its panel into view (95-sync-student §2.6 item 5).
  *
  * Reads `getSchedule` + `getHomeworkDeadlines`; `schedule-changed` and the deadline events invalidate them
- * (shell realtime), a refetch on focus and pull-to-refresh are the fallbacks.
+ * (shell realtime), a refetch on focus and pull-to-refresh are the fallbacks. The list of «дз» is read for what its rows say of a
+ * homework; nothing waits for it. The lessons stand as the clock has them, not as the last answer had (`asOfNow`).
  */
 export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId, signUp: linkedSignUp }: StudentDeadlinesScreenProps = {}) {
   const styles = useStyles();
@@ -85,8 +88,9 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
     queryKey: qk('studentStudy', 'getHomeworkDeadlines'),
     queryFn: () => api.studentStudy.getHomeworkDeadlines(),
   });
-  const { refreshing, refresh } = usePullRefresh([schedule, deadlines]);
-  useRefetchOnFocus([schedule, deadlines]);
+  const { query: homeworks, states: homeworkStates } = useHomeworkStates();
+  const { refreshing, refresh } = usePullRefresh([schedule, deadlines, homeworks]);
+  useRefetchOnFocus([schedule, deadlines, homeworks]);
   // At a lesson's start «Записаться» turns into «Попроситься», at its end «Идёт» into «Прошло» (R-RT1).
   useScheduleChangeRefresh(schedule.data?.lessons, schedule.data?.serverNow, schedule.refetch);
   const { open: openLesson, sheet } = useLessonSheet();
@@ -109,7 +113,7 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
   const openKey = selectedMonth.year === month.year && selectedMonth.monthIndex === month.monthIndex ? selectedKey : null;
   useDaySpoken(openKey, now);
 
-  const lessons = useMemo(() => schedule.data?.lessons ?? [], [schedule.data]);
+  const lessons = useMemo(() => asOfNow(schedule.data?.lessons ?? [], now), [schedule.data, now]);
   const items = useMemo(() => (deadlines.data ? toDeadlineItems(deadlines.data.items, locale) : []), [deadlines.data, locale]);
   const sections = useMemo(() => splitStudentSchedule(lessons), [lessons]);
   const loaded = Boolean(schedule.data && deadlines.data);
@@ -210,6 +214,7 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
     <ScheduleNextUp
       lessons={sections.own}
       deadlines={items}
+      homeworkStates={homeworkStates}
       canSignUp={sections.open.length > 0}
       now={now}
       onEnterLesson={() => navigation.open({ screen: 'student.lesson' })}
@@ -244,6 +249,7 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
             dayKey={openKey}
             lessons={lessonsByDay.get(openKey) ?? []}
             deadlines={deadlinesByDay.get(openKey) ?? []}
+            homeworkStates={homeworkStates}
             jumpKey={jumpDay([...lessonsByDay.keys(), ...deadlinesByDay.keys()], openKey, todayKey)}
             now={now}
             onJump={jumpToDay}

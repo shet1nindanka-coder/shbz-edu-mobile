@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { errorText, hasErrorCode, qk, useApi } from '@/api';
+import { failedActionText, hasErrorCode, isNetworkError, qk, useApi } from '@/api';
 import type { StoredFileRef, TopicDetail } from '@/api/types';
 import { SheetActionRow, SheetActionSeparator } from '@/components/action-sheet';
 import { fileIconName, fileTypeLabel, viewerFileKind, type ViewerFile } from '@/components/files';
@@ -79,8 +79,8 @@ export function TopicFileField({ kind, topicId, file, slot, disabled, uploadsLim
       onNotice({ tone: 'success', text: kind === 'theory' ? t.notices.theoryDeleted : t.notices.homeworkDeleted });
     },
     onError: (failure) => {
-      if (hasErrorCode(failure, 'topicNotFound')) void queryClient.invalidateQueries({ queryKey: qk('content') });
-      setError(errorText(failure, t.notices.fileDelete));
+      if (hasErrorCode(failure, 'topicNotFound') || isNetworkError(failure)) void queryClient.invalidateQueries({ queryKey: qk('content') });
+      setError(failedActionText(failure, t.notices.fileDelete));
     },
   });
 

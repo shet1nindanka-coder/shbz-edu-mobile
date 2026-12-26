@@ -156,6 +156,19 @@ export function errorText(error: unknown, fallback: string): string {
 }
 
 /**
+ * Text of an action the person has pressed and that did not happen: without an answer it is the caller's own line, which says
+ * WHAT was not done («Не удалось удалить занятие.»), and never the network sentence. That one is a claim about the moment: the text
+ * stands in the state of the page and went on saying «нет связи» when the connection was back, and nothing of the lesson he had meant
+ * to delete; that there is no internet is said by the strip at the top. Everything else is `errorText`: the server's own words.
+ *
+ * Reads, the sign-in and `LoadFailure` keep `errorText`. After a `network` failure the caller also asks for what a SUCCESS would
+ * have changed: only the answer may have been lost, and the page shows the truth before he presses again.
+ */
+export function failedActionText(error: unknown, fallback: string): string {
+  return isNetworkError(error) ? fallback : errorText(error, fallback);
+}
+
+/**
  * Seconds the server asked to wait before the call is repeated (`429 rateLimited`, `503 serviceUnavailable`,
  * `503 queueFull` / `reportsBusy`); 0 when the error names none (90-addendum-1 A.3 rules 3 and 4).
  */

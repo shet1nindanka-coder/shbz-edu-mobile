@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 
 import { qk, useApi } from '@/api';
 import { useScheduleChangeRefresh } from '@/components/schedule-refresh';
@@ -9,6 +9,7 @@ import { useNowTick } from '@/services/clock';
 import { markNoEnter } from '@/ui';
 
 import { ScheduleLessonSheet } from './schedule-lesson-sheet';
+import { asOfNow } from './schedule-model';
 import { useScheduleAction } from './use-schedule-action';
 
 /** The clock of the schedule (site `TICK_MS`): «Перейти к занятию» appears without a refetch. */
@@ -46,7 +47,8 @@ function LessonSheet({ lessonId, visible, inLessonTab, onOpen, onClose }: Lesson
 
   // Always the latest: after a request the window shows what has come of it. One that has left the schedule closes the window and
   // stays in it until it has slid away.
-  const found = data?.lessons.find((lesson) => lesson.id === lessonId) ?? null;
+  const lessons = useMemo(() => asOfNow(data?.lessons ?? [], now), [data, now]);
+  const found = lessons.find((lesson) => lesson.id === lessonId) ?? null;
   const [kept, setKept] = useState(found);
   if (found !== null && found !== kept) setKept(found);
   const gone = visible && data !== undefined && found === null;
@@ -57,9 +59,10 @@ function LessonSheet({ lessonId, visible, inLessonTab, onOpen, onClose }: Lesson
   return (
     <ScheduleLessonSheet
       lesson={found ?? kept}
-      lessons={data?.lessons ?? []}
+      lessons={lessons}
       visible={visible && found !== null}
       now={now}
+      readAt={data && Date.parse(data.serverNow)}
       action={action}
       inLessonTab={inLessonTab}
       onClose={onClose}

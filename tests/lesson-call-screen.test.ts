@@ -11,6 +11,7 @@ import {
   callShape,
   canModerate,
   fitsLine,
+  joinBlocked,
   joinButton,
   mainTileOf,
   qualityPlan,
@@ -191,13 +192,15 @@ describe("whose link is weak", () => {
 });
 
 describe("the one message", () => {
-  const message = (patch: Partial<Parameters<typeof callMessage>[0]> = {}) => callMessage({ snapshot: snapshot(), failed: false, link: undefined, frozen: false, weak: null, ...patch });
+  const message = (patch: Partial<Parameters<typeof callMessage>[0]> = {}) => callMessage({ snapshot: snapshot(), online: true, failed: false, link: undefined, frozen: false, weak: null, ...patch });
   it("the most important one wins", () => {
     const notice = { kind: "flipFailed" as const, at: 0 };
     assert.deepEqual(message({ failed: true, link: null, snapshot: snapshot({ notice }) }), { kind: "failed" });
     assert.deepEqual(message({ link: null, snapshot: snapshot({ notice }) }), { kind: "link", address: null });
     assert.deepEqual(message({ snapshot: snapshot({ notice, status: "reconnecting" }) }), { kind: "notice", notice: "flipFailed" });
     assert.deepEqual(message({ snapshot: snapshot({ status: "reconnecting" }), frozen: true }), { kind: "reconnecting" });
+    // Without the internet the strip over the app has said it.
+    assert.equal(message({ snapshot: snapshot({ status: "reconnecting", tiles: [ME] }), online: false, weak: "own" }), null);
     assert.deepEqual(message({ snapshot: snapshot({ tiles: [ME] }), weak: "own" }), { kind: "alone" });
     assert.deepEqual(message({ frozen: true, weak: "remote" }), { kind: "frozen" });
     assert.deepEqual(message({ weak: "own" }), { kind: "weakOwn" });
@@ -223,6 +226,8 @@ describe("the one card", () => {
   it("could not join, then a device, then the weak link", () => {
     assert.deepEqual(callProblem(snapshot({ problem: { kind: "server" }, cameraProblem: "busy" }), true), { source: "join", kind: "server" });
     assert.deepEqual(callProblem(snapshot({ problem: { kind: "refused", text: "Мест нет" } })), { source: "join", kind: "refused", text: "Мест нет" });
+    assert.deepEqual(callProblem(snapshot({ problem: { kind: "network", offline: true } })), { source: "join", kind: "offline" });
+    assert.deepEqual(callProblem(snapshot({ problem: { kind: "network", offline: false } })), { source: "join", kind: "network" });
     assert.deepEqual(callProblem(snapshot({ cameraProblem: "busy", micProblem: "missing" }), true), { source: "device", device: "camera", kind: "busy", action: "retryCamera" });
     assert.deepEqual(callProblem(snapshot({ micProblem: "missing" })), { source: "device", device: "mic", kind: "missing", action: "retryMic" });
     assert.deepEqual(callProblem(snapshot(), true), { source: "weak" });
@@ -249,8 +254,14 @@ describe("the main button of the check", () => {
     assert.equal(joinButton(snapshot({ status: "preview", cameraOn: false, micOn: false })), "withoutBoth");
     assert.equal(joinButton(snapshot({ status: "connecting" })), "joining");
     assert.equal(joinButton(snapshot({ status: "preview", problem: { kind: "elsewhere" } })), "moveHere");
-    assert.equal(joinButton(snapshot({ status: "preview", problem: { kind: "network" } })), "retry");
+    assert.equal(joinButton(snapshot({ status: "preview", problem: { kind: "network", offline: false } })), "retry");
     assert.equal(joinButton(snapshot({ status: "preview", problem: { kind: "refused", text: "" } })), "join");
+    // No internet: «Войти в звонок» waits for it, «Повторить» would only fail once more.
+    const offline = snapshot({ status: "preview", problem: { kind: "network", offline: true } });
+    assert.notEqual(joinButton(offline), "retry");
+    assert.equal(joinBlocked(offline), true);
+    assert.equal(joinBlocked(snapshot({ status: "preview", problem: { kind: "network", offline: false } })), false);
+    assert.equal(joinBlocked(snapshot({ status: "preview" })), false);
   });
 });
 

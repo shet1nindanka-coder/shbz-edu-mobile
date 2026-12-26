@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { View, useWindowDimensions } from 'react-native';
 
-import { errorText, qk, useApi } from '@/api';
+import { failedActionText, isNetworkError, qk, useApi } from '@/api';
 import type { CreateHomeworkPlanInput, HomeworkPlanNewModel } from '@/api/types';
 import { LIMITS, META_LIMITS } from '@/api/types/limits';
 import { useDateTimeLabels, useDeadlineSuggestion } from '@/components/date-time';
@@ -18,11 +18,13 @@ import { useAppNavigation, useStillHere } from '@/navigation';
 import { Hint } from '@/providers';
 import { useNowTick } from '@/services/clock';
 import { rememberDeadline, rememberWish } from '@/services/homework-memory';
+import { useKeptForm } from '@/services/kept-forms';
 import { makeStyles, useTheme } from '@/theme';
 import { Avatar, Button, Card, CheckRow, DateTimeField, ListRow, Notice, Panel, Panels, Screen, Segmented, Text, TextArea } from '@/ui';
 
 import { DurationStepper } from '../lessons/duration-stepper';
 import { checkedMemberIds, composeModeOf, toggleId } from '../lessons/new-lesson-logic';
+import { hasPassed, isHomeworkDraft, sameForm, type HomeworkDraft } from '../shared/begun-forms';
 import { invalidateDraftLists } from '../shared/invalidate';
 import { PickedSummary } from '../shared/picked-summary';
 import {
@@ -34,12 +36,13 @@ import {
   homeworkGivenTo,
   memberFact,
   type DraftFormStart,
-  type DraftMode,
 } from './drafts-logic';
 import { noteLessonHomework, useLessonHomework } from './lesson-homework';
 
 export type DraftFormProps = {
   form: HomeworkPlanNewModel;
+  /** Of what the form is made (`draftSourceKey`): a begun one waits under it. */
+  sourceKey: string;
   /** What the fields begin with (`draftFormStart`). */
   start: DraftFormStart;
   header: ReactNode;
@@ -61,8 +64,11 @@ const ROOMY_MIN_WINDOW = 1000;
  * homework — he has it already, he was not there, how much he has solved — and who has it already is not checked at first: two
  * teachers gave the same homework twice. It creates a draft and opens it in place of
  * the form for EVERY `plan` outcome: the draft exists even when the AI pick was refused. The student sees nothing yet.
+ *
+ * What has been typed waits for the same student, or the same lesson (`useKeptForm`), as in «Новое занятие»: without a deadline that has
+ * passed, and without numbers he cannot be given any more.
  */
-export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFormProps) {
+export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent }: DraftFormProps) {
   const styles = useStyles();
   const theme = useTheme();
   const roomy = useWindowDimensions().width >= ROOMY_MIN_WINDOW;
@@ -80,18 +86,26 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
 
   // Only the teacher's own choices are state. The default — every member but the ones who have homework from this lesson already —
   // is derived from what has been read, and that may come after the form has opened.
-  const [choices, setChoices] = useState<Readonly<Record<string, boolean>>>({});
-  const [deadlineAt, setDeadlineAt] = useState(start.deadlineAt);
+  const { members } = form;
+  const only = members.length === 1 ? (members[0] ?? null) : null;
+  const studentName = only?.name ?? '';
+  // As it opened: a form that is read again meanwhile does not change what stands in the fields.
+  const [begins] = useState(start);
+  const empty: HomeworkDraft = { ...begins, studentName, choices: {} };
+  const kept = useKeptForm<HomeworkDraft>({ member: 'planner', name: 'homework', id: sourceKey }, { empty, isForm: isHomeworkDraft, isEmpty: (value) => sameForm(value, empty) });
+  /** The form as it was sent (`SoloLessonForm`). */
+  const [sent, setSent] = useState<HomeworkDraft | null>(null);
+  const draft = sent ?? kept.value;
+  const { choices, deadlineAt, mode: chosenMode, dailyMinutes, teacherNote } = draft;
+  const change = (patch: Partial<HomeworkDraft>) => kept.change({ ...patch, studentName });
+  const dropPassed = useRef(() => {
+    if (hasPassed(kept.value.deadlineAt, new Date())) change({ deadlineAt: '' });
+  });
+  useEffect(() => dropPassed.current(), []);
   const [deadlineOpen, setDeadlineOpen] = useState(false);
-  const [chosenMode, setChosenMode] = useState<DraftMode | null>(start.mode);
-  const [dailyMinutes, setDailyMinutes] = useState(start.dailyMinutes);
-  const [teacherNote, setTeacherNote] = useState(start.teacherNote);
-  const [numberIds, setNumberIds] = useState<readonly string[]>(start.numberIds);
   const [error, setError] = useState<string | null>(null);
 
   const wait = useRetryWait();
-  const { members } = form;
-  const only = members.length === 1 ? (members[0] ?? null) : null;
   // What the names say after a lesson. Neither read holds the form back: until they come the names stand alone.
   const lessonId = form.sourceLessonId;
   const lesson = useQuery({ queryKey: qk('planner', 'getLessonBoard', lessonId ?? ''), queryFn: () => api.planner.getLessonBoard(lessonId ?? ''), enabled: lessonId !== null });
@@ -101,6 +115,8 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
   const mode = composeModeOf(chosenMode, form.aiAvailable, form.topics.length);
   const solvedBlocked = dict.planner.homeworkPlans.board.solvedBlocked;
   const topics = useMemo(() => formPickerTopics(form, solvedBlocked), [form, solvedBlocked]);
+  const free = useMemo(() => new Set(topics.flatMap((topic) => topic.numbers.flatMap((number) => (number.blockedReason ? [] : [number.id])))), [topics]);
+  const numberIds = useMemo(() => draft.numberIds.filter((id) => free.has(id)), [draft.numberIds, free]);
   const pickedTopics = useMemo(() => countSelectedTopics(topics, numberIds), [topics, numberIds]);
   // At most 40 numbers in a set: from there on the picker locks the unpicked cards and the footer says why.
   const roomLeft = LIMITS.maxItemsPerPart - numberIds.length;
@@ -109,6 +125,7 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
   const create = useMutation({
     mutationFn: (input: CreateHomeworkPlanInput) => api.planner.createHomeworkPlan(input),
     onSuccess: (created, input) => {
+      kept.forget();
       // The next homework of the evening is offered this deadline, and the pick can be asked for again in the same words.
       rememberDeadline(input.deadlineAt);
       if (form.sourceLessonId) noteLessonHomework(queryClient, form.sourceLessonId, created.planId);
@@ -120,10 +137,13 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
       if (stillHere()) navigation.replace({ screen: 'planner.draftBoard', planId: created.planId });
     },
     onError: (failure) => {
+      setSent(null);
       wait.note(failure);
+      // Only the answer may have been lost: the draft is then in «Черновики ДЗ», and in the caption of the student.
+      if (isNetworkError(failure)) invalidateDraftLists(queryClient);
       // `topicAndDeadlineRequired` (the form stood open until its deadline had passed), `selectAtLeastOneStudent`,
       // `tooManyStudents`, `pickNumbers`, `tooManyMain`, `createFailed`, `rateLimited`, no network — each with its text.
-      setError(errorText(failure, t.createFailed));
+      setError(failedActionText(failure, t.createFailed));
     },
   });
   const busy = create.isPending;
@@ -136,6 +156,7 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
     }
     if (!draftFormReady(state)) return;
     setError(null);
+    setSent(draft);
     create.mutate(buildDraftInput(state, form, zone));
   };
 
@@ -186,7 +207,7 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
           descriptionLines={2}
           accessibilityLabel={[member.name, captionOf(member)].filter(Boolean).join(', ')}
           checked={studentIds.includes(member.id)}
-          onChange={(checked) => setChoices((current) => ({ ...current, [member.id]: checked }))}
+          onChange={(checked) => kept.change((current) => ({ ...current, choices: { ...current.choices, [member.id]: checked } }))}
           disabled={busy}
           testID={`draft-new-student-${member.id}`}
         />
@@ -200,7 +221,7 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
         // The device wall clock: the time is shown and entered in the user's own zone, never with a suffix.
         label={t.deadlineLabel}
         value={deadlineAt}
-        onChange={setDeadlineAt}
+        onChange={(value) => change({ deadlineAt: value })}
         today={() => zonedDayKey(Date.now(), zone)}
         // A deadline cannot be a day that has passed (93-sync-lessons §2.9); it keeps the 23:59 default.
         disablePastDays
@@ -218,7 +239,7 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
           <Text variant="label">{t.dailyMinutesLabel}</Text>
           {/* Same range and step as a lesson's duration: 15…240 minutes in steps of 5. */}
           <View style={styles.minutes}>
-            <DurationStepper value={dailyMinutes} onChange={setDailyMinutes} accessibilityLabel={t.dailyMinutesLabel} disabled={busy} testID="draft-new-daily-minutes" />
+            <DurationStepper value={dailyMinutes} onChange={(minutes) => change({ dailyMinutes: minutes })} accessibilityLabel={t.dailyMinutesLabel} disabled={busy} testID="draft-new-daily-minutes" />
             {/* What it comes to until the deadline: a value, so it stays with the hints off. */}
             {totalTime ? (
               <Text variant="small" color="textMuted" tabular style={styles.total} testID="draft-new-total">
@@ -250,7 +271,7 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
             ]}
             value={mode}
             onChange={(next) => {
-              setChosenMode(next);
+              change({ mode: next });
               setError(null);
             }}
             disabled={busy}
@@ -265,7 +286,7 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
           // After a lesson an empty wish has a meaning of its own: the topics of that lesson.
           placeholder={form.sourceLessonId ? m.planner.draftNew.lessonNote : t.notePlaceholder}
           value={teacherNote}
-          onChangeText={setTeacherNote}
+          onChangeText={(note) => change({ teacherNote: note })}
           maxLength={META_LIMITS.maxTeacherNoteLength}
           disabled={busy}
           testID="draft-new-note"
@@ -283,7 +304,7 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
           topics={pickedTopics}
           limits={roomLeft <= 0 ? [format(tc.limitReached, { max: LIMITS.maxItemsPerPart })] : []}
           disabled={busy}
-          onClear={() => setNumberIds([])}
+          onClear={() => change({ numberIds: [] })}
           testID="draft-new"
         />
       ) : null}
@@ -312,14 +333,17 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
     </View>
   );
 
+  // Numbers handed over with the form, or picked before it was left. Not the ones being picked now: the topic would jump with every tap.
+  const [openedOn] = useState(numberIds);
+
   const picker = (layout: 'list' | 'inline', above?: ReactNode) => (
     <LessonNumberPicker
       topics={topics}
       // Numbers handed over with the form: their topic is the first thing to see, not the first topic of the bank.
-      initialTopicId={topicOfSet(form.topics.map((topic) => ({ topicId: topic.id, numbers: topic.numbers })), start.numberIds)}
+      initialTopicId={topicOfSet(form.topics.map((topic) => ({ topicId: topic.id, numbers: topic.numbers })), openedOn)}
       selectedIds={numberIds}
       onToggle={(id) => {
-        setNumberIds((current) => toggleId(current, id));
+        kept.change((current) => ({ ...current, studentName, numberIds: toggleId(current.numberIds.filter((picked) => free.has(picked)), id) }));
         setError(null);
       }}
       remaining={roomLeft}

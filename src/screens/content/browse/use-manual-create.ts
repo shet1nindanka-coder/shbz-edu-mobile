@@ -1,14 +1,19 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { isApiError, isNetworkError, qk, useApi } from '@/api';
+import { errorText, isNetworkError, qk, useApi } from '@/api';
 import { useRetryWait, type RetryWait } from '@/components/retry-wait';
 import { useI18n } from '@/i18n';
+import { useKeptForm } from '@/services/kept-forms';
+
+import { EMPTY_NEW_TOPIC, isNewTopicEmpty, isNewTopicForm } from '../edit/topic-edit';
 
 import { createHint, type CreateHint } from './create-hint';
 import { useUploadSlot, type UploadSlot } from './use-upload-slot';
 
 export type ManualCreateState = {
+  /** Something is typed: in this visit or in an earlier one. */
+  begun: boolean;
   title: string;
   description: string;
   numbers: string;
@@ -31,7 +36,7 @@ export type ManualCreateState = {
 /**
  * Manual create form (site: `TopicCreateForm`, docs/spec/07-developer-content.md §1.4). The state lives
  * in a hook so the typed text and the uploaded files survive switching to the AI panel and closing the
- * sheet. Submit is offered only when both files are uploaded, nothing is uploading and the title and the
+ * sheet; the text also outlives the page (`useKeptForm`). Submit is offered only when both files are uploaded, nothing is uploading and the title and the
  * numbers are non-blank.
  */
 export function useManualCreate(onCreated: (topicId: string) => void): ManualCreateState {
@@ -39,9 +44,8 @@ export function useManualCreate(onCreated: (topicId: string) => void): ManualCre
   const queryClient = useQueryClient();
   const { dict } = useI18n();
   const t = dict.topics.createForm;
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [numbers, setNumbers] = useState('');
+  const form = useKeptForm({ member: 'content', name: 'topicNew' }, { empty: EMPTY_NEW_TOPIC, isForm: isNewTopicForm, isEmpty: isNewTopicEmpty });
+  const { title, description, numbers } = form.value;
   const [error, setError] = useState<string | null>(null);
   const createWait = useRetryWait();
   const uploadWait = useRetryWait();
@@ -53,9 +57,7 @@ export function useManualCreate(onCreated: (topicId: string) => void): ManualCre
       api.content.createTopic({ title, description, numbers, theoryFileId: input.theoryFileId, homeworkFileId: input.homeworkFileId }),
     onSuccess: ({ topicId }) => {
       void queryClient.invalidateQueries({ queryKey: qk('content') });
-      setTitle('');
-      setDescription('');
-      setNumbers('');
+      form.forget();
       setError(null);
       theory.reset();
       homework.reset();
@@ -63,7 +65,10 @@ export function useManualCreate(onCreated: (topicId: string) => void): ManualCre
     },
     onError: (failure) => {
       createWait.note(failure);
-      setError(isNetworkError(failure) ? t.networkCreate : isApiError(failure) && failure.message ? failure.message : t.createFailed);
+      // The site's own line of a lost connection says what was not done; `createFailed` speaks of the database.
+      setError(isNetworkError(failure) ? t.networkCreate : errorText(failure, t.createFailed));
+      // Perhaps only the answer was lost: then the list has the topic.
+      if (isNetworkError(failure)) void queryClient.invalidateQueries({ queryKey: qk('content') });
     },
   });
 
@@ -73,12 +78,13 @@ export function useManualCreate(onCreated: (topicId: string) => void): ManualCre
     ready && !uploading && !create.isPending && !createWait.waiting && title.trim().length > 0 && numbers.trim().length > 0;
 
   return {
+    begun: form.kept,
     title,
     description,
     numbers,
-    setTitle,
-    setDescription,
-    setNumbers,
+    setTitle: (next) => form.change({ title: next }),
+    setDescription: (next) => form.change({ description: next }),
+    setNumbers: (next) => form.change({ numbers: next }),
     theory,
     homework,
     hint: createHint({ theory, homework, title, numbers }),

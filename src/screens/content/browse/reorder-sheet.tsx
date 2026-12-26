@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { errorText, hasErrorCode, qk, useApi } from '@/api';
+import { failedActionText, hasErrorCode, qk, useApi } from '@/api';
 import type { TopicListItem } from '@/api/types';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
@@ -60,7 +60,7 @@ export function ReorderSheet({ visible, topics, onClose, onSaved }: ReorderSheet
       // The set of topics changed under the user: drop the arrangement and show the fresh list.
       if (hasErrorCode(failure, 'listChanged')) setDraft(null);
       void queryClient.invalidateQueries({ queryKey: listKey });
-      setError(errorText(failure, dict.topics.reorder.saveFailed));
+      setError(failedActionText(failure, dict.topics.reorder.saveFailed));
     },
   });
 

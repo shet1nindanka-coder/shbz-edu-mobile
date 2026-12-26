@@ -7,9 +7,12 @@
  *   leave memory;
  * - polled, short-lived states (check progress, live lesson state, plan status, who is in a video call) would
  *   only restore stale spinners and people;
- * - failed or still-loading queries are not worth restoring.
+ * - queries that have nothing to show are not worth restoring. One whose LAST read has met no server still has what the read before it
+ *   brought, and that is worth the most just then (`isWorthKeeping`).
  */
 import type { ApiMember } from "@/api/client";
+
+import { isPassingFailure } from "./background-retry";
 
 /** Lifetime of the persisted cache on disk; older snapshots are dropped at start. */
 export const PERSIST_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -55,7 +58,16 @@ const MEMORY_ONLY_METHODS: ReadonlySet<string> = new Set([
   "shell.suggestNumbers",
 ]);
 
-/** Whether a successful query with this key is written to the persisted cache. */
+/**
+ * Whether the state of a query is written. TanStack writes the successful ones alone: a homework the student was reading, asked for again
+ * at the moment the connection went, was wiped off the disk by that failure, and after a restart the page with his unsent photo said
+ * «Нет интернета» (Илья, the check of round 5).
+ */
+export function isWorthKeeping(state: { status: string; data: unknown; error: unknown }): boolean {
+  return state.status === "success" || (state.status === "error" && state.data !== undefined && isPassingFailure(state.error));
+}
+
+/** Whether a query with this key is written to the persisted cache. */
 export function isPersistableQueryKey(queryKey: readonly unknown[]): boolean {
   const [member, method] = queryKey;
   // Only keys of the API layer (`qk(...)`) are persisted; ad-hoc keys stay in memory.

@@ -8,6 +8,7 @@ import { shortStudentNames } from '@/domain/teacher-attention';
 import { format, plural, useI18n } from '@/i18n';
 import { Dialog, Text } from '@/ui';
 
+import { QuestionRefusal } from '../shared/question-refusal';
 import { useLatched } from '../shared/use-latched';
 import { finishDialogLines, isEntryWindow, type FinishLine } from './board-logic';
 
@@ -18,6 +19,9 @@ export type FinishDialogProps = {
   now: number;
   /** The lesson is being finished, or the finished board is being read: the dialog stays with its spinner. */
   pending: boolean;
+  /** Why the last press did not work, and how long to wait before the next one. */
+  error: string | null;
+  waitSeconds: number;
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -30,7 +34,7 @@ const NAMES_SHOWN = 3;
  * written to whom, how much of the lesson is left — once, in the dialog, because the marks it writes cannot be taken back in one
  * press. A solution a teacher has to look at himself is not closed: it keeps waiting for him.
  */
-export function FinishDialog({ visible, lesson, now, pending, onConfirm, onCancel }: FinishDialogProps) {
+export function FinishDialog({ visible, lesson, now, pending, error, waitSeconds, onConfirm, onCancel }: FinishDialogProps) {
   const { dict, m, locale } = useI18n();
   const t = dict.planner.lessonBoard;
   const live = t.live;
@@ -94,6 +98,7 @@ export function FinishDialog({ visible, lesson, now, pending, onConfirm, onCance
       pendingLabel={t.finishing}
       cancelLabel={dict.topics.widgets.confirm.cancel}
       pending={pending}
+      confirmDisabled={waitSeconds > 0}
       onConfirm={onConfirm}
       onCancel={onCancel}
       testID="lesson-finish-dialog"
@@ -103,6 +108,7 @@ export function FinishDialog({ visible, lesson, now, pending, onConfirm, onCance
           {textOf(line)}
         </Text>
       ))}
+      <QuestionRefusal error={error} seconds={waitSeconds} testID="lesson-finish-dialog" />
     </Dialog>
   );
 }

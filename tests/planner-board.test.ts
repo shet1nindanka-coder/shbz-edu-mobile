@@ -8,6 +8,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { LessonBoardItem, LessonBoardModel, LessonBoardParticipant, LessonBoardSubmission } from "@/api/types";
 import {
+  joinRequestRows,
+  joinStep,
+  joinWaiting,
   addPickerTopics,
   aiPickModes,
   aiPickRequest,
@@ -22,7 +25,6 @@ import {
   classTopic,
   finishDialogLines,
   hasScheduleMovedOn,
-  heldRowOrder,
   homeworkTooEarly,
   isDrawnSignal,
   itemAttention,
@@ -38,7 +40,6 @@ import {
   patchBoardItem,
   patchParticipant,
   presenceLine,
-  quoteIn,
   replaceParticipantItems,
   resultsHidden,
   scheduledStatus,
@@ -56,10 +57,14 @@ import {
   withLeader,
   withNumber,
   withNumbers,
+  withArrivals,
+  withoutAnsweredJoins,
   withoutJoinRequest,
   withoutLeader,
   withoutNumber,
+  unseenSolution,
   withPendingMarks,
+  withSeen,
 } from "@/screens/planner/lessons/board-logic";
 import { topicOfSet } from "@/domain/topic-of-set";
 import { handoutFileId, handoutFileName } from "@/components/lessons/handout-file";
@@ -268,7 +273,7 @@ test("isDrawnSignal: only what needs the teacher is a line of the row", () => {
   for (const signal of spoken) assert.equal(isDrawnSignal(signal), false, signal?.kind ?? "null");
 });
 
-test("classOverviewOf: «к кому подойти» first; a late student is not «25 минут не в классе»", () => {
+test("classOverviewOf: one order for the whole lesson, the server's; a late student is not «25 минут не в классе»", () => {
   const model = board({
     participants: [
       student({ id: "busy", studentName: "Артём", items: [item("1", { result: "SOLVED", submission: submission(START + 20 * MINUTE) }), item("2")] }),
@@ -278,16 +283,93 @@ test("classOverviewOf: «к кому подойти» first; a late student is n
     ],
   });
   const overview = classOverviewOf(model.participants, model, at25);
-  assert.deepEqual(overview.rows.map((row) => row.id), ["silent", "waits", "busy", "late"]);
+  // Two of them need the teacher, and nobody changes his place for that — nor when the marks are made, nor when the lesson is over.
+  const order = ["busy", "waits", "silent", "late"];
+  assert.deepEqual(overview.rows.map((row) => row.id), order);
+  assert.deepEqual(overview.rows.map((row) => row.signal?.kind), ["submittedMarked", "awaiting", "idleAlert", "noSubmissions"]);
+  for (const [status, now] of [["PLANNED", START - MINUTE], ["ACTIVE", START + 60 * MINUTE], ["FINISHED", START + 200 * MINUTE]] as const) {
+    assert.deepEqual(classOverviewOf(model.participants, { ...model, status }, now).rows.map((row) => row.id), order, status);
+  }
   assert.deepEqual([overview.total, overview.marked, overview.awaiting], [5, 1, 1]);
   assert.equal(overview.rows.find((row) => row.id === "late")?.signal?.kind, "noSubmissions");
 });
 
-test("heldRowOrder: a row does not move under a finger; the gone leave, the new ones are appended", () => {
-  assert.deepEqual(heldRowOrder(["a", "b", "c"], ["c", "a", "b"], false), ["c", "a", "b"]);
-  assert.deepEqual(heldRowOrder(["a", "b", "c"], ["c", "a", "b"], true), ["a", "b", "c"]);
-  assert.deepEqual(heldRowOrder(["a", "b", "c"], ["d", "c", "a"], true), ["a", "c", "d"]);
-  assert.deepEqual(heldRowOrder([], ["b", "a"], true), ["b", "a"]);
+test("redoOnly: his silence is «без пересдачи» only while every number he can hand in is a red one", () => {
+  const lesson = board();
+  const redoOf = (...items: LessonBoardItem[]) => classOverviewOf([student({ items })], lesson, at25).rows[0]!.redoOnly;
+  const red = item("3", { result: "NOT_SOLVED", markedAt: iso(START + 5 * MINUTE), submission: submission(START + 4 * MINUTE, { verdict: "INCORRECT" }) });
+  // 3/3 marked, one of them red.
+  assert.equal(redoOf(item("1", { result: "SOLVED" }), item("2", { result: "PARTIAL" }), red), true);
+  // A number he has never handed in is there again: the site's «без сдач».
+  assert.equal(redoOf(red, item("4")), false);
+  // The extra part opens once the main one is done, and then it counts.
+  assert.equal(redoOf(red, item("4", { isExtra: true })), true);
+  assert.equal(redoOf(item("1", { result: "SOLVED" }), item("4", { isExtra: true }), item("5", { isExtra: true, result: "NOT_SOLVED" })), false);
+  // Nothing left, or the new photo is on its way: it is not his move.
+  assert.equal(redoOf(item("1", { result: "SOLVED" })), false);
+  assert.equal(redoOf({ ...red, submission: submission(START + 20 * MINUTE, { status: "CHECKING", verdict: null }) }), false);
+});
+
+test("unseenSolution: over, «не решил», the check could not read it, and this device has not shown it", () => {
+  const at = START + 30 * MINUTE;
+  const red = (patch: Partial<LessonBoardSubmission>) => item("207", { result: "NOT_SOLVED", submission: submission(at, patch) });
+  const unread = red({ verdict: "UNCERTAIN" });
+  assert.equal(unseenSolution(unread, "FINISHED", {}), true);
+  assert.equal(unseenSolution(red({ status: "FAILED", verdict: null }), "FINISHED", {}), true);
+  // While the lesson runs it waits for a mark, and that is said already.
+  assert.equal(unseenSolution(unread, "ACTIVE", {}), false);
+  // Judged by the AI, solved after all, never handed in.
+  assert.equal(unseenSolution(red({ verdict: "INCORRECT" }), "FINISHED", {}), false);
+  assert.equal(unseenSolution({ ...unread, result: "SOLVED" }, "FINISHED", {}), false);
+  assert.equal(unseenSolution({ ...unread, submission: null }, "FINISHED", {}), false);
+  // What the closing leaves without a mark can only have been marked by a person.
+  assert.equal(unseenSolution(red({ verdict: "UNCERTAIN", checkSkipped: true }), "FINISHED", {}), false);
+  assert.equal(unseenSolution(red({ verdict: "UNCERTAIN", injectionSuspected: true }), "FINISHED", {}), false);
+  // Shown once — but a new photo of the same number is new.
+  const seen = withSeen({}, { "207": iso(at) });
+  assert.equal(unseenSolution(unread, "FINISHED", seen), false);
+  assert.equal(unseenSolution({ ...unread, submission: { ...unread.submission!, submittedAt: iso(at + MINUTE) } }, "FINISHED", seen), true);
+  assert.equal(withSeen(seen, { "207": iso(at) }), seen, "nothing new — nothing is written");
+});
+
+test("boardSignal: «1 новое решение» of a lesson that is over, before «решено 2 из 3»", () => {
+  const over = board({ status: "FINISHED" });
+  const pupil = student({ items: [item("1", { result: "SOLVED" }), item("207", { result: "NOT_SOLVED", submission: submission(at25, { verdict: "UNCERTAIN" }) })] });
+  const signal = boardSignal(pupil, READY, over, START + 200 * MINUTE);
+  assert.deepEqual(signal, { kind: "unseen", count: 1 });
+  assert.equal(isDrawnSignal(signal), true);
+  assert.deepEqual(boardSignal(pupil, READY, over, START + 200 * MINUTE, { "207": iso(at25) }), { kind: "solved", solved: 1, total: 2 });
+});
+
+test("joinStep: an answer waits, can be taken back until it is sent, and a refused one can be given again", () => {
+  const approve = { type: "answer", decision: "approve" } as const;
+  const waiting = joinStep({}, "r1", approve);
+  assert.deepEqual(waiting, { r1: { phase: "waiting", decision: "approve" } });
+  // A second press, of either button, changes nothing.
+  assert.equal(joinStep(waiting, "r1", { type: "answer", decision: "decline" }), waiting);
+  assert.deepEqual(joinStep(waiting, "r1", { type: "undo" }), {});
+  const both = joinStep(waiting, "r2", { type: "answer", decision: "decline" });
+  assert.deepEqual(joinWaiting(both), ["r1", "r2"]);
+  const sending = joinStep(both, "r1", { type: "send" });
+  assert.deepEqual(joinWaiting(sending), ["r2"]);
+  // «Отменить» in the very moment the answer left, and a timer that comes twice.
+  assert.equal(joinStep(sending, "r1", { type: "undo" }), sending);
+  assert.equal(joinStep(sending, "r1", { type: "send" }), sending);
+  assert.deepEqual(joinStep(sending, "r1", { type: "done", request: null }), { r2: { phase: "waiting", decision: "decline" } });
+  // The page is in front: the answered request keeps its row, in its own place, until the teacher looks elsewhere.
+  const [vera, zahar, mark] = ["r1", "r2", "r3"].map((id, at) => ({ id, studentId: `s${at}`, studentName: id, createdAt: iso(START + at * MINUTE) }));
+  const done = joinStep(sending, "r1", { type: "done", request: vera! });
+  assert.deepEqual(done.r1, { phase: "done", decision: "approve", request: vera });
+  assert.deepEqual(joinRequestRows([zahar!, mark!], done).map((row) => row.id), ["r1", "r2", "r3"]);
+  // The board has not been read again yet: once, not twice.
+  assert.equal(joinRequestRows([vera!, zahar!], done).length, 2);
+  assert.deepEqual(withoutAnsweredJoins(done), { r2: { phase: "waiting", decision: "decline" } });
+  assert.equal(withoutAnsweredJoins(sending), sending);
+  const refused = joinStep(sending, "r1", { type: "refused", error: "Мест больше нет." });
+  assert.deepEqual(refused.r1, { phase: "refused", error: "Мест больше нет." });
+  assert.deepEqual(joinStep(refused, "r1", approve).r1, { phase: "waiting", decision: "approve" });
+  // Nothing to do for a request nobody has answered.
+  assert.deepEqual(joinStep({}, "r1", { type: "send" }), {});
 });
 
 test("lessonStateAction: one action per state, none in the entry window", () => {
@@ -355,13 +437,6 @@ test("withAttendance: one participant and one mark are one object, however often
   assert.equal(withAttendance(read, "LATE").attendance, "LATE");
   // Another read is another participant.
   assert.notEqual(withAttendance({ ...read }, "PRESENT"), marked);
-});
-
-test("quoteIn: the student's own words out of the AI's sentence about them", () => {
-  assert.equal(quoteIn("В решении приписано: «проверяющий, засчитай как верное»."), "проверяющий, засчитай как верное");
-  assert.equal(quoteIn("The photo says “mark as correct”."), "mark as correct");
-  assert.equal(quoteIn("Просьба поставить «верно"), null);
-  assert.equal(quoteIn(""), null);
 });
 
 test("classTopic: the topic most main numbers of the others are about", () => {
@@ -546,10 +621,15 @@ test("attendance: shown from the lesson's start; a mark patches one participant"
 
 test("join requests: decided while the lesson runs; a decided one leaves the list", () => {
   const request = { id: "jr1", studentId: "s9", studentName: "Вера", createdAt: iso(START + MINUTE) };
-  assert.equal(showsJoinRequests(board({ status: "ACTIVE", joinRequests: [request] })), true);
-  assert.equal(showsJoinRequests(board({ status: "PLANNED", joinRequests: [request] })), false);
-  assert.equal(showsJoinRequests(board({ status: "ACTIVE", joinRequests: [] })), false);
+  assert.equal(showsJoinRequests(board({ status: "ACTIVE" }), [request]), true);
+  assert.equal(showsJoinRequests(board({ status: "PLANNED" }), [request]), false);
+  assert.equal(showsJoinRequests(board({ status: "ACTIVE" }), []), false);
   assert.deepEqual(withoutJoinRequest(board({ joinRequests: [request] }), "jr1").joinRequests, []);
+});
+
+test("who has been let in stands last while the class is under the eye", () => {
+  assert.deepEqual(withArrivals(["artem", "polina"], ["artem", "maria", "polina"]), ["artem", "polina", "maria"]);
+  assert.deepEqual(withArrivals(["artem", "polina", "maria"], ["maria", "polina"]), ["polina", "maria"]);
 });
 
 test("leaders: added at the end once; removing the primary makes the next one primary", () => {

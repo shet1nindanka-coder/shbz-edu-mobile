@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { errorText, useApi } from '@/api';
+import { failedActionText, isNetworkError, useApi } from '@/api';
 import type { StudentDeletionFacts } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
@@ -54,7 +54,7 @@ export function DeleteStudentDialog({ student, facts, onClose, onDeleted, onMiss
       onDeleted(target);
     },
     onError: (failure) => {
-      const text = errorText(failure, t.notices.studentDelete);
+      const text = failedActionText(failure, t.notices.studentDelete);
       if (isStudentGone(failure)) {
         setError(null);
         invalidateStudents(queryClient);
@@ -63,6 +63,7 @@ export function DeleteStudentDialog({ student, facts, onClose, onDeleted, onMiss
       }
       // deleteFailed, serviceUnavailable, no connection: the dialog stays for a manual retry.
       setError(text);
+      if (isNetworkError(failure)) invalidateStudents(queryClient);
     },
   });
 

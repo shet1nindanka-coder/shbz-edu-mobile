@@ -1,12 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { errorText, qk, useApi } from '@/api';
+import { failedActionText, isNetworkError, qk, useApi } from '@/api';
 import type { DeveloperPanelData, PhotoRetentionQuestion, RetentionConfirmation, SiteSettings } from '@/api/types';
 import { useI18n } from '@/i18n';
+import { useOnLeave } from '@/screens/teacher/students';
+import { useKeptForm } from '@/services/kept-forms';
 
 import type { PanelResult } from './result-line';
-import { draftToSettings, invalidFields, isDraftDirty, toDraft, type NumberSettingKey, type SettingsDraft } from './settings-form';
+import { draftToSettings, invalidFields, isDraftDirty, isKeptSettings, NO_KEPT_SETTINGS, toDraft, type NumberSettingKey, type SettingsDraft } from './settings-form';
 import { useRetryLock } from './use-retry-lock';
 
 export type SettingsFormState = {
@@ -36,7 +38,8 @@ export type SettingsFormState = {
 
 /**
  * State of the Settings tab (07 §1.9, §4.5). It lives in the screen, not in the tab, so the sticky save
- * bar and the form share it and an unfinished edit survives a look at another inner tab.
+ * bar and the form share it and an unfinished edit survives a look at another inner tab; one at «Журнал» or «Статистика» too, which are
+ * pages of their own (`useKeptForm`, in memory).
  *
  * Until the first edit the form follows the server (a background refresh updates it); after it the typed
  * values win until they are saved or discarded. A save sends all 29 values, like the site's form, and the
@@ -48,7 +51,17 @@ export function useSettingsForm(settings: SiteSettings | undefined): SettingsFor
   const api = useApi();
   const queryClient = useQueryClient();
   const { m } = useI18n();
-  const [edited, setEdited] = useState<SettingsDraft | null>(null);
+  const kept = useKeptForm({ member: 'developer', name: 'settings' }, { empty: NO_KEPT_SETTINGS, isForm: isKeptSettings, isEmpty: (form) => form.draft === null });
+  const stored = settings ? JSON.stringify(settings) : null;
+  // Typed since the panel was opened: such a form stands when the stored values change under it, as it always did.
+  const [here, setHere] = useState(false);
+  useOnLeave(() => setHere(false));
+  const edited = here || kept.value.over === stored ? kept.value.draft : null;
+  const setEdited = (draft: SettingsDraft | null) => {
+    setHere(draft !== null);
+    if (draft !== null && stored !== null) kept.change(() => ({ draft, over: stored }));
+    else kept.forget();
+  };
   const [result, setResult] = useState<PanelResult | null>(null);
   // The sent values and the question the server answered them with.
   const [asked, setAsked] = useState<{ values: SiteSettings; question: PhotoRetentionQuestion } | null>(null);
@@ -78,7 +91,8 @@ export function useSettingsForm(settings: SiteSettings | undefined): SettingsFor
     },
     onError: (error) => {
       setAsked(null);
-      setResult({ ok: false, message: errorText(error, m.common.errors.generic) });
+      setResult({ ok: false, message: failedActionText(error, m.common.errors.generic) });
+      if (isNetworkError(error)) void queryClient.invalidateQueries({ queryKey: qk('developer', 'getPanel') });
       lock.lockFor(error);
     },
   });

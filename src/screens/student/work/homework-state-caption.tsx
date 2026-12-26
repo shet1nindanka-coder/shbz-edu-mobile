@@ -2,7 +2,7 @@ import { keepTogether } from '@/domain/keep-together';
 import { FactLine, Text } from '@/ui';
 
 export type HomeworkStateCaptionProps = {
-  /** «новое», «фото не отправлено». */
+  /** «новое», «фото не сдано». */
   state: string;
   /** The deadline, in its own colour; absent in a homework that is done. */
   deadline?: string;

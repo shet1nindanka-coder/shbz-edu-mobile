@@ -1,5 +1,5 @@
 // Binds the whiteboard's sync engine and presence to the screen (93-sync-whiteboard §3.8.5, 95-sync-whiteboard C6, C7): one engine per
-// open board, the `board.subscribe` stream while the app is in the foreground (background → unsubscribe,
+// open board — left with something unsent it waits in `@/services/board-outbox` and is taken again —, the `board.subscribe` stream while the app is in the foreground (background → unsubscribe,
 // which leaves the presence list; foreground → subscribe again → `connected` → resync), the closing timer at
 // `closesAt` by the server clock, and a fresh read after more than 30 minutes away.
 import { useQueryClient } from '@tanstack/react-query';
@@ -8,6 +8,7 @@ import { AppState } from 'react-native';
 
 import { useApi, type BoardView, type PhotoUpload, type WhiteboardMember } from '@/api';
 import { newWhiteboardItemId, type WhiteboardItem, type WhiteboardState } from '@/domain/whiteboard';
+import { boardParking } from '@/services/board-outbox';
 import { readLocalFileBytes } from '@/services/files';
 
 import { BoardEngine, type BoardEngineSnapshot } from './board-engine';
@@ -49,8 +50,13 @@ export function useBoardSync(input: {
   const queryClient = useQueryClient();
 
   const [parts] = useState(() => {
-    const clientId = `c${newWhiteboardItemId()}`;
-    const engine = new BoardEngine({
+    const place = `${userId} ${lessonId}`;
+    const era = boardParking.era();
+    // Left a moment ago without a connection: the same board goes on, with what has not been sent yet.
+    const parked = boardParking.find(place);
+    const left = parked instanceof BoardEngine ? parked : null;
+    const clientId = left?.clientId ?? `c${newWhiteboardItemId()}`;
+    const engine = left ?? new BoardEngine({
       clientId,
       userId,
       role: view.role,
@@ -73,15 +79,17 @@ export function useBoardSync(input: {
       send: (update) => api.board.sendPresence(lessonId, { clientId, ...update }),
       onView: () => undefined,
     });
-    return { clientId, engine, presence, viewStore: new BoardViewStore() };
+    return { place, era, clientId, engine, presence, viewStore: new BoardViewStore() };
   });
-  const { clientId, engine, presence, viewStore } = parts;
+  const { place, era, clientId, engine, presence, viewStore } = parts;
 
   useEffect(() => {
+    boardParking.take(place);
     engine.start();
     presence.start();
     return () => {
-      engine.dispose();
+      // What has not reached the server goes on without the page (94 R6); a board with nothing on its way just stops.
+      boardParking.leave(place, engine, era);
       presence.dispose();
       viewStore.dispose();
       // The next visit begins with the board as it was left, not as it was read when this one began: of three pages it had two, a
@@ -94,7 +102,7 @@ export function useBoardSync(input: {
         { updatedAt: queryClient.getQueryState(key)?.dataUpdatedAt },
       );
     };
-  }, [engine, lessonId, presence, queryClient, viewStore]);
+  }, [engine, era, lessonId, place, presence, queryClient, viewStore]);
 
   const snapshot = useSyncExternalStore(engine.subscribe, engine.getSnapshot, engine.getSnapshot);
   const members = useSyncExternalStore(presence.subscribeMembers, presence.getMembers, presence.getMembers);

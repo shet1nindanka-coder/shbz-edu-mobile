@@ -221,19 +221,29 @@ export function connectionOf(state: RealtimeConnectionState): BoardConnection {
   return 'offline';
 }
 
-export type BoardBanner = { kind: 'closed'; reason: WhiteboardCloseReason } | { kind: 'snapshotFailed' } | { kind: 'locked' } | { kind: 'offline' };
+export type BoardBanner = { kind: 'closed'; reason: WhiteboardCloseReason } | { kind: 'snapshotFailed' } | { kind: 'locked' } | { kind: 'queued' } | { kind: 'offline' };
 
-/** One banner at a time: why it closed › the board was not read (and there is a connection) › locked (a student) › offline. */
+/**
+ * One banner at a time: why it closed › the board was not read (and there is a connection) › locked (a student) › no connection. A
+ * device without the internet says so in the strip of the app: here only that what he has drawn is going to be sent, and nothing
+ * while there is nothing to send — two red lines and the strip covered the statement of the problem (test people, round 5). The
+ * site's red one is for a server that is silent although the internet is there.
+ */
 export function boardBanner(input: {
   closeReason: WhiteboardCloseReason | null;
   snapshotFailing: boolean;
   role: WhiteboardRole;
   state: Pick<WhiteboardState, 'studentsLocked'>;
   connection: BoardConnection;
+  /** The device has the internet. */
+  online: boolean;
+  /** Something drawn here waits for the connection (`BoardEngineSnapshot.waiting`). */
+  waiting: boolean;
 }): BoardBanner | null {
   if (input.closeReason) return { kind: 'closed', reason: input.closeReason };
-  if (input.snapshotFailing && input.connection !== 'offline') return { kind: 'snapshotFailed' };
+  if (input.snapshotFailing && input.online && input.connection !== 'offline') return { kind: 'snapshotFailed' };
   if (input.role === 'student' && input.state.studentsLocked) return { kind: 'locked' };
+  if (!input.online) return input.waiting ? { kind: 'queued' } : null;
   if (input.connection === 'offline') return { kind: 'offline' };
   return null;
 }

@@ -1,10 +1,12 @@
 // The state of the board next to its title — on a phone at the head of «⋯» (93-sync-whiteboard §3.8.3, 95-sync-whiteboard
 // C6): the dot of the connection and its word; once the board has closed — a grey dot and «Доска закрыта». [MOBILE] Until when it is
 // open and what stays after it — «Открыта до 18:10, потом PDF в расписании» — is a line of its own in the menu, and «Открыта до
-// 18:10» beside the word in the title island: «Хранится до 18:20» said neither.
+// 18:10» beside the word in the title island: «Хранится до 18:20» said neither. Without the internet the island has only the time: the
+// strip right over it says «Нет интернета», and «Нет связи» with a red dot was the same once more.
 import { View } from 'react-native';
 
 import { useI18n } from '@/i18n';
+import { useIsOnline } from '@/services/network';
 import { makeStyles, useTheme } from '@/theme';
 import { Text } from '@/ui';
 
@@ -40,12 +42,13 @@ export function BoardStatus({ connection, closed, until, inline = false }: Board
   const live = connection === 'live' ? theme.status.GREEN.solid : connection === 'connecting' ? theme.status.YELLOW.solid : theme.status.RED.solid;
   const label = closed ? t.closedTitle : t.status[connection];
   const known = closed ? null : until;
+  const saidAbove = !useIsOnline() && inline && known !== null && connection === 'offline';
   return (
     <View style={styles.block} accessible accessibilityLabel={known ? `${label}. ${known.full}` : label}>
       <View style={styles.row}>
-        <View style={[styles.dot, { backgroundColor: closed ? theme.colors.textMuted : live }]} />
+        <View style={[styles.dot, { backgroundColor: closed || saidAbove ? theme.colors.textMuted : live }]} />
         <Text variant="caption" numberOfLines={1}>
-          {known && inline ? `${label} · ${known.short}` : label}
+          {known && inline ? (saidAbove ? known.short : `${label} · ${known.short}`) : label}
         </Text>
       </View>
       {known && !inline ? <Text variant="caption">{known.full}</Text> : null}

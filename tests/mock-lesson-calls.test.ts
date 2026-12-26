@@ -195,12 +195,18 @@ describe("a pass (95 §3.5.2)", () => {
       ["elsewhere", "lessonCallElsewhere", 409],
       ["removed", "lessonCallRemoved", 409],
       ["closed", "lessonCallClosed", 410],
-      ["network", "network", 0],
     ] as const) {
       mock.api.controls.set("callNextJoin", outcome);
       await rejectsWith(ask(), code, status);
       assert.equal(mock.api.controls.get().callNextJoin, null);
       await ask(outcome === "elsewhere");
+    }
+    // «network» is a network that lets no media through: the pass is given, and it is the connection that fails, once.
+    mock.api.controls.set("callNextJoin", "network");
+    for (const works of [false, true]) {
+      const connection = mock.ctx.lessonCalls.connect(LIVE, await ask()).then(() => true, () => false);
+      mock.clock.advance(CALL_ROOM_TIMINGS.mediaConnectMs);
+      assert.equal(await connection, works);
     }
     mock.api.controls.set("videoServer", "down");
     const error = await rejectsWith(ask(), "lessonCallServerDown", 503);

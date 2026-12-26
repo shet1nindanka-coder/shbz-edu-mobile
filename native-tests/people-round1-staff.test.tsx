@@ -85,13 +85,16 @@ describe('the sheet of a student on the lesson', () => {
     const app = await openPolina();
     expect(labelOf(app, `lesson-tile-${WAITING}`)).toBe('010209, ждёт отметки');
     expect(labelOf(app, 'lesson-tile-li_les_live_polina_010210')).toBe('010210, не отмечено, дополнительный');
-    expect(plain(visibleText(app))).toContain('новый номер');
+    // «новый номер» is nearly every number: only spoken since round 5.
+    expect(plain(visibleText(app))).not.toContain('новый номер');
+    const saidOf = () => plain(all(byTestId(app, `lesson-item-${WAITING}`)!, (node) => typeof node.props.accessibilityLabel === 'string').map((node) => String(node.props.accessibilityLabel)).join(' | '));
+    expect(saidOf()).toContain('№ 010209, новый номер');
 
     const mark = jest.spyOn(app.runtime.api.planner, 'setItemResult');
     await tap(app, `#lesson-item-result-${WAITING}-PARTIAL`);
     await app.settle();
     expect(stateOf(byTestId(app, `lesson-item-result-${WAITING}-PARTIAL`)).checked).toBe(true);
-    expect(textAt(app, `lesson-item-${WAITING}`)).not.toContain('новый номер');
+    expect(saidOf()).not.toContain('новый номер');
     expect(hasTestId(app, `lesson-item-cleared-${WAITING}`)).toBe(false);
 
     await tap(app, `#lesson-item-result-${WAITING}-PARTIAL`);
@@ -191,7 +194,7 @@ describe('the overview', () => {
     const app = await visit({ as: IGOR, url: '/teacher' });
     expect(textAt(app, 'teacher-home-lesson-when')).toMatch(/^Идёт до \d\d:\d\d3 ученика$/);
     expect(textAt(app, 'teacher-home-open-board')).toBe('Перейти к занятию');
-    expect(textAt(app, 'teacher-home-live')).toMatch(/^Идёт до \d\d:\d\dОткрытое занятие/);
+    expect(textAt(app, 'teacher-home-live')).toMatch(/^до \d\d:\d\dОткрытое занятие/);
     await tap(app, '#teacher-home-live-les_live');
     await app.settle();
     expect(app.path()).toBe('/teacher/lessons/les_live');

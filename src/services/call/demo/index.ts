@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 
 import type { LessonCallsApi } from '@/api/client';
 import type { DemoCallBackend } from '@/domain/lesson-call-demo';
+import { isOnline, subscribeOnline } from '@/services/network';
 
 import type { CallDeviceStore } from '../call-storage';
 import { callClientName } from '../client-name';
@@ -29,6 +30,7 @@ export function createDemoCallEngine({ lessonId, role }: Parameters<CreateCallEn
     issuePass: async (takeover) => api.issueCallToken(lessonId, { device: await device.tag(), takeover }),
     // A report that did not arrive must not make the call any worse.
     report: (reason, detail) => void api.reportCallFailure(lessonId, { reason, detail, client: callClientName() }).catch(() => undefined),
+    connection: { isOnline, subscribe: subscribeOnline },
     backend,
     camera: createCameraPort(),
     views: { own: createOwnCameraView, poster: createPosterView },

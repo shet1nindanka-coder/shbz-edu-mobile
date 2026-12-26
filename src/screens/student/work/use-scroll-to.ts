@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme';
 
+import type { CoveredBy } from './logic';
+
 /**
  * Brings a part of a page to its top: a line that names something further down (or up) leads to it by a press; `top` — the whole
  * page back to its beginning. `underStatusBar` — the page itself scrolls and runs under the clock; a tablet panel begins below it.
@@ -60,11 +62,12 @@ export function useShowUnder(
 /**
  * For a page that opens on something in particular: when `part` ends below the edge of what is seen, the page goes down by as much as
  * is missing, and by `gap` more — never past `over`, the card that leads to it. What stands above scrolls away first: it is read first.
+ * `covered` may ask where `part` stands: a window of a call covers the page from its own upper edge on, if it lies on the part at all.
  */
 export function useBringIntoSight(
   scrollRef: RefObject<ScrollViewInstance | null>,
   { underStatusBar }: { underStatusBar: boolean },
-): (part: ViewInstance | null, over: ViewInstance | null, covered: number) => void {
+): (part: ViewInstance | null, over: ViewInstance | null, covered: number | CoveredBy) => void {
   const theme = useTheme();
   const margin = useTopMargin(underStatusBar);
   const reducedMotion = useReducedMotion();
@@ -73,17 +76,22 @@ export function useBringIntoSight(
     const scroll = scrollRef.current;
     const content = scroll?.getInnerViewRef();
     if (!scroll || !content || !part || !over) return;
-    part.measureInWindow((_px, partY, _pw, partHeight) =>
-      scroll.measureInWindow((_sx, pageY, _sw, pageHeight) => {
-        const missing = partY + partHeight - (pageY + pageHeight - covered);
-        if (partHeight === 0 || missing <= 0) return;
-        over.measureInWindow((_ox, overY) =>
+    // The places inside the page do not change while it scrolls: two of these at once — the card and then its formula — would each add
+    // the same way to where the other has just brought the page.
+    part.measureLayout(content, (_px, partTop, _pw, partHeight) =>
+      over.measureLayout(content, (_ox, overTop) =>
+        scroll.measureInWindow((_sx, pageY, _sw, pageHeight) =>
           content.measureInWindow((_cx, contentY) => {
-            const by = Math.min(missing + gap, overY - pageY - margin);
-            if (by > 0) scroll.scrollTo({ y: pageY - contentY + by, animated: !reducedMotion });
+            const at = pageY - contentY;
+            const partEnd = partTop + partHeight;
+            const hidden = typeof covered === 'number' ? covered : covered({ top: contentY + partTop, bottom: contentY + partEnd }, pageY + pageHeight);
+            const room = pageHeight - hidden;
+            if (partHeight === 0 || partEnd <= at + room) return;
+            const to = Math.max(0, Math.min(partEnd - room + gap, overTop - margin));
+            if (to > at) scroll.scrollTo({ y: to, animated: !reducedMotion });
           }),
-        );
-      }),
+        ),
+      ),
     );
   };
 }

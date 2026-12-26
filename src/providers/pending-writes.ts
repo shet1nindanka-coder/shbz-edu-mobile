@@ -1,6 +1,7 @@
 /**
  * The app's pending-writes queue (see `src/services/query/pending-writes.ts` for the rules) wired to the
- * real services, plus the one kind the shell registers itself: the student's note (02 Q12).
+ * real services, plus the two kinds the shell registers itself, both a NOTE somebody has typed: the student's question to a number
+ * (02 Q12) and the teacher's note about a student with the student's speed beside it.
  *
  * Area code adds its own kinds with `pendingWrites.register(kind, handler)` at module scope and sends
  * through `pendingWrites.submit(kind, id, payload)`; `usePendingWrite(kind, id)` shows the waiting state.
@@ -11,7 +12,7 @@ import { useSyncExternalStore } from 'react';
 import { qk } from '@/api';
 import type { ApiClient, Res } from '@/api/client';
 import { isSessionExpired } from '@/api/errors';
-import type { SaveNoteResponse } from '@/api/types';
+import type { AiProfileResponse, SaveNoteResponse } from '@/api/types';
 import { isOnline } from '@/services/network';
 import {
   createPendingWritesQueue,
@@ -27,6 +28,8 @@ import {
 import { getQueryClient } from './query';
 import { rememberSavedNote } from './saved-note';
 import { getAppRuntime } from './services';
+import { STUDENT_PROFILE_WRITE, isStudentProfilePayload, sendStudentProfile, type StudentProfilePayload } from './student-profile-write';
+import { useUnsentPhotosCount } from './unsent-photos';
 
 /** What a pending-write handler receives. */
 export type PendingWriteContext = { api: ApiClient; queryClient: QueryClient };
@@ -75,6 +78,7 @@ export function getPendingWrites(): PendingWritesQueue<PendingWriteContext> {
     isOnline,
   });
   registerStudentNoteWrite(queue);
+  queue.register<StudentProfilePayload, AiProfileResponse>(STUDENT_PROFILE_WRITE, sendStudentProfile, isStudentProfilePayload);
   // Loaded as soon as the queue exists, on every start path: a draft typed offline must be visible (with
   // its "will be saved" status) after a cold start without a connection, not only once a flush runs.
   void queue.hydrate();
@@ -122,6 +126,31 @@ export function discardStudentNote(homeworkNumberId: string): Promise<void> {
   return getPendingWrites().discard(STUDENT_NOTE_WRITE, homeworkNumberId);
 }
 
+// ───────────────────────────── the teacher's note about a student ─────────────────────────────
+
+export { STUDENT_PROFILE_WRITE, type StudentProfilePayload };
+
+/**
+ * Saves what the teacher has changed of «Заметка и скорость» — only that: `{ aiNote }` when the note was typed, `{ speed }` when a speed
+ * was picked. Without a connection it is kept on the device and goes by itself. What waits already is not lost by a later change of the
+ * other field. The outcomes are those of `saveStudentNote`; the words of the states are `m.common.noteState`.
+ */
+export function saveStudentProfile(studentId: string, change: StudentProfilePayload): Promise<SubmitOutcome<AiProfileResponse>> {
+  const waiting = getPendingStudentProfile(studentId)?.payload;
+  return getPendingWrites().submit<StudentProfilePayload, AiProfileResponse>(STUDENT_PROFILE_WRITE, studentId, { ...waiting, ...change });
+}
+
+/** Forgets what waits or was refused: the teacher has put the saved text back. */
+export function discardStudentProfile(studentId: string): Promise<void> {
+  return getPendingWrites().discard(STUDENT_PROFILE_WRITE, studentId);
+}
+
+/** What waits for a student, read now, outside render. */
+export function getPendingStudentProfile(studentId: string): PendingWrite<StudentProfilePayload> | null {
+  const write = getPendingWrites().get<unknown>(STUDENT_PROFILE_WRITE, studentId);
+  return write && write.userId === currentUserId && isStudentProfilePayload(write.payload) ? (write as PendingWrite<StudentProfilePayload>) : null;
+}
+
 /** Sends what waits now (the student asked to retry a draft that is already queued). */
 export function flushPendingWrites(): void {
   void getPendingWrites().flush();
@@ -157,6 +186,12 @@ export function usePendingStudentNote(homeworkNumberId: string): PendingWrite<St
   return write && isStudentNotePayload(write.payload) ? (write as PendingWrite<StudentNotePayload>) : null;
 }
 
+/** The teacher's unsaved change of a student's note or speed, or null; `usePendingWriteSending(STUDENT_PROFILE_WRITE, id)` — it is on its way. */
+export function usePendingStudentProfile(studentId: string): PendingWrite<StudentProfilePayload> | null {
+  const write = usePendingWrite<unknown>(STUDENT_PROFILE_WRITE, studentId);
+  return write && isStudentProfilePayload(write.payload) ? (write as PendingWrite<StudentProfilePayload>) : null;
+}
+
 /**
  * The same entry read now, outside render: an editor decides against the queue's CURRENT entry (another
  * editor of the number may have replaced it since the last render).
@@ -167,12 +202,12 @@ export function getPendingStudentNote(homeworkNumberId: string): PendingWrite<St
 }
 
 /**
- * How many unsent writes the signed-in user has on this device, refused ones included (signing out deletes
- * them all — the confirmation counts them).
+ * How much the signed-in user has on this device that the server has not got: unsent writes, refused ones included, and the photos of
+ * solutions (`useUnsentPhotosCount`). Signing out deletes them all, and the question before it counts them.
  */
 export function usePendingWritesCount(): number {
   const { waiting, refused } = usePendingWritesSummary();
-  return waiting + refused;
+  return waiting + refused + useUnsentPhotosCount();
 }
 
 /**

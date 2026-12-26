@@ -1,6 +1,6 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
-import { errorText, hasErrorCode, useApi } from '@/api';
+import { failedActionText, hasErrorCode, isNetworkError, useApi } from '@/api';
 import { useRetryWait, type RetryWait } from '@/components/retry-wait';
 import { useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
@@ -15,6 +15,8 @@ export type HandoutRequest = HandoutVariant &
   };
 
 export type HandoutFailure = {
+  /** Another press, another failure: a floating card comes in anew (`HandoutToast`). */
+  n: number;
   text: string;
   /**
    * `503 pdfRendererUnavailable`: the PDF cannot be built — offer the HTML print version instead.
@@ -22,7 +24,8 @@ export type HandoutFailure = {
   canOpenPrintVersion: boolean;
   /**
    * `503 pdfBusy`: the server builds too many PDFs now, this one will come in a minute — offer «Повторить»
-   * once the wait is over, and not the print version (95-sync-shell §3.3).
+   * once the wait is over, and not the print version (95-sync-shell §3.3). No connection as well: the text says what was not done
+   * and stays true when it is back, the strip on top says that there is none.
    */
   canRetry: boolean;
   request: HandoutRequest;
@@ -47,10 +50,12 @@ export type Handout = {
 export function useHandout(onOpenViewer?: () => void): Handout {
   const api = useApi();
   const navigation = useAppNavigation();
-  const { dict, m } = useI18n();
+  const { m } = useI18n();
   const wait = useRetryWait();
   const [failure, setFailure] = useState<HandoutFailure | null>(null);
   const note = wait.note;
+  const failures = useRef(0);
+  const fail = useCallback((what: Omit<HandoutFailure, 'n'>) => setFailure({ ...what, n: (failures.current += 1) }), []);
 
   const open = useCallback(
     (request: HandoutRequest) => {
@@ -59,7 +64,7 @@ export function useHandout(onOpenViewer?: () => void): Handout {
       // The builder makes no request, so it cannot notice a missing connection; the viewer would only
       // fail later, on the download. Say it here, where the teacher pressed the button.
       if (!isOnline()) {
-        setFailure({ text: dict.connection.offlineAny, canOpenPrintVersion: false, canRetry: false, request });
+        fail({ text: m.planner.handout.failed, canOpenPrintVersion: false, canRetry: true, request });
         return;
       }
       try {
@@ -83,16 +88,16 @@ export function useHandout(onOpenViewer?: () => void): Handout {
       } catch (error) {
         note(error);
         const rendererDown = hasErrorCode(error, 'pdfRendererUnavailable');
-        setFailure({
+        fail({
           // The server's text for this code tells a browser user to press Ctrl+P; the app has its own wording.
-          text: rendererDown ? m.planner.handout.rendererUnavailable : errorText(error, m.planner.handout.failed),
+          text: rendererDown ? m.planner.handout.rendererUnavailable : failedActionText(error, m.planner.handout.failed),
           canOpenPrintVersion: rendererDown && format === 'pdf',
-          canRetry: hasErrorCode(error, 'pdfBusy'),
+          canRetry: hasErrorCode(error, 'pdfBusy') || isNetworkError(error),
           request,
         });
       }
     },
-    [api, navigation, dict, m, note, onOpenViewer],
+    [api, fail, navigation, m, note, onOpenViewer],
   );
 
   const dismiss = useCallback(() => setFailure(null), []);

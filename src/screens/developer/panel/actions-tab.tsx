@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { errorText, qk, useApi } from '@/api';
+import { failedActionText, qk, useApi } from '@/api';
 import type { PanelAction, PhotoRetentionQuestion, RetentionConfirmation } from '@/api/types';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { keepEnd } from '@/domain/keep-together';
@@ -83,7 +83,7 @@ function ActionRow({ row, divider, onSettled }: { row: PanelActionRow; divider: 
     },
     onError: (error) => {
       setQuestion(null);
-      setResult({ ok: false, message: errorText(error, m.common.errors.generic) });
+      setResult({ ok: false, message: failedActionText(error, m.common.errors.generic) });
       lock.lockFor(error);
     },
     // A question changed nothing: there is nothing to read again.

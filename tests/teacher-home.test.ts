@@ -12,7 +12,7 @@ import { getDictionary } from "../src/i18n/get-dictionary";
 import { format } from "../src/lib/i18n/format";
 import { pickNextLesson } from "../src/domain/teacher-home";
 import { getMobileDictionary } from "../src/i18n/mobile";
-import { alsoLive, attentionTarget, callsDetails, callsShown, inPairs, laterLessonsView, lessonEndClock, lessonHeadLines, lessonNameLines, lessonWho, pulseRest, pulseRowView } from "../src/screens/teacher/home/overview-model";
+import { alsoLive, attentionTarget, callsDetails, callsShown, inPairs, laterLessonsView, lessonEndClock, lessonHeadLines, lessonNameLines, lessonNameParts, lessonWho, pulseRest, pulseRowView } from "../src/screens/teacher/home/overview-model";
 
 const lesson = (id: string, extra: Partial<LessonListItem> = {}): LessonListItem => ({
   id,
@@ -155,7 +155,7 @@ describe("overview: «Требует внимания»", () => {
 
   it("opens the review of the student, a lesson board for lesson doubts, «Звонки» for the calls row", () => {
     assert.deepEqual(attentionTarget(student()), { screen: "teacher.student.review", studentId: "s1" });
-    assert.deepEqual(attentionTarget(student({ reason: "review", review: 2, reviewLessonId: "les" })), { screen: "planner.lessonBoard", lessonId: "les" });
+    assert.deepEqual(attentionTarget(student({ reason: "review", review: 2, reviewLessonId: "les" })), { screen: "planner.lessonBoard", lessonId: "les", studentId: "s1" });
     assert.deepEqual(attentionTarget({ kind: "calls", level: "warn", due: 2, overdue: 0, names: [] }), { screen: "calls.list" });
   });
 
@@ -230,5 +230,16 @@ describe("overview: «Ученики»", () => {
   it("lays the rows in two columns in the order of reading", () => {
     assert.deepEqual(inPairs([1, 2, 3]), [[1, 2], [3, undefined]]);
     assert.deepEqual(inPairs([]), []);
+  });
+});
+
+describe("the rows of the lessons on the overview", () => {
+  it("have the kind as the title and the topic under it, a student alone; a tablet has one line", () => {
+    assert.deepEqual(lessonNameParts("Открытое занятие · Логарифмические уравнения", false), { title: "Открытое занятие", facts: ["Логарифмические уравнения"] });
+    // Short enough for one line of a wider place: the rows stand in one grid all the same.
+    assert.deepEqual(lessonNameParts("Открытое занятие · Логика", false), { title: "Открытое занятие", facts: ["Логика"] });
+    assert.deepEqual(lessonNameParts("Индивидуальное · Ручная сборка · Текстовые задачи", false).facts, ["Ручная сборка", "Текстовые задачи"]);
+    assert.deepEqual(lessonNameParts("Софья Орлова", false), { title: "Софья Орлова", facts: [] });
+    assert.equal(lessonNameParts("Открытое занятие · Логика", true).title.replace(/\u00a0/g, " "), "Открытое занятие · Логика");
   });
 });

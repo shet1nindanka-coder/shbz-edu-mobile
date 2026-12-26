@@ -25,8 +25,9 @@ export type NoteFieldProps = {
 
 /**
  * The student's question to the teacher — the site's personal note (02 S3, §4.7): a two-line sticker, 240 characters at most,
- * saved by itself — on a typing pause, on blur and when the screen goes away. Clearing the text deletes the note. The field
- * has one name: the placeholder while it is empty, «Учитель видит этот вопрос» under it (`NoteFooter`) once it has text.
+ * saved by itself — on a typing pause, on blur and when the screen goes away. Clearing the text deletes the note, and «Вернуть» brings
+ * it back. The field has one name: the placeholder while it is empty, «Учитель видит этот вопрос» under it (`NoteFooter`) once its text
+ * is saved.
  * A number that stands in no homework has a note that nobody else reads: the field says so before a word is typed, and under what
  * has been written — at the lesson that is on also where to ask instead.
  * Mount it with `key={homeworkNumberId}`: the draft belongs to one problem.
@@ -79,6 +80,8 @@ export function NoteField({ homeworkNumberId, number, serverNote, reaches, atLes
           text={editor.text}
           maxLength={NOTE_MAX_LENGTH}
           status={editor.status}
+          own={own}
+          undo={editor}
           owner={reaches === null ? null : !own ? t.seen : atLesson ? t.askAtLesson : t.notSeen}
           testID="number-note-status"
         />

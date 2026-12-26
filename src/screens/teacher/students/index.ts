@@ -17,4 +17,6 @@ export { StudentRow, type StudentRowProps } from './student-row';
 export { useLatched } from './use-latched';
 export { useNoticeScroll } from './use-notice-scroll';
 export { withNamedFavorites } from './unstarred';
+export { useOnLeave } from './use-on-leave';
+export { useStarRefusal, type StarPress, type StarRefusal } from './use-star-refusal';
 export { useUnstarred, type Unstarred } from './use-unstarred';

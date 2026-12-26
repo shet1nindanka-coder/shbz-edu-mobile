@@ -2,29 +2,28 @@ import { View } from 'react-native';
 
 import { errorText } from '@/api';
 import type { LessonBoardModel } from '@/api/types';
-import { HandoutNotice } from '@/components/lessons';
-import type { Handout } from '@/components/lessons';
 import { refreshFailureOf } from '@/components/load-failure';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { Notice } from '@/ui';
 
+import { refusalText } from '../shared/refusal';
 import { needsSchedule } from './board-logic';
 import { ScheduleBanner } from './schedule-banner';
 import type { LessonBoardController } from './use-lesson-board';
 
 export type BoardAnswersProps = {
   controller: LessonBoardController;
-  handout: Handout;
 };
 
 /**
  * The answers to what the teacher has just done, at the very top of the lesson board (95-sync-lessons §2.3.4): a refresh
- * that failed, the answer to the last action with the cool-down line, a handout that did not open. They are short-lived
- * and the screen scrolls up to them; what stands for longer is under the join requests (`BoardStanding`).
+ * that failed, the answer to the last action with the cool-down line. They are short-lived
+ * and the screen scrolls up to them; what stands for longer is under the join requests (`BoardStanding`). A question answers for itself
+ * (`shared/refusal`), a mark at its number, a handout in the card over the dock.
  */
-export function BoardAnswers({ controller, handout }: BoardAnswersProps) {
+export function BoardAnswers({ controller }: BoardAnswersProps) {
   const { m } = useI18n();
   const { waits, notice, board } = controller;
   // Result marks have their own line next to the result buttons (item-result-bar.tsx).
@@ -41,8 +40,6 @@ export function BoardAnswers({ controller, handout }: BoardAnswersProps) {
       ) : null}
       {/* Outside the notice: dismissing it does not unlock the buttons, so the reason stays as long as the lock. */}
       <RetryWaitLine seconds={waitSeconds} testID="lesson-wait" />
-
-      <HandoutNotice handout={handout} testID="lesson-handout-error" />
     </>
   );
 }
@@ -62,16 +59,18 @@ export type BoardStandingProps = {
 export function BoardStanding({ lesson, told, controller }: BoardStandingProps) {
   const styles = useStyles();
   const { dict } = useI18n();
+  const { schedule, waits } = controller;
 
   return (
     <>
       {needsSchedule(lesson) ? (
         <ScheduleBanner
-          pending={controller.schedule.isPending}
-          disabled={controller.waits.lesson.waiting}
+          pending={schedule.isPending}
+          error={refusalText(schedule.error, dict.planner.lessonBoard.scheduleFailed)}
+          waitSeconds={waits.lesson.seconds}
           // An open lesson that gets its first time: nobody could sign up before, and nobody is written to.
           told={lesson.isOpen ? null : told}
-          onSchedule={(iso) => controller.schedule.mutate(iso)}
+          onSchedule={(iso) => schedule.mutate(iso)}
         />
       ) : null}
 

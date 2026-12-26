@@ -43,11 +43,56 @@ function subscribeFloatingInset(listener: () => void): () => void {
   };
 }
 
-const getFloatingInset = (): number => floatingInset;
+const getFloatingInset = (): number => floatingInset + cardRoom;
 
-/** Bottom room taken by the floating window, on top of the dock's; 0 without one. `Screen` adds it itself. */
+/** Bottom room taken by what floats over the page — the window of a call, a card that stays —, on top of the dock's; 0 without one. `Screen` adds it itself. */
 export function useFloatingInset(): number {
   return useSyncExternalStore(subscribeFloatingInset, getFloatingInset, getFloatingInset);
+}
+
+let cardRoom = 0;
+
+/**
+ * The same for a card that floats over the dock until it is answered (`UndoToast stays`): the last row of the page and its button lay
+ * under it for good. 0 — it has gone.
+ */
+export function setFloatingCardRoom(height: number): void {
+  const next = Number.isFinite(height) ? Math.max(0, Math.round(height)) : 0;
+  if (next === cardRoom) return;
+  cardRoom = next;
+  floatingListeners.forEach((listener) => listener());
+}
+
+/**
+ * Where the window of a call stands now, in points of the whole window, its gap to what is under it included; null — there is none, or
+ * it is over the whiteboard. `useFloatingInset` says how much more a page may be scrolled for it; this says whether it lies on
+ * something: the default place of the window was the main button of the lesson (Софья), and a card over it crossed the class (Анна).
+ */
+export type FloatingWindow = { top: number; bottom: number; left: number; right: number };
+
+let floatingWindowRect: FloatingWindow | null = null;
+const windowListeners = new Set<() => void>();
+
+/** Told by the window itself (`CallSurface`). */
+export function setFloatingWindow(next: FloatingWindow | null): void {
+  const before = floatingWindowRect;
+  if (before === next || (before && next && before.top === next.top && before.bottom === next.bottom && before.left === next.left && before.right === next.right)) return;
+  floatingWindowRect = next;
+  windowListeners.forEach((listener) => listener());
+}
+
+/** At the moment of a measurement. */
+export const floatingWindow = (): FloatingWindow | null => floatingWindowRect;
+
+function subscribeFloatingWindow(listener: () => void): () => void {
+  windowListeners.add(listener);
+  return () => {
+    windowListeners.delete(listener);
+  };
+}
+
+export function useFloatingWindow(): FloatingWindow | null {
+  return useSyncExternalStore(subscribeFloatingWindow, floatingWindow, floatingWindow);
 }
 
 // The button pinned to the bottom of a screen («Сдать фото») is known to that screen alone, and the window of a call covered it.

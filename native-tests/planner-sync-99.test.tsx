@@ -116,24 +116,63 @@ describe('the one lesson menu (99 §6.3)', () => {
     expect(hasTestId(app, 'staff-schedule-lesson-les_open_avail')).toBe(false);
   });
 
-  it('a refusal of the schedule brings the page up to it, once the question has left', async () => {
+  it('refused, the question of the schedule stays with the reason over its buttons, and the same button is the retry; the page does not move', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/schedule' });
     // Every ScrollView of the jest preset shares one `scrollTo`.
     const { scrollTo } = (require('react-native') as unknown as { ScrollView: { prototype: { scrollTo: jest.Mock } } }).ScrollView.prototype; // eslint-disable-line @typescript-eslint/no-require-imports
-    app.mock.controls.set('forceNextError', { method: 'planner.releaseLessonLead', error: 'serviceUnavailable', times: 1 });
+    app.mock.controls.set('forceNextError', { method: 'planner.deleteLesson', error: 'network', times: 1 });
+    await tap(app, '#staff-schedule-lesson-les_open_avail');
+    await tap(app, '#schedule-lesson-actions-delete');
+    await slide(app);
+    scrollTo.mockClear();
+    await tap(app, 'button:Да, удалить');
+    await app.advance(1000);
+    await slide(app);
+    expect(hasTestId(app, 'lesson-delete-dialog')).toBe(true);
+    expect(textAt(app, 'lesson-delete-error')).toBe('Не удалось удалить занятие.');
+    expect(hasTestId(app, 'schedule-notice')).toBe(false);
+    expect(scrollTo).not.toHaveBeenCalled();
+    await tap(app, 'button:Да, удалить');
+    await app.advance(1000);
+    await slide(app);
+    expect(hasTestId(app, 'lesson-delete-dialog')).toBe(false);
+    expect(hasTestId(app, 'staff-schedule-lesson-les_open_avail')).toBe(false);
+  });
+
+  it('only the answer was lost: the question closes by itself when the lesson is gone from the list that was read again', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/schedule' });
+    const remove = app.runtime.api.planner.deleteLesson.bind(app.runtime.api.planner);
+    const { ApiError } = require('@/api') as typeof import('@/api'); // eslint-disable-line @typescript-eslint/no-require-imports
+    jest.spyOn(app.runtime.api.planner, 'deleteLesson').mockImplementationOnce(async (lessonId) => {
+      await remove(lessonId);
+      throw new ApiError({ code: 'network', message: '…', status: 0 });
+    });
+    await tap(app, '#staff-schedule-lesson-les_open_avail');
+    await tap(app, '#schedule-lesson-actions-delete');
+    await slide(app);
+    await tap(app, 'button:Да, удалить');
+    await app.advance(1500);
+    await slide(app);
+    expect(hasTestId(app, 'lesson-delete-dialog')).toBe(false);
+    expect(hasTestId(app, 'staff-schedule-lesson-les_open_avail')).toBe(false);
+  });
+
+  it('what cannot be pressed again closes the question, and a card over the dock says why', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/schedule' });
+    const { ApiError } = require('@/api') as typeof import('@/api'); // eslint-disable-line @typescript-eslint/no-require-imports
+    jest.spyOn(app.runtime.api.planner, 'releaseLessonLead').mockRejectedValueOnce(new ApiError({ code: 'releaseClosed', message: 'Занятие уже началось.', status: 409 }));
     await tap(app, '#staff-schedule-lesson-les_open_avail');
     await tap(app, '#schedule-lesson-actions-leave');
     await slide(app);
-    scrollTo.mockClear();
     await tap(app, 'button:Отказаться');
-    await app.advance(1000);
     await slide(app);
     expect(hasTestId(app, 'lesson-leave-dialog')).toBe(false);
-    expect(hasTestId(app, 'schedule-notice')).toBe(true);
-    expect(scrollTo.mock.calls).toEqual([[{ y: 0, animated: true }]]);
+    expect(textAt(app, 'schedule-notice')).toBe('Занятие уже началось.');
+    await tap(app, '#schedule-notice-close');
+    expect(hasTestId(app, 'schedule-notice')).toBe(false);
   });
 
-  it('a refusal stands above the list and locks the row, which says until when', async () => {
+  it('a refusal that names a wait: it counts down in the question, and in the row of the menu', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons', arrange: onTablet });
     await tap(app, '#lesson-open-les_open_avail');
     await app.settle();
@@ -145,8 +184,11 @@ describe('the one lesson menu (99 §6.3)', () => {
     await tap(app, 'button:Отказаться');
     await app.advance(1000);
     await slide(app);
+    expect(hasTestId(app, 'lesson-leave-error')).toBe(true);
+    expect(textAt(app, 'lesson-leave-wait')).toMatch(/^Повторить можно через \d+ секунд/);
+    await tap(app, 'button:Отмена');
+    await slide(app);
     expect(hasTestId(app, 'lesson-leave-dialog')).toBe(false);
-    expect(hasTestId(app, 'lessons-notice')).toBe(true);
     expect(hasTestId(app, 'lessons-wait')).toBe(true);
     await tap(app, '#lesson-detail-menu');
     await slide(app);

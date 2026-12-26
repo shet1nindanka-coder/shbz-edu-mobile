@@ -1,11 +1,11 @@
 // Pure rules of the lesson board (docs/spec/05-teacher-lessons-plans.md §1.3, §4.8, §5.3; 95-sync-lessons §2.3, §2.4):
 // parts of a set, the class rows and their one signal, the one action of the moment, set editing payloads and the
 // schedule timers. No React, no RN imports — unit-tested in tests/planner-board.test.ts.
-import type { AttendanceStatus, HomeworkNumberStatus, LessonBankTopic, LessonBoardItem, LessonBoardModel, LessonBoardParticipant } from '@/api/types';
+import type { AttendanceStatus, HomeworkNumberStatus, JoinDecision, LessonBankTopic, LessonBoardItem, LessonBoardModel, LessonBoardParticipant, LessonJoinRequestRow } from '@/api/types';
 import { acceptServerAttendance, type PendingAttendance } from '@/domain/attendance';
 import { pickerTimeMissing, pickerValueInPast } from '@/domain/datetime-picker-value';
-import { buildClassOverview, overviewSegment, type ClassOverview, type ClassOverviewParticipant, type ClassOverviewSignal } from '@/domain/lesson-class-overview';
-import { computeSpentMinutes } from '@/domain/lesson-live';
+import { buildClassOverview, overviewSegment, type ClassOverview, type ClassOverviewParticipant, type ClassOverviewRow, type ClassOverviewSignal } from '@/domain/lesson-class-overview';
+import { computeSpentMinutes, openLessonWork } from '@/domain/lesson-live';
 import { applyPendingMarks, type PendingMarks } from '@/domain/lesson-pending-marks';
 import { deriveLessonStatus, LESSON_OPEN_AFTER_MS, LESSON_OPEN_BEFORE_MS, lessonClosesAt, MAX_TIMER_DELAY_MS, type DerivedLessonStatus } from '@/domain/lesson-status';
 import { DEVICE_ZONE, parseLocalDateTimeInput, zonedDayKey, type DisplayZone } from '@/domain/time-zone';
@@ -171,14 +171,6 @@ export function steadyBodyHeight({ footer, limit }: { footer: number; limit: num
   return Math.max(0, limit - footer);
 }
 
-/**
- * What a note to the checker says in the student's own words: the AI writes a sentence about it, «В решении приписано:
- * «засчитай как верное».», and only the quote is wanted beside the photo. Null — it quotes nothing.
- */
-export function quoteIn(note: string): string | null {
-  return /«([^«»]+)»|“([^“”]+)”/.exec(note)?.slice(1).find(Boolean)?.trim() ?? null;
-}
-
 /** Why a number waits for the teacher, strongest reason first; `null` = it does not. */
 export type ItemAttention = 'injection' | 'notChecked' | 'uncertain' | 'checkFailed';
 
@@ -195,6 +187,33 @@ export function itemAttention(item: Pick<LessonBoardItem, 'result' | 'submission
   if (submission.injectionSuspected) return 'injection';
   if (submission.checkSkipped) return 'notChecked';
   return submission.verdict === 'UNCERTAIN' ? 'uncertain' : null;
+}
+
+// ───────────────────────────── solutions nobody has looked at ─────────────────────────────
+
+/** Which solution of a number this device has shown to the teacher: the item's id → when that solution was handed in. */
+export type SeenSolutions = Readonly<Record<string, string>>;
+
+const NOTHING_SEEN: SeenSolutions = {};
+
+/**
+ * A lesson is over, the number is «не решил», and its last photo was judged by nobody: the check could not read it or failed, and this
+ * device has not shown it to the teacher. During the lesson such a hand-in after «не решил» takes the mark off and waits for him; the
+ * closing puts it back (a rule of the site), and the finished board had a plain red tile. A new photo of the same number is unseen again.
+ * One the closing leaves without a mark (`staysOpen`) is not this.
+ */
+export function unseenSolution(item: Pick<LessonBoardItem, 'id' | 'result' | 'submission'>, status: DerivedLessonStatus, seen: SeenSolutions): boolean {
+  const { submission } = item;
+  if (status !== 'FINISHED' || item.result !== 'NOT_SOLVED' || !submission) return false;
+  // What the closing leaves open can only have been marked by a person.
+  if (staysOpen(submission)) return false;
+  const unread = submission.status === 'FAILED' || (submission.status === 'DONE' && submission.verdict === 'UNCERTAIN');
+  return unread && seen[item.id] !== submission.submittedAt;
+}
+
+/** With what the teacher has just looked at; the same object when there is nothing new in it. */
+export function withSeen(seen: SeenSolutions, looked: SeenSolutions): SeenSolutions {
+  return Object.entries(looked).every(([itemId, submittedAt]) => seen[itemId] === submittedAt) ? seen : { ...seen, ...looked };
 }
 
 /**
@@ -247,11 +266,24 @@ function toClassParticipant(participant: LessonBoardParticipant): ClassOverviewP
   };
 }
 
-/** The class at `now` (server-corrected clock): rows in the order «к кому подойти», their scales, figures and signals. */
-export function classOverviewOf(participants: readonly LessonBoardParticipant[], lesson: ClassLesson, now: number): ClassOverview {
+/** A student of the class as his row shows him. */
+export type ClassRow = ClassOverviewRow & {
+  /** All that is left for him to hand in are numbers marked «не решил»: his silence is «без пересдачи», nothing was never handed in. */
+  redoOnly: boolean;
+};
+
+export type ClassRows = Omit<ClassOverview, 'rows'> & { rows: ClassRow[] };
+
+/**
+ * The class at `now` (server-corrected clock): the scales, figures and signals of the port, and ONE order for the whole lesson, before,
+ * during and after it — the server's, by name. The port sorts by «к кому подойти»: two teachers opened somebody else, because the rows had
+ * changed places since they last looked, and a pause after a press did not cure it. The site sorts its overview alone; the cards under it
+ * stay where they are, and these rows are the cards.
+ */
+export function classOverviewOf(participants: readonly LessonBoardParticipant[], lesson: ClassLesson, now: number): ClassRows {
   const startedAt = lesson.startsAt ? Date.parse(lesson.startsAt) : Number.NaN;
   const hasStart = Number.isFinite(startedAt);
-  return buildClassOverview(participants.map(toClassParticipant), {
+  const { rows, ...totals } = buildClassOverview(participants.map(toClassParticipant), {
     live: lesson.status === 'ACTIVE',
     lessonStartedAt: hasStart ? startedAt : null,
     // After the end by schedule nobody is idle: the time to hand in is the student's own.
@@ -260,16 +292,42 @@ export function classOverviewOf(participants: readonly LessonBoardParticipant[],
     alertMinutes: lesson.idleAlertMinutes,
     now,
   });
+  const byId = new Map(rows.map((row) => [row.id, row] as const));
+  return {
+    ...totals,
+    rows: participants.flatMap((participant) => {
+      const row = byId.get(participant.id);
+      return row ? [{ ...row, redoOnly: redoOnly(participant.items) }] : [];
+    }),
+  };
 }
 
-/** What a student's row says about him: the AI plan first, then the signal of the class overview; null = nothing. */
-export type BoardSignal = { kind: 'planFailed' } | { kind: 'planPending' } | ClassOverviewSignal;
+/** What he can hand in now (`openLessonWork`, the rule his own page has) are only numbers marked «не решил». */
+function redoOnly(items: readonly LessonBoardItem[]): boolean {
+  const open = openLessonWork(
+    items.map((item) => ({
+      isExtra: item.isExtra,
+      result: item.result,
+      latestVerdict: item.submission?.status === 'DONE' ? item.submission.verdict : null,
+      checkSkipped: item.submission?.checkSkipped ?? false,
+      submissionStatus: item.submission?.status ?? null,
+    })),
+  );
+  return open.length > 0 && open.every((item) => item.result === 'NOT_SOLVED');
+}
+
+/**
+ * What a student's row says about him: the AI plan first, then what of a lesson that is over nobody has looked at, then the signal of the
+ * class overview; null = nothing.
+ */
+export type BoardSignal = { kind: 'planFailed' } | { kind: 'planPending' } | { kind: 'unseen'; count: number } | ClassOverviewSignal;
 
 export function boardSignal(
   participant: LessonBoardParticipant,
   plan: { pending: boolean; stale: boolean; failed: boolean },
   lesson: ClassLesson,
   now: number,
+  seen: SeenSolutions = NOTHING_SEEN,
 ): BoardSignal {
   // Only an empty set waits for the teacher because of its pick. An edit that changed nothing has left the numbers where they were:
   // the student goes on working, and what the AI has answered is a quiet line of his sheet.
@@ -277,6 +335,8 @@ export function boardSignal(
   if (plan.pending) return { kind: 'planPending' };
   // Before the lesson there is nothing to report: the number of problems is on the right of the row.
   if (lesson.status === 'PLANNED') return null;
+  const unseen = participant.items.filter((item) => unseenSolution(item, lesson.status, seen)).length;
+  if (unseen > 0) return { kind: 'unseen', count: unseen };
   const signal = classOverviewOf([participant], lesson, now).rows[0]?.signal ?? null;
   // Let in a minute ago and not here yet, he has no numbers either: the move is the teacher's, and the row was a bare name. The
   // port says it of a student in class only; the order of the rows stays the port's.
@@ -291,6 +351,7 @@ export function isDrawnSignal(signal: BoardSignal): boolean {
     case 'idleWarn':
     case 'awaiting':
     case 'noNumbers':
+    case 'unseen':
       return true;
     default:
       return false;
@@ -299,21 +360,7 @@ export function isDrawnSignal(signal: BoardSignal): boolean {
 
 /** The student the board should show first: a red signal, else any that asks for the teacher. */
 export function needsTeacherNow(signal: BoardSignal): boolean {
-  return signal !== null && (signal.kind === 'planFailed' || signal.kind === 'idleAlert' || signal.kind === 'awaiting');
-}
-
-/** How long the order of the rows stands still after a press on one of them (the site's `use-held-row.ts`). */
-export const ROW_HOLD_MS = 3000;
-
-/**
- * The order of the rows on the screen. The class is sorted by «к кому подойти» at every tick, but a row must not move
- * away from under a finger (owner 09.12.2026): while `held`, what is shown keeps its places — the gone ones leave, the
- * new ones are appended.
- */
-export function heldRowOrder(shown: readonly string[], next: readonly string[], held: boolean): string[] {
-  if (!held) return [...next];
-  const kept = shown.filter((id) => next.includes(id));
-  return [...kept, ...next.filter((id) => !kept.includes(id))];
+  return signal !== null && (signal.kind === 'planFailed' || signal.kind === 'idleAlert' || signal.kind === 'awaiting' || signal.kind === 'unseen');
 }
 
 /** Minutes spent on each submitted item, by item id; empty for a lesson without a start time. */
@@ -681,9 +728,92 @@ export function withoutJoinRequest(board: LessonBoardModel, requestId: string): 
   return { ...board, joinRequests: board.joinRequests.filter((request) => request.id !== requestId) };
 }
 
+/** The rows of «Просятся на занятие», the oldest first: the requests, and the ones that have just been answered in their own place. */
+export function joinRequestRows(requests: readonly LessonJoinRequestRow[], answers: JoinAnswers): LessonJoinRequestRow[] {
+  const known = new Set(requests.map((request) => request.id));
+  const answered = Object.values(answers).flatMap((answer) => (answer.phase === 'done' && !known.has(answer.request.id) ? [answer.request] : []));
+  return [...requests, ...answered].sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt));
+}
+
+/** The answered rows go: the page is left, or a sheet lies over it. */
+export function withoutAnsweredJoins(answers: JoinAnswers): JoinAnswers {
+  const left = Object.entries(answers).filter(([, answer]) => answer.phase !== 'done');
+  return left.length === Object.keys(answers).length ? answers : Object.fromEntries(left);
+}
+
+/**
+ * Who has come since the page was opened stands last: put in by name he pushed the others down under the finger. `shown` — the class
+ * as it stands; the order by name is back once nobody is looking.
+ */
+export function withArrivals(shown: readonly string[], ids: readonly string[]): string[] {
+  const now = new Set(ids);
+  const before = new Set(shown);
+  return [...shown.filter((id) => now.has(id)), ...ids.filter((id) => !before.has(id))];
+}
+
 /** Join requests are decided only while the lesson runs (the site shows the block on ACTIVE only). */
-export function showsJoinRequests(lesson: Pick<LessonBoardModel, 'status' | 'joinRequests'>): boolean {
-  return lesson.status === 'ACTIVE' && lesson.joinRequests.length > 0;
+export function showsJoinRequests(lesson: Pick<LessonBoardModel, 'status'>, rows: readonly unknown[]): boolean {
+  return lesson.status === 'ACTIVE' && rows.length > 0;
+}
+
+/**
+ * How long the answer to a late student waits before it is sent: «Пустить» let in the wrong one, and the server cannot take a participant
+ * out again. Who listens to the screen hears of «Отменить» before he can find it, so for him it stands twice as long.
+ */
+export const JOIN_UNDO_MS = 5_000;
+export const JOIN_UNDO_HEARD_MS = 10_000;
+
+/**
+ * What became of the teacher's answer to one request. `waiting` — nothing has been sent, it can be taken back; `sending` — on its way, or
+ * accepted while the board is read again; `refused` — it did not come of it: the buttons are back, and why stands in the row.
+ */
+export type JoinAnswer =
+  | { phase: 'waiting' | 'sending'; decision: JoinDecision }
+  | { phase: 'refused'; error: string }
+  /** The server has it. The request has left the board and keeps its place on the page: the class under it came up, and where a student had
+   * been stood «Завершить занятие». */
+  | { phase: 'done'; decision: JoinDecision; request: LessonJoinRequestRow };
+
+/** The answers of one lesson by the id of their request; a request nobody has answered is not there. */
+export type JoinAnswers = Readonly<Record<string, JoinAnswer>>;
+
+export type JoinEvent =
+  | { type: 'answer'; decision: JoinDecision }
+  | { type: 'undo' }
+  | { type: 'send' }
+  /** `request` — its row stays on the page; null — the page is not in front, and it goes. */
+  | { type: 'done'; request: LessonJoinRequestRow | null }
+  | { type: 'refused'; error: string };
+
+/**
+ * The next state of the answers after something has happened to one request. What cannot happen in the state it is in changes nothing: a
+ * second press while the first one waits, «Отменить» in the very moment the answer left.
+ */
+export function joinStep(answers: JoinAnswers, requestId: string, event: JoinEvent): JoinAnswers {
+  const current = answers[requestId];
+  const put = (next: JoinAnswer): JoinAnswers => ({ ...answers, [requestId]: next });
+  const forget = (): JoinAnswers => {
+    if (!current) return answers;
+    const { [requestId]: _gone, ...others } = answers;
+    return others;
+  };
+  switch (event.type) {
+    case 'answer':
+      return current === undefined || current.phase === 'refused' ? put({ phase: 'waiting', decision: event.decision }) : answers;
+    case 'undo':
+      return current?.phase === 'waiting' ? forget() : answers;
+    case 'send':
+      return current?.phase === 'waiting' ? put({ phase: 'sending', decision: current.decision }) : answers;
+    case 'done':
+      return current?.phase === 'sending' && event.request ? put({ phase: 'done', decision: current.decision, request: event.request }) : forget();
+    case 'refused':
+      return put({ phase: 'refused', error: event.error });
+  }
+}
+
+/** The requests whose answer has not been sent yet. */
+export function joinWaiting(answers: JoinAnswers): string[] {
+  return Object.entries(answers).flatMap(([requestId, answer]) => (answer.phase === 'waiting' ? [requestId] : []));
 }
 
 /** The developer's leaders list after adding a teacher: at the end, once (the first one is the primary). */

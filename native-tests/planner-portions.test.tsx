@@ -207,13 +207,15 @@ describe('«Решение»: a mark that was not saved', () => {
 
   it('says so next to the buttons', async () => {
     const app = await openReview();
-    expect(hasTestId(app, 'lesson-review-error')).toBe(false);
+    // The line of the marks themselves: the same under his numbers and here (round 5).
+    const error = `lesson-item-error-${ITEM}`;
+    expect(hasTestId(app, error)).toBe(false);
     app.mock.controls.set('forceNextError', { method: 'planner.setItemResult', error: 'notFound', times: 1 });
     await markNotSolved(app);
     expect(hasTestId(app, 'lesson-review-sheet')).toBe(true);
-    expect(hasTestId(app, 'lesson-review-error')).toBe(true);
+    expect(hasTestId(app, error)).toBe(true);
     await markNotSolved(app);
-    expect(hasTestId(app, 'lesson-review-error')).toBe(false);
+    expect(hasTestId(app, error)).toBe(false);
   });
 
   it('says so in the student\'s sheet when a co-leader has taken the number out', async () => {

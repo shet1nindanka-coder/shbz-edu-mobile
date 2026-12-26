@@ -10,6 +10,8 @@ const ru = {
     openBoardOf: "Перейти к занятию: {title}, {when}",
     // The running lesson: until when it goes («Идёт» alone says neither how much is left nor that it is the right one).
     liveUntil: "Идёт до {time}",
+    // The second lesson that is on, in the column of the times: «Идёт» stands right above.
+    until: "до {time}",
     // «17:40–18:25» of «Дальше сегодня», spoken.
     spanSpoken: "{start}, до {end}",
     // Red numbers in the words of the marks, in place of the site's «3 красных», «8 красных номеров»: beside «решено 0 из 3»
@@ -29,8 +31,13 @@ const ru = {
     empty: "Учеников пока нет",
     // A star taken off on «Избранные»: the row is a thumb's width from it, and it went without a word.
     unstarred: "Убрали из избранных: {name}",
+    // The same place when the star was not saved.
+    notStarred: "Не добавили в избранные: {name}",
+    notUnstarred: "Не убрали из избранных: {name}",
     // Short banners above the list / on the card: the site's two-sentence notices are cut.
     created: "Ученик добавлен",
+    // Without an answer; the site's line sends a teacher to look at PostgreSQL.
+    notCreated: "Не удалось добавить ученика. Попробуйте ещё раз.",
     passwordChanged: "Пароль обновлён",
     // The one line of the credentials sheet: after «Готово» the password cannot be shown again.
     passwordOnce: "Пароль виден только сейчас"
@@ -55,6 +62,11 @@ const ru = {
     // are photos to mark them by, else when the last photos came, or that there are none.
     unmarkedForms: ["без отметки · {n} номер", "без отметки · {n} номера", "без отметки · {n} номеров"],
     noPhotos: "фото нет",
+    // … and before all of that: marks of this homework that did not get through.
+    notSavedCount: "не сохранилось: {n}",
+    // The same beside a number, over its buttons.
+    markNotSaved: "отметка не сохранилась",
+    markNotRemoved: "отметка не снята",
     photosAt: "фото {when}",
     // The site's sentence about the student who «has not attached anything to this homework yet».
     noPhotosYet: "Фото решений пока нет",
@@ -66,6 +78,9 @@ const ru = {
     // A number the finished check has not seen: under the number, and in the row of that check.
     notOnPhoto: "на фото не нашли",
     notOnPhotoOf: "На фото не нашли: {numbers}",
+    // «История проверок»: a row is the time of the hand-in; in an opened run, when the answer of the AI came long after.
+    checkedAt: "проверено в {time}",
+    checkedOn: "проверено {when}",
     // The AI could not judge a number that had a mark already: «ИИ: на проверке · было «не решено»».
     doubtWas: "{verdict} · было «{status}»",
     // The student's note under a number is a question to the teacher (the student's field says so); the site's word for it is
@@ -75,6 +90,8 @@ const ru = {
     questionsTo: "Вопросы: № {numbers}",
     questionsMore: "{numbers} и ещё {n}",
     questionLine: "Вопрос: {text}",
+    // After «Выполненные ДЗ (3)»: one of the folded homework has a question nobody has read.
+    questionInside: "· вопрос",
     // Titles of the PDF viewer: «ДЗ 1 · Тема · Задания» (the menu's own «Задания (PDF)» would say PDF twice).
     tasks: "Задания",
     answers: "Ответы",
@@ -97,7 +114,9 @@ const ru = {
     title: "Отменить «{title}»?",
     gone: "ДЗ исчезнет у ученика вместе со сроком.",
     kept: "Отметки номеров останутся. Вернуть ДЗ нельзя.",
-    keep: "Оставить"
+    keep: "Оставить",
+    // Spoken: the homework goes from the page together with the question.
+    done: "ДЗ отменено"
   },
   // «Изменить с ИИ» of an issued homework. The wish is about numbers: the deadline is not the AI's.
   aiEdit: {
@@ -145,6 +164,8 @@ const ru = {
     // is nothing to check. Spoken it is still «Проверка ДЗ».
     homeworkTab: "ДЗ",
     homeworkTabCount: "ДЗ · {n}",
+    // Spoken of «Выдать · 2»: numbers are chosen there and not issued.
+    assignTabBegun: "{label}, выбрано: {n}",
     // Under the bar of a topic: the words of the bar's colours, then how many numbers there are.
     countsOf: "{counts} · из {total}",
     expand: "Развернуть: {title}",
@@ -210,6 +231,7 @@ const en: typeof ru = {
     openBoard: "Go to the lesson",
     openBoardOf: "Go to the lesson: {title}, {when}",
     liveUntil: "In progress until {time}",
+    until: "until {time}",
     spanSpoken: "{start}, until {end}",
     notSolvedForms: ["not solved: {n}", "not solved: {n}"],
     callsOverdue: "overdue:\u00a0{names}",
@@ -221,7 +243,10 @@ const en: typeof ru = {
     copyHint: "Tap to copy",
     empty: "No students yet",
     unstarred: "Removed from favourites: {name}",
+    notStarred: "Not added to favourites: {name}",
+    notUnstarred: "Not removed from favourites: {name}",
     created: "Student added",
+    notCreated: "Could not add the student. Please try again.",
     passwordChanged: "Password updated",
     passwordOnce: "The password is shown only now"
   },
@@ -236,6 +261,9 @@ const en: typeof ru = {
   review: {
     unmarkedForms: ["unmarked · {n} problem", "unmarked · {n} problems"],
     noPhotos: "no photos",
+    notSavedCount: "not saved: {n}",
+    markNotSaved: "mark not saved",
+    markNotRemoved: "mark not removed",
     photosAt: "photos {when}",
     noPhotosYet: "No solution photos yet",
     oldMarks: "The marks come from earlier work on these problems",
@@ -243,12 +271,15 @@ const en: typeof ru = {
     markedOf: "{done} of {total} marked",
     notOnPhoto: "not found in the photos",
     notOnPhotoOf: "Not found in the photos: {numbers}",
+    checkedAt: "checked at {time}",
+    checkedOn: "checked {when}",
     doubtWas: "{verdict} · was “{status}”",
     question: "The student’s question",
     questionTo: "Question about No. {n}",
     questionsTo: "Questions: No. {numbers}",
     questionsMore: "{numbers} and {n} more",
     questionLine: "Question: {text}",
+    questionInside: "· question",
     tasks: "Tasks",
     answers: "Answers",
     lessonWaits: "Lesson problems to mark",
@@ -263,7 +294,8 @@ const en: typeof ru = {
     title: "Cancel “{title}”?",
     gone: "The homework and its deadline will disappear for the student.",
     kept: "Problem marks stay. This cannot be undone.",
-    keep: "Keep it"
+    keep: "Keep it",
+    done: "Homework cancelled"
   },
   aiEdit: {
     label: "Which problems to remove or add",
@@ -301,6 +333,7 @@ const en: typeof ru = {
   card: {
     homeworkTab: "Homework",
     homeworkTabCount: "Homework · {n}",
+    assignTabBegun: "{label}, selected: {n}",
     countsOf: "{counts} · of {total}",
     expand: "Expand: {title}",
     collapse: "Collapse: {title}",

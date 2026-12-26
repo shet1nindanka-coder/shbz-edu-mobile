@@ -25,6 +25,22 @@ const ru = {
     resultOptionAria: "{result}, {number}",
     historyAria: "История статуса, {number}",
     attendanceFailed: "Не удалось сохранить посещаемость.",
+    // the row of a student whose marks did not reach the server: his sheet is closed, and «7/9» was back at «4/9» without a word
+    notSavedForms: ["{n} отметка не сохранилась", "{n} отметки не сохранились", "{n} отметок не сохранилось"],
+    // … all of them were to be taken off, and still stand
+    notRemovedForms: ["{n} отметка не снята", "{n} отметки не сняты", "{n} отметок не снято"],
+    // «{time} без сдач» of a student who has only «не решил» left: with 3/3 marked it said that something was never handed in
+    idleRedo: "{time} без пересдачи",
+    // a lesson that is over: photos the check could not read and the teacher has not opened
+    unseenForms: ["{n} новое решение", "{n} новых решения", "{n} новых решений"],
+    unseenAria: "новое решение",
+    // the answer to a late student, for the seconds in which it can be taken back
+    // … and once the server has it, until the teacher looks elsewhere: the row keeps its place
+    join: { admitting: "Пускаем на занятие", declining: "Отказываем", admitted: "На занятии", declined: "Отказано" },
+    // «Перенести» without an answer from the server: the picked time stays in the field, the lesson where it was
+    notMoved: "Не перенесено: занятие по-прежнему {when}",
+    // the header while the page of a lesson is read and nothing is known of it yet
+    loadingTitle: "Занятие",
     // the sheet the attendance chip opens
     attendanceTitle: "Посещаемость · {name}",
     // the marks of a lesson for a girl; for a boy and for a name that cannot be told — the site's `students.lessonResult`
@@ -106,6 +122,12 @@ const ru = {
     noStudents: "Учеников пока нет",
     // the main button until the lesson has a time ahead: it opens the date (a grey «Составить занятие» did not say what it waits for)
     setTime: "Поставить время",
+    // a lesson that was begun and not made: over the students of the chooser, with the way to throw it away
+    continueOf: "Продолжить: {name}",
+    discard: "Убрать начатое занятие",
+    // … the open lesson, whose form is behind the other tab
+    continueOpen: "Продолжить: открытое занятие",
+    discardOpen: "Убрать начатое открытое занятие",
     durationDecrease: "Уменьшить на 5 минут",
     durationIncrease: "Увеличить на 5 минут",
     // the teacher's own lessons at the time he is choosing: a warning, nothing is forbidden
@@ -157,7 +179,9 @@ const ru = {
     // the placeholder of the wish in «По итогам занятия», where an empty field is an answer too
     lessonNote: "Можно не писать: ИИ возьмёт темы этого занятия",
     // over the button of «Выбрать вручную» pressed without a number (the site's `apiPlanner` says it on the server only)
-    pickNumbers: "Выберите номера для ДЗ."
+    pickNumbers: "Выберите номера для ДЗ.",
+    // ✕ of «Продолжить: …» over the students (`lessonNew.continueOf`)
+    discard: "Убрать начатое ДЗ"
   },
   drafts: {
     openDraft: "Открыть черновик «{title}»"
@@ -208,6 +232,14 @@ const en: typeof ru = {
     resultOptionAria: "{result}, {number}",
     historyAria: "Status history, {number}",
     attendanceFailed: "Could not save attendance.",
+    notSavedForms: ["{n} mark not saved", "{n} marks not saved"],
+    notRemovedForms: ["{n} mark not removed", "{n} marks not removed"],
+    idleRedo: "{time} without a redo",
+    unseenForms: ["{n} new solution", "{n} new solutions"],
+    unseenAria: "new solution",
+    join: { admitting: "Letting in", declining: "Declining", admitted: "In the lesson", declined: "Declined" },
+    notMoved: "Not moved: the lesson is still {when}",
+    loadingTitle: "Lesson",
     attendanceTitle: "Attendance · {name}",
     resultsHer: { SOLVED: "solved", PARTIAL: "with mistakes", NOT_SOLVED: "not solved", SKIPPED: "not reached" },
     showAnswer: "Show answer",
@@ -262,6 +294,10 @@ const en: typeof ru = {
   lessonNew: {
     noStudents: "No students yet",
     setTime: "Set the time",
+    continueOf: "Continue: {name}",
+    discard: "Discard the started lesson",
+    continueOpen: "Continue: open lesson",
+    discardOpen: "Discard the started open lesson",
     durationDecrease: "Decrease by 5 minutes",
     durationIncrease: "Increase by 5 minutes",
     busy: "You already have at this time: {lessons}",
@@ -300,7 +336,8 @@ const en: typeof ru = {
   draftNew: {
     forStudent: "Homework for — name or login",
     lessonNote: "You can leave it empty: the AI takes this lesson’s topics",
-    pickNumbers: "Pick problems for the homework."
+    pickNumbers: "Pick problems for the homework.",
+    discard: "Discard the started homework"
   },
   drafts: {
     openDraft: "Open draft “{title}”"

@@ -103,21 +103,38 @@ export function attentionChip(state: ParentCallReminderState, t: CallsDict, shor
   return null;
 }
 
+/** The app's own words of a row (`m.calls.row`). */
+type RowTexts = { never: string; noAnswer: string; unsaved: string };
+
 /**
  * The one caption of a list row, and only when it says something the chip does not: how long ago the
  * parents were last reached («30 дней назад»; `never` — «не звонили» — before the first such call) on a
- * row whose call is due. Students are shared (27.11.2026), so a row names no teacher — who called is
+ * row whose call is due. An unanswered try of today or yesterday stands there instead: «не звонили» beside the call she had just
+ * logged said that it was not. On a calm row only what was done TODAY has words, «сегодня»: it is the answer to «Сохранить», not a
+ * column of dates. Students are shared (27.11.2026), so a row names no teacher — who called is
  * in each history entry. Everything else — the dates, the unanswered attempt — is in the row's spoken name
  * and in the history behind the row. Call comments never go into it: a row can be read over a shoulder, a
  * comment only in the opened history.
  *
  * A full namesake of another row has the login there instead, whatever the state: two «Егор Лебедев» cannot be told
- * apart otherwise, and the call would be written to the wrong one (95 §2.1 item 5; the one exception of design §1a).
+ * apart otherwise, and the call would be written to the wrong one (95 §2.1 item 5; the one exception of design §1a). `unsaved` —
+ * a call is typed about him and not in the journal.
  */
-export function callRowCaption(student: ParentCallStudentOverview, t: CallsDict, never: string, locale: Locale, namesake = false): string | undefined {
+export function callRowCaption(
+  student: ParentCallStudentOverview,
+  t: CallsDict,
+  texts: RowTexts,
+  locale: Locale,
+  { namesake = false, unsaved = false }: { namesake?: boolean; unsaved?: boolean } = {},
+): string | undefined {
   if (namesake) return student.studentLogin;
-  if (student.reminder.state === "ok") return undefined;
-  return student.lastReachedAt ? agoLabel(student.reminder.daysSinceAnchor, t, locale) : never;
+  if (unsaved) return texts.unsaved;
+  const calm = student.reminder.state === "ok";
+  const reached = student.lastReachedAt ? agoLabel(student.reminder.daysSinceAnchor, t, locale) : null;
+  if (calm && reached !== null && student.reminder.daysSinceAnchor <= 0) return reached;
+  const triedAgo = student.attemptAfterLastReached ? student.attemptDaysAgo : null;
+  if (triedAgo !== null && triedAgo <= (calm ? 0 : 1)) return format(texts.noAnswer, { ago: agoLabel(triedAgo, t, locale) });
+  return calm ? undefined : (reached ?? texts.never);
 }
 
 /**

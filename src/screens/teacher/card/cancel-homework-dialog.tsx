@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { errorText, hasErrorCode, useApi } from '@/api';
+import { failedActionText, hasErrorCode, isNetworkError, useApi } from '@/api';
 import type { TeacherHomeworkAssignment } from '@/api/types';
 import { RetryWaitLine, type RetryWait } from '@/components/retry-wait';
 import { formatDayMonthTime } from '@/domain/dates';
@@ -11,9 +11,10 @@ import { format, useI18n } from '@/i18n';
 import { Dialog, Notice, Text } from '@/ui';
 
 import { useLatched } from '../students/use-latched';
-import { invalidateStudentData } from './invalidate';
+import { dropHomework, invalidateStudentData } from './invalidate';
 
 export type CancelHomeworkDialogProps = {
+  studentId: string;
   /** The homework to cancel; `null` keeps the dialog closed. */
   assignment: TeacherHomeworkAssignment | null;
   onClose: () => void;
@@ -33,7 +34,7 @@ export type CancelHomeworkDialogProps = {
  * cancels. The text names what goes with it: the deadline and — when the student has sent anything — the solution photos and
  * the AI check results, which cannot be downloaded afterwards. Statuses already set are kept.
  */
-export function CancelHomeworkDialog({ assignment, onClose, onCancelled, onMissing, wait }: CancelHomeworkDialogProps) {
+export function CancelHomeworkDialog({ studentId, assignment, onClose, onCancelled, onMissing, wait }: CancelHomeworkDialogProps) {
   const api = useApi();
   const queryClient = useQueryClient();
   const { dict, m, locale, zone } = useI18n();
@@ -46,20 +47,24 @@ export function CancelHomeworkDialog({ assignment, onClose, onCancelled, onMissi
     mutationFn: (target: TeacherHomeworkAssignment) => api.teacherStudents.cancelHomework(target.id),
     onSuccess: (_result, target) => {
       setError(null);
-      invalidateStudentData(queryClient);
+      // Out of the page before the question leaves it: under it stood the homework that was just cancelled, with live buttons.
+      dropHomework(queryClient, studentId, target.id);
+      void invalidateStudentData(queryClient);
       onCancelled(target);
     },
     onError: (failure) => {
       wait.note(failure);
-      const text = errorText(failure, t.errors.cancel);
+      const text = failedActionText(failure, t.errors.cancel);
       if (hasErrorCode(failure, 'homeworkNotFound')) {
         setError(null);
-        invalidateStudentData(queryClient);
+        void invalidateStudentData(queryClient);
         onMissing(text);
         return;
       }
       // migrationMissing, rateLimited, serviceUnavailable, no connection: the dialog stays for a manual retry.
       setError(text);
+      // Perhaps only the answer was lost: the page shows the truth before he presses again.
+      if (isNetworkError(failure)) void invalidateStudentData(queryClient);
     },
   });
 

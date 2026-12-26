@@ -116,8 +116,10 @@ export function TeacherHomeScreen() {
       const spoken = describeAttentionItem(item, locale, t);
       const calls = item.kind === 'calls' ? callsDetails(item, t.attention.andMore, mt) : null;
       const callsSeen = item.kind === 'calls' ? callsShown(item, t.attention.andMore, mt) : null;
-      // A line wraps between the facts: «1 номер на проверку» does not leave its figure behind. A comma may end a line, a dot not.
-      const details = callsSeen?.details ?? row.details.map(keepFact).join(', ');
+      // The facts of a student stand apart («не решено: 6 · 1 ДЗ в работе»): a comma glued two figures. `FactLine` breaks between them
+      // and leaves no dot at the end of a line. The calls have a sentence of their own.
+      const facts = callsSeen ? [callsSeen.details] : row.details.map(keepFact);
+      const details = facts.filter(Boolean).join(' · ');
       const chip = <Chip label={callsSeen?.chip ?? row.chip} tone={row.chipTone} size="sm" />;
       return (
         <ListRow
@@ -140,11 +142,7 @@ export function TeacherHomeScreen() {
             theme.tablet ? undefined : (
               <View style={styles.attentionTexts}>
                 {chip}
-                {details ? (
-                  <Text variant="small" color="textMuted">
-                    {details}
-                  </Text>
-                ) : null}
+                {details ? <FactLine facts={facts} /> : null}
               </View>
             )
           }
@@ -189,7 +187,8 @@ export function TeacherHomeScreen() {
     ? alsoLive(lessons.data.lessons, pick, now).map((lesson) => ({
         id: lesson.id,
         who: lessonWho(lesson),
-        until: format(mt.liveUntil, { time: lessonEndClock(lesson, locale, zone) }),
+        until: format(mt.until, { time: lessonEndClock(lesson, locale, zone) }),
+        untilSpoken: format(mt.liveUntil, { time: lessonEndClock(lesson, locale, zone) }),
       }))
     : [];
   const lessonCard =

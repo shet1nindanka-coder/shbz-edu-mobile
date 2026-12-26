@@ -7,8 +7,9 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 import { useI18n } from '@/i18n';
 import { format } from '@/lib/i18n/format';
 import { useFileService } from '@/services/files/file-service-context';
-import { makeStyles } from '@/theme';
-import { accessibilityLabelOf, IconButton, PressableScale, Spinner } from '@/ui';
+import { useIsOnline } from '@/services/network';
+import { makeStyles, useTheme } from '@/theme';
+import { accessibilityLabelOf, Icon, IconButton, PressableScale, Spinner } from '@/ui';
 
 import { photoPlaceLabel } from './photo-label';
 
@@ -38,10 +39,9 @@ export type PhotoThumbProps = {
   /** The remove request is running: the button is disabled. */
   removing?: boolean;
   uploading?: boolean;
-  /**
-   * The photo was not sent: a red edge, no full-screen view (there is no stored file yet), and the remove
-   * button takes the shot off the page — it is named «Убрать неотправленное фото».
-   */
+  /** The photo is on the phone alone and waits for a press that sends it: dimmed, with the sign of a lost connection. */
+  waiting?: boolean;
+  /** The server has refused the photo: a red edge. It opens while the phone has it (`localUri`). */
   failed?: boolean;
   testID?: string;
   style?: StyleProp<ViewStyle>;
@@ -58,6 +58,7 @@ export function PhotoThumb({
   removeLabel,
   removing = false,
   uploading = false,
+  waiting = false,
   failed = false,
   testID,
   style,
@@ -67,15 +68,11 @@ export function PhotoThumb({
   const { dict, m } = useI18n();
   const source = localUri ? { uri: localUri } : files.source(fileId, 'thumb');
   const photos = m.common.photos;
-  const openLabel = position ? photoPlaceLabel(photos.openPhotoOf, position.index, position.total, name) : format(photos.openPhoto, { name });
-  const imageLabel = position ? photoPlaceLabel(photos.photoOf, position.index, position.total, name) : name;
-  const removeName =
-    removeLabel ??
-    (failed
-      ? accessibilityLabelOf([dict.student.photos.removeFailedAria, name])
-      : position
-        ? photoPlaceLabel(photos.removePhotoOf, position.index, position.total, name)
-        : dict.student.photos.deleteAria);
+  // What the eye sees by the sign or the red edge.
+  const left = waiting || failed ? photos.notUploaded : null;
+  const openLabel = accessibilityLabelOf([position ? photoPlaceLabel(photos.openPhotoOf, position.index, position.total, name) : format(photos.openPhoto, { name }), left]);
+  const imageLabel = accessibilityLabelOf([position ? photoPlaceLabel(photos.photoOf, position.index, position.total, name) : name, left]);
+  const removeName = removeLabel ?? (position ? photoPlaceLabel(photos.removePhotoOf, position.index, position.total, name) : dict.student.photos.deleteAria);
 
   const picture = (
     <Image
@@ -86,13 +83,13 @@ export function PhotoThumb({
       recyclingKey={localUri ?? fileId}
       accessibilityElementsHidden
       importantForAccessibility="no"
-      style={[styles.image, uploading || removing ? styles.dimmed : null]}
+      style={[styles.image, uploading || waiting || removing ? styles.dimmed : null]}
     />
   );
 
   return (
     <View testID={testID} style={[styles.tile, failed ? styles.failed : null, { width: size, height: size }, style]}>
-      {onPress && !failed ? (
+      {onPress && (!failed || localUri) ? (
         <PressableScale
           accessibilityRole="imagebutton"
           accessibilityLabel={openLabel}
@@ -111,6 +108,10 @@ export function PhotoThumb({
         <View style={styles.overlay}>
           <Spinner size={22} accessibilityLabel={dict.student.photos.uploading} />
         </View>
+      ) : waiting ? (
+        <View style={styles.overlay} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <NotUploadedSign />
+        </View>
       ) : null}
       {onRemove && !uploading ? (
         <IconButton
@@ -124,6 +125,12 @@ export function PhotoThumb({
       ) : null}
     </View>
   );
+}
+
+/** Without the internet it is the internet; with it the photo just has not gone. */
+function NotUploadedSign() {
+  const theme = useTheme();
+  return <Icon name={useIsOnline() ? 'cloudOff' : 'wifiOff'} size={theme.sizes.icon.md} color="textStrong" />;
 }
 
 const useStyles = makeStyles((t) => ({

@@ -6,8 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { rejoinShownOf, subscribeRejoinShown } from '@/components/lesson-call-button';
 import { useAppNavigation } from '@/navigation';
 import { useLessonCall } from '@/providers';
+import { useDarkOfflineStrip } from '@/services/network';
 import { ThemeProvider, useTheme } from '@/theme';
-import { useWindowContentTop } from '@/ui';
 
 import { CallSurface } from './call-surface';
 import { ResumeChip } from './resume-chip';
@@ -24,13 +24,13 @@ export function CallHost() {
   const { call, resumable, stageLessonId } = useLessonCall();
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
-  // The strip «нет сети» stands above this layer and makes it lower than the window.
+  // The layer itself is asked, not the window: on Android they may differ by the bars of the system.
   const [measured, setMeasured] = useState<{ width: number; height: number } | null>(null);
-  const underStrip = useWindowContentTop() > 0;
   const field = measured ?? { width: window.width, height: window.height };
+  const full = call !== null && stageLessonId === call.lessonId;
+  useDarkOfflineStrip(full);
   if (!call && !resumable) return null;
 
-  const full = call !== null && stageLessonId === call.lessonId;
   return (
     <View
       style={StyleSheet.absoluteFill}
@@ -43,8 +43,7 @@ export function CallHost() {
     >
       {call ? (
         <ThemeProvider mode="dark">
-          {/* The strip is light and lies under the clock itself. */}
-          {full && !underStrip ? <StatusBar style="light" /> : null}
+          {full ? <StatusBar style="light" /> : null}
           <CallSurface key={engineKey(call.engine)} call={call} full={full} field={field} insets={insets} />
         </ThemeProvider>
       ) : resumable && stageLessonId !== resumable.lessonId ? (

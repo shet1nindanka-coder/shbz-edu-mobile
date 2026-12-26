@@ -173,7 +173,8 @@ export type ScreenParams = {
    * `studentId` = the student chooser (`planner.getLessonTargets`), with it = the individual lesson form.
    */
   "planner.lessonNew": { studentId?: string; kind?: "open" };
-  "planner.lessonBoard": { lessonId: string };
+  /** `studentId` — whose window to open over the board («Нужен твой взгляд» of the overview); an unknown one changes nothing. */
+  "planner.lessonBoard": { lessonId: string; studentId?: string };
   /** Never opened without one of the two (the site answers 404). */
   /** Without params — the chooser of the student (98 §5.1). */
   "planner.draftNew": { lessonId?: string; studentId?: string };
@@ -424,6 +425,7 @@ function paramsOf(link: AppLink): Record<string, string> {
       break;
     case "planner.lessonBoard":
       params.lessonId = link.lessonId;
+      if (link.studentId) params.studentId = link.studentId;
       break;
     case "planner.draftNew":
       if (link.lessonId) params.lessonId = link.lessonId;
@@ -842,7 +844,8 @@ export function parseAppLink(raw: unknown): AppLink | null {
     }
     case "planner.lessonBoard": {
       const lessonId = text(data.lessonId);
-      return lessonId ? { screen: "planner.lessonBoard", lessonId } : null;
+      const studentId = text(data.studentId);
+      return lessonId ? { screen: "planner.lessonBoard", lessonId, ...(studentId ? { studentId } : {}) } : null;
     }
     case "teacher.student.about": {
       const studentId = text(data.studentId);

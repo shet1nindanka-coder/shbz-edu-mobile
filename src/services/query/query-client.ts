@@ -10,9 +10,10 @@
  *   again by itself on reconnect. A refetch over cached data keeps waiting silently, as before.
  * - Mutations are `always`: they run even offline and reject at once with the `network` error, so the form
  *   can say so. A mutation is NEVER retried automatically (CLAUDE.md "Errors"). The one exception with a
- *   retry — the student's note — goes through the pending-writes queue (`pending-writes.ts`).
+ *   retry — a typed note: the student's question to a number, the teacher's note about a student — goes through the
+ *   pending-writes queue (`pending-writes.ts`).
  */
-import { CancelledError, QueryClient, defaultShouldDehydrateQuery, onlineManager, type Query } from '@tanstack/react-query';
+import { CancelledError, QueryClient, onlineManager, type Query } from '@tanstack/react-query';
 import type { PersistQueryClientProviderProps } from '@tanstack/react-query-persist-client';
 
 import type { KeyValueStorage } from '../preferences';
@@ -23,6 +24,7 @@ import {
   QUERY_GC_TIME_MS,
   QUERY_STALE_TIME_MS,
   isPersistableQueryKey,
+  isWorthKeeping,
 } from './persist-policy';
 import { createQueryPersister, removePersistedQueryCache } from './query-persister';
 import { retryBackgroundFailures } from './refresh-queries';
@@ -174,7 +176,7 @@ export function createPersistOptions(storage: KeyValueStorage): PersistQueryClie
     maxAge: PERSIST_MAX_AGE_MS,
     buster: PERSIST_BUSTER,
     dehydrateOptions: {
-      shouldDehydrateQuery: (query) => defaultShouldDehydrateQuery(query) && isPersistableQueryKey(query.queryKey),
+      shouldDehydrateQuery: (query) => isWorthKeeping(query.state) && isPersistableQueryKey(query.queryKey),
       // Paused or failed mutations are never restored: a mutation is not replayed behind the user's back.
       shouldDehydrateMutation: () => false,
     },

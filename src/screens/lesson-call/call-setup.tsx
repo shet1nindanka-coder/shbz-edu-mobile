@@ -14,7 +14,7 @@ import { CallMessageLine } from './call-message';
 import { CallProblemCard } from './call-problem';
 import { TileAvatar } from './call-tile';
 import { BAR_BUTTON, type CallLayout, type Rect } from './layout';
-import { callProblem, joinButton } from './logic';
+import { callProblem, joinBlocked, joinButton } from './logic';
 import type { CallActions } from './use-call-actions';
 import { useCallPageQuery } from './use-call-page-query';
 
@@ -110,7 +110,7 @@ export function CallSetup({ lessonId, title, role, engine, snapshot, layout, rem
         size="lg"
         fullWidth
         loading={press === 'joining'}
-        disabled={snapshot.problem?.kind === 'unsupported'}
+        disabled={joinBlocked(snapshot)}
         leftIcon={press === 'retry' ? 'refresh' : blind ? 'videoOff' : 'video'}
         onPress={() => void engine.join({ takeover: press === 'moveHere' })}
         testID="call-join"

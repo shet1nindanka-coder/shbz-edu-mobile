@@ -102,7 +102,8 @@ describe('the sheet of a student on the lesson', () => {
     expect(picked(app, /^lesson-tile-/).map((id) => textAt(app, id))).toEqual([numbers[2]]);
   });
 
-  it('once the sheet is closed «убран из набора» stands under everything: no name moves when it comes and goes', async () => {
+  // Under everything at first; over the dock since round 5: at the foot of a small phone nobody saw it in its eight seconds.
+  it('once the sheet is closed «убран из набора» floats over the page: no name moves when it comes and goes', async () => {
     const lesson = await visit({ as: ANNA, url: '/teacher/lessons/les_live' });
     await tap(lesson, `#lesson-participant-toggle-${KIRILL}`);
     await slide(lesson);
@@ -406,13 +407,18 @@ describe('a lesson for one student on a tablet', () => {
     expect([has(panels[0]!, /^lesson-item-remove-/), has(panels[1]!, /^lesson-item-remove-/)]).toEqual([false, true]);
   });
 
-  it('«Пустить»: the panel turns to the one who was let in, his row says «номеров пока нет», the AI begins with the topic of the class', async () => {
+  // The panel turned to him at first; since round 5 the answer waits five seconds, and it did so in the middle of another student's work.
+  it('«Пустить»: the panel stays, his row stands last and says «номеров пока нет», the AI begins with the topic of the class', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/les_live', arrange: onTablet });
+    const [before] = picked(app, /^lesson-participant-toggle-/);
     await tap(app, `#${idsOf(app, /^lesson-join-approve-/)[0]}`);
-    await app.settle();
-    const [selected] = picked(app, /^lesson-participant-toggle-/);
-    expect(textAt(app, selected!)).toBe('МВМария Волкованомеров пока нет');
-    await tap(app, `#${selected!.replace('toggle', 'ai')}`);
+    await wait(app, 6000);
+    expect(picked(app, /^lesson-participant-toggle-/)).toEqual([before]);
+    expect(textAt(app, idsOf(app, /^lesson-join-answer-/)[0]!)).toBe('На занятии');
+    const newcomer = idsOf(app, /^lesson-participant-toggle-/).at(-1)!;
+    expect(textAt(app, newcomer)).toBe('МВМария Волкованомеров пока нет');
+    await tap(app, `#${newcomer}`);
+    await tap(app, `#${newcomer.replace('toggle', 'ai')}`);
     await slide(app);
     expect(byTestId(app, 'lesson-ai-pick-note')?.props.value).toBe('Логарифмические уравнения');
   });

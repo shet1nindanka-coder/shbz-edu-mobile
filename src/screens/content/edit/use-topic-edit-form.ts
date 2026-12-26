@@ -1,32 +1,36 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 
-import { errorText, hasErrorCode, isApiError, isNetworkError, qk, useApi } from '@/api';
+import { errorText, failedActionText, hasErrorCode, isApiError, isNetworkError, qk, useApi } from '@/api';
 import type { NumbersChangePreview, TopicDetail, UpdateTopicRequest } from '@/api/types';
 import { useRetryWait, type RetryWait } from '@/components/retry-wait';
 import { useI18n } from '@/i18n';
+import { useOnLeave } from '@/screens/teacher/students';
+import { useKeptForm } from '@/services/kept-forms';
 import { keepNumberDrafts } from '@/services/number-drafts';
 
 import { useUploadSlot, type UploadSlot } from '../browse/use-upload-slot';
 
 import {
+  NO_TOPIC_DRAFTS,
   canConfirmRemoval,
-  draftValue,
+  draftedValue,
+  hasTopicDrafts,
   isNumbersChangePreview,
+  isTopicDrafts,
   missingRequiredField,
-  nextDraft,
   numbersFieldText,
   previewFailureAction,
   removalConfirmation,
+  typedOver,
   type TopicFormValues,
 } from './topic-edit';
 
 export type EditNotice = { tone: 'success' | 'error'; text: string };
 
-type Drafts = { title: string | null; description: string | null; numbers: string | null };
 type Confirmation = Pick<UpdateTopicRequest, 'confirmNumbersRemoval' | 'allowAssignedRemoval'>;
 
-const NO_DRAFTS: Drafts = { title: null, description: null, numbers: null };
+const NOTHING_HERE = { title: false, description: false, numbers: false };
 const NO_VALUES: TopicFormValues = { title: '', description: '', numbers: '' };
 
 export type TopicEditForm = {
@@ -65,6 +69,9 @@ export type TopicEditForm = {
  * docs/spec/07-developer-content.md §1.3, §1.3.1, §3.2):
  * `idle → checking (numbers preview) → [confirm dialog] → saving → saved | error`.
  * Replacement files are pre-uploaded through `POST /uploads` and travel as ids (00 §2.12).
+ *
+ * What is typed waits for the developer: «‹ Назад» or an item of the dock used to drop the title, the description and the list of numbers
+ * without a word. The files are not kept: an uploaded one that belongs to nothing expires on the server.
  */
 export function useTopicEditForm({
   topicId,
@@ -77,7 +84,7 @@ export function useTopicEditForm({
 }): TopicEditForm {
   const api = useApi();
   const queryClient = useQueryClient();
-  const { dict } = useI18n();
+  const { dict, m } = useI18n();
   const t = dict.topics.edit;
   const s = dict.topics.submit;
 
@@ -94,7 +101,19 @@ export function useTopicEditForm({
     if (detail) keepNumberDrafts(topicId, detail.topic.homeworkNumbers.map((entry) => entry.id));
   }, [topicId, detail]);
 
-  const [drafts, setDrafts] = useState<Drafts>(NO_DRAFTS);
+  const kept = useKeptForm({ member: 'content', name: 'topicEdit', id: topicId }, { empty: NO_TOPIC_DRAFTS, isForm: isTopicDrafts, isEmpty: (form) => !hasTopicDrafts(form) });
+  const drafts = kept.value;
+  // Typed in this visit: such a field stands also when the saved value changes under it, as it always did.
+  const [here, setHere] = useState(NOTHING_HERE);
+  useOnLeave(() => setHere(NOTHING_HERE));
+  const type = (field: keyof TopicFormValues, value: string) => {
+    setHere((current) => ({ ...current, [field]: true }));
+    kept.change({ [field]: typedOver(value, saved[field]) });
+  };
+  const dropDrafts = () => {
+    setHere(NOTHING_HERE);
+    kept.forget();
+  };
   const [phase, setPhase] = useState<TopicEditForm['phase']>('idle');
   const [missing, setMissing] = useState<TopicEditForm['missing']>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -106,9 +125,9 @@ export function useTopicEditForm({
   const homework = useUploadSlot(uploadWait.note);
 
   const values: TopicFormValues = {
-    title: draftValue(drafts.title, saved.title),
-    description: draftValue(drafts.description, saved.description),
-    numbers: draftValue(drafts.numbers, saved.numbers),
+    title: draftedValue(drafts, 'title', saved.title, here.title),
+    description: draftedValue(drafts, 'description', saved.description, here.description),
+    numbers: draftedValue(drafts, 'numbers', saved.numbers, here.numbers),
   };
   const dirty =
     values.title !== saved.title ||
@@ -122,8 +141,23 @@ export function useTopicEditForm({
 
   const refreshContent = () => void queryClient.invalidateQueries({ queryKey: qk('content') });
 
+  // The last save had no answer. Read again, the topic is what was typed: it was saved, and «Не удалось» is not true.
+  const [unanswered, setUnanswered] = useState<TopicFormValues | null>(null);
+  const arrived =
+    unanswered !== null && !dirty && saved.title === unanswered.title && saved.description === unanswered.description && saved.numbers === unanswered.numbers;
+  const [arrivals, setArrivals] = useState(0);
+  if (arrived) {
+    setUnanswered(null);
+    setArrivals(arrivals + 1);
+  }
+  const sayArrived = useEffectEvent(() => onNotice({ tone: 'success', text: t.notices.saved }));
+  useEffect(() => {
+    if (arrivals > 0) sayArrived();
+  }, [arrivals]);
+
   const runUpdate = async (confirmation?: Confirmation) => {
     setPhase('saving');
+    setUnanswered(null);
     try {
       const result = await update.mutateAsync({
         title: values.title,
@@ -137,7 +171,7 @@ export function useTopicEditForm({
       // The stored topic is shown at once (normalised title, renumbered order); the lists refetch.
       queryClient.setQueryData(qk('content', 'getTopic', topicId), result);
       refreshContent();
-      setDrafts(NO_DRAFTS);
+      dropDrafts();
       // The files now belong to the topic: the slots must forget them, not replace them next time.
       theory.reset();
       homework.reset();
@@ -157,13 +191,17 @@ export function useTopicEditForm({
       }
       setPlan(null);
       setPlanError(null);
+      // «…Сохраняем как есть» over «Не удалось сохранить»: the outcome takes its place.
+      setPreviewError(null);
       // The pre-uploaded file is gone on the server: the slot must not offer it again.
       if (hasErrorCode(failure, 'filesUnavailable')) {
         theory.reset();
         homework.reset();
       }
-      if (hasErrorCode(failure, 'topicNotFound')) refreshContent();
-      onNotice({ tone: 'error', text: errorText(failure, t.notices.save) });
+      // Without an answer too: the topic may be saved all the same, and the page shows it before he presses again.
+      if (hasErrorCode(failure, 'topicNotFound') || isNetworkError(failure)) refreshContent();
+      setUnanswered(isNetworkError(failure) ? values : null);
+      onNotice({ tone: 'error', text: failedActionText(failure, m.content.edit.saveFailed) });
     } finally {
       setPhase('idle');
     }
@@ -214,12 +252,12 @@ export function useTopicEditForm({
     values,
     setTitle: (value) => {
       setMissing((current) => (current === 'title' ? null : current));
-      setDrafts((current) => ({ ...current, title: nextDraft(value, saved.title) }));
+      type('title', value);
     },
-    setDescription: (value) => setDrafts((current) => ({ ...current, description: nextDraft(value, saved.description) })),
+    setDescription: (value) => type('description', value),
     setNumbers: (value) => {
       setMissing((current) => (current === 'numbers' ? null : current));
-      setDrafts((current) => ({ ...current, numbers: nextDraft(value, saved.numbers) }));
+      type('numbers', value);
     },
     theory,
     homework,
@@ -245,11 +283,13 @@ export function useTopicEditForm({
     },
     reset: () => {
       if (phase !== 'idle') return;
-      setDrafts(NO_DRAFTS);
+      dropDrafts();
       theory.reset();
       homework.reset();
       setMissing(null);
       setPreviewError(null);
+      // A refused save is over with what was to be saved.
+      onNotice(null);
     },
   };
 }

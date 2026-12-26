@@ -5,13 +5,12 @@ import type { LessonBoardItem } from '@/api/types';
 import { PhotoGrid } from '@/components/files';
 import { MarkFooter } from '@/components/mark-footer';
 import { MathContent, MathInlineText } from '@/components/math';
+import { quoteIn } from '@/domain/checker-note';
 import { keepTogether } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
-import { BottomSheet, Card, Chip, Divider, Notice, Text, accessibilityLabelOf, useStatusAnnouncement } from '@/ui';
-
-import { quoteIn } from './board-logic';
+import { BottomSheet, Card, Chip, Divider, Notice, Text, accessibilityLabelOf } from '@/ui';
 
 export type SubmissionReviewSheetProps = {
   visible: boolean;
@@ -26,10 +25,6 @@ export type SubmissionReviewSheetProps = {
   /** The next number of this student that waits for a mark (`nextToMark`): the sheet goes on to it. */
   next?: string | null;
   onNext?: () => void;
-  /** Why the last mark of this number was not saved: next to the buttons, the card that says it is under this sheet. */
-  error?: string;
-  /** Speak that error here: the number's own card is not on the page behind the sheet (it would speak it a second time). */
-  announceError?: boolean;
   onOpenPhoto: (index: number) => void;
   /** A window that opens over this one (the photo): iOS presents a modal only from the window on top. */
   overlay?: ReactNode;
@@ -45,7 +40,7 @@ export type SubmissionReviewSheetProps = {
  * works is gone through without closing the sheet. The teacher checks the automatic result here and marks by hand what the AI did
  * not see. Staff only: none of it reaches a student.
  */
-export function SubmissionReviewSheet({ visible, item, studentName, redo, results, next, onNext, error, announceError = true, onOpenPhoto, overlay, onClose, onClosed }: SubmissionReviewSheetProps) {
+export function SubmissionReviewSheet({ visible, item, studentName, redo, results, next, onNext, onOpenPhoto, overlay, onClose, onClosed }: SubmissionReviewSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.planner.lessonBoard.review;
@@ -54,8 +49,6 @@ export function SubmissionReviewSheet({ visible, item, studentName, redo, result
   const note = submission?.injectionNote?.trim();
   const quote = note ? quoteIn(note) : null;
   const read = submission?.recognizedAnswer?.trim();
-  // It appears without moving focus: spoken on both platforms, as on the card of the number.
-  useStatusAnnouncement(error, announceError);
   // Before the lesson nothing is marked, and there is nowhere to go on to: the cross closes the sheet.
   const footer = results ? (
     <MarkFooter
@@ -64,7 +57,6 @@ export function SubmissionReviewSheet({ visible, item, studentName, redo, result
       next={next}
       onNext={onNext}
       onDone={onClose}
-      error={error}
       testID="lesson-review"
     >
       {results}

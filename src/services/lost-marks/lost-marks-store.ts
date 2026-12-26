@@ -1,0 +1,89 @@
+// Marks the server has not taken. A mark is drawn at once and goes back when it is refused; why — was said in the window of that
+// number alone, and a teacher who had closed it («Полине два, Захару один») went home with marks nobody had. Nothing is sent again by
+// itself (96 R38), so the app remembers which mark of whom was lost and offers one press: `<LostMarksToast>` (`@/components/lost-marks`).
+//
+// Memory only: a mark is made with the pupil before the eyes, not a day later. Emptied by a sign-out and by a reset of the demo data
+// (`forgetHomeworkMemory`). Pure module (no React): the hook lives in `use-lost-marks.ts`. Every change makes new objects, so a
+// snapshot handed to a component is never changed under it (the React Compiler rule of CLAUDE.md).
+
+/** Where the marks belong: the board of a lesson, the homework of a student. */
+export type LostMarkScope = `lesson:${string}` | `homework:${string}`;
+
+export type LostMark = {
+  /** What is marked: the item of a lesson, the number of a homework. One lost mark each, the latest. */
+  key: string;
+  number: string;
+  /** Whose number it is, in a class; null — the page is about one student, and his name stands on it. */
+  who: { id: string; name: string } | null;
+  /** The mark that was pressed; null — it was to be taken off. */
+  value: string | null;
+  /** When it was lost, epoch ms of the device: a read made after that may show it (`settleLostMarks`). */
+  at: number;
+  /**
+   * Of a homework: what the teacher had before him at the press — the newest photo, the doubts the mark has answered. «Повторить» sends that
+   * and not what has come since: a mark closes only the photos he has seen (99 §5.2), and the student read «Проверены учителем» over one
+   * nobody had opened.
+   */
+  pressed?: { photosSeenAt: string | null; answers: readonly string[] };
+};
+
+const NONE: readonly LostMark[] = [];
+let scopes: ReadonlyMap<LostMarkScope, readonly LostMark[]> = new Map();
+const listeners = new Set<() => void>();
+
+function put(scope: LostMarkScope, marks: readonly LostMark[]): void {
+  const next = new Map(scopes);
+  if (marks.length > 0) next.set(scope, marks);
+  else next.delete(scope);
+  scopes = next;
+  // A copy: a listener may unsubscribe while it is being called.
+  for (const listener of [...listeners]) listener();
+}
+
+/** In the order they were lost; the same array until something changes. */
+export function lostMarksOf(scope: LostMarkScope): readonly LostMark[] {
+  return scopes.get(scope) ?? NONE;
+}
+
+/** A mark was not saved. An older one of the same number goes: the last press counts. */
+export function keepLostMark(scope: LostMarkScope, mark: LostMark): void {
+  put(scope, [...lostMarksOf(scope).filter(({ key }) => key !== mark.key), mark]);
+}
+
+/** The number has been marked after all, or marked anew. */
+export function dropLostMark(scope: LostMarkScope, key: string): void {
+  const marks = lostMarksOf(scope);
+  if (marks.some((mark) => mark.key === key)) put(scope, marks.filter((mark) => mark.key !== key));
+}
+
+/**
+ * The page has been read at `readAt` (`dataUpdatedAt`). A mark lost before that and seen there was not lost: the server had it, only
+ * its answer did not come. `valueOf` — the mark of a number on that page, undefined when the number is not there any more.
+ */
+export function settleLostMarks(scope: LostMarkScope, readAt: number, valueOf: (key: string) => string | null | undefined): void {
+  const marks = lostMarksOf(scope);
+  const left = marks.filter(({ key, value, at }) => {
+    if (readAt <= at) return true;
+    const now = valueOf(key);
+    return now !== undefined && now !== value;
+  });
+  if (left.length < marks.length) put(scope, left);
+}
+
+/** ✕ on the card of one page; without a scope — everything: the next account must not see the marks of this one. */
+export function clearLostMarks(scope?: LostMarkScope): void {
+  if (scope !== undefined) {
+    if (scopes.has(scope)) put(scope, NONE);
+    return;
+  }
+  if (scopes.size === 0) return;
+  scopes = new Map();
+  for (const listener of [...listeners]) listener();
+}
+
+export function subscribeLostMarks(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}

@@ -255,7 +255,7 @@ describe('developer journal: the next page parked offline says so (#403)', () =>
     // The 50 rows stay (no error state in their place), the button waits, and the app says why.
     expect(shownOf(app)).toBe('Показано 50 из 91');
     expect(moreState(app)?.busy).toBe(true);
-    expect(textOf(byTestId(app, 'offline-banner')!)).toContain('Нет подключения к интернету');
+    expect(textOf(byTestId(app, 'offline-banner')!)).toContain('Нет интернета с');
     expect(hasTestId(app, 'journal-error')).toBe(false);
     expect(hasTestId(app, 'journal-refresh-error')).toBe(false);
     // At most one attempt, then the read is parked: no silent retries while the device stays offline.

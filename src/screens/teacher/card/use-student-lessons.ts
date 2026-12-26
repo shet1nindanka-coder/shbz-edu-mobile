@@ -1,7 +1,7 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { errorText, isNotFoundError, qk, useApi } from '@/api';
+import { failedActionText, isNetworkError, isNotFoundError, qk, useApi } from '@/api';
 import type { LessonBoardModel, LessonItemResult, TeacherStudentLesson } from '@/api/types';
 import { POLLING } from '@/api/types/limits';
 import { notePlanRequested, planRequestedAtOf } from '@/components/lessons';
@@ -30,6 +30,7 @@ import {
 } from './lessons-logic';
 import { useRefetchOnFocus, useScreenLive } from '@/navigation';
 import { useNowTick } from '@/services/clock';
+import { dropLostMark, keepLostMark, settleLostMarks } from '@/services/lost-marks';
 
 /** What one lesson is busy with: its set-editing controls are disabled meanwhile. */
 export type LessonBusy = 'items' | 'regenerate';
@@ -47,9 +48,10 @@ function without<T>(record: Record<string, T>, ids: readonly string[]): Record<s
  * Data and writes of the "Lessons" segment (docs/spec/04-teacher-students.md S6, §3.11 – §3.13, §5.2):
  * the student's lessons, the 2.5 s plan-status poll while a plan is being built, optimistic lesson
  * results, set editing and "Retry" of the AI selection. Errors are kept per lesson — they are shown
- * inside the card the action was taken in.
+ * inside the card the action was taken in. A result that was not saved is remembered in the memory of the lesson's own page
+ * (`@/services/lost-marks`): both pages say it, whichever it was pressed on.
  */
-export function useStudentLessons(studentId: string) {
+export function useStudentLessons(studentId: string, studentName: string) {
   const api = useApi();
   const queryClient = useQueryClient();
   const { dict } = useI18n();
@@ -87,7 +89,7 @@ export function useStudentLessons(studentId: string) {
   );
 
   const fail = useCallback((lessonId: string, error: unknown, fallback: string) => {
-    setErrors((current) => ({ ...current, [lessonId]: errorText(error, fallback) }));
+    setErrors((current) => ({ ...current, [lessonId]: failedActionText(error, fallback) }));
   }, []);
 
   // ───────────────────────────── plan generation poll ─────────────────────────────
@@ -135,14 +137,18 @@ export function useStudentLessons(studentId: string) {
     mutationFn: (input: { lesson: TeacherStudentLesson; item: LessonItem; result: LessonItemResult | null }) =>
       api.planner.setItemResult(input.lesson.id, input.lesson.participantId, input.item.id, input.result),
     onMutate: (input) => {
+      dropLostMark(`lesson:${input.lesson.id}`, input.item.id);
       setResultOverrides((current) => ({ ...current, [input.item.id]: input.result }));
       setSavingItemIds((current) => [...current.filter((id) => id !== input.item.id), input.item.id]);
       setErrors((current) => without(current, [input.lesson.id]));
     },
     onSuccess: (response, input) => patch((current) => patchItemResult(current, input.lesson.id, input.item.id, response.result)),
     onError: (error, input) => {
-      // invalidResult, itemNotFound, rateLimited, no connection: the optimistic mark is taken back.
-      fail(input.lesson.id, error, t.errors.saveResult);
+      // invalidResult, itemNotFound, rateLimited, no connection: the optimistic mark is taken back, and the number says so itself.
+      // What the server said about it stands at the lesson.
+      const { lesson, item } = input;
+      keepLostMark(`lesson:${lesson.id}`, { key: item.id, number: item.number, who: { id: lesson.participantId, name: studentName }, value: input.result, at: Date.now() });
+      if (!isNetworkError(error)) fail(lesson.id, error, t.errors.saveResult);
       noteResultWait(error);
     },
     onSettled: (_response, _error, input) => {
@@ -153,18 +159,33 @@ export function useStudentLessons(studentId: string) {
     },
   });
 
+  const readAt = list.dataUpdatedAt;
+  useEffect(() => {
+    for (const lesson of data?.lessons ?? []) settleLostMarks(`lesson:${lesson.id}`, readAt, (key) => {
+      const item = lesson.items.find((entry) => entry.id === key);
+      // The numbers of the other students of the lesson are not in this list: their marks are none of its business.
+      return item ? item.result : 'unknown';
+    });
+  }, [data, readAt]);
+
   // ───────────────────────────── the set ─────────────────────────────
 
   // The trash icon has no press guard and `busy` disables it one render late: one set write per lesson at a time.
   const itemsInFlight = useRef(new Set<string>());
-  const saveItems = (lesson: TeacherStudentLesson, ids: LessonSetIds) => {
-    if (itemsInFlight.current.has(lesson.id)) return;
+  /** `fromSheet` — the window the numbers were picked in is still open and says a refusal itself, over the choice. Null — saved. */
+  const saveItems = async (lesson: TeacherStudentLesson, ids: LessonSetIds, fromSheet = false): Promise<string | null> => {
+    if (itemsInFlight.current.has(lesson.id)) return t.errors.saveItems;
     itemsInFlight.current.add(lesson.id);
-    items.mutate({ lesson, ids });
+    try {
+      await items.mutateAsync({ lesson, ids, fromSheet });
+      return null;
+    } catch (error) {
+      return failedActionText(error, t.errors.saveItems);
+    }
   };
 
   const items = useMutation({
-    mutationFn: (input: { lesson: TeacherStudentLesson; ids: LessonSetIds }) =>
+    mutationFn: (input: { lesson: TeacherStudentLesson; ids: LessonSetIds; fromSheet: boolean }) =>
       api.planner.saveLessonItems(
         input.lesson.id,
         input.lesson.participantId,
@@ -181,7 +202,7 @@ export function useStudentLessons(studentId: string) {
     onError: (error, input) => {
       // numbersRequired, tooManyMain, tooManyExtra, participantNotFound, homeworkAlreadyIssued, blockedNumbers (the
       // message names the numbers the student has already submitted), rateLimited, no connection.
-      fail(input.lesson.id, error, t.errors.saveItems);
+      if (!input.fromSheet) fail(input.lesson.id, error, t.errors.saveItems);
       noteItemsWait(error);
     },
     onSettled: (_saved, _error, input) => {
@@ -211,7 +232,8 @@ export function useStudentLessons(studentId: string) {
       // queueFull, rateLimited, no connection.
       fail(lesson.id, error, t.errors.regenerate);
       notePlanWait(error);
-      if (isNotFoundError(error)) void refetch();
+      // Without an answer the pick may be running all the same.
+      if (isNotFoundError(error) || isNetworkError(error)) void refetch();
     },
     onSettled: (_response, _error, lesson) => {
       setBusy((current) => without(current, [lesson.id]));
@@ -263,10 +285,11 @@ export function useStudentLessons(studentId: string) {
     planStateOf,
     markResult: (lesson: TeacherStudentLesson, item: LessonItem, value: LessonItemResult | null) => result.mutate({ lesson, item, result: value }),
     removeItem: (lesson: TeacherStudentLesson, item: LessonItem) =>
-      saveItems(lesson, setWithoutNumber(lessonSetIds(lesson.items), item.homeworkNumberId)),
+      void saveItems(lesson, setWithoutNumber(lessonSetIds(lesson.items), item.homeworkNumberId)),
     addNumbers: (lesson: TeacherStudentLesson, homeworkNumberIds: readonly string[], toExtra: boolean) =>
-      saveItems(lesson, setWithNumbers(lessonSetIds(lesson.items), homeworkNumberIds, toExtra)),
+      saveItems(lesson, setWithNumbers(lessonSetIds(lesson.items), homeworkNumberIds, toExtra), true),
     regenerate: (lesson: TeacherStudentLesson) => regenerate.mutate(lesson),
     dismissError: (lessonId: string) => setErrors((current) => without(current, [lessonId])),
+    dismissErrors: () => setErrors({}),
   };
 }

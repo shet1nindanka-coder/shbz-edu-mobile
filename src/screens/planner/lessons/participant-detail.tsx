@@ -58,6 +58,8 @@ export type ParticipantDetailProps = {
   aiPick?: { label: string; prominent: boolean; onPress: () => void };
   /** «+ Добавить номер»: not on a finished lesson's empty set (`canAddToParticipant`). */
   canAdd: boolean;
+  /** A lesson that is over: nobody has looked at the last solution of this number (`unseenSolution`). */
+  isUnseen: (item: LessonBoardItem) => boolean;
   onSelect: (item: LessonBoardItem) => void;
   onRetry: () => void;
   onAdd: () => void;
@@ -94,6 +96,7 @@ export function ParticipantDetail({
   reveal,
   aiPick,
   canAdd,
+  isUnseen,
   onSelect,
   onRetry,
   onAdd,
@@ -113,6 +116,7 @@ export function ParticipantDetail({
         status={boardTileStatus(item)}
         current={item.id === current?.id}
         waiting={awaitsMark(item)}
+        unseen={isUnseen(item)}
         skipped={item.result === 'SKIPPED'}
         onPress={() => onSelect(item)}
         // The full number, what the lesson says about it and whether it is an extra one: «051004, решил, дополнительный»,
@@ -121,6 +125,7 @@ export function ParticipantDetail({
           item.number,
           item.result ? names[item.result] : awaitsMark(item) ? t.overview.segmentAwaiting : m.common.statuses.none.label,
           item.isExtra ? t.extraChip : null,
+          isUnseen(item) ? m.planner.lessonBoard.unseenAria : null,
         ])}
         testID={`lesson-tile-${item.id}`}
       />

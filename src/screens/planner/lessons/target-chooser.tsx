@@ -29,6 +29,8 @@ export type TargetChooserProps = {
   /** Prefix of the test ids: `-search`, `-scope`, `-list`, `-student-{id}` … */
   testID: string;
   onPick: (target: LessonTarget) => void;
+  /** «Продолжить: Вера Гришина» (`BegunCard`): between the search and the students, while nobody is searched for. */
+  begun?: ReactNode;
 };
 
 /**
@@ -37,7 +39,7 @@ export type TargetChooserProps = {
  * login; 30 at a time with «Показать ещё». A developer has no favorites and sees everyone. The search and the tabs stay
  * when a list does not come: the reason stands in the place of the list.
  */
-export function TargetChooser({ header, searchPlaceholder, searchLabel = searchPlaceholder, screenTestID, testID, onPick }: TargetChooserProps) {
+export function TargetChooser({ header, searchPlaceholder, searchLabel = searchPlaceholder, screenTestID, testID, onPick, begun }: TargetChooserProps) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
@@ -102,6 +104,7 @@ export function TargetChooser({ header, searchPlaceholder, searchLabel = searchP
         left={<Icon name="search" size={theme.sizes.icon.md} color="textMuted" />}
         testID={`${testID}-search`}
       />
+      {searching || typed.trim() !== '' ? null : begun}
       {showTabs ? (
         <Segmented
           fill

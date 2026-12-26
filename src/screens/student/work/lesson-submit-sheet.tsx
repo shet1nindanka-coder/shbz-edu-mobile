@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
-import type { PhotoUpload } from '@/api/types';
 import { FileViewerModal, PhotoGrid } from '@/components/files';
 import { format, useI18n } from '@/i18n';
+import type { UnsentPhoto } from '@/services/unsent-photos';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button } from '@/ui';
 
@@ -13,16 +13,18 @@ export type LessonSubmitSheetProps = {
   visible: boolean;
   /** Label of the problem the photos are for. */
   number: string;
-  photos: readonly PhotoUpload[];
+  photos: readonly UnsentPhoto[];
   /** `limits.maxPhotosPerSubmission` (3). */
   maxPhotos: number;
   /** A picker is open or photos are being re-encoded. */
   preparing: boolean;
+  /** The number whose solution is on its way: «Отправить» waits for it. Null — none. */
+  sendingNumber: string | null;
   problem: PickProblem | null;
   onDismissProblem: () => void;
   onAddFromCamera: () => void;
   onAddFromLibrary: () => void;
-  onRemove: (index: number) => void;
+  onRemove: (key: string) => void;
   onSend: () => void;
   onClose: () => void;
   /**
@@ -37,7 +39,7 @@ export type LessonSubmitSheetProps = {
  * "Mobile translation", §7 Q15): the taken photos, a way to retake or add up to the limit (the add buttons
  * go away at the limit — no line explains it), and one button that sends them. A press on a photo shows it on the whole screen, over
  * this window: whether the shot is readable cannot be seen on a thumbnail, and one that is not goes into the bin right there —
- * without a question, like its ✕ here: it is on the phone alone. Closed, the window keeps the shots (`lesson-drafts`). On the site
+ * without a question, like its ✕ here: it is on the phone alone. Closed, the window keeps the shots (`@/services/unsent-photos`). On the site
  * picking files submits at once; with a camera a blurred shot would burn one of the hourly checks.
  */
 export function LessonSubmitSheet({
@@ -46,6 +48,7 @@ export function LessonSubmitSheet({
   photos,
   maxPhotos,
   preparing,
+  sendingNumber,
   problem,
   onDismissProblem,
   onAddFromCamera,
@@ -70,8 +73,9 @@ export function LessonSubmitSheet({
       title={title}
       footer={
         <Button
-          label={t.send}
+          label={sendingNumber === null ? t.send : format(t.sendingOther, { number: sendingNumber })}
           leftIcon="send"
+          loading={sendingNumber !== null}
           disabled={photos.length === 0 || preparing}
           onPress={onSend}
           fullWidth
@@ -83,9 +87,9 @@ export function LessonSubmitSheet({
       <View style={styles.content}>
         {problem ? <PickProblemNotice problem={problem} onDismiss={onDismissProblem} /> : null}
         <PhotoGrid
-          photos={photos.map((photo, index) => ({ key: `${index}-${photo.uri}`, fileId: photo.uri, name: photo.name, localUri: photo.uri }))}
+          photos={photos.map(({ key, file }) => ({ key, fileId: key, name: file.name, localUri: file.uri }))}
           onOpen={setShown}
-          onRemove={(_photo, index) => onRemove(index)}
+          onRemove={(photo) => onRemove(photo.key)}
           testID="lesson-preview-grid"
         />
         {canAdd ? (
@@ -113,13 +117,13 @@ export function LessonSubmitSheet({
       </View>
       <FileViewerModal
         visible={shown !== null}
-        files={photos.map((photo) => ({ id: photo.uri, originalName: photo.name, mimeType: photo.mimeType, localUri: photo.uri }))}
+        files={photos.map(({ key, file }) => ({ id: key, originalName: file.name, mimeType: file.mimeType, localUri: file.uri }))}
         initialIndex={shown ?? 0}
         title={title}
-        onRemove={(_file, index) => {
+        onRemove={(file) => {
           // The viewer goes on to the neighbour; without one there is nothing to look at.
           if (photos.length === 1) setShown(null);
-          onRemove(index);
+          onRemove(file.id);
         }}
         onClose={() => setShown(null)}
         testID="lesson-preview-viewer"

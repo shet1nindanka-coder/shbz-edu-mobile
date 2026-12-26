@@ -85,7 +85,7 @@ describe('the overview', () => {
 
   it('says till when the second lesson that is on goes, to the eye and to a screen reader', async () => {
     const app = await visit({ as: IGOR, url: '/teacher' });
-    expect(textAt(app, 'teacher-home-live-les_live')).toMatch(/^Идёт до \d\d:\d\dОткрытое занятие/);
+    expect(textAt(app, 'teacher-home-live-les_live')).toMatch(/^до \d\d:\d\dОткрытое занятие/);
     expect(labelOf(app, 'teacher-home-live-les_live')).toMatch(/^Идёт до \d\d:\d\d, Открытое занятие · /);
   });
 });

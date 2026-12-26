@@ -10,8 +10,12 @@ const ru = {
   note: {
     placeholder: "Вопрос учителю: что непонятно?",
     name: "Вопрос учителю, № {number}",
-    // Under a field with text: who reads it. A consequence, not a hint.
+    // Under a text that is saved: who reads it. A consequence, not a hint.
     seen: "Учитель видит этот вопрос",
+    // In the place of «Сохранено» after the field was emptied: a question, a note to oneself; the button beside it.
+    cleared: "Вопрос удалён",
+    ownCleared: "Заметка удалена",
+    undo: "Вернуть",
     // The field of a number that stands in none of the student's homeworks: the teacher reads the notes of homework numbers
     // alone, so this one is no question and does not promise an answer.
     own: "Заметка для себя — учитель её не увидит",
@@ -66,6 +70,11 @@ const ru = {
     nowhere: "Сейчас не задан: в твоих ДЗ его нет",
     // A solved one of no homework: where its mark has come from the app does not know, and does not guess.
     neverSet: "В твоих ДЗ его не было",
+    // Of a lesson that is over: a solution was handed in there and is not marked; {when} — «сегодня в 17:36». The first one while its
+    // check was still on, the last one when it was wrong, with the remark under it.
+    handedInAtLesson: "Сдано на занятии {when}",
+    waitsAfterLesson: "Сдано на занятии {when}, отметку поставит учитель",
+    redoAfterLesson: "На занятии: перерешай",
     // Spoken: the place of «Автопроверка: …» while the page of the homework is being read.
     checkReading: "Автопроверка: загружаем"
   },
@@ -84,9 +93,6 @@ const ru = {
     individual: "Индивидуальное",
     // The teacher has moved the lesson: the first fact of its time, like «изменено» of a homework.
     moved: "перенесено",
-    // What a lesson is about beside a name that says one of its topics («Открытое занятие · Системы уравнений»): one other, several.
-    topicAlso: "Ещё тема: {topics}",
-    topicsAlso: "Ещё темы: {topics}",
     // An open lesson without a limit of places, in its window.
     seatsFree: "Записано: {taken}, мест хватит всем",
     seatsFreeNone: "Мест хватит всем",
@@ -100,6 +106,15 @@ const ru = {
     cancelNumbers: "Номера, которые подобрал тебе учитель, пропадут.",
     // Takes the place of `canCancel` in the window that comes back.
     cancelled: "Запись отменена",
+    // A request that did not go through: how things stand now. The server's reason stands under it, when there is one.
+    failed: {
+      signUp: "Запись не прошла",
+      cancel: "Запись не отменена, ты в списке",
+      requestJoin: "Просьба не отправлена",
+      withdrawRequest: "Просьба не отозвана"
+    },
+    // In the place of «Перейти к занятию» while «Занятие» still shows the lesson before it.
+    opensAfter: "Откроется в {time}, когда закончится прошлое занятие",
     // The label of an own lesson that is over, in its window.
     pastOwn: "Твоё занятие · прошло",
     // Under the way in: the local reminder of lessons is on; the button that switches it on.
@@ -139,6 +154,9 @@ const en: typeof ru = {
     placeholder: "A question for the teacher: what is unclear?",
     name: "A question for the teacher, No. {number}",
     seen: "The teacher sees this question",
+    cleared: "Question deleted",
+    ownCleared: "Note deleted",
+    undo: "Undo",
     own: "A note to yourself — the teacher won't see it",
     ownName: "A note to yourself, No. {number}. The teacher won't see it",
     notSeen: "The teacher sees questions about homework problems only",
@@ -173,6 +191,9 @@ const en: typeof ru = {
     atLesson: "Set at the lesson",
     nowhere: "Not set now: none of your homework has it",
     neverSet: "It was in none of your homework",
+    handedInAtLesson: "Submitted at the lesson {when}",
+    waitsAfterLesson: "Submitted at the lesson {when}; the teacher sets the mark",
+    redoAfterLesson: "At the lesson: solve again",
     checkReading: "Auto-check: loading"
   },
   info: {
@@ -186,8 +207,6 @@ const en: typeof ru = {
     entryDate: "on {date} from {time}",
     individual: "One-to-one lesson",
     moved: "moved",
-    topicAlso: "One more topic: {topics}",
-    topicsAlso: "More topics: {topics}",
     seatsFree: "{taken} signed up, there is room for everyone",
     seatsFreeNone: "There is room for everyone",
     canCancel: "You can cancel until the lesson starts",
@@ -195,6 +214,13 @@ const en: typeof ru = {
     cancelSeat: "Another student may take your place.",
     cancelNumbers: "The problems your teacher has chosen for you will be lost.",
     cancelled: "Sign-up cancelled",
+    failed: {
+      signUp: "You are not signed up",
+      cancel: "Not cancelled, you are still on the list",
+      requestJoin: "Request not sent",
+      withdrawRequest: "Request not withdrawn"
+    },
+    opensAfter: "Opens at {time}, when the previous lesson is over",
     pastOwn: "Your lesson · over",
     reminderOn: "We will remind you 10 minutes before",
     reminderAsk: "Remind me 10 minutes before lessons",

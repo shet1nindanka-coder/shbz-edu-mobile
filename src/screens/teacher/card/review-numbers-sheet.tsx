@@ -10,7 +10,7 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Icon, NumberTile, PressableScale, STATUS_ICONS, Text } from '@/ui';
 
-import { freshestVerdicts, nextToMark, numberPhotos, numberWaits, type OpenDoubts } from './review-logic';
+import { freshestVerdicts, nextToMark, numberPhotos, numberWaits, type LostHere, type OpenDoubts } from './review-logic';
 import { ReviewNumberCard } from './review-number-card';
 import { ReviewNumberFooter } from './review-number-footer';
 import { viewerPhotos } from './viewer-photos';
@@ -30,6 +30,10 @@ export type ReviewNumbersSheetProps = {
   lessonMode: boolean;
   savingIds: readonly string[];
   numberErrors: Record<string, string>;
+  /** The marks of this homework the server has not taken. */
+  lost: LostHere;
+  /** «Повторить» of one of them. */
+  onRetryLost: (homeworkNumberId: string) => void;
   /** Status writes are cooling down after a refusal that named a wait. */
   blocked: boolean;
   onClose: () => void;
@@ -58,6 +62,8 @@ export function ReviewNumbersSheet({
   lessonMode,
   savingIds,
   numberErrors,
+  lost,
+  onRetryLost,
   blocked,
   onClose,
   onClosed,
@@ -121,8 +127,11 @@ export function ReviewNumbersSheet({
         key={number.homeworkNumberId}
         number={number}
         doubt={doubt}
-        disabled={blocked || savingIds.includes(number.homeworkNumberId)}
+        saving={savingIds.includes(number.homeworkNumberId)}
+        blocked={blocked}
         error={numberErrors[number.homeworkNumberId]}
+        lost={lost.get(number.homeworkNumberId)}
+        onRetry={() => onRetryLost(number.homeworkNumberId)}
         next={nextToMark(assignment, number.homeworkNumberId, doubts)}
         onStatus={(status) => onStatus(number.homeworkNumberId, status)}
         onNext={onShow}

@@ -26,10 +26,14 @@ import {
   mergeHistory,
   reminderStateLabel,
 } from "@/screens/calls/logic";
+import { changedCallDraft, emptyCallDraft, isCallDraftKept, lostSaveArrived, openedCallDraft, CALL_DRAFTS_KEY, type CallDraft } from "@/screens/calls/sheets/call-draft";
 import { fixedOffsetZone } from "@/domain/time-zone";
+import { calls as callsStrings } from "@/i18n/mobile/calls";
+import { isPersistableQueryKey } from "@/services/query/persist-policy";
 
 const ru = getDictionary("ru").planner.calls;
 const en = getDictionary("en").planner.calls;
+const texts = callsStrings.ru.row;
 /** Moscow and Vladivostok as the device zone: dates are read in the user's zone. */
 const msk = fixedOffsetZone(180);
 const vvo = fixedOffsetZone(600);
@@ -127,21 +131,22 @@ test("callRowCaption: the days since the parents were reached, only while a call
   const due = student({
     lastReachedAt: "2026-10-25T09:00:00.000Z",
     reminder: { state: "due", daysSinceAnchor: 30, daysUntilDue: 0, hasReachedCall: true },
-    // The unanswered attempt is not the caption: it is in the history behind the row.
+    // An unanswered attempt of days ago is not the caption: it is in the history behind the row.
     attemptAfterLastReached: true,
     attemptDaysAgo: 3,
   });
-  assert.equal(callRowCaption(due, ru, "не звонили", "ru"), "30 дней назад");
+  assert.equal(callRowCaption(due, ru, texts, "ru"), "30 дней назад");
   const never = student({ reminder: { state: "overdue", daysSinceAnchor: 50, daysUntilDue: 0, hasReachedCall: false } });
-  assert.equal(callRowCaption(never, ru, "не звонили", "ru"), "не звонили");
-  assert.equal(callRowCaption(student({ lastReachedAt: "2026-11-05T10:00:00.000Z" }), ru, "не звонили", "ru"), undefined);
+  assert.equal(callRowCaption(never, ru, texts, "ru"), "не звонили");
+  const calm = { state: "ok", daysSinceAnchor: 19, daysUntilDue: 11, hasReachedCall: true } as const;
+  assert.equal(callRowCaption(student({ lastReachedAt: "2026-11-05T10:00:00.000Z", reminder: calm }), ru, texts, "ru"), undefined);
 });
 
 test("callRowCaption: a full namesake has the login there, whatever the state (95 §2.1 item 5)", () => {
   const due = student({ reminder: { state: "due", daysSinceAnchor: 35, daysUntilDue: 0, hasReachedCall: false } });
-  assert.equal(callRowCaption(due, ru, "не звонили", "ru", true), "kirill@example.com");
-  assert.equal(callRowCaption(student(), ru, "не звонили", "ru", true), "kirill@example.com");
-  assert.equal(callRowCaption(due, ru, "не звонили", "ru", false), "не звонили");
+  assert.equal(callRowCaption(due, ru, texts, "ru", { namesake: true }), "kirill@example.com");
+  assert.equal(callRowCaption(student(), ru, texts, "ru", { namesake: true }), "kirill@example.com");
+  assert.equal(callRowCaption(due, ru, texts, "ru", { namesake: false }), "не звонили");
 });
 
 test("callNamesakes: names that look the same among all the rows shown", () => {
@@ -251,4 +256,80 @@ test("isCallDateError: the three day refusals go under the day choice, nothing e
   assert.equal(isCallDateError("outcomeRequired"), false);
   assert.equal(isCallDateError("rateLimited"), false);
   assert.equal(isCallDateError("network"), false);
+});
+
+// ───────────────────────────── the answer to «Сохранить» (test people, round 5) ─────────────────────────────
+
+test("callRowCaption: a calm row names only what was done today", () => {
+  const today = "2026-11-24T08:00:00.000Z";
+  assert.equal(callRowCaption(student({ lastReachedAt: today }), ru, texts, "ru"), "сегодня");
+  const yesterday = student({ lastReachedAt: "2026-11-23T08:00:00.000Z", reminder: { state: "ok", daysSinceAnchor: 1, daysUntilDue: 29, hasReachedCall: true } });
+  assert.equal(callRowCaption(yesterday, ru, texts, "ru"), undefined);
+  // Added today and not called: «сегодня» would be a call.
+  assert.equal(callRowCaption(student(), ru, texts, "ru"), undefined);
+  assert.equal(callRowCaption({ ...yesterday, attemptAfterLastReached: true, attemptDaysAgo: 0 }, ru, texts, "ru"), "не дозвонились сегодня");
+  assert.equal(callRowCaption({ ...yesterday, attemptAfterLastReached: true, attemptDaysAgo: 1 }, ru, texts, "ru"), undefined);
+});
+
+test("callRowCaption: an unanswered try of today or yesterday stands instead of the days on a due row", () => {
+  const due = student({ reminder: { state: "due", daysSinceAnchor: 50, daysUntilDue: 0, hasReachedCall: false }, attemptAfterLastReached: true, attemptDaysAgo: 0 });
+  assert.equal(callRowCaption(due, ru, texts, "ru"), "не дозвонились сегодня");
+  assert.equal(callRowCaption({ ...due, attemptDaysAgo: 1 }, ru, texts, "ru"), "не дозвонились вчера");
+  assert.equal(callRowCaption({ ...due, attemptDaysAgo: 2 }, ru, texts, "ru"), "не звонили");
+  assert.equal(callRowCaption({ ...due, attemptDaysAgo: 2, lastReachedAt: "2026-10-05T10:00:00.000Z" }, ru, texts, "ru"), "50 дней назад");
+  assert.equal(callRowCaption({ ...due }, en, callsStrings.en.row, "en"), "no answer today");
+});
+
+test("callRowCaption: a call that is typed and not logged goes before the days, after the login of a namesake", () => {
+  assert.equal(callRowCaption(student(), ru, texts, "ru", { unsaved: true }), "звонок не записан");
+  assert.equal(callRowCaption(student(), ru, texts, "ru", { unsaved: true, namesake: true }), "kirill@example.com");
+});
+
+// ───────────────────────────── what is typed and not logged ─────────────────────────────
+
+const NOON = new Date(2026, 10, 24, 12);
+const draft = (patch: Partial<CallDraft> = {}): CallDraft => ({ ...emptyCallDraft(NOON), ...patch });
+
+test("the drafts of calls never go to the disk: a comment about parents is personal data (06 §1.4)", () => {
+  assert.equal(isPersistableQueryKey(CALL_DRAFTS_KEY), false);
+});
+
+test("isCallDraftKept: a comment, or a press that did not get through; a chosen chip alone is nothing", () => {
+  assert.equal(isCallDraftKept(draft()), false);
+  assert.equal(isCallDraftKept(draft({ outcome: "NO_ANSWER", comment: "  " })), false);
+  assert.equal(isCallDraftKept(draft({ comment: "Перезвонить" })), true);
+  assert.equal(isCallDraftKept(draft({ outcome: "NO_ANSWER", lost: { outcome: "NO_ANSWER", comment: "", knownIds: [] } })), true);
+});
+
+test("changedCallDraft: a refused call is called off by wiping its words out", () => {
+  const refused = draft({ comment: "Перезвонить", lost: { outcome: "REACHED", comment: "Перезвонить", knownIds: [] } });
+  assert.equal(isCallDraftKept(changedCallDraft(refused, { comment: "" })), false);
+  assert.notEqual(changedCallDraft(refused, { comment: "Перезвонить в среду" }).lost, null);
+  const silent = draft({ outcome: "NO_ANSWER", lost: { outcome: "NO_ANSWER", comment: "", knownIds: [] } });
+  assert.equal(isCallDraftKept(changedCallDraft(silent, { day: "yesterday" })), true);
+  assert.equal(isCallDraftKept(changedCallDraft(silent, { outcome: "REACHED" })), false);
+});
+
+test("openedCallDraft: «Сегодня» of an evening is that day the next morning", () => {
+  const next = new Date(2026, 10, 25, 9);
+  assert.deepEqual(openedCallDraft(undefined, NOON), emptyCallDraft(NOON));
+  assert.equal(openedCallDraft(draft({ comment: "а" }), NOON).day, "today");
+  const { day, customDay } = openedCallDraft(draft({ comment: "а" }), next);
+  assert.deepEqual([day, customDay], ["custom", "2026-11-24"]);
+  assert.equal(openedCallDraft(draft({ comment: "а", day: "yesterday" }), next).customDay, "2026-11-23");
+  assert.equal(openedCallDraft(draft({ comment: "а", day: "custom", customDay: "2026-11-10" }), next).customDay, "2026-11-10");
+});
+
+test("lostSaveArrived: only a new record of this teacher with the very words that were sent", () => {
+  const sent = draft({ comment: "Мама обещала ", lost: { outcome: "REACHED", comment: "Мама обещала ", knownIds: ["old"] } });
+  const journal = (...history: ParentCallEntry[]) => student({ history });
+  const mine: ParentCallEntry = { ...entry("new"), comment: "Мама обещала" };
+  assert.equal(lostSaveArrived(sent, journal(mine), "Анна Петрова"), true);
+  assert.equal(lostSaveArrived(sent, journal({ ...mine, id: "old" }), "Анна Петрова"), false);
+  assert.equal(lostSaveArrived(sent, journal(mine), "Игорь Соколов"), false);
+  assert.equal(lostSaveArrived(sent, journal({ ...mine, outcome: "NO_ANSWER" }), "Анна Петрова"), false);
+  assert.equal(lostSaveArrived(sent, journal({ ...mine, comment: null }), "Анна Петрова"), false);
+  // Something was added after the press: the form is not thrown away with it.
+  assert.equal(lostSaveArrived({ ...sent, comment: "Мама обещала помочь" }, journal(mine), "Анна Петрова"), false);
+  assert.equal(lostSaveArrived(draft({ comment: "Мама обещала " }), journal(mine), "Анна Петрова"), false);
 });

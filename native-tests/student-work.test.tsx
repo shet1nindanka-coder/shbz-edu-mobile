@@ -172,7 +172,7 @@ describe('homework card note', () => {
 });
 
 describe('live lesson', () => {
-  it('a refusal that a repeat cannot fix has a ✕ and no «Повторить»', async () => {
+  it('a refusal that a repeat cannot fix has a ✕, and the shots stay with their number', async () => {
     const app = await visit({ as: 'polina@example.com', url: '/student/lesson' });
     const [number] = shownCards(app, 'lesson-item-');
     await app.rntl.act(async () => app.mock.backend.store.patchSettings({ lessonCheckEnabled: false }));
@@ -180,10 +180,15 @@ describe('live lesson', () => {
     await app.advance(2000);
     await app.settle();
     const buttons = () => app.rntl.within(byTestId(app, `lesson-submit-error-${number}`) as never).queryAllByRole('button');
-    expect(buttons().map((node) => node.props.accessibilityLabel)).toEqual(['Закрыть']);
-    await app.rntl.fireEvent.press(buttons()[0]);
+    expect(buttons().map((node) => node.props.accessibilityLabel)).toEqual(['Открыть фото', 'Закрыть']);
+    await app.rntl.fireEvent.press(buttons()[1]);
     await app.settle();
     expect(byTestId(app, `lesson-submit-error-${number}`)).toBeNull();
+    // Not «Отправить ещё раз»: it would be refused once more. The shots are there, in their window.
+    await app.rntl.act(async () => app.mock.backend.store.patchSettings({ lessonCheckEnabled: true }));
+    await app.rntl.act(async () => void app.queryClient.invalidateQueries({ queryKey: ['studentWork', 'getLiveLesson'] }));
+    await app.advance(1000);
+    expect(textOf(byTestId(app, `lesson-submit-${number}`) as HostNode)).toBe('Сдать фото · 1');
   });
 
   it('repeats "I am in class" by itself until it arrives: 3 seconds, then 10 (95-sync-student §2.5)', async () => {
@@ -203,7 +208,7 @@ describe('live lesson', () => {
     expect(visibleText(app)).not.toContain('Нет связи с сервером');
   });
 
-  it('keeps the shots of a failed hand-in: «Повторить» sends the same ones', async () => {
+  it('keeps the shots of a failed hand-in: the main button sends the same ones', async () => {
     const app = await visit({ as: 'polina@example.com', url: '/student/lesson' });
     const [number] = await submittableLessonNumbers(app);
     await app.rntl.act(async () => app.mock.controls.set('forceNextError', { method: 'studentWork.submitLessonItem', error: 'network', times: 1 }));
@@ -217,11 +222,13 @@ describe('live lesson', () => {
     await app.settle();
     const notice = byTestId(app, `lesson-submit-error-${number}`);
     expect(notice).not.toBeNull();
-    // No ✕ next to it: it would throw away shots that are nowhere else.
-    expect(app.rntl.within(notice as never).queryAllByRole('button').map((node) => node.props.testID)).toStrictEqual([`lesson-resend-${number}`]);
+    // No ✕ next to it: it would throw away shots that are nowhere else. And no word of the connection: the strip on top has it.
+    expect(app.rntl.within(notice as never).queryAllByRole('button').map((node) => node.props.testID)).toStrictEqual([`lesson-photos-${number}`]);
+    expect(textOf(notice as HostNode)).toBe('Решение не отправленоОткрыть фото');
+    expect(textOf(byTestId(app, `lesson-submit-${number}`) as HostNode).replaceAll('\u00a0', ' ')).toBe('Отправить ещё раз · 1 фото');
     const submissions = () => app.mock.backend.store.submissions.count();
     const before = submissions();
-    await pressNode(app, `lesson-resend-${number}`);
+    await pressNode(app, `lesson-submit-${number}`);
     await app.advance(2000);
     await app.settle();
     expect(submissions()).toBe(before + 1);
@@ -386,13 +393,16 @@ describe('cool-down stays explained apart from the error notice', () => {
     await app.settle();
     // The photo is not lost: it stays with a red edge, and the notice with «Повторить» cannot be dismissed over it.
     expect(byTestId(app, 'homework-photos-unsent')).not.toBeNull();
-    expect(visibleText(app)).toContain('1 фото не отправлено');
+    expect(visibleText(app)).toContain('1 фото не загружено');
     expect(isDisabled(byTestId(app, 'homework-photos-retry'))).toBe(true);
-    expect(byTestId(app, 'homework-photos-wait')).not.toBeNull();
+    // Once on the page: under the button that is locked by it as well — the photo has to go first (round 5).
+    expect(byTestId(app, 'homework-check-wait')).not.toBeNull();
+    expect(isDisabled(byTestId(app, 'homework-check-start'))).toBe(true);
     expect(waitLines(app)).toBe(1);
 
     // The student takes the photo off himself: the notice goes with it, the add tile stays locked and explained.
-    await tap(app, 'button:Убрать неотправленное фото, solution-1.jpg');
+    const before = (await call(app, () => app.mock.studentWork.getHomework('hw_ilya_open'))).assignment.photos.length;
+    await tap(app, `button:Удалить фото ${before + 1} из ${before + 1}, solution-1.jpg`);
     await app.settle();
     expect(byTestId(app, 'homework-photos-unsent')).toBeNull();
     expect(visibleText(app)).toMatch(WAIT_LINE);
@@ -459,10 +469,9 @@ describe('cool-down stays explained apart from the error notice', () => {
     expect(submits().every((node) => isDisabled(node))).toBe(true);
 
     const errorNotice = app.screen.queryAllByTestId(/^lesson-submit-error-/)[0];
-    // The shots are kept: «Повторить» sends them once the wait is over, and there is no ✕ that would drop them.
+    // The shots are kept: the main button sends them once the wait is over, and there is no ✕ that would drop them.
     const buttons = app.rntl.within(errorNotice).queryAllByRole('button');
-    expect(buttons.map((node) => node.props.testID)).toStrictEqual([`lesson-resend-${numbers[0]}`]);
-    expect(isDisabled(buttons[0] as never)).toBe(true);
+    expect(buttons.map((node) => node.props.testID)).toStrictEqual([`lesson-photos-${numbers[0]}`]);
     // The numbers never tried are locked and explained by the same single line.
     expect(await everyCardLocked()).toBe(true);
     expect(waitLines(app)).toBe(1);

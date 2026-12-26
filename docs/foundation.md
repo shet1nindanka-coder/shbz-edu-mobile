@@ -2,7 +2,8 @@
 
 Public API of the shared layers, as reported by the agents that built them. Area screens and mock members build on these; read the section you need before writing code. The code is the final authority — if a signature here disagrees with the source, trust the source and fix this file.
 
-The section **«After the first walk of the test people»** right below lists the small shared pieces of that round (`docs/qa/`);
+The section **«After the first walk of the test people»** right below lists the small shared pieces of the rounds (`docs/qa/`), its last part
+**«The fifth walk»** — what survives a lost connection and a closed app;
 **«Sync of 24.12.2026 (99)»** — what the latest sync (`docs/spec/99-sync-contract.md`) added to the shared layers; **«Sync of 23.12.2026, evening (98)»** after it, the sync before it; **«Sync of 23.12.2026 (96)»**, the video call's engine, provider and
 host, `ctx.submissions`, `ctx.lessonCalls`, the personal AI shares; **«December sync (94)»**, what the sync of 21.12.2026 did.
 Where an older line further down disagrees with one of them, the newer section wins.
@@ -20,12 +21,14 @@ Where an older line further down disagrees with one of them, the newer section w
   read as the time the homework was set).
 - `NumberTile waiting?` — a hand-in that waits for the teacher: outlined, only without a status, said by the caller in the
   `accessibilityLabel`. The selected tile keeps the mark of its status, so its width never depends on the selection.
-- `useClearedMark(key, value, onMark)` → `{ mark, restore }` with `<ClearedMark onRestore disabled testID />` (`@/components/cleared-mark`) —
-  «Отметка снята · Вернуть» for 8 s after a second press on the lit mark; `mark` stands in place of the owner's handler. Over the buttons where
+- `useClearedMark(key, value, onMark)` → `{ mark, restore }` with `<ClearedMark onRestore pending? disabled? testID />` (`@/components/cleared-mark`) —
+  after a second press on the lit mark «Снимаем…» while this write is on its way (`pending`; default `disabled`, the cool-down), then «Отметка
+  снята · Вернуть» for 8 s from the answer on, while the app is in front; a refused write is never «снята»; `mark` stands in place of the owner's handler. Over the buttons where
   they are pinned to the bottom, under them on a page. An option of `StatusOptionGroup` has the test id `{testID}-{value}`.
 - `topicOfSet(bank, ownIds, classIds?)` (`@/domain/topic-of-set`) → the `initialTopicId` of `LessonNumberPicker`; `speedScale(texts)`
   (`@/domain/speed-scale`) → «8 из 10», in the open list «1 — медленно», «10 — быстро».
-- `UndoToast` stands above the dock and the window of a call by itself; render it beside the `Screen`, not in it.
+- `UndoToast` stands above the dock and the window of a call by itself; render it beside the `Screen`, not in it. `undoLabel` / `onUndo` may be
+  left out, `undoDisabled?`, `onDismiss?` (a round ✕), `note?` (a grey line that may count down, not spoken).
 - `NumbersOverview` — up to six numbers (`STRIP_HOLDS_ALL`) are all in the row, in the order of the homework. Of more, the row is the one the
   page was opened with (`keepStrip(shownIds, numbers, selectedId)`): a solved number stays in its place, one picked in the sheet joins at the
   end. `namedIds` — numbers a line of the page names («Верно: 204») have a tile too. «Все номера» is drawn only when the row lacks a number;
@@ -52,7 +55,7 @@ Where an older line further down disagrees with one of them, the newer section w
   once; `rememberWish(planId, { note, minutes })` / `wishOf(planId)` (`subscribeWishes` for a component): the server keeps the numbers of a draft, not
   the words they were asked by. A reset of the demo data forgets all of it, too.
 - `useDeadlineSuggestion()` (`@/components/date-time`) → `<DateTimeField suggestion />`: «Как в прошлый раз: ср, 30 дек., 20:00», the first line of
-  the date sheet; one press sets it, the sheet waits for «Готово». The field drops a suggestion that is set already, has passed or is out of its
+  the date sheet; one press sets it and closes the sheet (round 5). The field drops a suggestion that is set already, has passed or is out of its
   bounds. `DateTimeField open? onOpenChange?` — the form opens the sheet with its own button, `m.common.deadline.set` («Поставить срок»).
 - **`@/components/mark-footer`** — `<MarkFooter redo explained next? onNext? onDone error? testID?>{marks}</MarkFooter>`: the foot of every sheet
   where a teacher marks one number. `explained` — the number is yellow: «Засчитан: … Чтобы переделать — «{redo}»», over the marks and
@@ -165,6 +168,65 @@ Where an older line further down disagrees with one of them, the newer section w
   row in the list of students; null for a developer, a namesake, a failure.
 - `ListToolbar` — the button is as wide as its words, and the row wraps by itself when the search has no room for its placeholder beside it
   (`lineWidth` of `@/domain/keep-together`): no label ends in «…» because of the search.
+
+### The fifth walk (26.12.2026)
+
+What a person has made is not lost by a look at another page, a tunnel or a closed app; and nothing is sent again behind his back (96 R38).
+Which memory for what:
+
+| What | Where | Lives |
+|---|---|---|
+| a typed **note** — the question to a number, the note about a student | the pending-writes queue: goes **by itself** when the connection is back | on the disk, until it is sent |
+| a **shot** of a solution | `unsentPhotos`: waits for the next press | on the disk (picture and index), until the server has it |
+| a begun **form** | `useKeptForm` | in the query cache, 7 days |
+| a **mark** the server has not taken | `keepLostMark` + `<LostMarksToast>`: «Повторить» | memory, until the sign-out |
+| what a **lesson** has said of a hand-in | `useLessonRecord` | in the query cache, 7 days |
+
+- **`failedActionText(error, fallback)`** (`@/api`) — the text of an action the person has PRESSED: without an answer the caller's own line («Не
+  удалось удалить занятие.»), else the server's words. Reads, the sign-in and `LoadFailure` keep `errorText`. After a `network` failure the caller
+  also invalidates what a success would have changed: only the answer may have been lost.
+- **`untilReadAgain(read)`** (`@/services/query`; it was the planner's) — a window or a dialog never awaits `invalidateQueries` / `refetch` without it: offline
+  that promise stands still. Four seconds at most. `mergeLocalWrite` lies there too (it was the student's).
+- **`useUnsentPhotos(place)`** → `{ photos, progress, failure, refusal, rejected, shots, outcome }`, an immutable snapshot (`@/providers`; rules and states
+  in the header of `src/services/unsent-photos/store.ts`). `place` — `{ kind: 'homework', id }` or `{ kind: 'lesson', id: itemId, lessonId }`.
+  `unsentPhotos.add(place, files, { cropping })` the moment they are taken, `.settle(key, file | null)` after the crop window, `.send(assignmentId)` → `{ left }`
+  for «Загрузить» and the big button, `.remove(keys)`, `.markTried(keys, handInId)`, `.dismissRejected(assignmentId)`; `useUnsentHomeworks()` for the rows,
+  `useUnsentOfLesson(lessonId)` for a lesson. A homework shot goes up once by itself; `waiting` — no answer, no reason to say but the strip; `failed` — the
+  server's `failure`, `limit.note(refusal)` for its wait. The shots of a lesson are sent by the page. `usePendingWritesCount()` counts them: the
+  question before a sign-out names them. Pure: `src/domain/photo-batch.ts`, `sender.ts`.
+- **`useKeptForm({ member, name, id? }, { empty, isForm, isEmpty })`** (`@/services/kept-forms`) → `{ value, change, forget, kept }`: `useState` for a form that
+  must not be lost. `keptForms(queryClient, member, name)` — all of one name. A member that never goes to the disk (`developer`, `accounts`) keeps them in
+  memory by itself. **Never for personal data and passwords**: a comment on a call to a parent does not go to the disk (06 §1.4).
+- **`@/services/lost-marks`** — `keepLostMark(scope, mark)` in the `onError` of a mark, `dropLostMark(scope, key)` when the number is saved,
+  `settleLostMarks(scope, dataUpdatedAt, valueOf)` after a read (the server had it, only the answer was lost), `useLostMarks(scope)`; scopes
+  `lesson:<id>`, `homework:<studentId>`. `<LostMarksToast scope onRetry pending />` (`@/components/lost-marks`) beside the `Screen`; while it stands, the page keeps its
+  other floating cards back. `who: null` where the page is about one student. Emptied by `forgetHomeworkMemory`.
+- **`saveStudentProfile(studentId, { speed?, aiNote? })`**, `usePendingStudentProfile`, `getPendingStudentProfile`, `discardStudentProfile` (`@/providers`) — the teacher's
+  note about a student through the pending-writes queue, only the fields he has changed; an untouched one is read anew before it is sent when the kept
+  page is older than a minute (the students are everybody's). Words of the states: `m.common.noteState`.
+- **`useLessonRecord(homeworkNumberId)`** (`@/providers`) — the last hand-in of a number on a lesson, its verdict and mark, after the lesson is over: the server gives a
+  student no lesson that is. Kept by the shell from the answers of the live lesson; only the fields a student receives.
+- **`useForegroundTimeout(active, ms, onEnd)`** (`@/services/clock`) — counts only while the app is in front and begins anew after a return: every line or card
+  with a way back that leaves by itself.
+- **`LoadFailure`** — without internet the card is grey: «Нет интернета», «Откроется само, когда связь вернётся»; it does open by itself.
+- `planner.lessonBoard` takes `studentId?` (`?studentId=`): whose window to open over the board. `quoteIn` is in `@/domain/checker-note`.
+- **`UndoToast tone? stays?`**, **`UndoCard`** (`@/components/undo-toast`) — `tone="error"` for what was not done; `stays` for a card that waits for an answer: the page
+  gets its height through `useFloatingInset()`. Where it stands is `toastPlace` (pure): over the dock, beside a high window of a call. The window tells its
+  rectangle by `setFloatingWindow`; `useFloatingWindow()` / `floatingWindow()` (`@/ui`) read it.
+- **`BottomSheet holdHeight?`** — while `true` the sheet stays as high as it was, and a refusal over the button of its `footer` takes its room from the body: ✕ keeps
+  its place. Pass `false`, not `undefined`, while there is nothing to hold.
+- **`unsentPhotos.send(id)`** → `{ left, rejected }`: whoever hands a homework in stops for both. **`unsentPhotos.waitSeconds()`** — what is left of a wait the server has
+  named, one for all homeworks; give it to `limit.hold(seconds)` of `useRetryWait()` when a page opens, not the refusal itself: its minute would begin anew.
+- **`LostMark.pressed`** — of a homework mark: the newest photo and the doubts the teacher had before him. «Повторить» sends that (99 §5.2). `MarkFooter retry?` — «Повторить» beside its error.
+- **`isWorthKeeping`** (`persist-policy.ts`) — a query whose last read found no server is written to the disk with the data it still has, as a successful one; TanStack drops it,
+  and a page read a minute ago was not there after a restart without the internet.
+- **`src/services/board-outbox`** — a whiteboard that is left with lines not sent yet hands its engine over; it goes on sending until the queue is empty or the board
+  is closed, and whoever comes back takes the same engine. `forgetParkedBoards()` at a sign-out and a reset.
+- `useDarkOfflineStrip(active)` (`@/services/network`) — the strip about the internet over a page that is dark in both themes. `useLessonChecks(lesson, live, epoch?)`
+  (`student/work`) — follows the checks of a live lesson from any page of the student: «Занятие» and the page of one number. `NumberTile unsent?` — a solution that was
+  sent and has not arrived. `FileViewer spokenTitle?` — the name of the window for a screen reader where the drawn one is short.
+- `useViewerRole()` (`@/providers/session-provider`) — the role, or null where there is no session at all (a gallery, a test): `MathContent` tells a student that a broken
+  formula is not his mistake.
 
 ## Sync of 24.12.2026 (99)
 
@@ -920,7 +982,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `src/screens/lesson-call/`: `LessonCallScreen({lessonId,onBack})`, `CallHost` (mounted by the root layout).
 
 **Services**
-- `@/services/network`: `isOnline()`, `useIsOnline()`, `subscribeOnline()`, `startNetworkMonitor()`, `OfflineBannerHost`, `setSimulatedOffline()`.
+- `@/services/network`: `isOnline()`, `useIsOnline()`, `useOfflineSince()` (when the connection went in this run; null — it is there, or was not at the start), `subscribeOnline()`, `startNetworkMonitor()`, `OfflineBannerHost` (the strip lies OVER the app: no inset changes, `useWindowContentTop()` is 0; words and height — `offline-words.ts`), `setSimulatedOffline()`.
 - `@/services/query`: `createPendingWritesQueue` (usage documented in the file header; a removal — clear, discard, dropOtherUsers, a delivery — that cannot reach the stored copy leaves tombstones, under `<key>::removed` when even an empty list cannot be written, which the next `hydrate` honours), `createAppQueryClient`, `createPersistOptions`, `isPersistableQueryKey`, `shouldRetryQuery`, `failQueriesWaitingWithoutData(client)` and `destroyOrphanedQueries(client)` (both installed by `createAppQueryClient`; the second destroys a query removed by `clear()` when its last observer leaves, so a cleared cache leaves no 24 h gc timer holding old data), `removePersistedQueries(storage)` (sign-out; removes every piece), `createQueryPersister` / `trimPersistedClient` (`query-persister.ts`: the cache is stored through `@/domain/chunked-storage` — rows of ≤ 512 KB, readable on Android — and capped at `PERSIST_MAX_BYTES`, dropping queries above `PERSIST_MAX_QUERY_BYTES` first, then the least recently updated; an unreadable cache restores nothing instead of throwing), and `mergeQueryData(queryClient, queryKey, merge)` — folds a mutation or poll answer into a cached GET response WITHOUT moving `dataUpdatedAt` (the server clock is derived from `serverNow` + `dataUpdatedAt`; a plain `setQueryData` would make it run behind). `refreshQueries(queryClient, { queryKey, exact? })` — a server-driven refresh (realtime event, a poll that saw a new signature, a schedule timer): never cancels a read in flight, follows it with exactly one more read instead (N refreshes during one read → one follow-up; only active queries are re-read, the rest marked stale); `cancelPendingRefreshes(queryClient)` drops the pending follow-ups (the realtime bridge calls it on sign-out / unmount). A user's own write keeps using `invalidateQueries` / `refetch()`, which cancel an older read on purpose.
 - `@/services/clock`: `useNowTick(intervalMs = 30 000)` — the device clock as render data, for "overdue" / "N min ago" that move without a refetch: the real clock rounded down to the interval (every render reads it; never a tick count — Android timers stand still while the phone sleeps), re-rendering at each interval boundary and when the app returns to the foreground (`subscribeClock`, `clockSnapshot`); `useServerNow(offsetMs, tickMs)` — the server-corrected clock, with `offsetMs = serverClockOffset(response.serverNow, query.dataUpdatedAt)` from `@/domain/server-clock`.
 - `@/services/notices`: one-shot notices between screens (the site's `?deleted=1` redirect params) — `noticeChannel<K>(name)`, `postOneShotNotice(channel, key)`, `useOneShotNotice(channel, onNotice)` (the receiving screen TAKES the key into its own state: shown once), `clearOneShotNotices()` (called on sign-out, so the next account never sees the previous one's banner). Used by the students list (`postStudentsListNotice`) and the topics list (`postTopicsFlash` / `postTopicDeleted`); pure store in `one-shot-store.ts`.
@@ -936,10 +998,10 @@ Shared pieces the areas added while porting their screens (each small and additi
 **Shared composites and hooks** (`src/components`) — what several areas need lives here, never in one area's folder:
 - `@/components/retry-wait`: `useRetryWait()` → `{ seconds, waiting, note(error) }` — feed every mutation error to `note`; an answer that names `retryAfterSeconds` (`429` or `503`) keeps the control disabled until the wait is over (never retried on the user's behalf). `<RetryWaitLine wait={wait} />` (or `seconds={…}`) — «Повторить можно через 45 секунд.», nothing at 0: render it unconditionally next to the locked control, never inside a dismissible error notice / `error ? …` branch (the lock outlives the notice), once per locked group of controls. `useWaitText()` → `{ time(seconds), retryIn(seconds) }`, `useCountdown(untilMs)`, `formatWait(seconds, locale, forms)`, `secondsLeft(until, nowMs)`. A cool-down is a DURATION, not a wall-clock deadline: `useRetryWait` is built on `useDurationLock()` → `{ seconds, locked, start(seconds), clear() }` and `useWaitClock({ seconds, at } | null)` (pure core `wait-clock.ts`: wall-clock time between two readings is subtracted, a step back counts as nothing — a clock set back never lengthens a lock, time in the background still counts). Use them for every `retryAfterSeconds` lock (a lock built as `Date.now() + wait*1000` + `useCountdown` grows with a backward clock change); `useCountdown(untilMs)` stays for real moments on the clock (a lesson start). When a wait also gates an action (the note editor), show the gate's own clock (`NoteEditor.waitSeconds`), never a second clock derived from the moment: the shown «Повторить» and the real gate must agree.
 - `@/components/load-failure`: `<LoadFailure query={query} home? testID />` (or `error` / `failedAt` / `onRetry` / `retrying` for a read that is not one query) — the first-load error shell of every section: site title, the server's text, «Попробовать снова», which comes back only after a named `retryAfterSeconds` has passed; `home` adds «На главную» (not on a screen of the dock or under a «‹» link: the way out is there already). Helpers: `isLoadFailed(query)`, `loadFailureOf(query)` → `{ error } | null`, `isWaitingForNetwork(query)`. Pattern: `data ? … : isLoadFailed(query) ? <LoadFailure query={query} /> : <LoadingState />`.
-- `@/components/undo-toast`: `<UndoToast text undoLabel onUndo testID />` — the floating "done — Undo" card.
+- `@/components/undo-toast`: `<UndoToast text undoLabel onUndo testID />` — the floating "done — Undo" card, spoken by a call on both phones.
 - `@/components/date-time`: `useDateTimeLabels()` — the `labels` of `DateTimeField`.
 - `@/components/action-sheet`: `<ActionSheet visible title actions={[{ key, label, icon, tone?, disabled?, disabledLabel?, reason?, onPress }]} onClose testID />` (opened by `<MoreButton>`) — a "⋯" menu as a sheet of rows; choosing a row closes the sheet, and the action runs only after the sheet has left the tree (an action usually opens a dialog, and on iOS a modal asked to appear while another is still presented is never shown).
-- `@/components/lessons`: `useHandout()` + `<HandoutNotice handout />` (the printable handout of a lesson), `handoutFileId` / `handoutFileName` / `handoutMimeType`, `notePlanRequested` / `planRequestedAtOf` (anchors of a plan regeneration) — shared by the planner boards and the «Занятия» tab of the student card.
+- `@/components/lessons`: `useHandout()` + `<HandoutToast handout />` (the printable handout of a lesson; a failure is a floating card over the page, 8 s) or `<HandoutNotice handout />` (in the flow of the page: the draft), `handoutFileId` / `handoutFileName` / `handoutMimeType`, `notePlanRequested` / `planRequestedAtOf` (anchors of a plan regeneration) — shared by the planner boards and the «Занятия» tab of the student card.
 - `@/components/progress-history`: `<ProgressHistorySheet studentId homeworkNumberId visible onClose />` — status history of a student's number (homework review, lesson board, developer journal).
 - `@/components/number-select-card`: `<NumberSelectCard number status? selected conditionLatex? footnote? disabled? soft? onToggle />` (`soft` — it stands inside a card: the statement without a panel of its own) — the selectable number card (08 §5.4) of the «Выдать ДЗ» tab and of `LessonNumberPicker` (`@/components/lesson-number-picker`, the one number grid: composer, board, student card).
 - `@/components/stable-list`, `@/components/schedule-refresh`, `@/components/lesson-number-picker`, `@/components/stat-box`, `@/components/photo-crop` (student-owned) — see «December sync (94)».
@@ -1057,7 +1119,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `Spinner`, `Skeleton` (`height`, `width`, `radius`, `index`).
 - `LoadingState` — `variant="cards|list|spinner"`, `tabs`, `count`.
 - `EmptyState` — `<EmptyState title hint action variant="panel|plain" />`.
-- `ErrorState` — `<ErrorState title description retryLabel onRetry secondaryLabel onSecondary numeral="404" />`.
+- `ErrorState` — `<ErrorState title description retryLabel onRetry secondaryLabel onSecondary numeral="404" icon? tone? />`; `tone="neutral"` — nothing is broken: a grey sign, an outline button.
 
 **Overlays**
 - `BottomSheet` — `<BottomSheet visible onClose closeLabel title dismissible scroll padded footer onClosed />`. Over a `footer` the body keeps 12 pt from the line by itself, so a sheet adds no bottom padding of its own (one with `scroll={false}` keeps the distance of its own list). While its screen is not the focused one the sheet's native `Modal` is hidden (and its content unmounted — keep state that must survive in the owner) and shown again on return; `mounted`, the animation and `onClosed` are not touched, so an owner that ignores a blur `onClose` (a pending request, a one-time password) gets its sheet back unchanged (`FileViewerModal` does the same). An open sheet asks its owner to close (`onClose`) when its screen loses focus — navigation started from outside the screen (reminder taps, notification rows) must not leave a modal window above the next screen (`useCloseOnBlur(open, onClose)`, also used by `FileViewerModal`; `Dialog`, `Select` and `DateTimeField` get it through `BottomSheet`). Outside a navigator it does nothing. With the keyboard open the sheet shrinks into the area between the status bar and the keyboard (title row stays, content scrolls). Opening a sheet dismisses the keyboard of the field behind it (`useDismissKeyboardWhen` in `ui/internal/keyboard.ts`; native only): screens keep `keyboardShouldPersistTaps="handled"`, so the tap that opens a `Select` / `DateTimeField` / `Dialog` is not swallowed but does not blur the field either, and on iOS the keyboard would stay over the transparent modal. While the iOS keyboard is up, the sheet's and `Screen`'s footer drop the home-indicator inset (`useKeyboardCoversHomeIndicator`). `onClosed` fires one tick after the sheet's modal is removed — open the next sheet or dialog from it, never in the tick that closes the first one (two modals must not overlap on iOS).
@@ -1065,7 +1127,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 
 **Windows**
 - `OverlayCoverSlot`, `setOverlayCover(node | null)`, `useOverlayCovered()`, `isOverlayCovered()` (synchronous), `coveredAccessibilityProps(covered)` (spread on a window's content view, not on the slot's parent) — an app-wide cover (the biometric lock) that must be visible above every overlay. A `Modal` is a separate native window, so each one renders the slot as its top-most child; `BottomSheet` and `FileViewerModal` already do. A new `Modal` anywhere in the app must render `<OverlayCoverSlot />` too, and hide its content with `coveredAccessibilityProps(useOverlayCovered())`.
-- `WindowFrameProvider`, `useWindowInsets()`, `useWindowContentTop()`, `<WindowInsetsScope top?>` — the device insets and the height of what the root draws above the content (the offline strip). Content in its own native window uses `useWindowInsets()` instead of `useSafeAreaInsets()` (under the offline strip the tree gets a zero top inset); `Screen` passes `useWindowContentTop()` to its `KeyboardAvoidingView` as the vertical offset.
+- `WindowFrameProvider`, `useWindowInsets()`, `useWindowContentTop()`, `<WindowInsetsScope top?>` — the device insets and the height of what the root draws above the content (nothing since round 5: the offline strip lies over it). Content in its own native window uses `useWindowInsets()` instead of `useSafeAreaInsets()`; `Screen` passes `useWindowContentTop()` to its `KeyboardAvoidingView` as the vertical offset.
 
 **Motion and building blocks**
 - `Enter` — `<Enter index={i} onLayout>` cascade entry animation (itself no-enter: the page entrance leaves it alone).
@@ -1168,7 +1230,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 **`@/components/files`**
 - `ViewerFile = { id, originalName, mimeType, size?, localUri? }` — a stored file, a photo mapped as `{ id: photo.fileId, … }`, or a `DownloadedFile` passed with `localUri`. Open a viewer with `useAppNavigation().openFiles(files, { title })` or `<FileViewerModal />`; never build the `/file-viewer` URL by hand (a `localUri` or a title in the URL is ignored).
 - `FileCard({ title, description?, file: ViewerFile | null, onOpen?, hideShare?, footer?, testID? })`. Its Open / Share buttons are named after the slot («Открыть: Теория», `m.common.files.actionOf`), so the two cards of a topic do not sound the same.
-- `FileViewer({ files, initialIndex?, title?, onClose, testID? })` — body of the `shared.fileViewer` route.
+- `FileViewer({ files, initialIndex?, title?, note?, onClose, testID? })` — body of the `shared.fileViewer` route. `note` — one line under the picture (why there is no bin), heard with the name of the window, gone while it is zoomed; from the page that opens the viewer over itself only, never a route param.
 - `FileViewerModal({ visible, ...FileViewerProps })` — the same, opened in place.
 - `PhotoGrid({ photos: PhotoGridItem[], size?: 'tile' | 'reading', columns?, onOpen?, onRemove?, removingKey?, onAdd?, addLabel?, addDisabled?, addBusy? })`; `PhotoGridItem = { key, fileId, name, localUri?, uploading? }`.
 - `PhotoThumb({ fileId, name?, position?, size?, localUri?, onPress?, onRemove?, removeLabel?, removing?, uploading? })`, `PHOTO_THUMB_SIZE`. `position={{ index, total }}` gives every tile of a set its own names («Открыть фото 2 из 3, IMG_2042.jpg», «Удалить фото 2 из 3, …»); `PhotoGrid` passes it. `photoPlaceLabel(template, index, total, name?)` builds the same words (`m.common.photos.photoOf` / `openPhotoOf` / `removePhotoOf`) for a confirmation dialog.

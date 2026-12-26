@@ -268,8 +268,6 @@ describe("rows of a student's bell", () => {
     ...shellStrings[locale].notifications,
     individual: studentStrings[locale].schedule.individual,
     topicMore: getDictionary(locale).planner.lessonBoard.topicMore,
-    topicAlso: studentStrings[locale].schedule.topicAlso,
-    topicsAlso: studentStrings[locale].schedule.topicsAlso,
   });
   const said = (item: Row, rows: Row[] = [item], locale: "ru" | "en" = "ru", known = homeworks, lessons = nothing) => {
     const { title, body } = studentRowText(item, { rows, homeworks: known, ...lessons, texts: textsOf(locale), locale, zone });
@@ -523,6 +521,26 @@ describe("rows of a student's bell", () => {
     });
   });
 
+  // Саша, round 5: Игорь had taken the homework back, and the bell went on calling to «Номер 226 · до ср, 30 декабря, 20:00».
+  it("a homework that has been cancelled is called so, by a list that is younger than the row", () => {
+    const text = (item: Row, homeworksAsOf: number | undefined, locale: "ru" | "en" = "ru") =>
+      studentRowText(item, { rows: [item], homeworks, homeworksAsOf, ...nothing, texts: textsOf(locale), locale, zone });
+    const params = { count: 1, numbers: "226", deadlineAt: "2026-12-30T17:00:00.000Z" };
+    const after = NOON + 60_000;
+    for (const variant of ["assigned", "edited", "deadline"]) {
+      const gone = row("homework-assigned", { ...params, variant }, "hw_gone");
+      assert.deepEqual(text(gone, after), { title: "Заголовок сервера", body: "ДЗ отменено", over: true });
+      assert.equal(text(gone, after, "en").body, "Homework cancelled");
+    }
+    const told = row("homework-assigned", { ...params, variant: "assigned" }, "hw_gone");
+    // Read before the row was written, or not read at all: nothing is claimed.
+    for (const asOf of [NOON - 1, undefined]) assert.equal(text(told, asOf).body, "Номер 226 · до ср, 30 декабря, 20:00");
+    // It is there; a row that names no deadline; the result of a check.
+    assert.equal(text(row("homework-assigned", { ...params, variant: "assigned" }), after).over, undefined);
+    assert.equal(text(row("homework-assigned", { variant: "assigned" }, "hw_gone"), after).over, undefined);
+    assert.equal(text(row("homework-checked", { ...params, correct: 1 }, "hw_gone"), after).over, undefined);
+  });
+
   // Мария, round 3: she has been let in, she is at the lesson, and the bell still calls her there.
   it("knows which rows call to the lesson that is open", () => {
     const start = "2026-12-26T13:05:00.000Z";
@@ -549,13 +567,18 @@ describe("rows of a student's bell", () => {
       row("homework-checked", { correct: 1 }, "hw_1"),
     ];
     // Артём, 26.12.2026: «новое · 1/4» — it has been checked already.
-    assert.deepEqual([...homeworkNews(rows)], [["hw_2", { isNew: false, isChanged: true }]]);
+    assert.deepEqual([...homeworkNews(rows)], [
+      ["hw_2", { isNew: false, isChanged: true, isChecked: false }],
+      ["hw_1", { isNew: false, isChanged: false, isChecked: true }],
+    ]);
     assert.deepEqual([...homeworkNews(rows.filter((item) => item.type !== "homework-checked"))], [
-      ["hw_1", { isNew: true, isChanged: false }],
-      ["hw_2", { isNew: false, isChanged: true }],
+      ["hw_1", { isNew: true, isChanged: false, isChecked: false }],
+      ["hw_2", { isNew: false, isChanged: true, isChecked: false }],
     ]);
     const both = [row("homework-assigned", { variant: "edited" }), row("homework-assigned", { variant: "assigned" })];
-    assert.deepEqual([...homeworkNews(both)], [["hw_1", { isNew: true, isChanged: true }]]);
+    assert.deepEqual([...homeworkNews(both)], [["hw_1", { isNew: true, isChanged: true, isChecked: false }]]);
+    // Read, the result is no news any more.
+    assert.equal(homeworkNews([row("homework-checked", { correct: 1 }, "hw_1", at(0))]).size, 0);
     assert.deepEqual(unreadOfHomework(rows, "hw_1").map((item) => item.type), ["homework-assigned", "homework-checked"]);
     assert.deepEqual(unreadOfHomework(rows, "hw_3"), []);
   });

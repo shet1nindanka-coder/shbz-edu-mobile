@@ -1,14 +1,16 @@
 import { View } from 'react-native';
 
 import type { StudentNumberDetailResponse } from '@/api/types';
-import { MathContent } from '@/components/math';
+import { MathContent, MathInlineText } from '@/components/math';
 import { NumberStatusMark, statusLabel } from '@/components/numbers';
 import { homeworkStatusLabel } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, Icon, ListRow, Skeleton, Text, type IconName } from '@/ui';
 
+import type { LessonOutcome } from '../work/logic';
 import { NumberCheckLines, type NumberCheckLinesProps } from '../work/number-check-lines';
+import { OutcomeLine } from '../work/outcome-line';
 import { NoteField } from './note-field';
 import type { NumberPlace } from './number-model';
 
@@ -25,6 +27,8 @@ export type NumberCardProps = {
   check?: Omit<NumberCheckLinesProps, 'number'> | null;
   /** That is still being read. */
   checkReading?: boolean;
+  /** What a lesson has said of it (`lessonWord`): newer than `check`, and in its place. */
+  lessonWord?: LessonOutcome | null;
   /** The homework it is set in, or was: where its solution is handed in. */
   homework?: NumberPlaceRow;
   /** The lesson that is on and has set it. */
@@ -42,10 +46,10 @@ export type NumberCardProps = {
  * and an unmarked problem begins with its statement. No status picker, no answer, no deadline. Under «с ошибками» stands what
  * it means, with the hints off too: the check says «Верно», and the number is still yellow (99 R16, §7.8).
  * A number with no statement points to its topic's tasks PDF instead, when the topic has one (93 §2.6). Under it stands what the
- * last check has said. Nothing is handed in here, so the card says where the number is set and leads there: its homework — also
+ * last check has said, or a lesson, whichever is newer: in the look they have on the card of the homework and of the lesson. Nothing is handed in here, so the card says where the number is set and leads there: its homework — also
  * one that is done — and the lesson that is on; a number that is set nowhere is told so.
  */
-export function NumberCard({ detail, onNoteFocus, onOpenTasks, check, checkReading = false, homework, lesson, nowhere = null, noteReaches }: NumberCardProps) {
+export function NumberCard({ detail, onNoteFocus, onOpenTasks, check, checkReading = false, lessonWord = null, homework, lesson, nowhere = null, noteReaches }: NumberCardProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.student.numberCard;
@@ -100,14 +104,26 @@ export function NumberCard({ detail, onNoteFocus, onOpenTasks, check, checkReadi
         ) : null}
         {status === null ? hint : null}
 
-        {check ? <NumberCheckLines number={number.number} {...check} /> : checkReading ? <CheckReading /> : null}
+        {lessonWord ? (
+          <View style={styles.word}>
+            <OutcomeLine tone={lessonWord.tone} text={lessonWord.text} testID="number-lesson-word" />
+            {lessonWord.remark ? (
+              // The AI may write formulas into its comment.
+              <MathInlineText value={lessonWord.remark} variant="small" color="label" testID="number-lesson-remark" />
+            ) : null}
+          </View>
+        ) : check ? (
+          <NumberCheckLines number={number.number} {...check} />
+        ) : checkReading ? (
+          <CheckReading />
+        ) : null}
 
         {homework || lesson ? (
           <View>
             {homework ? <PlaceRow row={homework} icon="notebookPen" testID="number-homework" /> : null}
             {lesson ? <PlaceRow row={lesson} icon="presentation" testID="number-lesson" /> : null}
           </View>
-        ) : nowhere ? (
+        ) : nowhere && !lessonWord ? (
           <Text variant="small" color="textMuted" testID="number-nowhere">
             {nowhere === 'solved' ? m.student.number.neverSet : m.student.number.nowhere}
           </Text>
@@ -172,6 +188,7 @@ const useStyles = makeStyles((t) => ({
   body: { gap: t.space.md },
   // As high as the two lines it stands for, with the gap between them.
   reading: { height: 2 * (t.typography.small.lineHeight ?? t.space.lg) + t.space.xxs, justifyContent: 'space-around' },
+  word: { gap: t.space.xs },
   statusBlock: { gap: t.space.xs },
   status: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
 }));

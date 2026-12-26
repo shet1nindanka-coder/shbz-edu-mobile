@@ -1,7 +1,7 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 
-import { errorText, hasErrorCode, useApi } from '@/api';
+import { failedActionText, hasErrorCode, isNetworkError, qk, useApi } from '@/api';
 import type { AccountCreateInput, CreatedAccount } from '@/api/types';
 import { useRetryWait } from '@/components/retry-wait';
 import { generatePasswordFromName } from '@/domain/password-generate';
@@ -26,7 +26,8 @@ export type CreateAccountFormOptions = {
  */
 export function useCreateAccountForm({ onCreated }: CreateAccountFormOptions) {
   const api = useApi();
-  const { dict } = useI18n();
+  const queryClient = useQueryClient();
+  const { m } = useI18n();
   const [role, setRole] = useState<AccountRole>('STUDENT');
   const [name, setName] = useState('');
   const [login, setLogin] = useState('');
@@ -58,13 +59,15 @@ export function useCreateAccountForm({ onCreated }: CreateAccountFormOptions) {
     },
     onError: (error) => {
       limit.note(error);
-      const text = errorText(error, dict.students.actions.createAccount.save);
+      const text = failedActionText(error, m.accounts.create.failed);
       if (hasErrorCode(error, 'exists')) {
         setLoginError(text);
         setFormError(null);
       } else {
         // invalidData, rateLimited, saveFailed, serviceUnavailable, network: the input stays as typed.
         setFormError(text);
+        // Only the answer may have been lost: the list behind then has the account, and the next press will say that the login is taken.
+        if (isNetworkError(error)) void queryClient.invalidateQueries({ queryKey: qk('accounts') });
       }
     },
     onSettled: () => {

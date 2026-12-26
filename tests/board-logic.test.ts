@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { WhiteboardConditionItem, WhiteboardMember } from "../src/api/types";
+import { SCHOOL_ZONE } from "../src/domain/time-zone";
+import { boardPdfTitle, type BoardLesson } from "../src/screens/board/board-pdf-title";
 import { WHITEBOARD_HIGHLIGHTER_COLORS, WHITEBOARD_PEN_COLORS, WHITEBOARD_PEN_WIDTHS, type StrokeData, type WhiteboardItem } from "../src/domain/whiteboard";
 import {
   BATCH_MAX_POINTS,
@@ -150,7 +152,7 @@ describe("board connection, banner and closing", () => {
   });
 
   it("shows one banner: why it closed, then the board was not read, then locked (a student), then offline", () => {
-    const base = { closeReason: null, snapshotFailing: false, role: "student" as const, state: { studentsLocked: true }, connection: "offline" as const };
+    const base = { closeReason: null, snapshotFailing: false, role: "student" as const, state: { studentsLocked: true }, connection: "offline" as const, online: true, waiting: false };
     assert.deepEqual(boardBanner({ ...base, closeReason: "cancelled", snapshotFailing: true }), { kind: "closed", reason: "cancelled" });
     assert.deepEqual(boardBanner({ ...base, snapshotFailing: true, connection: "live" }), { kind: "snapshotFailed" });
     // Without a connection it is the connection that matters.
@@ -159,6 +161,16 @@ describe("board connection, banner and closing", () => {
     assert.deepEqual(boardBanner(base), { kind: "locked" });
     assert.deepEqual(boardBanner({ ...base, role: "leader" }), { kind: "offline" });
     assert.equal(boardBanner({ ...base, role: "leader", connection: "live" }), null);
+  });
+
+  it("without the internet says only what the strip of the app does not: that the drawn is going to be sent (round 5)", () => {
+    const base = { closeReason: null, snapshotFailing: false, role: "student" as const, state: { studentsLocked: false }, connection: "offline" as const, online: false, waiting: false };
+    assert.equal(boardBanner(base), null);
+    assert.deepEqual(boardBanner({ ...base, waiting: true }), { kind: "queued" });
+    // The stream may not know yet that it has dropped, and the read of the board has failed already.
+    assert.equal(boardBanner({ ...base, connection: "connecting", snapshotFailing: true }), null);
+    // The internet is there and the server of the board is silent: the site's words, whatever waits.
+    assert.deepEqual(boardBanner({ ...base, online: true, waiting: true }), { kind: "offline" });
   });
 
   it("waits 2, 4, 8 and then 15 s between failed saves", () => {
@@ -319,5 +331,23 @@ describe("board selection, conditions and texts", () => {
     assert.equal(conditionFileKind("application/pdf"), "pdf");
     assert.equal(conditionFileKind("application/vnd.openxmlformats-officedocument.wordprocessingml.document"), null);
     assert.equal(conditionFileKind(null), null);
+  });
+});
+
+describe("the title of a board's PDF (round 5)", () => {
+  const lesson = (patch: Partial<BoardLesson>): BoardLesson => ({ startsAt: "2026-12-27T13:05:00.000Z", autoTitle: false, nameNearTime: "Математика", topics: [], students: [], ...patch });
+  const title = (patch: Partial<BoardLesson>) => boardPdfTitle(lesson(patch), "{topic} и ещё {n}", "ru", SCHOOL_ZONE).replaceAll("\u00a0", " ");
+
+  it("the day first, then the topic: of a name in two parts the second, in place of «Математика» what it was about", () => {
+    assert.equal(title({ nameNearTime: "Открытое занятие · Логарифмические уравнения" }), "27 дек., 16:05 · Логарифмические уравнения");
+    assert.equal(title({ autoTitle: true, topics: ["Производная"] }), "27 дек., 16:05 · Производная");
+    assert.equal(title({ autoTitle: true, topics: ["Производная", "Логарифмы"] }), "27 дек., 16:05 · Производная и ещё 1");
+    assert.equal(title({ nameNearTime: "Разбор пробника", topics: ["Производная"] }), "27 дек., 16:05 · Разбор пробника");
+  });
+
+  it("for the staff an automatic name gives way to the only student; without a time there is only the name", () => {
+    assert.equal(title({ autoTitle: true, students: ["Кирилл Зайцев"] }), "27 дек., 16:05 · Кирилл Зайцев");
+    assert.equal(title({ autoTitle: true, students: ["Кирилл Зайцев", "Вера Гришина"] }), "27 дек., 16:05 · Математика");
+    assert.equal(title({ startsAt: null }), "Математика");
   });
 });

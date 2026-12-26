@@ -1,1 +1,1 @@
-export { UndoToast, type UndoToastProps } from './undo-toast';
+export { UndoCard, UndoToast, type UndoCardProps, type UndoToastProps } from './undo-toast';

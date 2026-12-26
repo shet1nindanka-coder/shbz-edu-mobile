@@ -16,8 +16,8 @@ import { serverClockOffset } from '@/domain/server-clock';
 import { checkErrorText } from '@/domain/solution-check-error-text';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
-import { useCheckRecords, useNoteAskedNumber } from '@/providers';
-import { useHomeworkChange, useReadHomeworkNews } from '@/screens/shell';
+import { getPendingStudentNote, useCheckRecords, useNoteAskedNumber } from '@/providers';
+import { useHomeworkChange, useHomeworkNews, useReadHomeworkNews } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { refreshQueries, usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
@@ -31,7 +31,7 @@ import { HomeworkSentPhotos } from './homework-sent-photos';
 import { KeptRoom } from './kept-room';
 import { isTyping } from './is-typing';
 import { UNAVAILABLE_RECHECK_MS, isCheckRunning, isHomeworkCompleted } from './logic';
-import { deadlineTone, heldChanges, homeworkFact, homeworkHint, homeworkTitles, homeworkUrgency, marksAreOld, numbersByTopic, theoryTopics, topicCount } from './sync-model';
+import { deadlineTone, heldChanges, homeworkFact, homeworkHint, homeworkTitles, homeworkUrgency, marksAreOld, mistakesOutOfSight, newestDraftId, numbersByTopic, theoryTopics, topicCount } from './sync-model';
 import { useCheckResult } from './use-check-result';
 import { useHomeworkCheck } from './use-homework-check';
 import { useHomeworkPhotos } from './use-homework-photos';
@@ -89,8 +89,8 @@ export type HomeworkDetailProps = {
  * glass-over-paper.md §7, principle 5). It does not grow with the number of problems: «Осталось 13 из
  * 50», the bar by status, one row of tiles with the numbers that still need work and ONE card — of the
  * selected number, with its statement and the student's note; every number is in the sheet «Все номера».
- * Below: the photos of the whole homework, the batches already sent folded under them. The one button — «Сдать фото», then
- * «Сдать на проверку · 2 фото» — is pinned under the page (`footer`); a homework that is done has a quiet one at its photos. When
+ * Below: the photos of the whole homework, the batches already sent folded under them. The one button — «Сдать фото», then, as soon as
+ * there is a photo on the page, «Сдать на проверку · 2 фото» — is pinned under the page (`footer`); a homework that is done has a quiet one at its photos. When
  * a check has ended, one line over the numbers says what has come of it, at every visit until it is closed (`resultStands`), and
  * the verdict of every number stands on its card. The header offers the tasks as a PDF and opens the theory file of the topic over
  * the page.
@@ -152,6 +152,10 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     navigation.open({ screen: 'student.homeworks', gone: true });
   }, [assignmentId, gone, live, navigation, queryClient]);
 
+  // The row he has pressed said «проверено»: the result has come while he was elsewhere, and he has not heard it. Asked as the page
+  // opens, before the bell is told that it has been read.
+  const isChecked = useHomeworkNews().get(assignmentId)?.isChecked === true;
+  const [unheard] = useState(isChecked);
   // The bell does not call to what is open before the eyes, a result that comes meanwhile included.
   useReadHomeworkNews(assignmentId, live && data !== undefined && !gone);
 
@@ -166,12 +170,14 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   const photosRef = useRef<ViewInstance>(null);
   const byButton = useRef(false);
   const [arrival, setArrival] = useState<{ n: number; byButton: boolean }>({ n: 0, byButton: false });
+  // Until it is read: «Домашнее задание» — the name of its section already stands in the link above.
+  const { title, subtitle } = data ? homeworkTitles(data.assignment, dict.common) : { title: m.studentWork.homework.titleLoading, subtitle: undefined };
   const photos = useHomeworkPhotos({
     assignmentId,
+    title: data ? title : undefined,
     photos: data?.assignment.photos ?? [],
     check: latestCheck,
     maxPhotos: data?.limits.maxPhotosPerAssignment ?? 0,
-    onGone: leave,
     onAdded: () => {
       const pressed = byButton.current;
       byButton.current = false;
@@ -193,11 +199,15 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   };
 
   const settling = isSettling(latestCheck, photos.sent.length, detail.isFetching);
+  /** Photos that a running check does not have. */
+  const others = photos.toHandIn > 0;
   const check = useHomeworkCheck({
     assignmentId,
     check: latestCheck,
     loaded: data !== undefined,
     settling,
+    photos: photos.toHandIn,
+    others,
     live,
     outcomeOf: (ended) => outcomeOf(ended)?.text ?? null,
     onGone: leave,
@@ -211,6 +221,12 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     ? numbersByTopic(assignment.topicId, assignment.numbers).map((number) => ({ id: number.homeworkNumberId, number: number.number, status: number.status }))
     : [];
   const linkedId = initialNumber ? (numbers.find((number) => number.number === initialNumber)?.id ?? null) : null;
+  // The question that has not gone yet: looked for once, as the homework opens. Sent meanwhile, it does not take the card away.
+  const [knownDraftId, setKnownDraftId] = useState<string | null | undefined>(undefined);
+  const looksForDraft = knownDraftId === undefined && assignment !== undefined;
+  // Counted in this very render: the first choice of the number is made in it.
+  const draftedId = looksForDraft ? newestDraftId(numbers.map((number) => number.id), getPendingStudentNote) : (knownDraftId ?? null);
+  if (looksForDraft) setKnownDraftId(draftedId);
 
   // A failed check whose photos still wait is said on every visit: nothing else on the page tells that they were not checked.
   const failedWaiting = latestCheck?.status === 'FAILED' && photos.waiting.length > 0;
@@ -251,6 +267,7 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   const showUntil = useRef(0);
   const revealUntil = useRef(0);
   const showUnder = useShowUnder(scrollRef, { underStatusBar: !grid });
+  const bringIntoSight = useBringIntoSight(scrollRef, { underStatusBar: !grid });
   const showUnderRef = useRef(showUnder);
   useEffect(() => {
     showUnderRef.current = showUnder;
@@ -262,11 +279,14 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     if (arrival.n === 0 || isTyping()) return;
     if (arrival.byButton) scrollToRef.current(photosRef.current);
     else if (completed) showUnderRef.current(photosRef.current, photosRef.current, covered);
+    // Added by the plus: under the photos a check has taken the new one lay behind the button.
+    else bringIntoSight(photosRef.current, photosRef.current, covered);
     // Once per arrival: what else changes on the page does not move it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrival]);
   // He has come for the result: the number it is about is seen with its whole statement, not with the button that covered it (Артём).
-  const bringIntoSight = useBringIntoSight(scrollRef, { underStatusBar: !grid });
+  // Whoever opens the page from the list finds it at its top: brought to the statement in the same way it had lost «‹ Домашние задания» and
+  // half of its name on a small phone, and nobody knew where he was (round 5, tried and taken back).
   const reveal = () => {
     if (!isTyping()) bringIntoSight(statementRef.current, numbersRef.current, covered);
   };
@@ -300,8 +320,6 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     pull.refresh();
   };
 
-  // Until it is read: «Домашнее задание» — the name of its section already stands in the link above.
-  const { title, subtitle } = assignment ? homeworkTitles(assignment, dict.common) : { title: m.studentWork.homework.titleLoading, subtitle: undefined };
   // The file is named by the main topic alone: a list of topics makes a poor file name.
   const tasks = useHomeworkTasksPdf(assignmentId, assignment ? homeworkLabel(assignment, dict.common) : title);
 
@@ -310,7 +328,7 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   if (data && assignment && !gone && !rereading) {
     const deadline = deadlineCaption(assignment.deadlineAt, completed, nowMs, locale, m.common.deadline, zone, { withTime: true });
     const daysLeft = homeworkUrgency(assignment.deadlineAt, completed, nowMs, zone);
-    const selectedId = pickFocusNumberId(numbers, picked?.id ?? linkedId);
+    const selectedId = pickFocusNumberId(numbers, picked?.id ?? linkedId ?? draftedId);
     // The number the screen chose itself is kept as well, from the first settled read on: the check that marks it solved
     // must not swap the card — and move the verdicts under it — while the student reads.
     if (selectedId !== null && picked?.id !== selectedId && !detail.isFetching) setPicked({ id: selectedId, own: false });
@@ -331,22 +349,26 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
         : fact === 'solvedBefore'
           ? words.solvedBefore
           : // The line over it names such numbers in other words: «не с первого раза».
-            fact === 'withMistakes' && !outcome?.counted
+            fact === 'withMistakes' && !outcome?.counted && mistakesOutOfSight(numbers.length, grid)
             ? format(words.withMistakes, { n: mistakes })
             : undefined;
     // «Сдавать ничего не нужно» of a done one: where its marks are from does not matter any more.
     const hint = homeworkHint(deadline.attention, marksAreOld(assignment) && !completed);
     const line = hint === 'overdue' ? dict.student.homework.overdueStillOpen : hint === 'oldMarks' ? words.oldMarks : dict.student.homework.statusHint;
 
-    // On its way counts too: the button does not change its word twice under one press.
-    const attached = photos.waiting.length + photos.batch.photos.filter((photo) => photo.status === 'sending').length;
+    // Everything he sees on the page, wherever it lies: with a photo there the button never asks for another one (the plus does), and
+    // it never leaves one out without a word.
+    const attached = photos.toHandIn;
     const step = handInStep({ running, attached, completed });
+    const uploadsWait = photos.limit.waiting && photos.unsent.length > 0;
     const button = step ? (
       <HomeworkCheckBlock
         step={step}
         attached={attached}
+        others={others}
         photos={photos}
         check={check}
+        uploadsWait={uploadsWait}
         available={data.aiCheckAvailable}
         onTakePhoto={() => {
           byButton.current = true;
@@ -379,8 +401,8 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
               onDismiss={close}
               dismissLabel={m.common.actions.close}
               // A check that ends on this page is spoken by `useHomeworkCheck`, and the line that stands there from the visit before
-              // is no news: spoken is the one he came for, and the one whose photos wait.
-              announcement={ended.id === cameForId || (failedWaiting && ended.id !== newsId) ? outcome.text : null}
+              // is no news: spoken is the one he came for, the one he has not heard yet, and the one whose photos wait.
+              announcement={ended.id === cameForId || ((failedWaiting || unheard) && ended.id !== newsId) ? outcome.text : null}
               testID="homework-check-result"
             />
           </View>
@@ -440,11 +462,12 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
                 maxPhotos={data.limits.maxPhotosPerAssignment}
                 manyNumbers={numbers.length > 1}
                 sentAt={running ? (latestCheck?.createdAt ?? null) : null}
-                waitSaid={step === 'photo'}
+                handingIn={check.starting}
+                waitSaid={step === 'photo' || (uploadsWait && !running)}
                 buttonSays={saysPreparing(step)}
               />
               {step === 'optional' ? button : null}
-              <HomeworkSentPhotos gallery={assignment.photoGallery} reveal={scrollTo} />
+              <HomeworkSentPhotos gallery={assignment.photoGallery} running={running && photos.sent.length > 0} reveal={scrollTo} />
             </Card>
           </View>
         </KeptRoom>

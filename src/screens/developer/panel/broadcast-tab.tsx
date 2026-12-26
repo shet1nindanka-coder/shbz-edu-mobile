@@ -2,17 +2,23 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { View, type TextInputInstance } from 'react-native';
 
-import { errorText, qk, useApi } from '@/api';
+import { errorText, isNetworkError, qk, useApi } from '@/api';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
+import { useAppNavigation } from '@/navigation';
+import { useKeptForm } from '@/services/kept-forms';
+import { isOnline } from '@/services/network';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Dialog, IconButton, Panel, Panels, Segmented, Text, TextArea, TextField } from '@/ui';
+import { Button, Dialog, IconButton, Panel, Panels, Segmented, Text, TextArea, TextButton, TextField } from '@/ui';
 
 import {
   BROADCAST_BODY_MAX,
   BROADCAST_TITLE_MAX,
+  EMPTY_BROADCAST,
   broadcastRequest,
   canSubmitBroadcast,
+  isBroadcastEmpty,
+  isBroadcastForm,
   loginShownIds,
   pickedStudents,
   toggleRecipient,
@@ -31,6 +37,9 @@ import { useRetryLock } from './use-retry-lock';
  * button that carries the number of recipients («Отправить · 10») — stacked on a phone, side by side on a
  * tablet. «Всем» asks first, as the site does; a hand-picked list sends at once. On success the texts and the
  * picked list are cleared and the mode stays (the site keeps it).
+ *
+ * What is typed outlives the tab (`useKeptForm`): «Статистика» is another page. A broadcast cannot be taken back and the server does not
+ * recognise a second one, so a request without an answer says exactly that and leads to the journal, where one that has gone is a row.
  */
 export function BroadcastTab({ students }: { students: readonly BroadcastStudent[] }) {
   const styles = useStyles();
@@ -40,11 +49,11 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
   const { dict, m } = useI18n();
   const t = dict.planner.devPanel.broadcast;
 
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
-  const [mode, setMode] = useState<BroadcastMode>('all');
-  const [pickedIds, setPickedIds] = useState<string[]>([]);
-  const [result, setResult] = useState<PanelResult | null>(null);
+  const navigation = useAppNavigation();
+  const form = useKeptForm({ member: 'developer', name: 'broadcast' }, { empty: EMPTY_BROADCAST, isForm: isBroadcastForm, isEmpty: isBroadcastEmpty });
+  const { title, body, mode, pickedIds } = form.value;
+  const togglePicked = (id: string) => form.change((current) => ({ ...current, pickedIds: toggleRecipient([...current.pickedIds], id) }));
+  const [result, setResult] = useState<(PanelResult & { unanswered?: boolean }) | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const lock = useRetryLock();
@@ -58,18 +67,22 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
 
   const send = useMutation({
     mutationFn: () => api.developer.broadcast(broadcastRequest({ title, body, mode, pickedIds: picked.map((student) => student.id) })),
+    // Without a connection at the press it cannot have gone; lost on the way it can.
+    onMutate: () => ({ offline: !isOnline() }),
     onSuccess: (answer) => {
       setResult({ ok: answer.ok, message: answer.message });
       lock.lockFor(null);
       if (!answer.ok) return;
-      setTitle('');
-      setBody('');
-      setPickedIds([]);
+      form.change({ title: '', body: '', pickedIds: [] });
       // The broadcast is a journal row; recipients see it on their next notifications poll.
       void queryClient.invalidateQueries({ queryKey: qk('developer', 'getJournal') });
     },
-    onError: (error) => {
-      setResult({ ok: false, message: errorText(error, m.common.errors.generic) });
+    onError: (error, _input, context) => {
+      if (isNetworkError(error)) {
+        const unanswered = !context?.offline;
+        setResult({ ok: false, message: unanswered ? m.developer.broadcast.noAnswer : m.developer.broadcast.notSent, unanswered });
+        void queryClient.invalidateQueries({ queryKey: qk('developer', 'getJournal') });
+      } else setResult({ ok: false, message: errorText(error, m.common.errors.generic) });
       lock.lockFor(error);
     },
   });
@@ -88,7 +101,7 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
           <TextField
             label={t.titleLabel}
             value={title}
-            onChangeText={setTitle}
+            onChangeText={(next) => form.change({ title: next })}
             maxLength={BROADCAST_TITLE_MAX}
             disabled={send.isPending}
             returnKeyType="next"
@@ -100,7 +113,7 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
             ref={bodyRef}
             label={t.bodyLabel}
             value={body}
-            onChangeText={setBody}
+            onChangeText={(next) => form.change({ body: next })}
             maxLength={BROADCAST_BODY_MAX}
             disabled={send.isPending}
             testID="broadcast-body"
@@ -115,7 +128,7 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
               { value: 'selected', label: t.selected },
             ]}
             value={mode}
-            onChange={setMode}
+            onChange={(next) => form.change({ mode: next })}
             accessibilityLabel={t.recipientsAria}
             disabled={send.isPending}
             fill
@@ -142,7 +155,7 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
                         variant="ghost"
                         tint={theme.colors.textMuted}
                         accessibilityLabel={format(t.remove, { name: `${student.name}, ${student.login}` })}
-                        onPress={() => setPickedIds((ids) => toggleRecipient(ids, student.id))}
+                        onPress={() => togglePicked(student.id)}
                         disabled={send.isPending}
                         testID={`broadcast-remove-${student.id}`}
                       />
@@ -176,6 +189,9 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
               testID="broadcast-send"
             />
             {send.isPending ? null : <ResultLine result={result} testID="broadcast-result" />}
+            {result?.unanswered && !send.isPending ? (
+              <TextButton label={m.developer.broadcast.openJournal} onPress={() => navigation.open({ screen: 'developer.journal' })} testID="broadcast-journal" style={styles.journal} />
+            ) : null}
             <RetryWaitLine seconds={lock.seconds} testID="broadcast-wait" />
           </View>
         </Panel>
@@ -185,7 +201,7 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
         visible={pickerOpen}
         students={students}
         pickedIds={pickedIds}
-        onToggle={(id) => setPickedIds((ids) => toggleRecipient(ids, id))}
+        onToggle={togglePicked}
         onClose={() => setPickerOpen(false)}
       />
       <Dialog
@@ -220,4 +236,5 @@ const useStyles = makeStyles((t) => ({
   },
   chipName: { flexShrink: 1 },
   submit: { gap: t.space.sm },
+  journal: { alignSelf: 'flex-start' },
 }));

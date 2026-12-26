@@ -3,7 +3,7 @@ import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
 import { Platform, RefreshControl, View } from 'react-native';
 
-import { errorText, qk, useApi } from '@/api';
+import { errorText, failedActionText, qk, useApi } from '@/api';
 import type { JournalEntry, JournalExportFormat } from '@/api/types';
 import { ActionSheet } from '@/components/action-sheet';
 import { LIST_PAGE, ListPageHeader, useListPageStyle } from '@/components/list-page';
@@ -124,7 +124,7 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
       // A dismissed share sheet is fine; only a device that cannot share at all is worth a word.
       if (!result.ok && result.reason !== 'covered') setNotice({ tone: 'error', text: m.developer.journal.exportFailed });
     },
-    onError: (failure) => setNotice({ tone: 'error', text: errorText(failure, m.developer.journal.exportFailed) }),
+    onError: (failure) => setNotice({ tone: 'error', text: failedActionText(failure, m.developer.journal.exportFailed) }),
   });
 
   const openDetail = (entry: JournalEntry) => {

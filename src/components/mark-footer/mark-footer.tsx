@@ -3,7 +3,7 @@ import { View } from 'react-native';
 
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Button, Text } from '@/ui';
+import { Button, Text, TextButton } from '@/ui';
 
 import { MarkMeaning } from './mark-meaning';
 
@@ -20,6 +20,8 @@ export type MarkFooterProps = {
   onDone: () => void;
   /** Why the last mark was not saved. The owner speaks it (`useStatusAnnouncement`): the same words may stand on his page too. */
   error?: string | null;
+  /** «Повторить» beside it: that very mark once more. Without it he had to guess that the lit mark is to be pressed again. */
+  retry?: { label?: string; disabled?: boolean; onPress: () => void } | null;
   testID?: string;
 };
 
@@ -29,16 +31,27 @@ export type MarkFooterProps = {
  * sheet to look for the next number. Nothing under a finger moves and no room is kept empty: the marks and the one button of one
  * height are the lowest, and every line that comes and goes stands above them, where the foot grows upwards.
  */
-export function MarkFooter({ children, redo, explained, next, onNext, onDone, error, testID }: MarkFooterProps) {
+export function MarkFooter({ children, redo, explained, next, onNext, onDone, error, retry, testID }: MarkFooterProps) {
   const styles = useStyles();
   const { m } = useI18n();
   const goesOn = Boolean(next) && onNext !== undefined;
   return (
     <View style={styles.footer} testID={testID}>
       {error ? (
-        <Text variant="smallStrong" color="redText" accessibilityRole="alert" testID={testID ? `${testID}-error` : undefined}>
-          {error}
-        </Text>
+        <View style={styles.error}>
+          <Text variant="smallStrong" color="redText" accessibilityRole="alert" style={styles.errorText} testID={testID ? `${testID}-error` : undefined}>
+            {error}
+          </Text>
+          {retry ? (
+            <TextButton
+              label={m.common.actions.retry}
+              accessibilityLabel={retry.label}
+              disabled={retry.disabled}
+              onPress={retry.onPress}
+              testID={testID ? `${testID}-retry` : undefined}
+            />
+          ) : null}
+        </View>
       ) : null}
       <MarkMeaning shown={explained} redo={redo} testID={testID ? `${testID}-meaning` : undefined} />
       {children}
@@ -56,4 +69,7 @@ export function MarkFooter({ children, redo, explained, next, onNext, onDone, er
 
 const useStyles = makeStyles((t) => ({
   footer: { gap: t.space.xs },
+  // As over the marks of a lesson (`ItemResultBar`).
+  error: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, minHeight: t.sizes.control.xs },
+  errorText: { flexShrink: 1 },
 }));

@@ -1,21 +1,30 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactElement } from 'react';
 
-import { errorText, qk, useApi } from '@/api';
-import { HandoutNotice, useHandout } from '@/components/lessons';
+import { failedActionText, qk, useApi } from '@/api';
+import { HandoutToast, useHandout } from '@/components/lessons';
 import { RetryWaitLine, useRetryWait, type RetryWait } from '@/components/retry-wait';
+import { UndoToast } from '@/components/undo-toast';
 import { useI18n } from '@/i18n';
-import { Notice } from '@/ui';
+import { useForegroundTimeout } from '@/services/clock';
+import { untilReadAgain } from '@/services/query';
 
-import { dropLesson, invalidateAroundLesson, untilReadAgain } from './invalidate';
+import { dropLesson, invalidateAroundLesson } from './invalidate';
 import type { LessonMenuLesson } from './lesson-menu';
+import { isFinalRefusal } from './refusal';
 import { useLessonMenu, type LessonMenu } from './use-lesson-menu';
 
+/** Why a question has closed without doing anything stands so long, in front of the teacher. */
+const TOLD_MS = 8_000;
+
 export type LessonListMenu = LessonMenu & {
-  /** What did not come of a menu action, above the list — its sheet has closed by then (99 §6.3); with it the cool-downs. */
+  /** The cool-downs, above the list: the row stays locked after a refusal, and its reason with it. */
   notices: ReactElement;
-  /** Another object for every refusal: a page that scrolls comes up to it. */
-  failure: object | null;
+  /**
+   * What did not come of a menu action, on a card over the dock: a handout that did not open, a lesson that was not his to delete any more.
+   * A sibling of the `Screen`, so the page stays where the finger is: it used to go up to a banner that pushed everything down.
+   */
+  floating: ReactElement;
   /** Taking a lesson and giving it up are one bucket of the server (`api:open-lesson-lead`). */
   leadWait: RetryWait;
 };
@@ -23,30 +32,36 @@ export type LessonListMenu = LessonMenu & {
 /**
  * The one lesson menu where a lesson is a row — «Занятия» and «Расписание»: after «Отказаться вести» or a deletion the list is read again
  * in place, and so it is after a refusal: the state has moved under the teacher (the lesson has begun, somebody has deleted it). The
- * question leaves a page that is right already: a deleted lesson is out of every list by then, a given up one is waited for.
+ * question leaves a page that is right already: a deleted lesson is out of every list by then, a given up one is waited for. Refused, it
+ * stays and says why (`shared/refusal`). `leads` — whether the viewer leads that lesson in the list as it was read last.
  */
-export function useLessonListMenu({ now, testID }: { now: number; testID: string }): LessonListMenu {
+export function useLessonListMenu({ now, testID, leads }: { now: number; testID: string; leads: (lessonId: string) => boolean }): LessonListMenu {
   const api = useApi();
   const queryClient = useQueryClient();
-  const { dict, m, zone } = useI18n();
+  const { dict, zone } = useI18n();
   const handout = useHandout();
   const leadWait = useRetryWait();
   const deleteWait = useRetryWait();
-  const [failure, setFailure] = useState<{ text: string } | null>(null);
+  /** Of a question that has closed for good; the others say it themselves. */
+  const [told, setTold] = useState<string | null>(null);
+  useForegroundTimeout(told !== null, TOLD_MS, () => setTold(null));
 
   const gone = (lesson: LessonMenuLesson) => {
     queryClient.removeQueries({ queryKey: qk('planner', 'getLessonBoard', lesson.id) });
     // The lesson also leaves the student card, its attendance and the statistics — the same set the board itself refreshes.
     invalidateAroundLesson(queryClient);
   };
-  const refused = (error: unknown, fallback: string) => {
-    setFailure({ text: errorText(error, fallback) });
-    invalidateAroundLesson(queryClient);
+  /** The words the question stays with; undefined — it closes, and the page says why. */
+  const refused = (error: unknown, fallback: string): string | undefined => {
+    const text = failedActionText(error, fallback);
+    if (!isFinalRefusal(error)) return text;
+    setTold(text);
+    return undefined;
   };
 
   const leave = useMutation({
     mutationFn: (lesson: LessonMenuLesson) => api.planner.releaseLessonLead(lesson.id),
-    onMutate: () => setFailure(null),
+    onMutate: () => setTold(null),
     onSuccess: async (_result, lesson) => {
       gone(lesson);
       // Its row stays in the schedule and becomes somebody else's: only the server knows what can be done with it now.
@@ -54,45 +69,50 @@ export function useLessonListMenu({ now, testID }: { now: number; testID: string
       await untilReadAgain(() => Promise.all(lists.map((queryKey) => queryClient.refetchQueries({ queryKey, type: 'active' }, { cancelRefetch: false }))));
     },
     onError: (error) => {
-      leadWait.note(error);
       // `releaseClosed` (the lesson has begun meanwhile), `lessonNotFound`, `leadFailed`, no network.
-      refused(error, dict.planner.lessonBoard.manage.leaveFailed);
+      leadWait.note(error);
+      invalidateAroundLesson(queryClient);
     },
   });
   const remove = useMutation({
     mutationFn: (lesson: LessonMenuLesson) => api.planner.deleteLesson(lesson.id),
-    onMutate: () => setFailure(null),
+    onMutate: () => setTold(null),
     onSuccess: (_result, lesson) => {
       dropLesson(queryClient, lesson.id, zone);
       gone(lesson);
     },
     onError: (error) => {
-      deleteWait.note(error);
       // `lessonNotFound` — somebody has already removed it; `deleteOnlyPrimary`, no network.
-      refused(error, dict.planner.lessonDelete.failed);
+      deleteWait.note(error);
+      invalidateAroundLesson(queryClient);
     },
   });
 
   const menu = useLessonMenu({
     now,
     handout,
-    leave: { run: (lesson, done) => leave.mutate(lesson, { onSettled: done }), pending: leave.isPending, wait: leadWait },
-    remove: { run: (lesson, done) => remove.mutate(lesson, { onSettled: done }), pending: remove.isPending, wait: deleteWait },
+    leave: {
+      run: (lesson, done) => leave.mutate(lesson, { onSuccess: () => done(), onError: (error) => done(refused(error, dict.planner.lessonBoard.manage.leaveFailed)) }),
+      pending: leave.isPending,
+      wait: leadWait,
+    },
+    remove: {
+      run: (lesson, done) => remove.mutate(lesson, { onSuccess: () => done(), onError: (error) => done(refused(error, dict.planner.lessonDelete.failed)) }),
+      pending: remove.isPending,
+      wait: deleteWait,
+    },
+    stillThere: leads,
   });
 
   return {
     ...menu,
-    failure: failure ?? handout.failure,
     leadWait,
-    notices: (
-      <>
-        {failure ? (
-          <Notice tone="error" text={failure.text} onDismiss={() => setFailure(null)} dismissLabel={m.common.actions.close} testID={`${testID}-notice`} />
-        ) : null}
-        {/* The row stays locked after a dismissed notice: the reason stays with it. */}
-        <RetryWaitLine seconds={Math.max(leadWait.seconds, deleteWait.seconds)} testID={`${testID}-wait`} />
-        <HandoutNotice handout={handout} testID={`${testID}-handout-error`} />
-      </>
-    ),
+    notices: <RetryWaitLine seconds={Math.max(leadWait.seconds, deleteWait.seconds, handout.wait.seconds)} testID={`${testID}-wait`} />,
+    floating:
+      told !== null ? (
+        <UndoToast text={told} tone="error" onDismiss={() => setTold(null)} testID={`${testID}-notice`} />
+      ) : (
+        <HandoutToast handout={handout} testID={`${testID}-handout-error`} />
+      ),
   };
 }

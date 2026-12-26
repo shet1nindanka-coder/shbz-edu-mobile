@@ -11,6 +11,7 @@ import { keepTogether } from '@/domain/keep-together';
 import { lessonClosesAt } from '@/domain/lesson-status';
 import { formatLessonWhen, type NearDayTexts } from '@/domain/lesson-when';
 import { dayOffset } from '@/domain/schedule-view';
+import { STRIP_HOLDS_ALL } from '@/domain/number-focus';
 import { capitalized } from '@/domain/text';
 import { DEVICE_ZONE, type DisplayZone } from '@/domain/time-zone';
 import { whiteboardPhase } from '@/domain/whiteboard';
@@ -106,6 +107,27 @@ export function marksAreOld(homework: {
  */
 export function heldChanges(changes: string): string {
   return changes.replace(/[ \u00a0]· /g, '; ').replace(/ (?=(?:№|Nos?\.) \d)/g, '\u00a0').replace(/(№|Nos?\.) (?=\d)/g, '$1\u00a0');
+}
+
+/**
+ * The number a homework opens at first: the one whose question has not reached the teacher — waiting for the connection, or refused —,
+ * of two the newer. After a restart the page opened at the first unsolved one, and nothing said where the question was (Полина).
+ */
+export function newestDraftId(numberIds: readonly string[], draftOf: (numberId: string) => { updatedAt: number } | null): string | null {
+  let newest: { id: string; at: number } | null = null;
+  for (const id of numberIds) {
+    const at = draftOf(id)?.updatedAt;
+    if (at !== undefined && (newest === null || at > newest.at)) newest = { id, at };
+  }
+  return newest?.id ?? null;
+}
+
+/**
+ * Whether «засчитано с ошибками: 2» is said under the bar: only of numbers the eye does not see. With all of them in the row, or in the
+ * grid of a tablet, the yellow tiles say it right under it, and say which.
+ */
+export function mistakesOutOfSight(total: number, grid: boolean): boolean {
+  return !grid && total > STRIP_HOLDS_ALL;
 }
 
 type TopicNumber = Pick<StudentHomeworkNumberDto, 'homeworkNumberId' | 'topicId' | 'topicTitle' | 'topicTheoryFile'>;

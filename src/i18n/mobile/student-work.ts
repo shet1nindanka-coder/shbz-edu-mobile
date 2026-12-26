@@ -17,7 +17,9 @@ const ru = {
     refreshFailed: "Не удалось обновить список. Показываем сохранённые данные.",
     // States said before the deadline of a row (glass-over-paper §1a): photos taken and forgotten; not opened yet; the
     // teacher has changed the set of numbers or the deadline.
-    unsent: "фото не отправлено",
+    // `unsent` is of a photo not handed in, on the server or still on the phone; `checked` — a check has ended, and he has not seen it.
+    unsent: "фото не сдано",
+    checked: "проверено",
     isNew: "новое",
     changed: "изменено",
     // Under «ДЗ пока не выдавали»: what follows, and where a question can be asked.
@@ -46,12 +48,30 @@ const ru = {
     // The counter, from 80 % of the limit on, and what to do at the limit.
     counter: "{count} из {max}",
     limit: "За один раз — до {max} фото. Сдай эти, потом добавишь ещё",
-    // Over the photos a running check has already taken.
-    sentAt: "Отправлены в {time}",
+    // One vocabulary: a photo is «загружено» when the server has it, «сдано» when a check has taken it.
+    // Over the photos a running check has already taken, and over the ones that go with the next hand-in.
+    sentAt: "Сдано в {time}",
+    notHandedIn: "Ещё не сдано",
+    // Under a photo of a hand-in, opened: he looks for the bin there. Not «отметки хуже не станут»: a wrong sheet may turn a number red.
+    // Two sentences: on a small phone the line breaks between them (`keepTogether` of the second one).
+    sentNote: "Сданное не убрать. {next}",
+    sentNoteNext: "Если фото не то, сдай нужное следом",
+    // Photos on the phone alone: a quiet line over them and its link, or the title of a refusal.
+    notUploadedForms: ["{n} фото не загружено", "{n} фото не загружены", "{n} фото не загружено"],
+    upload: "Загрузить",
+    notRemoved: "Фото не убрано",
+    // The title of the crop window: what the photo is for, in place of «Обрезка фото».
+    cropHomework: "Фото: {title}",
+    cropNumber: "Фото к № {n}",
     // The fold of the batches that were checked, in place of the site's «Уже отправлены на проверку · {n}»: it sounded like «still
     // being checked». `handedInAt` — the title of the viewer, open over one batch.
     handedIn: "Сданные фото · {n}",
+    // … while a check runs: the ones over the fold are handed in too.
+    handedInBefore: "Сдано раньше · {n}",
     handedInAt: "Сдано {date}",
+    // Over a batch in the fold, in place of the site's «Проверены · отправлены {date}»: the page says «сдано» of the same photos.
+    batchChecked: "Проверены · сданы {date}",
+    batchFailed: "Проверка не удалась · сданы {date}",
     // The server has skipped files that are attached already.
     alreadyThere: "Такое фото уже есть в этом ДЗ",
     alreadyThereForms: ["{n} фото уже есть в этом ДЗ", "{n} фото уже есть в этом ДЗ", "{n} фото уже есть в этом ДЗ"],
@@ -76,11 +96,17 @@ const ru = {
     // on their way it says how far they are.
     submitForms: ["Сдать на проверку · {n} фото", "Сдать на проверку · {n} фото", "Сдать на проверку · {n} фото"],
     uploading: "Загружаем… {percent}%",
+    // Over the button until it has come through.
+    failed: "ДЗ не сдано, фото на месте",
+    // … when the server would not take one of them (a damaged file): it is named over the photos.
+    failedRejected: "ДЗ не сдано: подошли не все фото",
     // Under the quiet button of a homework that is done already.
     optional: "По желанию: отметки хуже не станут",
-    // Spoken when the hand-in was accepted; `leave` is the line under the button while the check runs.
-    sent: "Отправлено",
+    // Spoken when the hand-in was accepted; `leave` is the line under the button while the check runs, `othersLater` — in its place
+    // while photos wait that this check does not have.
+    sent: "Сдано",
     leave: "Можно уйти: результат придёт в уведомления",
+    othersLater: "Остальные фото сдашь, когда закончится проверка",
     // The one line over the numbers when a check has ended: «Верно: 204 · Перерешать: 207 · Проверит учитель: 211 · На фото не
     // нашли: 215». The bell says the same of the last check.
     correct: "Верно: {numbers}",
@@ -120,6 +146,10 @@ const ru = {
     extraLocked: "Откроются, когда закроешь основные",
     // Before «0/6» in the same line: handed in, and the mark is the teacher's.
     withTeacher: "{n} у учителя",
+    // … and in how many numbers a solution was sent and has not reached the lesson.
+    notSent: "не отправлено: {n}",
+    // … and which one, spoken with its tile.
+    notSentTile: "не отправлено",
     // spoken name of the strip of tiles; a tablet prints it as «1/3»
     closedOf: "Закрыто {closed} из {total}",
     // title of the tablet panel that lists every number of the lesson
@@ -130,8 +160,9 @@ const ru = {
     lessThanMinuteShort: "< 1 мин",
     remainingMinuteForms: ["Осталась {n} минута", "Осталось {n} минуты", "Осталось {n} минут"],
     remainingLessThanMinute: "Осталось меньше минуты",
-    // replaces `dict.student.lessonView.noItems` («обновите страницу»)
-    noItems: "Набор ещё не готов",
+    // replace `dict.student.lessonView.noItems` («обновите страницу»): while there may still be a set, and after the end
+    noItems: "Номеров пока нет, учитель добавит",
+    noItemsOver: "Номеров на этом занятии не было",
     // replace `dict.student.lessonView.submit` / `resubmit` («Сдать фото № 401»): the card is of one number
     submit: "Сдать фото",
     resubmit: "Пересдать",
@@ -139,6 +170,10 @@ const ru = {
     resubmitOther: "Сдать другое фото",
     // … with shots of this number that were taken and not sent yet
     submitKept: "Сдать фото · {n}",
+    // A solution that was sent and has not arrived: the title over the button, the way to its photos, and the button itself, one press.
+    notArrived: "Решение не отправлено",
+    openPhotos: "Открыть фото",
+    sendAgainForms: ["Отправить ещё раз · {n} фото", "Отправить ещё раз · {n} фото", "Отправить ещё раз · {n} фото"],
     // The outcome of a number where the site's one word leaves a question: `results.PARTIAL` is «С ошибками», and under it
     // stood «Верно.»
     partial: "Засчитано, но не с первого раза или с недочётами",
@@ -153,7 +188,9 @@ const ru = {
   },
   preview: {
     // the title is the site's `dict.student.lessonView.camera.title` («Решение № {number}»)
-    send: "Отправить"
+    send: "Отправить",
+    // The solution of another number is on its way: this one waits for it, and says so.
+    sendingOther: "Отправляем № {number}…"
   }
 };
 
@@ -165,7 +202,8 @@ const en: typeof ru = {
     doneEmpty: "Nothing closed yet",
     rowA11y: "{title}. {caption}. Solved {done}",
     refreshFailed: "Could not refresh the list. Showing saved data.",
-    unsent: "photo not sent",
+    unsent: "photo not handed in",
+    checked: "checked",
     isNew: "new",
     changed: "changed",
     emptyNext: "Your teacher sets the homework. Then you can ask a question under every problem"
@@ -185,9 +223,20 @@ const en: typeof ru = {
     titleOne: "Solution photo",
     counter: "{count} of {max}",
     limit: "Up to {max} photos at a time. Hand these in, then add more",
-    sentAt: "Sent at {time}",
+    sentAt: "Handed in at {time}",
+    notHandedIn: "Not handed in yet",
+    sentNote: "Photos handed in stay. {next}",
+    sentNoteNext: "Wrong one? Hand in the right one next",
+    notUploadedForms: ["{n} photo not uploaded", "{n} photos not uploaded"],
+    upload: "Upload",
+    notRemoved: "Photo not removed",
+    cropHomework: "Photo: {title}",
+    cropNumber: "Photo for No. {n}",
     handedIn: "Photos handed in · {n}",
+    handedInBefore: "Handed in earlier · {n}",
     handedInAt: "Handed in {date}",
+    batchChecked: "Checked · handed in {date}",
+    batchFailed: "Check failed · handed in {date}",
     alreadyThere: "This photo is already in the homework",
     alreadyThereForms: ["{n} of the photos is already in the homework", "{n} of the photos are already in the homework"],
     removeOne: "Remove this photo?",
@@ -204,9 +253,12 @@ const en: typeof ru = {
     pollBroken: "The check status is not updating: no connection to the server.",
     submitForms: ["Hand in for checking · {n} photo", "Hand in for checking · {n} photos"],
     uploading: "Uploading… {percent}%",
+    failed: "Not handed in, the photos are still here",
+    failedRejected: "Not handed in: not every photo was accepted",
     optional: "Optional: your marks will not get worse",
-    sent: "Sent",
+    sent: "Handed in",
     leave: "You can leave: the result will come to the bell",
+    othersLater: "You can hand in the other photos once this check ends",
     correct: "Correct: {numbers}",
     counted: "Counted, not on the first try: {numbers}",
     redo: "Redo: {numbers}",
@@ -234,17 +286,23 @@ const en: typeof ru = {
     starts: "Starts at {time}",
     extraLocked: "They open once you close the main ones",
     withTeacher: "{n} with the teacher",
+    notSent: "not sent: {n}",
+    notSentTile: "not sent",
     closedOf: "{closed} of {total} closed",
     plan: "Lesson plan",
     left: "{time} left",
     lessThanMinuteShort: "< 1 min",
     remainingMinuteForms: ["{n} minute left", "{n} minutes left"],
     remainingLessThanMinute: "Less than a minute left",
-    noItems: "The set is not ready yet",
+    noItems: "No problems yet, your teacher will add them",
+    noItemsOver: "This lesson had no problems",
     submit: "Submit photo",
     resubmit: "Resubmit",
     resubmitOther: "Submit another photo",
     submitKept: "Submit photo · {n}",
+    notArrived: "Solution not sent",
+    openPhotos: "Open the photos",
+    sendAgainForms: ["Send again · {n} photo", "Send again · {n} photos"],
     partial: "Counted, but not on the first try or with flaws",
     unclear: "The solution was unclear, the teacher will check",
     solvedInHomework: "Already solved in homework. The lesson has its own mark",
@@ -253,7 +311,8 @@ const en: typeof ru = {
     refreshFailed: "Could not refresh the lesson. Showing saved data."
   },
   preview: {
-    send: "Send"
+    send: "Send",
+    sendingOther: "Sending No. {number}…"
   }
 };
 

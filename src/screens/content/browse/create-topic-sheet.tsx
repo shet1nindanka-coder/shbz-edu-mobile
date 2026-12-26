@@ -27,14 +27,18 @@ export type CreateTopicSheetProps = {
  * «Новая тема» (docs/spec/07-developer-content.md §1.1 item 3, §1.4, §1.5) — DEVELOPER only.
  * The site's inline block becomes a sheet opened from the list. Two ways, AI import (default) and the
  * manual form; both keep their state while the other is shown and while the sheet is closed, because
- * the state hooks live here and this component stays mounted.
+ * the state hooks live here and this component stays mounted. A form that was begun in an earlier run of the app opens on its own side:
+ * behind the empty «Импорт» the typed text looked lost.
  */
 export function CreateTopicSheet({ visible, onClose, onCreated, onImported }: CreateTopicSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.topics.createSwitch;
-  const [mode, setMode] = useState<CreateMode>('ai');
+  const [picked, setPicked] = useState<CreateMode | null>(null);
   const manual = useManualCreate(onCreated);
+  // Kept from then on: an emptied field must not turn the page over.
+  if (picked === null && visible && manual.begun) setPicked('manual');
+  const mode = picked ?? 'ai';
   const importer = useImportPanel({ target: { createTopic: true }, onCreated: onImported });
   const busy = manual.submitting || importer.applying;
 
@@ -56,7 +60,7 @@ export function CreateTopicSheet({ visible, onClose, onCreated, onImported }: Cr
             { value: 'manual', label: t.manual },
           ]}
           value={mode}
-          onChange={setMode}
+          onChange={setPicked}
           accessibilityLabel={t.aria}
           role="tab"
           fill

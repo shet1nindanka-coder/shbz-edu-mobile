@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { errorText, hasErrorCode, qk, useApi } from '@/api';
+import { errorText, failedActionText, hasErrorCode, isNetworkError, qk, useApi } from '@/api';
 import type { TopicImpact } from '@/api/types';
 import { loadFailureOf } from '@/components/load-failure';
 import { format, plural, useI18n } from '@/i18n';
@@ -66,10 +66,10 @@ export function DeleteTopicDialog({ topic, onClose, onDeleted, testID }: DeleteT
     onError: (failure) => {
       if (hasErrorCode(failure, 'deleteChanged') && isTopicImpact(failure.details)) {
         queryClient.setQueryData(qk('content', 'getTopicImpact', topicId), failure.details);
-      } else if (hasErrorCode(failure, 'topicNotFound')) {
+      } else if (hasErrorCode(failure, 'topicNotFound') || isNetworkError(failure)) {
         void queryClient.invalidateQueries({ queryKey: qk('content') });
       }
-      setError(errorText(failure, dict.topics.list.notices.delete));
+      setError(failedActionText(failure, dict.topics.list.notices.delete));
     },
   });
 

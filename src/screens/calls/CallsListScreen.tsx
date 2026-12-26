@@ -31,6 +31,7 @@ import {
   type StudentListState,
 } from '@/screens/teacher/students/list-state';
 import { useLatched } from '@/screens/teacher/students/use-latched';
+import { useOnLeave } from '@/screens/teacher/students/use-on-leave';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, EmptyState, FactLine, ListCard, LoadingState, Notice, Panel, Panels, Screen, useEventAnnouncement } from '@/ui';
@@ -41,6 +42,8 @@ import { CallHistoryPanel } from './panels/call-history-panel';
 import { RecordCallPanel } from './panels/record-call-panel';
 import { HistorySheet } from './sheets/history-sheet';
 import { RecordCallSheet, type RecordCallTarget } from './sheets/record-call-sheet';
+import { lostSaveArrived } from './sheets/call-draft';
+import { useCallDrafts, useCallDraftStore } from './sheets/use-call-drafts';
 
 /** Route params of `calls.list` (docs/spec/00-unified-contract.md §3; `ScreenParams` in src/navigation/routes.ts). */
 export type CallsListScreenProps = ScreenParams['calls.list'];
@@ -119,6 +122,8 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
   // From a saved call until the list has reloaded: the row is about to change its state and place.
   const [settling, setSettling] = useState(false);
   const [flashId, setFlashId] = useState<string | null>(null);
+  // Typed about a call and not saved: the row says so.
+  const drafts = useCallDrafts();
 
   // A link of a notification is a new address of the site: «Все ученики», without the search and the filters the
   // screen was left with — and it stays so after the parameter is dropped: the row must not vanish under the flash.
@@ -233,6 +238,9 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
     scrollRef.current?.scrollTo({ y: 0, animated: true });
   };
 
+  // Read or not, it is about a call pressed before the teacher went elsewhere.
+  useOnLeave(() => setNotice(null));
+
   /** Resolves when the overview has been fetched again (or after `REFRESH_WAIT_CAP_MS`). */
   const reloadAfterChange = (): Promise<void> => {
     setSettling(true);
@@ -264,6 +272,28 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
     // The row changes where it stands — no banner and no scroll away from it; the ear hears it.
     announceEvent(m.calls.log.saved);
   };
+
+  /** The journal has the call whose answer was lost: the same end as after a saved one. */
+  const onArrived = (target: RecordCallTarget) => {
+    setOverlay((current) => (current?.kind === 'record' && current.target.studentId === target.studentId ? null : current));
+    void queryClient.invalidateQueries({ queryKey: qk('teacherStudents', 'getTeacherHome') });
+    void queryClient.invalidateQueries({ queryKey: qk('shell', 'listNotifications') });
+    announceEvent(m.calls.log.saved);
+  };
+  const readAgain = () => {
+    void queryClient.invalidateQueries({ queryKey: qk('calls', 'getParentCallHistory') });
+    void overview.refetch();
+  };
+  // The journal has a call that was sent without an answer from a form that is closed by now: his row must not go on saying it is not logged.
+  const settled = (students ?? []).filter((student) => {
+    const draft = drafts[student.studentId];
+    return draft !== undefined && lostSaveArrived(draft, student, user.name);
+  });
+  const settledKey = settled.map((student) => student.studentId).join(' ');
+  const { forget } = useCallDraftStore();
+  useEffect(() => {
+    if (settledKey !== '') settledKey.split(' ').forEach(forget);
+  }, [settledKey, forget]);
 
   const onMissing = (message: string, target: RecordCallTarget) => {
     setOverlay(null);
@@ -327,6 +357,8 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
       canRecord={canRecord}
       highlighted={flashId === student.studentId}
       namesake={namesakes.has(student.studentId)}
+      // The panel beside the list shows the form itself.
+      unsaved={student.studentId in drafts && student.studentId !== selected?.studentId}
       selected={selected?.studentId === student.studentId}
       divider={index < students.length - 1}
       // A read-only viewer opens the history; before the first call the sheet and the panel say so.
@@ -362,6 +394,8 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
           settling={settling}
           onClose={() => setOverlay(null)}
           onSaved={onSaved}
+          onArrived={onArrived}
+          readAgain={readAgain}
           onMissing={onMissing}
         />
       ) : null}
@@ -388,7 +422,7 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
       }}
       triggerLabel={studentTriggerLabel(resolvedScope, dict.students, scopeOptions, screenTitle('calls.list', m.shell.tabs))}
       // «Избранные и занятия на неделе» fits the button on no screen.
-      triggerShort={resolvedScope === 'favorites' ? `★ ${dict.students.scope.favorites}` : undefined}
+      triggerShort={resolvedScope === 'favorites' ? m.calls.scopeShort : undefined}
       count={data ? data.counts.total : null}
       panelTitle={bar.panelTitle}
       groups={groups}
@@ -487,7 +521,7 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
             )}
           </Panel>
           {beside && canRecord ? (
-            <RecordCallPanel weight={2} student={beside} login={loginOf(beside)} settling={settling} onSaved={onSaved} onMissing={onMissing} />
+            <RecordCallPanel weight={2} student={beside} login={loginOf(beside)} settling={settling} onSaved={onSaved} onArrived={onArrived} readAgain={readAgain} onMissing={onMissing} />
           ) : beside ? (
             <CallHistoryPanel weight={2} student={beside} login={loginOf(beside)} />
           ) : students || isLoadFailed(overview) ? null : (

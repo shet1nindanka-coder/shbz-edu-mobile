@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo } from 'react';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
@@ -21,7 +20,7 @@ import { ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, Text, T
 import { upcomingHomeworks } from './study/home-model';
 import { ProgressCard } from './study/progress-card';
 import { RefreshError, staleDataFailure } from './study/refresh-error';
-import { countUpcomingOpenLessons, splitStudentSchedule } from './study/schedule-model';
+import { asOfNow, countUpcomingOpenLessons, splitStudentSchedule } from './study/schedule-model';
 import { ScheduleNextUp } from './study/schedule-next-up';
 import { ScheduleRequests } from './study/schedule-requests';
 import { StarterCard } from './study/starter-card';
@@ -88,8 +87,9 @@ export function StudentHomeScreen() {
     : correctedNow(homeworks.data?.serverNow, homeworks.dataUpdatedAt, deviceNow);
   const assignments = homeworks.data?.assignments ?? [];
   const { upcoming, more } = upcomingHomeworks(assignments, now);
-  const lessons = useMemo(() => schedule.data?.lessons ?? [], [schedule.data]);
-  const own = useMemo(() => splitStudentSchedule(lessons).own, [lessons]);
+  // As the clock has them: without a connection a lesson that is over went on being «Идёт сейчас».
+  const lessons = asOfNow(schedule.data?.lessons ?? [], now);
+  const { own } = splitStudentSchedule(lessons);
 
   const firstName = user.name.trim().split(/\s+/)[0] ?? '';
   const title = firstName ? format(m.student.home.greeting, { name: firstName }) : m.student.home.greetingNoName;

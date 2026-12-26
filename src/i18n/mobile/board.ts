@@ -15,6 +15,9 @@ const ru = {
   watching: "Ты смотришь: {name}",
   // The button on the sheet of a student who has moved the board himself.
   toTeacher: "К учителю",
+  // Without the internet, once something has been drawn: in place of the site's red «Нет связи с сервером — …» under the strip that
+  // says the same.
+  queued: "Отправим, когда появится связь",
   // At the head of «⋯»; the short one — in the title island of a wide tablet, spoken in full.
   openUntil: "Открыта до {time}, потом PDF в расписании",
   openUntilShort: "Открыта до {time}",
@@ -67,6 +70,7 @@ const en: typeof ru = {
   you: "{name} — that's you",
   watching: "You are watching {name}",
   toTeacher: "To the teacher",
+  queued: "Will be sent once you are back online",
   openUntil: "Open until {time}, then a PDF in the schedule",
   openUntilShort: "Open until {time}",
   menu: {

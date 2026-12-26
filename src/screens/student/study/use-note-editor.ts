@@ -18,6 +18,7 @@ import {
   NOTE_DEBOUNCE_MS,
   adoptServerNote,
   initialNoteText,
+  isBlankNote,
   isNoteDirty,
   isSavedNote,
   normalizeNoteDraft,
@@ -50,6 +51,13 @@ export type NoteEditor = {
   waitSeconds: number;
   /** The server reported that notes are switched off (`notesEnabled: false` in a save response). */
   disabledByServer: boolean;
+  /**
+   * The text that has just been wiped out and, by that, deleted; null — nothing to bring back. Until the next keystroke or the end of
+   * the visit: «Сохранено» under an empty field was all that was left of a question erased by mistake.
+   */
+  cleared: string | null;
+  /** Puts that text back into the field and saves it. */
+  restore: () => void;
 };
 
 type Timer = ReturnType<typeof setTimeout>;
@@ -126,6 +134,7 @@ export function useNoteEditor(homeworkNumberId: string, serverNote: string, fall
   const [savedFlash, setSavedFlash] = useState(false);
   const [error, setError] = useState<NoteSaveError | null>(null);
   const [disabledByServer, setDisabledByServer] = useState(false);
+  const [cleared, setCleared] = useState<string | null>(null);
   /** A kept refusal the student has started typing over (its banner goes, like the editor's own error). */
   const [hiddenRefusalAt, setHiddenRefusalAt] = useState<number | null>(null);
   // The rate-limit wait at mount (a refusal kept in the queue), and its seconds as shown.
@@ -210,6 +219,7 @@ export function useNoteEditor(homeworkNumberId: string, serverNote: string, fall
       }
       // After `429` nothing is sent until the wait is over; the draft stays in the field for blur / retry.
       if (readBlock() > 0) return;
+      const before = waiting ?? loop.saved;
 
       loop.seq += 1;
       const token = loop.seq;
@@ -231,6 +241,10 @@ export function useNoteEditor(homeworkNumberId: string, serverNote: string, fall
       // for the field (the entry is followed below).
       const after = waitingNow();
       const superseded = after !== null && isNoteDirty(after, value);
+
+      // An empty field is a deletion; without a connection it waits like any other text.
+      const deleted = outcome.status !== 'rejected' && isBlankNote(value) && isBlankNote(loop.draft) && !isBlankNote(before);
+      if (deleted && !superseded && loop.mounted) setCleared(before);
 
       if (outcome.status === 'sent') {
         loop.saved = outcome.result.note;
@@ -340,6 +354,7 @@ export function useNoteEditor(homeworkNumberId: string, serverNote: string, fall
       loop.draft = value;
       setText(value);
       setSavedFlash(false);
+      setCleared(null);
       // The banner goes on the next keystroke — unless it is a rate-limit wait, which still holds.
       const waiting = readBlock() > 0;
       setError((current) => (current?.rateLimited && waiting ? current : null));
@@ -360,6 +375,12 @@ export function useNoteEditor(homeworkNumberId: string, serverNote: string, fall
     loop.debounce = null;
     void send(loop.draft, true);
   }, [send]);
+
+  const restore = () => {
+    if (cleared === null) return;
+    onChangeText(cleared);
+    flush();
+  };
 
   // The app goes to the background right after the last word: the typing pause would never end there, so the draft is
   // handed to the queue now (95-sync-student §2.7; the site saves when its page is hidden).
@@ -390,5 +411,7 @@ export function useNoteEditor(homeworkNumberId: string, serverNote: string, fall
     error: error ?? keptError,
     waitSeconds,
     disabledByServer,
+    cleared,
+    restore,
   };
 }

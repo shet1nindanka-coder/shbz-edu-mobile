@@ -17,6 +17,8 @@ export type LoginFailure = {
   minutes?: number;
   /** The server's message in the language of the request — the fallback for codes without a login text. */
   message?: string;
+  /** The device had no connection then: it says nothing once the connection is back. */
+  offline?: boolean;
 };
 
 export type LoginErrorTexts = {

@@ -15,11 +15,15 @@ import {
   canConfirmRemoval,
   clampPage,
   dangerousNumbers,
-  draftValue,
+  draftedValue,
   findNumberEntry,
+  hasTopicDrafts,
+  isNewTopicEmpty,
+  isNewTopicForm,
   isNumbersChangePreview,
+  isTopicDrafts,
   missingRequiredField,
-  nextDraft,
+  NO_TOPIC_DRAFTS,
   numberRowView,
   numbersFieldText,
   pageCountOf,
@@ -28,6 +32,7 @@ import {
   pageSlice,
   previewFailureAction,
   removalConfirmation,
+  typedOver,
 } from "../src/screens/content/edit/topic-edit";
 import {
   clearEditorFocus,
@@ -58,16 +63,33 @@ describe("topic edit form drafts", () => {
     assert.equal(numbersFieldText([{ number: "010203" }, { number: "12" }, { number: "13" }]), "010203, 12, 13");
   });
 
-  it("follows the saved value until the user changes the field", () => {
-    assert.equal(draftValue(null, "Линейные уравнения"), "Линейные уравнения");
-    assert.equal(draftValue("", "Линейные уравнения"), "");
-    assert.equal(draftValue("Новое", "Линейные уравнения"), "Новое");
+  it("follows the saved value until the user changes the field, and drops the draft once the saved text is typed back", () => {
+    const saved = "Линейные уравнения";
+    assert.equal(draftedValue(NO_TOPIC_DRAFTS, "title", saved, false), saved);
+    assert.equal(typedOver(saved, saved), null);
+    const drafts = { ...NO_TOPIC_DRAFTS, title: typedOver("", saved) };
+    assert.equal(draftedValue(drafts, "title", saved, true), "");
+    assert.equal(hasTopicDrafts(drafts), true);
+    assert.equal(hasTopicDrafts(NO_TOPIC_DRAFTS), false);
   });
 
-  it("drops the draft again once the typed text equals the saved one", () => {
-    assert.equal(nextDraft("Линейные уравнения", "Линейные уравнения"), null);
-    assert.equal(nextDraft("Линейные уравнения ", "Линейные уравнения"), "Линейные уравнения ");
-    assert.equal(nextDraft("", ""), null);
+  it("gives a draft of another visit back only over the value it was typed over", () => {
+    const drafts = { ...NO_TOPIC_DRAFTS, numbers: typedOver("110, 111", "110") };
+    assert.equal(draftedValue(drafts, "numbers", "110", false), "110, 111");
+    // Another developer has added 112 since: the old list would take it out again.
+    assert.equal(draftedValue(drafts, "numbers", "110, 112", false), "110, 112");
+    // … but a text that is being typed now is not pulled from under the fingers.
+    assert.equal(draftedValue(drafts, "numbers", "110, 112", true), "110, 111");
+  });
+
+  it("reads back only its own shape", () => {
+    assert.equal(isTopicDrafts({ title: null, description: { text: "а", over: "" }, numbers: null }), true);
+    assert.equal(isTopicDrafts({ title: "Тема", description: null, numbers: null }), false);
+    assert.equal(isTopicDrafts({ title: null, numbers: null }), false);
+    assert.equal(isTopicDrafts(null), false);
+    assert.equal(isNewTopicForm({ title: "", description: "", numbers: "1" }), true);
+    assert.equal(isNewTopicForm({ title: "" }), false);
+    assert.equal(isNewTopicEmpty({ title: " ", description: "", numbers: "\n" }), true);
   });
 
   it("requires the title and the numbers, not the description", () => {

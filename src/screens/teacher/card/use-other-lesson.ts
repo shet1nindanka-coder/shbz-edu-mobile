@@ -1,5 +1,5 @@
 import { useIsFetching, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { qk, useApi } from '@/api';
 import type { ScheduleLessonDto, TeacherStudentLesson } from '@/api/types';
@@ -27,24 +27,55 @@ export function useTeacherSchedule(): readonly ScheduleLessonDto[] | undefined {
   return isTeacher ? schedule.data?.lessons : undefined;
 }
 
+/** The longest the list of lessons waits for the line about another teacher's lesson. */
+const LINE_WAIT_MS = 3_000;
+
+export type OtherTeacherLesson = {
+  /** «Сегодня, 17:40 — занятие с другим учителем»; null — there is none, or it is not known. */
+  text: string | null;
+  /** Whether there is such a line is known, or waiting for it is over: the list may be shown. */
+  settled: boolean;
+  /** The list was first shown without the line: put in where it belongs, it would move the rows under the finger. */
+  late: boolean;
+};
+
 /**
  * «Сегодня, 17:40 — занятие с другим учителем» for the lessons of a student, when the two pages would contradict each other
- * (`otherTeacherLessonAt`); else null. `nextLessonAt` — of his row in the list of students. Three reads are compared, so it is said
+ * (`otherTeacherLessonAt`). `nextLessonAt` — of his row in the list of students. Three reads are compared, so it is said
  * only when all of them stand still: a lesson that has just been moved is for a moment new in one and old in another.
+ *
+ * `lessons` that were in hand when the page was opened wait for nothing, and for a developer there is no such line.
  */
 export function useOtherTeacherLesson(
   nextLessonAt: string | null,
   lessons: readonly TeacherStudentLesson[] | undefined,
   schedule: readonly ScheduleLessonDto[] | undefined,
   now: number,
-): string | null {
+): OtherTeacherLesson {
   const { dict, m, locale, zone } = useI18n();
+  const isTeacher = useCurrentUser().role === 'TEACHER';
+  const ready = lessons !== undefined;
   const reading = useIsFetching({ queryKey: qk('teacherStudents') }) + useIsFetching({ queryKey: qk('planner', 'getSchedule') }) > 0;
   const found = lessons && schedule ? otherTeacherLessonAt(nextLessonAt, lessons, schedule, now) : null;
   const [at, setAt] = useState<string | null>(null);
   if (!reading && at !== found) setAt(found);
-  if (at === null || !(Date.parse(at) > now)) return null;
-  const when = keepWhen(capitalized(formatLessonWhen(at, now, locale, dict.planner.common.days, zone)));
+
+  const [settled, setSettled] = useState(ready || !isTeacher);
+  if (!settled && ready && !reading) setSettled(true);
+  const waiting = ready && !settled;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setSettled(true), LINE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+
+  const ahead = at !== null && Date.parse(at) > now ? at : null;
+  // Decided by the first show of the list and kept: a line does not change its place either.
+  const [late, setLate] = useState<boolean | null>(null);
+  if (late === null && ready && settled) setLate(ahead === null && found === null);
+
   // «учителем» is not left alone in the narrow list of a tablet.
-  return keepTail(format(m.teacher.lessons.otherTeacher, { when }));
+  const text =
+    ahead === null ? null : keepTail(format(m.teacher.lessons.otherTeacher, { when: keepWhen(capitalized(formatLessonWhen(ahead, now, locale, dict.planner.common.days, zone))) }));
+  return { text, settled, late: late === true };
 }

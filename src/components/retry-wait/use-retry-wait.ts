@@ -26,7 +26,10 @@ export type RetryWait = {
  * Keep the hook where it outlives what the user can close: in the screen that owns a sheet, not in the
  * sheet, so reopening it still shows the lock and its line.
  */
-export function useRetryWait(): RetryWait {
+export function useRetryWait(): RetryWait & {
+  /** A wait that has begun elsewhere, or before this page was opened: what is left of it, in seconds. */
+  hold: (seconds: number) => void;
+} {
   // A duration, not a deadline on the device clock: setting the clock back must not lengthen the wait.
   const lock = useDurationLock();
   const { start } = lock;
@@ -37,5 +40,6 @@ export function useRetryWait(): RetryWait {
     },
     [start],
   );
-  return { seconds: lock.seconds, waiting: lock.locked, note };
+  const hold = useCallback((seconds: number) => (seconds > 0 ? start(seconds) : undefined), [start]);
+  return { seconds: lock.seconds, waiting: lock.locked, note, hold };
 }

@@ -76,6 +76,11 @@ const ru = {
     passwordRules: "От 8 символов, буквы и цифры, без имени и простых слов",
     // The site calls such a password «слишком распространён».
     passwordFromName: "В пароле есть имя или логин, нужен другой",
+    // A save that did not go through; what is typed stays.
+    nameNotSaved: "Имя не сохранено",
+    passwordNotChanged: "Пароль не изменён",
+    // The request had left, and nothing has answered.
+    passwordUnknown: "Ответа не было: пароль мог смениться",
     remindersKicker: "Напоминания",
     reminderHomeworkHint: "За сутки и за два часа до срока сдачи.",
     reminderLessonHint: "За 10 минут до занятия и в момент начала.",
@@ -92,9 +97,18 @@ const ru = {
       "{n} изменения не сохранены: сервер их не принял. Откройте номера, чтобы повторить.",
       "{n} изменений не сохранены: сервер их не принял. Откройте номера, чтобы повторить."
     ],
+    // The note about a student and his speed.
+    refusedStaffForms: [
+      "{n} изменение не сохранено: сервер его не принял. Откройте карточку ученика, чтобы повторить.",
+      "{n} изменения не сохранены: сервер их не принял. Откройте карточки учеников, чтобы повторить.",
+      "{n} изменений не сохранены: сервер их не принял. Откройте карточки учеников, чтобы повторить."
+    ],
     clearCache: "Освободить место",
     // In the place of the button. «Сохранённые данные удалены» was read as the work being gone.
     cacheCleared: "Удалены только копии на этом устройстве",
+    clearCacheTitle: "Освободить место?",
+    clearCacheBody: "Удалятся только копии на этом устройстве.",
+    clearCacheConfirm: "Освободить",
     clearCacheOfflineTitle: "Освободить место без подключения?",
     clearCacheOfflineBody:
       "Сейчас нет подключения, и сохранённые данные — всё, что может показать приложение. После этого разделы останутся пустыми, пока связь не вернётся.",
@@ -106,8 +120,20 @@ const ru = {
       "{n} изменения ещё не отправлены. При выходе они будут удалены с устройства и не сохранятся.",
       "{n} изменений ещё не отправлено. При выходе они будут удалены с устройства и не сохранятся."
     ],
+    // Photos of solutions that are on the phone alone.
+    signOutPhotosTitle: "Выйти без отправки фото?",
+    signOutPhotosBodyForms: [
+      "{n} фото решения ещё не отправлено. При выходе оно удалится с телефона.",
+      "{n} фото решений ещё не отправлены. При выходе они удалятся с телефона.",
+      "{n} фото решений ещё не отправлены. При выходе они удалятся с телефона."
+    ],
     version: "Версия {version}",
     signingOut: "Выходим…"
+  },
+  // The number search without a connection: under the numbers whose pages are in the phone, or alone.
+  numberSearch: {
+    offlineOpened: "Без интернета — только номера, которые уже открывали",
+    offlineWaits: "Нет интернета. Найдём, когда появится"
   },
   // Rows of the student's bell in the app's own words (`studentRowText`): which homework it is and what to do with it. `homework`
   // is its label — «ДЗ 1 · Квадратные функции» or the teacher's own name.
@@ -125,6 +151,8 @@ const ru = {
     teacher: "{n} проверит учитель",
     // After the line of the last check («Верно: 121 · ДЗ выполнено»): every number of the homework is solved.
     done: "ДЗ выполнено",
+    // In the place of the numbers and the deadline: the teacher has taken the homework back.
+    homeworkCancelled: "ДЗ отменено",
     // Spoken before a row that has not been read; seen by its weight and its dot.
     unread: "Новое",
     // {when} everywhere — «ср, 30 декабря, 20:00» (`bellMoment`), as the deadline is written in the lists.
@@ -146,7 +174,10 @@ const ru = {
     notInSchedule: "Сейчас его в расписании нет",
     // … of an open lesson that is there, but he has given his place up («Ты в списке» — the words of its window)
     notOnList: "Сейчас тебя нет в списке",
-    pickAnother: "Выбери другое занятие"
+    pickAnother: "Выбери другое занятие",
+    // What a lesson is about beside a name that says one of its topics («Открытое занятие · Системы уравнений»): one other, several.
+    topicAlso: "Ещё тема: {topics}",
+    topicsAlso: "Ещё темы: {topics}"
   },
   biometrics: {
     title: "Вход по биометрии",
@@ -241,6 +272,9 @@ const en: typeof ru = {
     account: "Name and password",
     passwordRules: "At least 8 characters, letters and digits, no name, no common words",
     passwordFromName: "The password contains your name or login, choose another one",
+    nameNotSaved: "Name not saved",
+    passwordNotChanged: "Password not changed",
+    passwordUnknown: "No answer: the password may have changed",
     remindersKicker: "Reminders",
     reminderHomeworkHint: "A day and two hours before the deadline.",
     reminderLessonHint: "10 minutes before the lesson and when it starts.",
@@ -256,8 +290,15 @@ const en: typeof ru = {
       "{n} change was not saved: the server did not accept it. Open the problem to try again.",
       "{n} changes were not saved: the server did not accept them. Open the problems to try again."
     ],
+    refusedStaffForms: [
+      "{n} change was not saved: the server did not accept it. Open the student’s card to try again.",
+      "{n} changes were not saved: the server did not accept them. Open the students’ cards to try again."
+    ],
     clearCache: "Free up space",
     cacheCleared: "Only the copies on this device were removed",
+    clearCacheTitle: "Free up space?",
+    clearCacheBody: "Only the copies on this device are removed.",
+    clearCacheConfirm: "Free up",
     clearCacheOfflineTitle: "Free up space while offline?",
     clearCacheOfflineBody:
       "There is no connection right now, and saved data is all the app can show. After that, sections stay empty until the connection returns.",
@@ -268,8 +309,17 @@ const en: typeof ru = {
       "{n} change has not been sent yet. Logging out deletes it from this device, and it will not be saved.",
       "{n} changes have not been sent yet. Logging out deletes them from this device, and they will not be saved."
     ],
+    signOutPhotosTitle: "Log out without sending your photos?",
+    signOutPhotosBodyForms: [
+      "{n} photo of your solution has not been sent yet. Logging out deletes it from this phone.",
+      "{n} photos of your solutions have not been sent yet. Logging out deletes them from this phone."
+    ],
     version: "Version {version}",
     signingOut: "Signing out…"
+  },
+  numberSearch: {
+    offlineOpened: "Offline: only the problems opened before",
+    offlineWaits: "No internet. We will find it once you are back online"
   },
   notifications: {
     newNumbered: "New: {homework}",
@@ -283,6 +333,7 @@ const en: typeof ru = {
     redo: "{n} to redo",
     teacher: "{n} for the teacher",
     done: "homework done",
+    homeworkCancelled: "Homework cancelled",
     unread: "New",
     numberOne: "Problem {numbers}",
     numbersMany: "Problems {numbers}",
@@ -298,7 +349,9 @@ const en: typeof ru = {
     movedTo: "Moved to {when}",
     notInSchedule: "It is not in the schedule now",
     notOnList: "You are not on the list now",
-    pickAnother: "Pick another lesson"
+    pickAnother: "Pick another lesson",
+    topicAlso: "One more topic: {topics}",
+    topicsAlso: "More topics: {topics}"
   },
   biometrics: {
     title: "Biometric sign-in",

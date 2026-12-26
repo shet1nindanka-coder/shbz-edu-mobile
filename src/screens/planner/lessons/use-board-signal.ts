@@ -1,13 +1,14 @@
 import { useResultNames, type LessonResultNames } from '@/components/lessons';
 import { attendanceLabelFor } from '@/domain/attendance';
 import { formatClockTime } from '@/domain/dates';
-import { describeSegments, formatLessonTopics, type ClassOverviewRow, type ClassOverviewSegment } from '@/domain/lesson-class-overview';
+import { describeSegments, formatLessonTopics, type ClassOverviewSegment } from '@/domain/lesson-class-overview';
 import { formatMinutesSpan } from '@/domain/lesson-live-panel';
 import type { DerivedLessonStatus } from '@/domain/lesson-status';
 import { format, plural, useI18n } from '@/i18n';
+import type { LostMark } from '@/services/lost-marks';
 import type { TextProps } from '@/ui';
 
-import { isDrawnSignal, type BoardSignal, type PresenceLine } from './board-logic';
+import { isDrawnSignal, type BoardSignal, type ClassRow, type PresenceLine } from './board-logic';
 
 export type SignalView = {
   text: string;
@@ -64,7 +65,7 @@ export function useBoardSignals() {
     return names[segment];
   };
 
-  const signalView = (signal: BoardSignal, row: Pick<ClassOverviewRow, 'present' | 'joinedAt' | 'studentName' | 'total'>): SignalView | null => {
+  const signalView = (signal: BoardSignal, row: Pick<ClassRow, 'present' | 'joinedAt' | 'studentName' | 'total' | 'redoOnly'>): SignalView | null => {
     const drawn = isDrawnSignal(signal);
     const quiet = { color: 'textMuted', urgent: false, drawn, tellsAbsence: false } as const;
     switch (signal?.kind) {
@@ -77,8 +78,9 @@ export function useBoardSignals() {
       case 'idleAlert':
       case 'idleWarn': {
         const urgent = signal.kind === 'idleAlert';
+        const words = !row.present ? overview.idleAbsent : row.redoOnly ? m.planner.lessonBoard.idleRedo : overview.idle;
         return {
-          text: format(row.present ? overview.idle : overview.idleAbsent, { time: formatMinutesSpan(signal.minutes, t.live) }),
+          text: format(words, { time: formatMinutesSpan(signal.minutes, t.live) }),
           color: urgent ? 'redText' : 'yellowText',
           urgent,
           drawn,
@@ -93,6 +95,8 @@ export function useBoardSignals() {
           drawn,
           tellsAbsence: false,
         };
+      case 'unseen':
+        return { ...quiet, text: plural(locale, signal.count, m.planner.lessonBoard.unseenForms), color: 'textStrong' };
       case 'noNumbers':
         return { ...quiet, text: overview.noNumbers, color: 'textStrong' };
       case 'checking':
@@ -114,10 +118,14 @@ export function useBoardSignals() {
     return format(line.kind === 'inClass' ? t.inClassSince : overview.joinedFinished, { time: formatClockTime(line.at, locale, zone) });
   };
 
-  const rowView = (row: ClassOverviewRow, signal: BoardSignal, lesson: { status: DerivedLessonStatus; nameNearTime: string }): ClassRowView => {
+  /** `lostMarks` — the marks of this student that did not reach the server: that comes before anything about him. */
+  const rowView = (row: ClassRow, signal: BoardSignal, lesson: { status: DerivedLessonStatus; nameNearTime: string }, lostMarks: readonly Pick<LostMark, 'value'>[] = []): ClassRowView => {
     const live = lesson.status === 'ACTIVE';
     const finished = lesson.status === 'FINISHED';
     const view = signalView(signal, row);
+    const forms = lostMarks.every(({ value }) => value === null) ? m.planner.lessonBoard.notRemovedForms : m.planner.lessonBoard.notSavedForms;
+    const lost: SignalView | null =
+      lostMarks.length === 0 ? null : { text: plural(locale, lostMarks.length, forms), color: 'redText', urgent: false, drawn: true, tellsAbsence: false };
     // «Открытое занятие · Логарифмические уравнения» in the header, and the same topic under every name of the class.
     const topics = topicIsLessons(row.topics, lesson.nameNearTime) ? null : formatLessonTopics(row.topics, t.topicMore);
     // Who never came: «входа не было» stands before the topic.
@@ -149,9 +157,10 @@ export function useBoardSignals() {
       facts: alone ? [] : facts,
       figure,
       solved: finished && figure !== null,
-      signal: view,
+      signal: lost ?? view,
       label: [
         row.studentName,
+        lost?.text ?? null,
         view?.urgent && view.drawn ? overview.urgent : null,
         view?.text ?? null,
         presence,

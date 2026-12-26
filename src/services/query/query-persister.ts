@@ -62,6 +62,18 @@ export function trimPersistedClient(client: PersistedClient, budget: PersistBudg
   return { ...client, clientState: { ...client.clientState, queries: kept } };
 }
 
+/** The failure of the last read stays in this run: what is restored is the data it could not replace (`isWorthKeeping`). */
+function withoutFailures(client: PersistedClient): PersistedClient {
+  const { queries } = client.clientState;
+  if (queries.every((query) => query.state.status !== 'error')) return client;
+  const whole = queries.map((query): DehydratedQuery =>
+    query.state.status === 'error'
+      ? { ...query, state: { ...query.state, status: 'success', error: null, errorUpdatedAt: 0, errorUpdateCount: 0, fetchFailureCount: 0, fetchFailureReason: null } }
+      : query,
+  );
+  return { ...client, clientState: { ...client.clientState, queries: whole } };
+}
+
 function updatedAt(query: DehydratedQuery): number {
   const { dataUpdatedAt, errorUpdatedAt } = query.state;
   return Math.max(dataUpdatedAt ?? 0, errorUpdatedAt ?? 0);
@@ -84,7 +96,7 @@ export function createQueryPersister(storage: KeyValueStorage, options: QueryPer
     storage: chunked,
     key,
     throttleTime: options.throttleTime ?? 1000,
-    serialize: (client) => JSON.stringify(trimPersistedClient(client, budget)),
+    serialize: (client) => JSON.stringify(trimPersistedClient(withoutFailures(client), budget)),
   });
   return {
     persistClient: persister.persistClient,

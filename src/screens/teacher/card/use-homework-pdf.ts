@@ -1,9 +1,11 @@
 import { useCallback, useRef, useState } from 'react';
 
-import { errorText, useApi } from '@/api';
+import { failedActionText, useApi } from '@/api';
 import { useRetryWait } from '@/components/retry-wait';
 import { useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
+
+import { useOnLeave } from '../students/use-on-leave';
 
 export type HomeworkPdfPart = 'tasks' | 'answers';
 
@@ -34,6 +36,9 @@ export function useHomeworkPdf(assignmentId: string, label: string, onOpenViewer
   const noteWait = wait.note;
   const busy = useRef(false);
 
+  // Read or not, it is about a press made before the teacher went elsewhere.
+  useOnLeave(() => setFailure(null));
+
   const open = useCallback(
     (part: HomeworkPdfPart) => {
       if (busy.current) return;
@@ -51,7 +56,7 @@ export function useHomeworkPdf(assignmentId: string, label: string, onOpenViewer
             });
           },
           (error: unknown) => {
-            setFailure({ part, text: errorText(error, m.common.files.downloadFailed) });
+            setFailure({ part, text: failedActionText(error, m.common.files.downloadFailed) });
             noteWait(error);
           },
         )

@@ -7,7 +7,7 @@ import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import type { CallEngine, CallSnapshot, CallTile } from '@/services/call';
 import { makeStyles } from '@/theme';
-import { Dialog, ListRow, SectionCaption, Text, TextButton } from '@/ui';
+import { Dialog, ListRow, Notice, SectionCaption, Text, TextButton } from '@/ui';
 
 import type { CallActions } from './use-call-actions';
 import { useCallPageQuery } from './use-call-page-query';
@@ -96,6 +96,7 @@ export function CallTileMenu({ tile, pinned, role, engine, actions, onClose }: {
   const [removing, setRemoving] = useState<{ userId: string; name: string } | null>(null);
   const [asked, setAsked] = useState(false);
   const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
   // While the sheet slides away it still shows the one it was opened for.
   const [shown, setShown] = useState(tile);
   if (tile && tile !== shown) setShown(tile);
@@ -115,6 +116,7 @@ export function CallTileMenu({ tile, pinned, role, engine, actions, onClose }: {
       label: t.moderate.remove,
       onPress: () => {
         setRemoving({ userId: shown.userId, name: shown.name });
+        setFailed(false);
         setAsked(true);
       },
     });
@@ -122,9 +124,12 @@ export function CallTileMenu({ tile, pinned, role, engine, actions, onClose }: {
   const confirm = async () => {
     if (!removing) return;
     setPending(true);
-    await actions.remove(removing.userId);
+    setFailed(false);
+    const done = await actions.remove(removing.userId);
     setPending(false);
-    setAsked(false);
+    // Under the question nobody would have seen why the student is still there: it stays, and says it itself.
+    if (done) setAsked(false);
+    else setFailed(true);
   };
 
   return (
@@ -141,7 +146,9 @@ export function CallTileMenu({ tile, pinned, role, engine, actions, onClose }: {
         onConfirm={() => void confirm()}
         onCancel={() => setAsked(false)}
         testID="call-remove-dialog"
-      />
+      >
+        {failed ? <Notice tone="error" text={t.moderate.failed} testID="call-remove-failed" /> : null}
+      </Dialog>
     </>
   );
 }

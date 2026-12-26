@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { errorText, isNotFoundError, qk, useApi } from '@/api';
+import { failedActionText, isNetworkError, isNotFoundError, qk, useApi } from '@/api';
 import type { TopicNumber } from '@/api/types';
 import { MathPreview } from '@/components/math';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
@@ -97,18 +97,21 @@ export function LatexEditorBlock({ kind, topicId, entry, onChanged, confirmDelet
   // The saved value the draft was last compared with. When the server value changes under the editor
   // (another developer, a realtime refresh) an untouched draft follows it; an edited one — typed now or before — is kept.
   const [synced, setSynced] = useState(saved);
+  const [error, setError] = useState<string | null>(null);
   if (saved !== synced) {
     if (draft.trim() === (synced ?? '').trim()) setDraft(saved ?? '');
+    // The text of a save whose answer was lost is on the server: nothing has failed.
+    else if (draft.trim() === (saved ?? '').trim()) setError(null);
     setSynced(saved);
   }
-  const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   // Save and delete of one value share a bucket (60 / 60 s).
   const wait = useRetryWait();
   // `404 numberNotFound`: the number (or its topic) was deleted elsewhere. Re-read it, so the screen turns
-  // into the not-found state instead of offering a save that can only fail again (90-addendum-1 A.3 rule 6).
-  const refetchIfGone = (failure: unknown) => {
-    if (isNotFoundError(failure)) void queryClient.invalidateQueries({ queryKey: qk('content') });
+  // into the not-found state instead of offering a save that can only fail again (90-addendum-1 A.3 rule 6). Without an answer too:
+  // the server may have the text all the same.
+  const rereadAfter = (failure: unknown) => {
+    if (isNotFoundError(failure) || isNetworkError(failure)) void queryClient.invalidateQueries({ queryKey: qk('content') });
   };
 
   const save = useMutation({
@@ -124,8 +127,8 @@ export function LatexEditorBlock({ kind, topicId, entry, onChanged, confirmDelet
     onError: (failure) => {
       wait.note(failure);
       setSuccess(null);
-      setError(errorText(failure, texts.saveFailed));
-      refetchIfGone(failure);
+      setError(failedActionText(failure, texts.saveFailed));
+      rereadAfter(failure);
     },
   });
 
@@ -143,8 +146,8 @@ export function LatexEditorBlock({ kind, topicId, entry, onChanged, confirmDelet
       wait.note(failure);
       setSuccess(null);
       onDeleteSettled();
-      setError(errorText(failure, texts.removeFailed));
-      refetchIfGone(failure);
+      setError(failedActionText(failure, texts.removeFailed));
+      rereadAfter(failure);
     },
   });
 

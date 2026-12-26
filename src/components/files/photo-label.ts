@@ -12,14 +12,12 @@ export function photoPlaceLabel(template: string, index: number, total: number, 
 }
 
 /**
- * The place of every tile of a grid in its set (`PhotoGrid`): only photos that are in the set count — a photo
- * still uploading is not one of them yet (it has no remove button and may still fail), and one that was not
- * sent (`failed`) never was, so they get no place,
- * and the others are numbered among themselves. «Удалить фото 1 из 3» on the tile then matches «Фото 1 из 3»
- * in the confirmation, which counts the attached photos only.
+ * The place of every tile of a grid in its set (`PhotoGrid`), the same as over the page (`FileViewer`: «2 из 5») and in the
+ * question before a removal. A photo still uploading has none: it neither opens nor can be taken off for that moment. One that waits
+ * on the phone, or was refused, is a photo like the others — counted apart, five tiles opened as «1 из 2» (people, round 5).
  */
-export function photoGridPositions(items: readonly { uploading?: boolean; failed?: boolean }[]): ({ index: number; total: number } | undefined)[] {
-  const counted = (item: { uploading?: boolean; failed?: boolean }) => !item.uploading && !item.failed;
+export function photoGridPositions(items: readonly { uploading?: boolean }[]): ({ index: number; total: number } | undefined)[] {
+  const counted = (item: { uploading?: boolean }) => !item.uploading;
   const total = items.filter(counted).length;
   let next = 0;
   return items.map((item) => (!counted(item) ? undefined : { index: next++, total }));

@@ -168,7 +168,9 @@ describe('staff schedule: taking, joining and giving up an open lesson', () => {
     await tap(app, 'button:Отказаться');
     await slide(app);
     expect(release).toHaveBeenCalledWith('les_open_avail');
-    expect(hasTestId(app, 'schedule-notice')).toBe(true);
+    // The question stays and says it over its buttons (round 5).
+    expect(hasTestId(app, 'lesson-leave-dialog')).toBe(true);
+    expect(hasTestId(app, 'lesson-leave-error')).toBe(true);
   });
 
   // A lesson is made in «Занятия» only (owner 24.12.2026, 99 O4): the schedule has no way to it. The open lesson is the second
@@ -225,6 +227,12 @@ describe('staff schedule: taking, joining and giving up an open lesson', () => {
   });
 });
 
+/** An answer to a late student waits five seconds for «Отменить» before it is sent (round 5). */
+async function answered(app: AppHandle): Promise<void> {
+  for (let i = 0; i < 12; i += 1) await app.advance(500);
+  await app.settle();
+}
+
 describe('open lesson board', () => {
   it('a student asking to join the running lesson is let in from the board', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/les_live' });
@@ -236,9 +244,11 @@ describe('open lesson board', () => {
     expect(visibleText(app)).toContain(request.studentName);
     const decide = jest.spyOn(app.runtime.api.planner, 'decideJoinRequest');
     await tap(app, `#lesson-join-approve-${request.id}`);
-    await app.settle();
+    await answered(app);
     expect(decide).toHaveBeenCalledWith('les_live', request.id, 'approve');
-    expect(hasTestId(app, 'lesson-join-requests')).toBe(false);
+    // His row keeps its place with the answer: the class under it does not move under the finger (round 5).
+    expect(hasTestId(app, `lesson-join-approve-${request.id}`)).toBe(false);
+    expect(visibleText(app)).toContain('На занятии');
     const after = await call(app, () => app.mock.planner.getLessonBoard('les_live'));
     expect(after.participants.some((participant) => participant.studentId === request.studentId)).toBe(true);
   });
@@ -249,7 +259,7 @@ describe('open lesson board', () => {
     const request = board.joinRequests[0];
     arm(app, 'planner.decideJoinRequest', 'serviceUnavailable');
     await tap(app, `#lesson-join-decline-${request.id}`);
-    await app.settle();
+    await answered(app);
     expect(visibleText(app)).toContain('Сервис временно недоступен');
     expect(hasTestId(app, `lesson-join-request-${request.id}`)).toBe(true);
   });

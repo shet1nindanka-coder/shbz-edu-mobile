@@ -65,6 +65,8 @@ const ru = {
     latexHint: "Формулы: $...$ в строке, $$...$$ отдельным блоком."
   },
   edit: {
+    // Without an answer: the site's line is about the database.
+    saveFailed: "Не удалось сохранить изменения. Попробуйте ещё раз.",
     // `answersShort` is on the switch, `answers` is its spoken name.
     sections: { topic: "Тема", answers: "Условия и ответы", answersShort: "Задачи", import: "Импорт" },
     sectionsAria: "Разделы редактирования темы",
@@ -133,6 +135,7 @@ const en: typeof ru = {
     latexHint: "Formulas: $...$ inline, $$...$$ as a block."
   },
   edit: {
+    saveFailed: "Could not save the changes. Please try again.",
     sections: { topic: "Topic", answers: "Statements and answers", answersShort: "Problems", import: "Import" },
     sectionsAria: "Topic editing sections",
     reset: "Restore the saved topic",

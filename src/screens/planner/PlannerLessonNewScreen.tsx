@@ -14,6 +14,9 @@ import { lessonKindOf, type LessonKind } from './lessons/new-lesson-logic';
 import { OpenLessonForm } from './lessons/open-lesson-form';
 import { SoloLessonForm } from './lessons/solo-lesson-form';
 import { TargetChooser } from './lessons/target-chooser';
+import { BegunCard, useBegunForm } from './shared/begun-card';
+import { hasPassed, isBegunLesson, isBegunOpenLesson, isOpenDraft, isSoloDraft, type OpenLessonDraft, type SoloLessonDraft } from './shared/begun-forms';
+import { useWallClockText } from './shared/use-wall-clock-text';
 
 /** Route params of `planner.lessonNew` (`ScreenParams` in src/navigation/routes.ts; 93-sync-lessons §2.5.1). */
 // There is no inner step: picking a student and «Сменить» replace the route itself (93-sync-lessons §2.5.2),
@@ -53,6 +56,12 @@ export function PlannerLessonNewScreen({ studentId, kind: kindParam }: PlannerLe
     return (
       <TargetChooser
         header={header}
+        begun={
+          <>
+            <BegunLesson onContinue={(begunId) => navigation.replace({ screen: 'planner.lessonNew', studentId: begunId })} />
+            <BegunOpenLesson onContinue={() => switchKind('open')} />
+          </>
+        }
         searchPlaceholder={dict.planner.lessonNew.forStudent}
         screenTestID="planner-lesson-new-screen"
         testID="lesson-targets"
@@ -62,6 +71,50 @@ export function PlannerLessonNewScreen({ studentId, kind: kindParam }: PlannerLe
   }
   // A different student is a different form: its fields must not survive the change.
   return <SoloLesson key={studentId} studentId={studentId} header={header} />;
+}
+
+const isBegun = (_id: string, value: unknown): value is SoloLessonDraft => isSoloDraft(value) && isBegunLesson(value);
+
+/** The lesson that was begun last and not made: when it is, and how it is called. */
+function BegunLesson({ onContinue }: { onContinue: (studentId: string) => void }) {
+  const { dict, m } = useI18n();
+  const begun = useBegunForm('lesson', isBegun);
+  const whenOf = useWallClockText();
+  if (!begun) return null;
+  const { studentName, when } = begun.value;
+  const time = hasPassed(when.startsAt, new Date()) ? null : whenOf(when.startsAt);
+  return (
+    <BegunCard
+      studentName={studentName}
+      facts={[time ?? dict.planner.common.noTimeShort, when.title.trim()].filter(Boolean)}
+      onContinue={() => onContinue(begun.id)}
+      onDiscard={begun.discard}
+      discardLabel={m.planner.lessonNew.discard}
+      testID="lesson-new-begun"
+    />
+  );
+}
+
+const isBegunOpen = (_id: string, value: unknown): value is OpenLessonDraft => isOpenDraft(value) && isBegunOpenLesson(value);
+
+/** The open lesson that was begun and not made: its form is behind the other tab, and after a restart nothing said that it was there (Игорь). */
+function BegunOpenLesson({ onContinue }: { onContinue: () => void }) {
+  const { dict, m } = useI18n();
+  const begun = useBegunForm('openLesson', isBegunOpen);
+  const whenOf = useWallClockText();
+  if (!begun) return null;
+  const { when } = begun.value;
+  const time = hasPassed(when.startsAt, new Date()) ? null : whenOf(when.startsAt);
+  return (
+    <BegunCard
+      studentName={null}
+      facts={[time ?? dict.planner.common.noTimeShort, when.title.trim()].filter(Boolean)}
+      onContinue={onContinue}
+      onDiscard={begun.discard}
+      discardLabel={m.planner.lessonNew.discardOpen}
+      testID="lesson-new-begun-open"
+    />
+  );
 }
 
 function SoloLesson({ studentId, header }: { studentId: string; header: ReactNode }) {

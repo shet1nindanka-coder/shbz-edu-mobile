@@ -48,8 +48,6 @@ export function ScheduleLessonRow({ lesson, onPress, day, ownSaid, moved = false
     seatsFree: copy.seatsFree,
     seatsFreeNone: copy.seatsFreeNone,
     topicMore: dict.planner.lessonBoard.topicMore,
-    topicAlso: copy.topicAlso,
-    topicsAlso: copy.topicsAlso,
     moved: copy.moved,
     movedByTeacher: m.common.lessonMove.byTeacher,
     past: dict.schedule.calendar.legendMineStudent,

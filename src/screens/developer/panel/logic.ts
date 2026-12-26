@@ -239,3 +239,17 @@ export function broadcastRequest(input: { title: string; body: string; mode: Bro
   if (input.mode === 'selected') request.recipientIds = [...input.pickedIds];
   return request;
 }
+
+/** What is typed on «Рассылка» and not sent (`useKeptForm`; in memory only, as everything of the panel). */
+export type BroadcastForm = { title: string; body: string; mode: BroadcastMode; pickedIds: readonly string[] };
+export const EMPTY_BROADCAST: BroadcastForm = { title: '', body: '', mode: 'all', pickedIds: [] };
+
+export function isBroadcastForm(value: unknown): value is BroadcastForm {
+  if (typeof value !== 'object' || value === null) return false;
+  const { title, body, mode, pickedIds } = value as Record<string, unknown>;
+  return typeof title === 'string' && typeof body === 'string' && (mode === 'all' || mode === 'selected') && Array.isArray(pickedIds) && pickedIds.every((id) => typeof id === 'string');
+}
+
+export function isBroadcastEmpty({ title, body, mode, pickedIds }: BroadcastForm): boolean {
+  return title === '' && body === '' && mode === 'all' && pickedIds.length === 0;
+}

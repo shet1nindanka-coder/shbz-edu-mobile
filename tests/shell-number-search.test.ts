@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
 
 import { LIMITS } from "../src/api/types";
 import { getDictionary } from "../src/i18n/get-dictionary";
-import { matchedDigits, readNumberInput, suggestionLabel, suggestView, type SuggestAnswer } from "../src/screens/shell/number-search/logic";
+import { matchedDigits, openedNumbers, readNumberInput, suggestionLabel, suggestView, type SuggestAnswer } from "../src/screens/shell/number-search/logic";
 
 const ru = getDictionary("ru");
 const t = ru.numberSearch;
@@ -55,6 +55,19 @@ describe("number search: the rows", () => {
     const rows = [item("021001", 1), item("021002", 2)];
     assert.deepEqual(suggestView(answer({ items: rows }), t), { note: null, rows, near: false, more: null });
     assert.equal(suggestView(answer({ items: rows, more: true }), t).more, t.more);
+  });
+
+  // Тимур, round 5: the page of 112 is in the phone, and without a connection no search led to it.
+  it("without a connection finds the numbers whose pages have been opened", () => {
+    const page = (number: string, topic = "Дроби") => ({
+      topic: { id: topic, title: topic, description: "", tasksFile: null },
+      number: { id: number, number, conditionLatex: null, status: null, note: "", deadlineAt: null, statusUpdatedAt: null },
+      notesEnabled: true,
+    });
+    const found = (typed: string) => openedNumbers([page("1121"), page("112"), page("010112", "Логарифмы")], typed).map(({ number, topicTitle }) => `${number} ${topicTitle}`);
+    assert.deepEqual(found("112"), ["112 Дроби", "1121 Дроби"]);
+    assert.deepEqual(found("0101"), ["010112 Логарифмы"]);
+    assert.deepEqual(found("204"), []);
   });
 
   it("nothing found: the digits the answer is for, over the neighbours or alone", () => {

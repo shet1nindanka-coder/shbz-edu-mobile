@@ -6,7 +6,7 @@
 import type { CallsAttentionItem, LessonListItem, StudentAttentionItem, StudentPulseRow } from '@/api/types';
 import { lessonRunning } from '@/components/lesson-row/logic';
 import { formatInZone } from '@/domain/dates';
-import { keepTogether, nameLines } from '@/domain/keep-together';
+import { factsOf, keepTimes, keepTogether, nameLines } from '@/domain/keep-together';
 import { formatLessonWhen, type NearDayTexts } from '@/domain/lesson-when';
 import { laterLessonRows, type NextLessonPick, type TimedLessonOf } from '@/domain/teacher-home';
 import { calendarDaysAgo, describePulseMeta, PULSE_EXPANDED_LIMIT } from '@/domain/teacher-pulse';
@@ -34,6 +34,16 @@ const WIDE_WINDOW = 1000;
 /** «Открытое занятие» / «Логарифмические уравнения» of a phone (`nameLines`). */
 export function lessonNameLines(name: string, tablet: boolean): string {
   return nameLines(name, tablet ? { fits: TABLET_NAME_LINE } : undefined);
+}
+
+/**
+ * A lesson of the overview's rows as a title and a caption: «Открытое занятие» and under it its topic, which has a line of its own
+ * on the smallest phone; a student's name is a title alone. A tablet has room for one line.
+ */
+export function lessonNameParts(name: string, tablet: boolean): { title: string; facts: readonly string[] } {
+  if (tablet) return { title: lessonNameLines(name, tablet), facts: [] };
+  const [title = '', ...facts] = factsOf(name).map(keepTimes);
+  return { title, facts };
 }
 
 /** The same beside the button of the lesson card. `width` — of the window, in points of a text of the usual size. */
@@ -112,11 +122,11 @@ export function laterLessonsView(
 
 /**
  * Where a row of «Требует внимания» leads (the site's `describeAttentionItem().href`): doubts of a lesson open
- * that lesson board, a student opens on «Проверка ДЗ» (not on «Об ученике»), the calls row opens «Звонки».
+ * that lesson board — with his window, the row was about him —, a student opens on «Проверка ДЗ» (not on «Об ученике»), the calls row opens «Звонки».
  */
 export function attentionTarget(item: StudentAttentionItem | CallsAttentionItem): AppLink {
   if (item.kind === 'calls') return { screen: 'calls.list' };
-  if (item.reason === 'review' && item.reviewLessonId) return { screen: 'planner.lessonBoard', lessonId: item.reviewLessonId };
+  if (item.reason === 'review' && item.reviewLessonId) return { screen: 'planner.lessonBoard', lessonId: item.reviewLessonId, studentId: item.id };
   return { screen: 'teacher.student.review', studentId: item.id };
 }
 

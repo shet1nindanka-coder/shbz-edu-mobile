@@ -16,6 +16,7 @@ export * from "./client";
 export {
   ApiError,
   errorText,
+  failedActionText,
   hasErrorCode,
   isApiError,
   isNetworkError,

@@ -8,7 +8,9 @@ const ru = {
   },
   create: {
     // The header button of a phone: «Новый аккаунт» does not fit next to the title switch.
-    short: "Новый"
+    short: "Новый",
+    // Without an answer: the site's line is about the database.
+    failed: "Не удалось создать аккаунт. Попробуйте ещё раз."
   },
   // Accessible names that start with the visible label («Сменить пароль»), so voice control finds the
   // control by what it shows; the site's aria strings reword it in English.
@@ -23,7 +25,8 @@ const en: typeof ru = {
   },
   create: {
     // Part of the accessible name «New account» (WCAG 2.5.3): voice control finds the button by what it shows.
-    short: "New"
+    short: "New",
+    failed: "Could not create the account. Please try again."
   },
   a11y: {
     resetTeacherPassword: "Reset password for the teacher"

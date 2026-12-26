@@ -2,7 +2,8 @@
 // closing. A screen of its own, not `openFiles` from three places: the notification is a link, and the local address of a
 // document never travels in a URL. The schedules, the lesson page and the notification all open it. Loading → the header with
 // a sheet-shaped skeleton; no such lesson, no access, expired → 404; the file → the shared viewer.
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 
 import { isApiError, useApi } from '@/api';
 import { FileViewer } from '@/components/files';
@@ -10,9 +11,10 @@ import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import type { ScreenParams } from '@/navigation';
 import { DetailAppBar } from '@/screens/shell';
-import { Screen, Skeleton } from '@/ui';
+import { Screen, Skeleton, Text } from '@/ui';
 
 import { BoardNotFound } from './board-not-found';
+import { boardPdfTitle, knownBoardLesson } from './board-pdf-title';
 
 export type BoardPdfScreenProps = ScreenParams['board.pdf'] & {
   /** The way the user came, or the lesson when a link opened this screen (the route decides). */
@@ -24,8 +26,12 @@ const SKELETON_HEIGHT = 240;
 
 export function BoardPdfScreen({ lessonId, onBack }: BoardPdfScreenProps) {
   const api = useApi();
-  const { dict, m } = useI18n();
-  const title = dict.whiteboard.pdf;
+  const { dict, m, locale, zone } = useI18n();
+  const queryClient = useQueryClient();
+  // Which board it is: by its lesson, which the app has read before it came here. Looked up once: the title does not change under him.
+  const [lesson] = useState(() => knownBoardLesson(queryClient, lessonId));
+  const title = lesson ? boardPdfTitle(lesson, dict.planner.lessonBoard.topicMore, locale, zone) : dict.whiteboard.pdf;
+  const spoken = lesson ? `${dict.whiteboard.pdf}, ${title}` : title;
   // The file is asked for each time the screen opens: a kept address could outlive the PDF.
   const query = useQuery({
     queryKey: ['board', 'downloadPdf', lessonId],
@@ -40,6 +46,7 @@ export function BoardPdfScreen({ lessonId, onBack }: BoardPdfScreenProps) {
       <FileViewer
         files={[{ id: `board-pdf-${lessonId}`, originalName: fileName, mimeType: 'application/pdf', localUri: uri }]}
         title={title}
+        spokenTitle={spoken}
         onClose={onBack}
         testID="board-pdf"
       />
@@ -49,7 +56,20 @@ export function BoardPdfScreen({ lessonId, onBack }: BoardPdfScreenProps) {
     return <BoardNotFound error={query.error} backLabel={m.common.back} onBack={onBack} testID="board-pdf-not-found" />;
   }
   return (
-    <Screen header={<DetailAppBar title={title} onBack={onBack} />} testID={isLoadFailed(query) ? 'board-pdf-error' : 'board-pdf-loading'}>
+    <Screen
+      header={
+        <DetailAppBar
+          title={title}
+          titleNode={
+            <Text variant="pageTitleRow" accessibilityRole="header" accessibilityLabel={spoken}>
+              {title}
+            </Text>
+          }
+          onBack={onBack}
+        />
+      }
+      testID={isLoadFailed(query) ? 'board-pdf-error' : 'board-pdf-loading'}
+    >
       {isLoadFailed(query) ? <LoadFailure query={query} /> : <Skeleton width="100%" height={SKELETON_HEIGHT} radius="lg" />}
     </Screen>
   );

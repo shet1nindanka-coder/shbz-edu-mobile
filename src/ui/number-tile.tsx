@@ -37,6 +37,11 @@ export type NumberTileProps = {
    */
   waiting?: boolean;
   /**
+   * The outline over the colour of the status: the number is red, and nobody has looked at its last solution. The caller says it in
+   * `accessibilityLabel`.
+   */
+  unseen?: boolean;
+  /**
    * The lesson ended before it («не успел»): the grey tile with a dash, its number muted. Drawn only without a status. The
    * caller says it in `accessibilityLabel` («124, не успел»).
    */
@@ -46,6 +51,11 @@ export type NumberTileProps = {
    * change. The caller says it in `accessibilityLabel`.
    */
   busy?: boolean;
+  /**
+   * A solution of it was sent and has not arrived: a crossed cloud in the place of the mark, where the ring of `busy` has just been; the
+   * colour stays. The caller says it in `accessibilityLabel`.
+   */
+  unsent?: boolean;
   /** Show the mark before the label. Default on; switch off in dense grids. */
   icon?: boolean;
   onPress?: (event: GestureResponderEvent) => void;
@@ -62,15 +72,18 @@ export type NumberTileProps = {
  * The ink tile keeps the mark of the status: a selected number says how it was solved like any other, and a tile is as wide
  * selected as not, so its neighbours stay where they are under the finger.
  *
- * One tile shows one thing, the first that applies: `busy`, the status, `skipped`, `waiting`.
+ * One tile shows one thing, the first that applies: `busy`, the status, `skipped`, `waiting`. Only `unseen` is drawn over a status, and
+ * `unsent` in the place of any mark.
  */
 export function NumberTile({
   label,
   status: marking,
   current = false,
   waiting: awaited = false,
+  unseen = false,
   skipped: left = false,
   busy = false,
+  unsent = false,
   icon = true,
   onPress,
   accessibilityLabel,
@@ -82,7 +95,7 @@ export function NumberTile({
   const dense = use(DenseContext);
   const status = busy ? null : marking;
   const skipped = left && !busy && status === null;
-  const waiting = awaited && !busy && !skipped && status === null;
+  const waiting = (awaited && !busy && !skipped && status === null) || (unseen && !busy);
   const palette = current
     ? { bg: theme.colors.tabActiveBg, text: theme.colors.tabActiveText }
     : status
@@ -90,7 +103,7 @@ export function NumberTile({
       : skipped
         ? { bg: theme.status.none.bg, text: theme.colors.textMuted }
         : theme.status.none;
-  const mark = status ? STATUS_ICONS[status] : skipped ? 'minus' : null;
+  const mark = unsent && !busy ? 'cloudOff' : status ? STATUS_ICONS[status] : skipped ? 'minus' : null;
   const marked = icon && (busy || mark !== null);
   const content = (
     <>

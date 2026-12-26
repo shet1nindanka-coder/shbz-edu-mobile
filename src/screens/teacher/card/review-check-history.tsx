@@ -1,19 +1,22 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import type { SolutionVerdict, TeacherHomeworkCheck } from '@/api/types';
+import type { HomeworkPhotoGallery, SolutionVerdict, TeacherHomeworkCheck } from '@/api/types';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { PhotoThumb } from '@/components/files';
-import { formatRunDateTime } from '@/domain/dates';
+import { formatInZone, formatRunDateTime } from '@/domain/dates';
+import { zonedDayKey } from '@/domain/time-zone';
 import { format, plural, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { accessibilityLabelOf, Card, Chip, Icon, PressableScale, Spinner, Text, type IconName } from '@/ui';
 
-import { checkMoment, countVerdicts } from './review-logic';
+import { checkMoments, countVerdicts } from './review-logic';
 
 export type ReviewCheckHistoryProps = {
   /** Newest first, at most 15. */
   checks: readonly TeacherHomeworkCheck[];
+  /** When the photos of each run were handed in. */
+  gallery: HomeworkPhotoGallery;
   /** Id of the latest finished check — it carries the «Текущая» mark. */
   currentId: string | null;
   /** The unsolved numbers no check has found: said in the row of the latest finished one, to the student in the same words. */
@@ -29,16 +32,16 @@ const VERDICT_ICONS: Record<SolutionVerdict, IconName> = { CORRECT: 'check', INC
 
 /**
  * "Check history" of one homework (docs/spec/04-teacher-students.md S4 item 4): every AI check run,
- * newest first, as rows — when, and on the right the verdict counts as glyphs with numbers (errors in
+ * newest first, as rows — when the photos were handed in, the time that stands over them, and on the right the verdict counts as glyphs with numbers (errors in
  * red); a failed run carries the red «Сбой», a running one a spinner. The newest finished run is the
  * current one by its place; «Текущая», «Выполняется» and the worded counts are spoken (docs/design/
  * glass-over-paper.md §1a). A run that has results unfolds to the photos of that attempt and one verdict
- * per number.
+ * per number; an answer that came long after the photos says when.
  */
-export function ReviewCheckHistory({ checks, currentId, missing, onOpenPhoto, testID }: ReviewCheckHistoryProps) {
+export function ReviewCheckHistory({ checks, gallery, currentId, missing, onOpenPhoto, testID }: ReviewCheckHistoryProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.students.review;
   const [open, setOpen] = useState(false);
   const [openRuns, setOpenRuns] = useState<readonly string[]>([]);
@@ -65,7 +68,14 @@ export function ReviewCheckHistory({ checks, currentId, missing, onOpenPhoto, te
             const expandable = check.results.length > 0;
             const expanded = expandable && openRuns.includes(check.id);
             const running = check.status === 'PENDING' || check.status === 'CHECKING';
-            const when = formatRunDateTime(checkMoment(check), locale) ?? '—';
+            const { sentAt, checkedAt } = checkMoments(check, gallery);
+            const when = formatRunDateTime(sentAt, locale, zone) ?? '—';
+            const checked =
+              checkedAt === null
+                ? null
+                : zonedDayKey(checkedAt, zone) === zonedDayKey(sentAt, zone)
+                  ? format(m.teacher.review.checkedAt, { time: formatInZone(checkedAt, 'time', locale, zone) ?? '' })
+                  : format(m.teacher.review.checkedOn, { when: formatRunDateTime(checkedAt, locale, zone) ?? '' });
             const countsLine = VERDICT_ORDER.filter((verdict) => counts[verdict] > 0)
               .map((verdict) => format(countLabel[verdict], { n: counts[verdict] }))
               .join(' · ');
@@ -124,6 +134,11 @@ export function ReviewCheckHistory({ checks, currentId, missing, onOpenPhoto, te
                 )}
                 {expanded ? (
                   <Card style={styles.details}>
+                    {checked ? (
+                      <Text variant="small" color="textMuted" testID={`review-check-answered-${check.id}`}>
+                        {checked}
+                      </Text>
+                    ) : null}
                     {check.photos.length > 0 ? (
                       <View accessibilityLabel={t.attemptPhotos} style={styles.photos}>
                         {check.photos.map((photo, photoIndex) => (

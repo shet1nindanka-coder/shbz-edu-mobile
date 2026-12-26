@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 
-import { errorText, retryAfterOf } from '@/api/errors';
+import { errorText, isNetworkError, retryAfterOf } from '@/api/errors';
 import { useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
+import { useIsOnline } from '@/services/network';
 import { ErrorState, markNoEnter } from '@/ui';
 
 import { useWaitClock, useWaitText } from '../retry-wait';
@@ -39,12 +40,16 @@ export type LoadFailureProps =
  *
  * - after an answer that names `retryAfterSeconds` the retry button comes back only when the wait is over,
  *   and the wait is counted down in the text (90-addendum-1 A.3 rule 3);
+ * - no internet is not «Раздел временно недоступен»: the read failed for want of an answer (or is parked) and the phone is offline —
+ *   then the card says that, in grey, and that the page opens by itself when the connection is back, which it does. A network
+ *   failure of a phone that is online stays a failure;
  * - `home` adds «На главную».
  *
  *   {data ? … : isLoadFailed(query) ? <LoadFailure query={query} testID="…-error" /> : <LoadingState … />}
  */
 export function LoadFailure(props: LoadFailureProps) {
-  const { dict } = useI18n();
+  const { dict, m } = useI18n();
+  const online = useIsOnline();
   const navigation = useAppNavigation();
   const waitText = useWaitText();
 
@@ -61,6 +66,25 @@ export function LoadFailure(props: LoadFailureProps) {
   // A parked read has no error of its own: say what is wrong (no connection).
   const parked = fromQuery && !props.query.isError;
   const message = errorText(failure, parked ? dict.connection.offlineAny : dict.shells.errorDescription);
+
+  if (!online && (parked || failure === null || isNetworkError(failure))) {
+    const { banner, opensItself } = m.common.offline;
+    return (
+      <ErrorState
+        icon="wifiOff"
+        tone="neutral"
+        title={banner}
+        description={opensItself}
+        retryLabel={dict.common.retry}
+        onRetry={retry}
+        retrying={retrying}
+        secondaryLabel={dict.common.home}
+        onSecondary={props.home ? navigation.goHome : undefined}
+        testID={props.testID}
+        style={props.style}
+      />
+    );
+  }
 
   return (
     <ErrorState

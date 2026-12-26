@@ -26,7 +26,9 @@ const ru = {
   help: {
     deniedCamera: "Разрешить камеру — в настройках телефона.",
     deniedMic: "Разрешить микрофон — в настройках телефона.",
-    deniedBoth: "Разрешить камеру и микрофон — в настройках телефона."
+    deniedBoth: "Разрешить камеру и микрофон — в настройках телефона.",
+    // Under «Нет интернета» (`common.offline.banner`): the card goes by itself, entering is a press.
+    offline: "Войти можно, когда он появится"
   },
   actions: {
     pin: "Закрепить крупно",
@@ -56,7 +58,8 @@ const en: typeof ru = {
   help: {
     deniedCamera: "Allow the camera in the phone's settings.",
     deniedMic: "Allow the microphone in the phone's settings.",
-    deniedBoth: "Allow the camera and the microphone in the phone's settings."
+    deniedBoth: "Allow the camera and the microphone in the phone's settings.",
+    offline: "You can enter once it is back"
   },
   actions: {
     pin: "Pin large",

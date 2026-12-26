@@ -69,7 +69,7 @@ describe('a cool-down keeps its reason on screen for as long as the control is l
     expect(hasTestId(app, `lesson-result-wait-${second.id}`)).toBe(false);
   });
 
-  it('lesson board: dismissing the error notice keeps the countdown of the locked lesson actions', async () => {
+  it('lesson board: closing the question keeps the countdown of the locked lesson actions', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/les_live' });
     arm(app, 'planner.deleteLesson', 'rateLimited');
     await tap(app, '#lesson-board-menu');
@@ -78,14 +78,16 @@ describe('a cool-down keeps its reason on screen for as long as the control is l
     await app.settle();
     await tap(app, 'button:Да, удалить');
     await app.settle();
-    expect(hasTestId(app, 'lesson-notice')).toBe(true);
+    // The question says it itself, over its locked button (round 5) …
+    expect(hasTestId(app, 'lesson-delete-error')).toBe(true);
+    expect(hasTestId(app, 'lesson-delete-wait')).toBe(true);
+    expect(hasTestId(app, 'lesson-notice')).toBe(false);
+    await tap(app, 'button:Отмена');
+    await app.settle();
+    // … and once it is closed the page keeps the countdown.
+    expect(hasTestId(app, 'lesson-delete-dialog')).toBe(false);
     expect(hasTestId(app, 'lesson-wait')).toBe(true);
     expect(waitLines(app)).toBe(1);
-    const dismiss = app.rntl.within(app.screen.getByTestId('lesson-notice')).getAllByRole('button')[0];
-    await app.rntl.fireEvent.press(dismiss);
-    await app.settle();
-    expect(hasTestId(app, 'lesson-notice')).toBe(false);
-    expect(hasTestId(app, 'lesson-wait')).toBe(true);
   });
 
   it('record call: a sheet opened for another student explains why «Сохранить» is locked', async () => {

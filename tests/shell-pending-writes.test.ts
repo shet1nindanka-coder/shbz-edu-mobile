@@ -16,6 +16,13 @@ import {
   type PendingWritesStorage,
 } from "@/services/query/pending-writes";
 
+import { QueryClient } from "@tanstack/query-core";
+
+import { createTestMock } from "@/mock/testing";
+import { STUDENT_PROFILE_WRITE, isStudentProfilePayload, sendStudentProfile, type StudentProfilePayload } from "@/providers/student-profile-write";
+import type { ApiClient } from "@/api/client";
+import type { StudentOverviewResponse } from "@/api/types";
+
 type Context = { sent: string[] };
 
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -626,5 +633,64 @@ describe("pending writes: the state machine of the app's queue", () => {
       refusal: { code: "x", message: null, retryAt: null, at: 3 },
     };
     assert.deepEqual(parsePendingWrites(JSON.stringify([good, { ...good, id: "bad", refusal: { code: 1 } }])), [good]);
+  });
+});
+
+// Анна, round 5: a note about a pupil typed in the metro was in the field and nowhere else.
+describe("the teacher's note about a student goes through the same queue", () => {
+  async function teacher() {
+    const mock = createTestMock();
+    const user = await mock.signIn("teacher@example.com");
+    const { students } = await mock.api.teacherStudents.listStudents();
+    const id = students[0]!.id;
+    await mock.api.teacherStudents.setStudentAiProfile(id, { speed: 4, aiNote: "старая" });
+    const { storage } = memoryStorage();
+    const writes: { speed: number | null; aiNote: string | null }[] = [];
+    const api = {
+      ...mock.api,
+      teacherStudents: {
+        ...mock.api.teacherStudents,
+        setStudentAiProfile: async (studentId: string, input: { speed: number | null; aiNote: string | null }) => {
+          const saved = await mock.api.teacherStudents.setStudentAiProfile(studentId, input);
+          writes.push(input);
+          return saved;
+        },
+      },
+    } as unknown as ApiClient;
+    /** One run of the app: its own memory over the same disk. */
+    const run = () => {
+      const queryClient = new QueryClient();
+      const queue = createPendingWritesQueue<{ api: ApiClient; queryClient: QueryClient }>({ storage, getContext: () => ({ api, queryClient }), getUserId: () => user.id, isRetryable: isPendingWriteRetryable, keepRefused: keepPendingWriteRefusal });
+      queue.register<StudentProfilePayload>(STUDENT_PROFILE_WRITE, sendStudentProfile, isStudentProfilePayload);
+      return { queue, queryClient };
+    };
+    return { mock, id, writes, run };
+  }
+  const overviewKey = (id: string) => ["teacherStudents", "getStudentOverview", id];
+
+  it("typed offline, it survives a restart and is sent once; the speed a colleague has changed meanwhile stays his", async () => {
+    const { mock, id, writes, run } = await teacher();
+    const first = run();
+    // The page he had open says speed 4, for hours.
+    first.queryClient.setQueryData(overviewKey(id), await mock.api.teacherStudents.getStudentOverview(id), { updatedAt: Date.now() - 3 * 3_600_000 });
+    mock.setOnline(false);
+    assert.equal((await first.queue.submit(STUDENT_PROFILE_WRITE, id, { aiNote: "путает знаки" })).status, "queued");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    mock.setOnline(true);
+    await mock.api.teacherStudents.setStudentAiProfile(id, { speed: 7, aiNote: "старая" });
+    const second = run();
+    await second.queue.hydrate();
+    assert.deepEqual(second.queue.get<StudentProfilePayload>(STUDENT_PROFILE_WRITE, id)?.payload, { aiNote: "путает знаки" });
+    assert.deepEqual(await second.queue.flush(), { sent: 1, rejected: 0, remaining: 0 });
+    await second.queue.flush();
+    assert.deepEqual(writes, [{ speed: 7, aiNote: "путает знаки" }]);
+    const kept = second.queryClient.getQueryData<StudentOverviewResponse>(overviewKey(id));
+    assert.deepEqual([kept?.speed, kept?.aiNote], [7, "путает знаки"]);
+  });
+
+  it("an entry of another shape is dropped when read; nothing changed is nothing to send", () => {
+    for (const payload of [{ aiNote: null }, { speed: 3 }, { speed: null, aiNote: "а" }]) assert.equal(isStudentProfilePayload(payload), true);
+    for (const payload of [null, {}, { aiNote: 5 }, { speed: "3" }]) assert.equal(isStudentProfilePayload(payload), false);
   });
 });

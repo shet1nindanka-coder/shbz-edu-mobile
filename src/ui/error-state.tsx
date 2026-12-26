@@ -5,7 +5,7 @@ import { makeStyles } from '@/theme';
 import { Button } from './button';
 import { Card } from './card';
 import { Enter } from './enter';
-import { Icon } from './icon';
+import { Icon, type IconName } from './icon';
 import { accessibilityLabelOf } from './a11y';
 import { Text } from './text';
 import { useAnnounce, useStatusAnnouncement } from './use-announce';
@@ -26,6 +26,10 @@ export type ErrorStateProps = {
    * is spoken when it appears.
    */
   note?: string;
+  /** The sign of the tile; default — the warning sign. */
+  icon?: IconName;
+  /** `neutral` — nothing is broken (there is no internet, and it comes back by itself): a grey sign, and the buttons do not call. */
+  tone?: 'error' | 'neutral';
   /** Large muted numeral instead of the tile with the warning sign — `"404"` for the not-found shell. */
   numeral?: string;
   /** `card` — the site's centered surface card (default); `plain` — no card, for use inside a card. */
@@ -49,6 +53,8 @@ export function ErrorState({
   secondaryLabel,
   onSecondary,
   note,
+  icon = 'alert',
+  tone = 'error',
   numeral,
   variant = 'card',
   announcement,
@@ -70,8 +76,8 @@ export function ErrorState({
           {numeral}
         </Text>
       ) : (
-        <View style={styles.tile}>
-          <Icon name="alert" size={24} color="redText" />
+        <View style={[styles.tile, tone === 'neutral' ? styles.tileNeutral : null]}>
+          <Icon name={icon} size={24} color={tone === 'neutral' ? 'textMuted' : 'redText'} />
         </View>
       )}
       <Text variant="errorTitle" align="center">
@@ -85,7 +91,7 @@ export function ErrorState({
       {hasRetry || hasSecondary ? (
         <View style={styles.actions}>
           {hasRetry && retryLabel ? (
-            <Button label={retryLabel} onPress={onRetry} loading={retrying} style={styles.actionButton} />
+            <Button label={retryLabel} variant={tone === 'neutral' ? 'outline' : undefined} onPress={onRetry} loading={retrying} style={styles.actionButton} />
           ) : null}
           {hasSecondary && secondaryLabel ? (
             <Button label={secondaryLabel} variant="outline" onPress={onSecondary} style={styles.actionButton} />
@@ -120,6 +126,7 @@ const useStyles = makeStyles((t) => ({
     justifyContent: 'center',
     marginBottom: t.space.xxs,
   },
+  tileNeutral: { backgroundColor: t.colors.softBg },
   // In a card as wide as an iPad the buttons stay as wide as in a dialog.
   actions: {
     width: '100%',

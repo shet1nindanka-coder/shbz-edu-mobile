@@ -4,6 +4,7 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import test from "node:test";
 import assert from "node:assert/strict";
+import { leastScroll } from "@/screens/planner/shared/least-scroll";
 import { neighbourOf, shownNumber } from "@/screens/planner/shared/number-pick";
 
 const set = (...ids: string[]) => ids.map((homeworkNumberId) => ({ homeworkNumberId }));
@@ -28,4 +29,17 @@ test("shownNumber: the removed number is open until it is gone, then its neighbo
   assert.equal(shown("1", "2"), "1");
   assert.equal(shown(), null);
   assert.equal(shownNumber(set("5", "6"), undefined, first)?.homeworkNumberId, "5");
+});
+
+test("leastScroll: the statement comes up over the marks by the least distance, «№ …» never leaves at the top", () => {
+  const sight = { top: 100, bottom: 400 };
+  // Three numbers: all of it is there, nothing moves.
+  assert.equal(leastScroll({ ...sight, cardTop: 180, statementEnd: 390 }), 0);
+  // Nine: the end of the statement is 60 under the marks.
+  assert.equal(leastScroll({ ...sight, cardTop: 300, statementEnd: 460 }), 60);
+  // Higher than the room: as far as the number at the top.
+  assert.equal(leastScroll({ ...sight, cardTop: 300, statementEnd: 900 }), 200);
+  assert.equal(leastScroll({ ...sight, cardTop: 100, statementEnd: 900 }), 0);
+  // Scrolled past the number: back to it.
+  assert.equal(leastScroll({ ...sight, cardTop: 40, statementEnd: 200 }), -60);
 });

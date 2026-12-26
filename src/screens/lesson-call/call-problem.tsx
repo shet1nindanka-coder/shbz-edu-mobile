@@ -14,6 +14,8 @@ function useProblemText(problem: CallProblemView): { title: string | null; help:
   if (problem.source === 'weak') return { title: null, help: t.weakOwnHint };
   if (problem.source === 'join') {
     if (problem.kind === 'refused') return { title: problem.text || t.page.deniedTitle, help: null };
+    // Not «Сеть не пускает в звонок. Выключить VPN…»: the phone is offline, and nothing is wrong with the call.
+    if (problem.kind === 'offline') return { title: m.common.offline.banner, help: m.lessonCall.help.offline };
     return { title: t.problems[problem.kind], help: problem.kind === 'elsewhere' ? null : t.help[problem.kind] };
   }
   const { device, kind } = problem;

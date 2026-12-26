@@ -1,21 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { View, type ScrollViewInstance } from 'react-native';
 
-import { errorText, qk, useApi } from '@/api';
+import { failedActionText, isNetworkError, qk, useApi } from '@/api';
 import type { CreateOpenLessonInput } from '@/api/types';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, useStillHere } from '@/navigation';
 import { Hint, useCurrentUser } from '@/providers';
 import { useNowTick } from '@/services/clock';
+import { useKeptForm } from '@/services/kept-forms';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, Notice, Panel, Panels, Screen, Select, Text } from '@/ui';
 
+import { EMPTY_OPEN, hasPassed, isOpenDraft, sameForm, type OpenLessonDraft } from '../shared/begun-forms';
 import { invalidateAroundLesson } from '../shared/invalidate';
+import { noteNewLesson } from '../shared/known-lesson';
 import { CountStepper } from './count-stepper';
 import { LessonWhenFields } from './lesson-when-fields';
-import { CAPACITY_DEFAULT, CAPACITY_MAX, CAPACITY_MIN, EMPTY_LESSON_WHEN, buildOpenLessonInput, lessonWhenProblem, type LessonWhen } from './new-lesson-logic';
+import { CAPACITY_MAX, CAPACITY_MIN, buildOpenLessonInput, lessonWhenProblem, type LessonWhen } from './new-lesson-logic';
 import { useNoticeReveal } from './use-notice-reveal';
 
 export type OpenLessonFormProps = {
@@ -31,7 +34,8 @@ const TEACHERS_SHOWN = 300;
  * The open lesson with sign-up (the site's `OpenLessonCreateForm`, 93-sync-lessons §2.5.4): the same card as
  * the individual lesson — **who** (the places, 1…30, and for a developer the leader, or none for a teacher to
  * take), **when** (start, duration, title) — and the pinned main button, «Поставить время» until there is a time
- * ahead. A teacher leads it himself. Success opens the board of the new lesson in place of the form (owner 09.12.2026).
+ * ahead. A teacher leads it himself. Success opens the board of the new lesson in place of the form (owner 09.12.2026). Until then what has
+ * been typed waits, as in the form of one student.
  */
 export function OpenLessonForm({ header }: OpenLessonFormProps) {
   const styles = useStyles();
@@ -47,14 +51,23 @@ export function OpenLessonForm({ header }: OpenLessonFormProps) {
 
   const role = user.role === 'DEVELOPER' ? 'DEVELOPER' : 'TEACHER';
   const isDeveloper = role === 'DEVELOPER';
-  const [when, setWhen] = useState<LessonWhen>(EMPTY_LESSON_WHEN);
+  const kept = useKeptForm<OpenLessonDraft>(
+    { member: 'planner', name: 'openLesson' },
+    { empty: EMPTY_OPEN, isForm: isOpenDraft, isEmpty: (value) => sameForm(value, EMPTY_OPEN) },
+  );
+  /** The form as it was sent (`SoloLessonForm`). */
+  const [sent, setSent] = useState<OpenLessonDraft | null>(null);
+  const { when, capacity, teacherId } = sent ?? kept.value;
+  const changeWhen = (patch: Partial<LessonWhen>) => kept.change((current) => ({ ...current, when: { ...current.when, ...patch } }));
+  const dropPassed = useRef(() => {
+    if (hasPassed(kept.value.when.startsAt, new Date())) changeWhen({ startsAt: '' });
+  });
+  useEffect(() => dropPassed.current(), []);
   const [dateOpen, setDateOpen] = useState(false);
   // A time that was ahead when it was picked passes while the form stands open.
   const now = useNowTick(30_000);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const reveal = useNoticeReveal(() => scrollRef.current);
-  const [capacity, setCapacity] = useState(CAPACITY_DEFAULT);
-  const [teacherId, setTeacherId] = useState<string>(NO_TEACHER);
   const [error, setError] = useState<string | null>(null);
 
   const teachers = useQuery({
@@ -67,7 +80,9 @@ export function OpenLessonForm({ header }: OpenLessonFormProps) {
   const create = useMutation({
     mutationFn: (input: CreateOpenLessonInput) => api.planner.createOpenLesson(input),
     onMutate: () => setError(null),
-    onSuccess: (created) => {
+    onSuccess: (created, input) => {
+      kept.forget();
+      noteNewLesson(queryClient, created.lessonId, { title: input.title, startsAt: input.startsAt, durationMinutes: input.durationMinutes ?? when.durationMinutes });
       // The lesson is in every calendar and in the lessons list at once.
       invalidateAroundLesson(queryClient);
       void queryClient.invalidateQueries({ queryKey: qk('planner', 'getSchedule') });
@@ -75,15 +90,21 @@ export function OpenLessonForm({ header }: OpenLessonFormProps) {
       if (stillHere()) navigation.replace({ screen: 'planner.lessonBoard', lessonId: created.lessonId });
     },
     onError: (failure) => {
+      setSent(null);
       wait.note(failure);
+      // Only the answer may have been lost: the notice over the button then names the lesson that is there after all.
+      if (isNetworkError(failure)) invalidateAroundLesson(queryClient);
       // `startsAtRequired`, `startsAtInPast`, `teacherNotFound`, `openLessonCreateFailed`, `rateLimited`, no network.
-      setError(errorText(failure, t.createFailed));
+      setError(failedActionText(failure, t.createFailed));
     },
   });
   const busy = create.isPending;
   const timeSet = lessonWhenProblem(when, new Date(now)) === null;
 
-  const submit = () => create.mutate(buildOpenLessonInput({ capacity, teacherId: teacherId || null }, when, role, zone));
+  const submit = () => {
+    setSent(kept.value);
+    create.mutate(buildOpenLessonInput({ capacity, teacherId: teacherId || null }, when, role, zone));
+  };
 
   const who = (
     // One distance between everything of the form: the seats and the leader stood closer to each other than the other fields.
@@ -99,7 +120,7 @@ export function OpenLessonForm({ header }: OpenLessonFormProps) {
           value={capacity}
           min={CAPACITY_MIN}
           max={CAPACITY_MAX}
-          onChange={setCapacity}
+          onChange={(places) => kept.change({ capacity: places })}
           accessibilityLabel={t.capacityLabel}
           decreaseLabel={m.planner.schedule.capacityDecrease}
           increaseLabel={m.planner.schedule.capacityIncrease}
@@ -114,7 +135,7 @@ export function OpenLessonForm({ header }: OpenLessonFormProps) {
           sheetTitle={t.teacherAria}
           options={[{ value: NO_TEACHER, label: t.teacherNone }, ...teacherRows.map((teacher) => ({ value: teacher.id, label: teacher.name }))]}
           value={teacherId}
-          onChange={setTeacherId}
+          onChange={(leader) => kept.change({ teacherId: leader })}
           placeholder={t.teacherNone}
           closeLabel={m.common.actions.close}
           disabled={busy}
@@ -127,7 +148,7 @@ export function OpenLessonForm({ header }: OpenLessonFormProps) {
   const whenFields = (
     <LessonWhenFields
       value={when}
-      onChange={(patch) => setWhen((current) => ({ ...current, ...patch }))}
+      onChange={changeWhen}
       dateOpen={dateOpen}
       onDateOpenChange={setDateOpen}
       reveal={reveal}

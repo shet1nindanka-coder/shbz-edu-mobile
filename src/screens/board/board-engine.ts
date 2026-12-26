@@ -129,6 +129,8 @@ export type BoardEngineSnapshot = {
   closeReason: WhiteboardCloseReason | null;
   /** The board could not be read: what the others have drawn may be missing on screen. It is read again and again. */
   snapshotFailing: boolean;
+  /** Something drawn here has not been taken by the server: it goes by itself when the connection is back. */
+  waiting: boolean;
   undo: number;
   redo: number;
 };
@@ -269,6 +271,12 @@ export class BoardEngine {
   private staleTimer: unknown = null;
   private readonly liveSender = { inFlight: 0, timer: null as unknown, lastAt: 0, draft: null as LiveDraft | null };
   private disposed = false;
+  /** Pictures on their way to the server. */
+  private uploading = 0;
+  /** The page has been left and the outbox goes on (`park`): called once there is nothing more to send. */
+  private onSent: (() => void) | null = null;
+  /** The page came back to a parked engine: its undo stack is still here. */
+  private resumed = false;
 
   constructor(options: BoardEngineOptions) {
     this.api = options.api;
@@ -278,13 +286,15 @@ export class BoardEngine {
     this.timers = options.timers ?? DEFAULT_TIMERS;
     this.newId = options.newId ?? (() => newWhiteboardItemId());
     for (const item of options.initial.items) this.items.set(item.id, item);
-    this.snapshot = { version: 0, state: options.initial.state, connection: 'connecting', closed: false, closeReason: null, snapshotFailing: false, undo: 0, redo: 0 };
+    this.snapshot = { version: 0, state: options.initial.state, connection: 'connecting', closed: false, closeReason: null, snapshotFailing: false, waiting: false, undo: 0, redo: 0 };
     this.loader = this.createLoader();
   }
 
   /** Starts the timers (an effect calls it; `dispose` in its cleanup). */
   start(): void {
-    if (this.disposed) this.loader = this.createLoader();
+    if (this.disposed || this.onSent) this.loader = this.createLoader();
+    this.resumed ||= this.onSent !== null;
+    this.onSent = null;
     this.disposed = false;
     if (this.staleTimer === null) this.scheduleStaleSweep();
     if (this.queue.length > 0) this.scheduleFlush(0);
@@ -372,7 +382,11 @@ export class BoardEngine {
   }
 
   setConnection(connection: BoardConnection): void {
-    if (this.snapshot.connection !== connection) this.update({ connection });
+    if (this.snapshot.connection !== connection) this.update({ connection, waiting: connection === 'offline' && this.unsent });
+  }
+
+  private get unsent(): boolean {
+    return this.queue.length > 0 || this.inFlight;
   }
 
   /**
@@ -444,6 +458,8 @@ export class BoardEngine {
     } else {
       this.queue.push(op);
     }
+    // With a connection it is gone in a moment, and the page is not drawn anew for it.
+    if (this.snapshot.connection === 'offline' && !this.snapshot.waiting) this.update({ waiting: true });
     this.scheduleFlush();
   }
 
@@ -503,7 +519,7 @@ export class BoardEngine {
 
     if (retry) {
       this.queue.unshift(...batch);
-      this.setConnection('offline');
+      if (this.snapshot.connection !== 'offline' || !this.snapshot.waiting) this.update({ connection: 'offline', waiting: true });
       if (!this.disposed && this.retryTimer === null) {
         this.retryTimer = this.timers.setTimeout(() => {
           this.retryTimer = null;
@@ -522,6 +538,16 @@ export class BoardEngine {
       if (op.type === 'update' && this.pendingUpdate.get(op.id) === op.data) this.pendingUpdate.delete(op.id);
     }
     if (this.queue.length > 0) this.scheduleFlush(0);
+    else if (this.snapshot.waiting) this.update({ waiting: false });
+    this.settle();
+  }
+
+  /** The connection is back: what waits goes now, not after the rest of its pause. */
+  retryNow(): void {
+    if (this.retryTimer === null) return;
+    this.timers.clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    void this.flush();
   }
 
   /* ───── undo / redo ───── */
@@ -542,7 +568,7 @@ export class BoardEngine {
    * may not have the last own lines: they are looked for once the board has been read.
    */
   restoreAdditions(added: BoardMemory['added']): void {
-    if (added.length > 0) this.toRestore = added;
+    if (added.length > 0 && !this.resumed) this.toRestore = added;
   }
 
   private restoreUndo(): void {
@@ -652,6 +678,7 @@ export class BoardEngine {
     this.localImageFiles.set(id, file);
     this.items.set(id, { id, page, kind: 'IMAGE', authorId: this.userId, data, createdAt: new Date(this.timers.now()).toISOString() });
     this.pendingCreate.add(id);
+    this.uploading += 1;
     this.bump();
     void (async () => {
       try {
@@ -663,6 +690,8 @@ export class BoardEngine {
         this.toast({ kind: 'imageFailed', error: messageOf(error) });
       } finally {
         this.pendingCreate.delete(id);
+        this.uploading -= 1;
+        this.settle();
       }
     })();
     return id;
@@ -728,7 +757,8 @@ export class BoardEngine {
 
   /** Reads the board again until it works; requests made meanwhile become one more read after it (C7). */
   requestSnapshot(): void {
-    this.loader.request();
+    // Nobody looks at a board that has been left: it is read when he is back.
+    if (this.onSent === null) this.loader.request();
   }
 
   /** One read of the board, laid under the own unconfirmed edits. */
@@ -1031,15 +1061,45 @@ export class BoardEngine {
 
   /* ───── lifetime ───── */
 
+  /** The board has been left with nothing on its way: there is nothing to keep it for. */
+  get idle(): boolean {
+    return this.snapshot.closed || (!this.unsent && this.uploading === 0);
+  }
+
+  /**
+   * The page is left while something drawn here has not been taken yet: the outbox (94 R6) goes on without it — the promise «правки
+   * отправятся, когда она вернётся» was broken by «К занятию» — and everything that is for the eye stops. `onSent` — the last of it is
+   * at the server, or the board has closed; `start` takes the page back.
+   */
+  park(onSent: () => void): void {
+    this.onSent = onSent;
+    this.streamDropped();
+    this.stopLooking();
+    this.settle();
+  }
+
+  private settle(): void {
+    if (this.onSent && this.idle) this.onSent();
+  }
+
   /** Stops every timer; queued ops stay (a remount with `start` sends them). */
   dispose(): void {
     this.disposed = true;
-    this.loader.dispose();
-    for (const handle of [this.flushTimer, this.retryTimer, this.staleTimer, this.revealFallback, this.liveSender.timer]) {
+    this.onSent = null;
+    this.stopLooking();
+    for (const handle of [this.flushTimer, this.retryTimer]) {
       if (handle !== null) this.timers.clearTimeout(handle);
     }
     this.flushTimer = null;
     this.retryTimer = null;
+  }
+
+  /** What only a page needs: the reads of the board, the live strokes and their reveal. */
+  private stopLooking(): void {
+    this.loader.dispose();
+    for (const handle of [this.staleTimer, this.revealFallback, this.liveSender.timer]) {
+      if (handle !== null) this.timers.clearTimeout(handle);
+    }
     this.staleTimer = null;
     this.revealFallback = null;
     this.liveSender.timer = null;

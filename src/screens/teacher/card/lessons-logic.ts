@@ -42,18 +42,20 @@ export function lessonsByStart<T extends Pick<TeacherStudentLesson, 'startsAt'>>
 
 /**
  * The rows of the segment: what is planned, going or has no time, then the line about another teacher's lesson (`other`), the
- * fold and — once it is opened — what is over.
+ * fold and — once it is opened — what is over. A line that came after the list was shown stands `last`: under the fold it moves nothing.
  * The groups are those each lesson was first seen in (`useStableGroups`): one that ends while the teacher looks at it
  * stays where it is.
  */
-export function buildLessonRows(groups: ReadonlyMap<LessonGroup, readonly TeacherStudentLesson[]>, pastOpen: boolean, other = false): LessonRow[] {
+export function buildLessonRows(groups: ReadonlyMap<LessonGroup, readonly TeacherStudentLesson[]>, pastOpen: boolean, other: 'inPlace' | 'last' | null = null): LessonRow[] {
   const row = (folded: boolean) => (lesson: TeacherStudentLesson): LessonRow => ({ kind: 'lesson', key: lesson.id, lesson, folded });
   const past = lessonsByStart(groups.get('past') ?? [], true);
   const rows = lessonsByStart(groups.get('current') ?? []).map(row(false));
   // A list without lessons says it in its own empty state.
-  if (other && rows.length + past.length > 0) rows.push({ kind: 'other', key: 'other' });
+  const line: LessonRow[] = other && rows.length + past.length > 0 ? [{ kind: 'other', key: 'other' }] : [];
+  if (other === 'inPlace') rows.push(...line);
   if (past.length > 0) rows.push({ kind: 'pastToggle', key: 'past', count: past.length, open: pastOpen });
-  return pastOpen ? [...rows, ...past.map(row(true))] : rows;
+  if (pastOpen) rows.push(...past.map(row(true)));
+  return other === 'last' ? [...rows, ...line] : rows;
 }
 
 type OtherLesson = Pick<ScheduleLessonDto, 'startsAt' | 'isOpen' | 'hasTeacher'>;

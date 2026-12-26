@@ -55,6 +55,8 @@ export type PhotoCropSheetProps = {
   /** «Фото {position} из {total}» among the photos that get the window. */
   position: number;
   total: number;
+  /** What the photo is for: «Фото к № 118», «Фото: ДЗ 1 · Линейные уравнения». In place of «Обрезка фото», which the frame shows. */
+  subject?: string;
   /** The cropped or turned JPEG, or the original: an untouched frame, «Без обрезки» of a photo not turned, one the device cannot draw. */
   onDone: (photo: PhotoUpload) => void;
   /** The student's ✕ (or the system back): this photo is not added. */
@@ -70,7 +72,7 @@ export type PhotoCropSheetProps = {
  * After the last photo the window stays for a moment, empty and see-through, only to swallow the second tap of a double
  * tap: it used to land on the page below — on «Проверить решение», for one (95-sync-student §2.2 item 9).
  */
-export function PhotoCropSheet({ photo, photoKey, position, total, onDone, onCancel, onDismissed }: PhotoCropSheetProps) {
+export function PhotoCropSheet({ photo, photoKey, position, total, subject, onDone, onCancel, onDismissed }: PhotoCropSheetProps) {
   const covered = useOverlayCovered();
   // Leaving the screen hides the window; the queue waits, and the window comes back with the screen.
   const screenFocused = useNavigationFocused();
@@ -124,7 +126,7 @@ export function PhotoCropSheet({ photo, photoKey, position, total, onDone, onCan
           <View style={styles.root} {...coveredAccessibilityProps(covered)}>
             <WindowInsetsScope>
               {photo ? (
-                <PhotoCropStage key={photoKey} photo={photo} position={position} total={total} onDone={onDone} onCancel={onCancel} />
+                <PhotoCropStage key={photoKey} photo={photo} position={position} total={total} subject={subject} onDone={onDone} onCancel={onCancel} />
               ) : (
                 // A view that takes the touches: an empty window would let them through.
                 <View style={styles.root} onStartShouldSetResponder={takeTouch} testID="photo-crop-shield" />
@@ -156,16 +158,17 @@ type StageProps = {
   photo: PhotoUpload;
   position: number;
   total: number;
+  subject?: string;
   onDone: (photo: PhotoUpload) => void;
   onCancel: () => void;
 };
 
 type Drag = { handle: CropHandle; start: CropRect; bounds: CropSize };
 
-function PhotoCropStage({ photo, position, total, onDone, onCancel }: StageProps) {
+function PhotoCropStage({ photo, position, total, subject, onDone, onCancel }: StageProps) {
   const theme = useTheme();
   const s = useStyles();
-  const { dict } = useI18n();
+  const { dict, m } = useI18n();
   const t = dict.student.photoCrop;
   const takesPresses = useClickShield();
   const insets = useWindowInsets();
@@ -272,16 +275,28 @@ function PhotoCropStage({ photo, position, total, onDone, onCancel }: StageProps
   };
 
   const wide = theme.tablet;
-  const heading = total > 1 ? format(t.counter, { n: position, total }) : t.title;
+  const counter = total > 1 ? format(t.counter, { n: position, total }) : null;
+  const heading = subject ?? counter ?? t.title;
 
   return (
-    <View style={[s.root, { paddingTop: insets.top + theme.space.xs, paddingBottom: Math.max(insets.bottom, theme.space.lg) }]} accessibilityViewIsModal>
+    <View
+      style={[s.root, { paddingTop: insets.top + theme.space.xs, paddingBottom: Math.max(insets.bottom, theme.space.lg) }]}
+      accessibilityViewIsModal
+      accessibilityLabel={[t.title, subject, counter].filter(Boolean).join('. ')}
+    >
       <View style={[s.topBar, { paddingLeft: insets.left + theme.space.lg, paddingRight: insets.right + theme.space.lg }]}>
         <IconButton icon="close" variant="glass" accessibilityLabel={t.cancelAria} disabled={applying} onPress={() => decide('cancel')} testID="photo-crop-cancel" />
         {/* Beside its round button, as the title over a call: between a circle and a wide capsule «in the middle» is off the middle. */}
-        <Text variant="bodyBold" numberOfLines={1} accessibilityRole="header" style={s.title} tabular>
-          {heading}
-        </Text>
+        <View style={s.title}>
+          <Text variant="bodyBold" numberOfLines={1} accessibilityRole="header" accessibilityLabel={[heading, subject ? counter : null].filter(Boolean).join('. ')} tabular testID="photo-crop-title">
+            {heading}
+          </Text>
+          {subject && counter ? (
+            <Text variant="caption" tabular accessibilityElementsHidden importantForAccessibility="no" testID="photo-crop-counter">
+              {format(m.studentWork.photos.counter, { count: position, max: total })}
+            </Text>
+          ) : null}
+        </View>
         <GlassCapsule>
           <CropTool icon="image" label={t.skip} accessibilityLabel={t.skipAria} showLabel disabled={applying} onPress={() => decide('skip')} testID="photo-crop-skip" />
         </GlassCapsule>
@@ -438,7 +453,7 @@ function CropTool({ icon, label, accessibilityLabel, showLabel, disabled, onPres
 const useStyles = makeStyles((t) => ({
   root: { flex: 1, backgroundColor: t.colors.pageBg },
   topBar: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingBottom: t.space.xs },
-  title: { flex: 1 },
+  title: { flex: 1, minWidth: 0 },
   stage: { flex: 1, overflow: 'hidden' },
   loading: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center', gap: t.space.xs },
   box: { position: 'absolute', overflow: 'visible' },

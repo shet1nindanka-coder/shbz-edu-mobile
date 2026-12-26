@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { useScreenFocused } from '@/navigation';
+import { useForegroundTimeout } from '@/services/clock';
 
 import { withKeptRows, type KeptRow } from './unstarred';
 
-/** How long «Вернуть» stands. */
+/** How long «Вернуть» stands, while the app is in front. */
 export const UNSTARRED_TOAST_MS = 8000;
 
 type Memory<T> = { listKey: string; kept: readonly KeptRow<T>[]; toast: { id: string; name: string } | null };
@@ -33,11 +34,7 @@ export function useUnstarred<T extends { id: string; name: string; favorite: boo
   if (stale) setMemory({ listKey, kept: [], toast: null });
   const { kept, toast } = stale ? { kept: [], toast: null } : memory;
 
-  useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setMemory((current) => ({ ...current, toast: null })), UNSTARRED_TOAST_MS);
-    return () => clearTimeout(timer);
-  }, [toast]);
+  useForegroundTimeout(toast !== null, UNSTARRED_TOAST_MS, () => setMemory((current) => ({ ...current, toast: null })));
 
   return {
     withKept: (rows) => withKeptRows(rows, kept),

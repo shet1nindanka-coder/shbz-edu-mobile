@@ -23,23 +23,35 @@ export function studentLessonName(lesson: Pick<NamedLesson, "isOpen" | "enrolled
 }
 
 /**
- * `topicMore` — «{topic} и ещё {n}», `dict.planner.lessonBoard`; `topicAlso`, `topicsAlso` — «Ещё тема: {topics}», `m.student.schedule`.
+ * `topicMore` — «{topic} и ещё {n}», `dict.planner.lessonBoard`; `topicAlso`, `topicsAlso` — «Ещё тема: {topics}», `m.shell.notifications`.
  */
 export type TopicFactTexts = { topicMore: string; topicAlso: string; topicsAlso: string };
 
-/**
- * What an own lesson is about in one fact: «Квадратные функции», «Квадратные функции и ещё 1»; null — its name says it, if only by the
- * first word («Индивидуальное · Производная» of «Производная и исследование функций»), or it has no topics. Six rows of nine read
- * «Математика», and every window had to be opened to tell them apart (Софья). The name says one of several — «Ещё тема: Линейные
- * уравнения»: under «Системы уравнений» the bare second topic argued with the first (Полина).
- */
-export function topicFact(lesson: Pick<NamedLesson, "nameNearTime" | "topicTitles">, texts: TopicFactTexts): string | null {
+/** The topics the name of a lesson does not say, if only by the first word («Индивидуальное · Производная» of «Производная и исследование функций»). */
+function unsaidTopics(lesson: Pick<NamedLesson, "nameNearTime" | "topicTitles">): string[] {
   const named = lesson.nameNearTime.toLocaleLowerCase();
   const parts = factsOf(named);
   const said = (title: string) => named.includes(title) || parts.some((part) => title.startsWith(part));
-  const unsaid = lesson.topicTitles.filter((title) => !said(title.toLocaleLowerCase()));
-  const [topic, ...rest] = unsaid;
-  if (topic === undefined) return null;
-  if (unsaid.length < lesson.topicTitles.length) return format(rest.length > 0 ? texts.topicsAlso : texts.topicAlso, { topics: unsaid.join(", ") });
+  return lesson.topicTitles.filter((title) => !said(title.toLocaleLowerCase()));
+}
+
+/**
+ * What an own lesson is about, in its row: «Квадратные функции», «Квадратные функции и ещё 1»; null — its name says it, or it has no
+ * topics. Six rows of nine read «Математика», and every window had to be opened to tell them apart (Софья). A name that says one of
+ * several tells the row apart by itself: the others are in the window.
+ */
+export function rowTopicFact(lesson: Pick<NamedLesson, "nameNearTime" | "topicTitles">, texts: Pick<TopicFactTexts, "topicMore">): string | null {
+  const [topic, ...rest] = unsaidTopics(lesson);
+  if (topic === undefined || rest.length + 1 < lesson.topicTitles.length) return null;
   return rest.length > 0 ? format(texts.topicMore, { topic, n: rest.length }) : topic;
+}
+
+/**
+ * The same in the bell, whose row is the whole news: when the name says one of several — «Ещё тема: Линейные уравнения»: under
+ * «Системы уравнений» the bare second topic argued with the first (Полина).
+ */
+export function topicFact(lesson: Pick<NamedLesson, "nameNearTime" | "topicTitles">, texts: TopicFactTexts): string | null {
+  const unsaid = unsaidTopics(lesson);
+  if (unsaid.length === 0 || unsaid.length === lesson.topicTitles.length) return rowTopicFact(lesson, texts);
+  return format(unsaid.length > 1 ? texts.topicsAlso : texts.topicAlso, { topics: unsaid.join(", ") });
 }

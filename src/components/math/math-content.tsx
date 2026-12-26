@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 
 import { useI18n } from '@/i18n';
+import { useViewerRole } from '@/providers/session-provider';
 import { makeStyles } from '@/theme';
 import { Text } from '@/ui';
 
@@ -21,8 +22,8 @@ export type MathContentProps = {
   /** Collapse to this many text lines (list rows). The content is cut, not scrolled. */
   maxCollapsedLines?: number;
   /**
-   * The line «Формула записана с ошибкой» under a statement with a formula nobody can read. Off in the developer's editor,
-   * which names the broken formulas itself.
+   * The line «Формула записана с ошибкой» under a statement with a formula nobody can read; a student is told that the mistake is not
+   * his. Off in the developer's editor, which names the broken formulas itself.
    */
   brokenNote?: boolean;
   testID?: string;
@@ -31,11 +32,13 @@ export type MathContentProps = {
 /**
  * Renders nothing for an empty value, exactly like the site. A formula with a typo is shown as its source («\\frac{1}{x»), and
  * one line [MOBILE] says that this is a mistake in the task and not a sign to be learnt: the student asks about it, the teacher
- * sees it before the lesson.
+ * sees it before the lesson. Under the statement of a homework stands the verdict of the student's own work, and Илья read «Формула
+ * записана с ошибкой» as said of his photo: to him it says whose the mistake is.
  */
 export function MathContent({ value, variant = 'card', maxCollapsedLines, brokenNote = true, testID }: MathContentProps) {
   const styles = useStyles();
   const { m } = useI18n();
+  const student = useViewerRole() === 'STUDENT';
   const window = useWindowDimensions();
   const fontScale = clampFontScale(window.fontScale);
   const document = useMemo(() => buildMathDocument(value), [value]);
@@ -72,8 +75,8 @@ export function MathContent({ value, variant = 'card', maxCollapsedLines, broken
 
   const note =
     brokenNote && document.broken ? (
-      <Text variant="small" color="textMuted" testID={testID ? `${testID}-broken` : undefined}>
-        {m.common.math.brokenFormula}
+      <Text variant="small" color={student ? 'label' : 'textMuted'} testID={testID ? `${testID}-broken` : undefined}>
+        {student ? m.common.math.brokenFormulaStudent : m.common.math.brokenFormula}
       </Text>
     ) : null;
 

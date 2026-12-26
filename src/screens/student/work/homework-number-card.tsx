@@ -169,7 +169,7 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result
             accessibilityLabel={format(m.student.note.name, { number: number.number })}
             testID={`number-note-${number.number}`}
           />
-          <NoteFooter text={note.text} maxLength={noteMaxLength} status={note.status} testID={`number-note-status-${number.number}`} />
+          <NoteFooter text={note.text} maxLength={noteMaxLength} status={note.status} undo={note} testID={`number-note-status-${number.number}`} />
         </View>
       ) : null}
     </Card>

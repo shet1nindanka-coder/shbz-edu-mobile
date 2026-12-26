@@ -30,6 +30,27 @@ export function photosWait(gallery: Pick<HomeworkPhotoGallery, 'pending' | 'revi
   return gallery.pending.length > 0 && gallery.reviewedAt === null;
 }
 
+// ───────────────────────────── a mark that was not saved ─────────────────────────────
+
+/** The key of a lost mark of a homework: its card says how many there are, and a retry says what was seen there. */
+export function lostMarkKey(assignmentId: string, homeworkNumberId: string): string {
+  return `${assignmentId}|${homeworkNumberId}`;
+}
+
+export function lostMarkOf({ key }: { key: string }): { assignmentId: string; homeworkNumberId: string } {
+  const [assignmentId = '', homeworkNumberId = ''] = key.split('|');
+  return { assignmentId, homeworkNumberId };
+}
+
+/** What of a homework was not saved, by number: `null` — the mark was to be taken off. */
+export type LostHere = ReadonlyMap<string, string | null>;
+export const NOTHING_LOST: LostHere = new Map();
+
+export function lostHere(marks: readonly { key: string; value: string | null }[], assignmentId: string): LostHere {
+  const here = marks.filter((mark) => lostMarkOf(mark).assignmentId === assignmentId);
+  return here.length === 0 ? NOTHING_LOST : new Map(here.map((mark) => [lostMarkOf(mark).homeworkNumberId, mark.value]));
+}
+
 // ───────────────────────────── a doubt of the AI ─────────────────────────────
 
 type Checked = Pick<TeacherHomeworkAssignment, 'numbers' | 'checks'>;
@@ -154,24 +175,50 @@ export function countVerdicts(results: readonly Pick<TeacherHomeworkCheckResult,
 export type MarkedHere = ReadonlySet<string>;
 export const NOTHING_MARKED: MarkedHere = new Set();
 
+/** The questions of a student the teacher has read, their texts by number id: one that was written anew is unread again. */
+export type ReadQuestions = Readonly<Record<string, string>>;
+export const NOTHING_READ: ReadQuestions = {};
+
+/** Of an older homework only the questions about unsolved numbers are raised: its solved ones are history. */
+const SOLVED_QUESTION_MS = 30 * 24 * 60 * 60_000;
+
+/** What the teacher has done with the questions, and whether the homework is fresh enough to ask about its solved numbers. */
+export type QuestionView = { marked?: MarkedHere; read?: ReadQuestions; fresh?: boolean };
+
+export function isFreshHomework(assignment: Pick<TeacherHomeworkAssignment, 'createdAt'>, now: number): boolean {
+  return now - Date.parse(assignment.createdAt) <= SOLVED_QUESTION_MS;
+}
+
+type Asked = Pick<TeacherHomeworkNumber, 'homeworkNumberId' | 'note' | 'status'>;
+
 /**
- * The student's question under a number that is still to be solved; a solved one is settled. One he has marked just now keeps it
- * until he leaves: the two lines that went out with the mark brought the next number under his finger.
+ * The student has asked something the teacher has to know of: about a number that is still to be solved — always; about a solved one
+ * until he has read it. The AI colours a number the moment it is handed in, so a question sent with a right solution was settled
+ * before anybody had seen it. One he has marked just now keeps it until he leaves: the two lines that went out with the mark brought
+ * the next number under his finger.
  */
-export function hasQuestion(number: Pick<TeacherHomeworkNumber, 'homeworkNumberId' | 'note' | 'status'>, marked: MarkedHere = NOTHING_MARKED): boolean {
-  return number.note.trim() !== '' && (!isCountedAsSolved(number.status) || marked.has(number.homeworkNumberId));
+export function hasQuestion(number: Asked, { marked = NOTHING_MARKED, read = NOTHING_READ, fresh = true }: QuestionView = {}): boolean {
+  const text = number.note.trim();
+  if (text === '') return false;
+  if (!isCountedAsSolved(number.status) || marked.has(number.homeworkNumberId)) return true;
+  return fresh && read[number.homeworkNumberId] !== text;
+}
+
+/** A question about a number that is not solved makes a row of it; a solved one stays a tile, and the link of the card leads to it. */
+function asksUnsolved(number: Asked): boolean {
+  return number.note.trim() !== '' && !isCountedAsSolved(number.status);
 }
 
 /**
  * The numbers of a homework that stand as rows with their marks, in its own order; the others are tiles. Once there is a photo
  * to mark by, that is every number that is not solved — also one the check has not found, or the homework would say that there
- * is nothing to do while a number of it has no mark. A doubt of the AI and a question of the student are rows at any time.
+ * is nothing to do while a number of it has no mark. A doubt of the AI and a question about an unsolved number are rows at any time.
  */
 export function rowNumberIds(assignment: Checked & { photoGallery: Pick<HomeworkPhotoGallery, 'total'> }, doubts: OpenDoubts = NO_DOUBTS): string[] {
   const verdicts = freshestVerdicts(assignment.checks);
   const photos = assignment.photoGallery.total > 0;
   return assignment.numbers
-    .filter((number) => numberWaits(number, verdicts.get(number.number)?.verdict, doubts) || hasQuestion(number) || (photos && !isCountedAsSolved(number.status)))
+    .filter((number) => numberWaits(number, verdicts.get(number.number)?.verdict, doubts) || asksUnsolved(number) || (photos && !isCountedAsSolved(number.status)))
     .map((number) => number.homeworkNumberId);
 }
 
@@ -376,9 +423,21 @@ export function lastPhotoAt(gallery: Pick<HomeworkPhotoGallery, 'pending' | 'new
   return moments.reduce<string | null>((latest, moment) => (latest === null || Date.parse(moment) > Date.parse(latest) ? moment : latest), null);
 }
 
-/** Time of a check in the history: when it finished, else when it was started. */
-export function checkMoment(check: Pick<TeacherHomeworkCheck, 'checkedAt' | 'createdAt'>): string {
-  return check.checkedAt ?? check.createdAt;
+/** The AI answers in a minute; from here on the time of the answer is worth a line of its own. */
+const CHECKED_LATE_MS = 5 * 60_000;
+
+/**
+ * The moments of a run in the history. `sentAt` — when the student handed the photos in, the same time that stands over them: with the
+ * time of the answer in the list one hand-in read as two, 17:02 and 17:32. `checkedAt` — when the AI answered, only if that was
+ * long after.
+ */
+export function checkMoments(
+  check: Pick<TeacherHomeworkCheck, 'id' | 'checkedAt' | 'createdAt'>,
+  gallery: { checked: readonly Pick<HomeworkPhotoGallery['checked'][number], 'checkId' | 'sentAt'>[] },
+): { sentAt: string; checkedAt: string | null } {
+  const sentAt = gallery.checked.find((batch) => batch.checkId === check.id)?.sentAt ?? check.createdAt;
+  const late = check.checkedAt !== null && Date.parse(check.checkedAt) - Date.parse(sentAt) > CHECKED_LATE_MS;
+  return { sentAt, checkedAt: late ? check.checkedAt : null };
 }
 
 // ───────────────────────────── the photo gallery ─────────────────────────────

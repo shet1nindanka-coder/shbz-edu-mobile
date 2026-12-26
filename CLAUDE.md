@@ -132,7 +132,8 @@ src/services/       Device services: session (secure storage), preferences, biom
                     files, photos (camera / gallery / document pickers), network/offline, realtime, query
                     (QueryClient offline rules, pending writes, mergeQueryData), clock, keep-awake, call (the
                     seam `CallEngine` / `CallSnapshot` between a video call and its screens), camera (the loan of
-                    the phone's one camera). Each hides platform differences.
+                    the phone's one camera), unsent-photos / kept-forms / lost-marks / board-outbox (what a person has made and the server
+                    has not got). Each hides platform differences.
 src/navigation/     Screen registry (`ScreenId`), `NavTarget` → route mapping, per-role tab config,
                     `useAppNavigation()` / `useNavTarget()`, `useScreenFocused()`, `useRefetchOnFocus()`.
 src/providers/      Composition root (`AppProviders`): `useSession()`, `useCurrentUser()`, `usePreferences()`,
@@ -226,6 +227,13 @@ Rules:
   `dict.connection.serverFailed`, for every role; no area has a text of its own (96 R23). A notice about a failed
   refresh over shown data reads `refreshFailureOf(query)` (`@/components/load-failure`), not `query.isError`: no connection
   and a `503` are silent and repeated in the background (96 R36).
+  An action the person has PRESSED and that got no answer says WHAT was not done, not «нет связи»: `failedActionText` (`@/api`), and
+  what a success would have changed is read again — only the answer may have been lost.
+- **What a person has made is not lost** (round 5 of the test people, `docs/foundation.md` «The fifth walk»: which memory for what) — a
+  shot of a solution waits in `unsentPhotos`, a begun form in `useKeptForm`, a mark that was not taken in `keepLostMark` +
+  `<LostMarksToast>`; nothing of it is sent again by itself, the person presses. Only a typed note (the student's question to a number,
+  the teacher's note about a student) goes by itself through the pending-writes queue. A sign-out empties all of them. Comments on a
+  parent call and passwords never go to the disk.
 - **Mock backend** — behaves like the server: validates input with the site's limits, enforces role and
   ownership (foreign resource → 404), produces the same error codes, mirrors side effects (e.g. lesson result
   → number status), simulates latency and async jobs (checks, plan generation) on the mock clock. Privacy

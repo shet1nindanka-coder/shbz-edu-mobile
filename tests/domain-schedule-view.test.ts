@@ -170,6 +170,24 @@ test("pickFollowingLesson: второе занятие — ближайшее п
   assert.equal(pickFollowingLesson([live, soon], live, START)?.id, "soon");
 });
 
+test("pickFollowingLesson: открывшееся занятие не пропадает, пока карточку держит досдача прошлого (Софья, круг 5)", () => {
+  const at = (minutes: number) => new Date(START + minutes * MIN).toISOString();
+  // 16:05–17:35 и 17:40–18:25; сейчас 17:36 (START — 17:40).
+  const previous = lesson({ id: "previous", startsAt: at(-95), durationMinutes: 90, status: "ACTIVE", openForWork: true });
+  const coming = lesson({ id: "coming", startsAt: at(0), durationMinutes: 45 });
+  const tomorrow = lesson({ id: "tomorrow", startsAt: at(24 * 60) });
+  const lessons = [previous, coming, tomorrow];
+
+  const shown = pickNextLesson(lessons, START - 4 * MIN);
+  assert.deepEqual([shown?.lesson.id, shown?.phase], ["previous", "overtime"]);
+  assert.equal(pickFollowingLesson(lessons, previous, START - 4 * MIN)?.id, "coming");
+  // Началось — теперь оно в карточке, а «Потом» — завтрашнее; само себе «потом» занятие не бывает.
+  assert.equal(pickNextLesson(lessons, START + MIN)?.lesson.id, "coming");
+  assert.equal(pickFollowingLesson(lessons, coming, START + MIN)?.id, "tomorrow");
+  // Между занятиями есть перерыв: показано ближайшее, «Потом» — следующее за ним.
+  assert.equal(pickFollowingLesson([coming, tomorrow], coming, START - 4 * MIN)?.id, "tomorrow");
+});
+
 test("lessonTopicTitles: тема урока и темы набора без повторов", () => {
   const linear = { id: "t1", title: "Линейные уравнения" };
   const quadratic = { id: "t2", title: "Квадратные функции" };

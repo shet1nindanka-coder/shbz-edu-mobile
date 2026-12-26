@@ -94,7 +94,7 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
   /** The lesson whose menu is open (one the viewer leads), and the one he may take (somebody else's). */
   const [menuId, setMenuId] = useState<string | null>(null);
   const [leadId, setLeadId] = useState<string | null>(null);
-  const menu = useLessonListMenu({ now, testID: 'schedule' });
+  const menu = useLessonListMenu({ now, testID: 'schedule', leads: (lessonId) => calendar.all?.some((lesson) => lesson.id === lessonId && lesson.manage !== null) ?? true });
 
   // A lesson that starts or ends by the clock changes its row (and what its sheet offers): nobody pushes
   // an event at that moment, so the schedule re-reads itself then (93-sync-lessons §2.8).
@@ -118,17 +118,6 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
     const timer = setTimeout(() => setTaken(null), TAKEN_MS);
     return () => clearTimeout(timer);
   }, [taken]);
-
-  // The refusal of a menu action stands above the calendar; on a phone the row that caused it is far below. The page comes up once
-  // the question has left: a closing dialog gives the focus back to the row, and the page would stay with it.
-  const { failure, asking } = menu;
-  const { scrollRef } = reveal;
-  const told = useRef<object | null>(null);
-  useEffect(() => {
-    if (!failure || asking || told.current === failure) return;
-    told.current = failure;
-    scrollRef.current?.scrollTo({ y: 0, animated: true });
-  }, [failure, asking, scrollRef]);
 
   // On a phone the day's lessons stand under the grid, past the edge: a tap that moves nothing looks like a dead one.
   const showDay = (choose: () => void) => {
@@ -281,7 +270,7 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
     );
   }
 
-  // A sibling of the page, over the dock: the row it speaks of may be anywhere.
+  // A sibling of the page, over the dock: the row it speaks of may be anywhere, and nothing on the page moves. One card at a time.
   const answer = taken ? (
     <UndoToast
       text={taken.text}
@@ -292,7 +281,9 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
       }}
       testID="schedule-lead-taken"
     />
-  ) : null;
+  ) : (
+    menu.floating
+  );
 
   if (theme.tablet) {
     return (

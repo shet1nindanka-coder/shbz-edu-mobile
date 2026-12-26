@@ -2,19 +2,20 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
 import { View } from 'react-native';
 
-import { errorText, qk, useApi } from '@/api';
+import { failedActionText, qk, useApi } from '@/api';
 import type { ScheduleLessonDto } from '@/api/types';
 import { RetryWaitLine, type RetryWait } from '@/components/retry-wait';
 import { factsOf, keepNames } from '@/domain/keep-together';
 import { capitalized } from '@/domain/text';
 import { toLocalDateTimeInput } from '@/domain/time-zone';
 import { useI18n } from '@/i18n';
+import { untilReadAgain } from '@/services/query';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button, FactLine, Notice } from '@/ui';
 
 import { BusyNotice } from '../lessons/busy-notice';
 import { useLessonWhen } from '../lessons/use-lesson-when';
-import { invalidateAroundLesson, untilReadAgain } from '../shared/invalidate';
+import { invalidateAroundLesson } from '../shared/invalidate';
 import { staffLessonMeta, staffRowAction } from './schedule-logic';
 
 export type ScheduleLeadSheetProps = {
@@ -113,7 +114,7 @@ export function ScheduleLeadSheet({ visible, lesson, gone, now, wait, onClose, o
           {action !== null ? (
             <BusyNotice startsAt={toLocalDateTimeInput(lesson.startsAt, zone)} durationMinutes={lesson.durationMinutes} exceptId={lesson.id} testID="schedule-lead-busy" />
           ) : null}
-          {lead.isError ? <Notice tone="error" text={errorText(lead.error, t.actionFailed)} testID="schedule-lead-error" /> : null}
+          {lead.isError ? <Notice tone="error" text={failedActionText(lead.error, t.actionFailed)} testID="schedule-lead-error" /> : null}
           <RetryWaitLine wait={wait} testID="schedule-lead-wait" />
         </View>
       ) : null}

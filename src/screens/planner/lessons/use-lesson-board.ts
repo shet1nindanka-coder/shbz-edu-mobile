@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { errorText, isNotFoundError, qk, useApi } from '@/api';
-import type { AttendanceStatus, JoinDecision, LessonBoardItem, LessonBoardModel, LessonBoardParticipant, LessonItemResult, ParticipantPlanRequest } from '@/api/types';
+import { failedActionText, isNetworkError, isNotFoundError, qk, useApi } from '@/api';
+import type { AttendanceStatus, LessonBoardItem, LessonBoardModel, LessonBoardParticipant, LessonItemResult, ParticipantPlanRequest } from '@/api/types';
 import { POLLING } from '@/api/types/limits';
 import { lastPlanRequest, notePlanRequested } from '@/components/lessons';
 import { useRetryWait } from '@/components/retry-wait';
@@ -11,12 +11,14 @@ import { serverClockOffset } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 
 import { noteEditWish } from '../shared/edit-answer';
-import { dropLesson, invalidateAroundLesson, refreshAroundLesson, untilReadAgain } from '../shared/invalidate';
+import { dropLesson, invalidateAroundLesson, refreshAroundLesson } from '../shared/invalidate';
+import { isFinalRefusal } from '../shared/refusal';
 import { countReady, planSignature, planStateOf, statusRowsOnBoard } from '../shared/plan-state';
 import { usePlanProgressObservers } from '../shared/use-plan-progress-observers';
 import { useAppNavigation, useRefetchOnFocus, useScreenLive, useStillHere } from '@/navigation';
 import { useNowTick } from '@/services/clock';
-import { mergeQueryData, refreshQueries } from '@/services/query';
+import { dropLostMark, keepLostMark, settleLostMarks, useLostMarks, type LostMark } from '@/services/lost-marks';
+import { mergeQueryData, refreshQueries, untilReadAgain } from '@/services/query';
 import {
   hasScheduleMovedOn,
   markParticipantPending,
@@ -28,21 +30,22 @@ import {
   shownAttendance,
   type PendingAttendance,
   withNumbers,
-  withoutJoinRequest,
   withoutNumber,
   withPendingMarks,
   type SetIds,
 } from './board-logic';
+import { useJoinAnswers } from './use-join-answers';
 
 export type BoardNotice = { tone: 'success' | 'error'; text: string };
 
 /** What one participant is busy with (its set-editing controls are disabled meanwhile). */
 export type ParticipantBusy = 'items' | 'regenerate';
 
-/** The toast shown for 5 s after a number was removed: enough to re-send the previous set. */
+/**
+ * A number that has just left a set, for as long as it can be put back: the set before it. It has no clock of its own — it goes with the
+ * next step of the teacher, and once he has closed the student with the time the page gives it (`lesson-board-view`).
+ */
 export type UndoRemoval = { participantId: string; homeworkNumberId: string; previous: SetIds; label: string };
-
-const UNDO_REMOVE_MS = 5000;
 
 /** The minutes of the board («осталось 67 из 90 мин», «12 мин без сдач») lag behind by no more than this (96 R5). */
 const BOARD_TICK_MS = 15_000;
@@ -139,12 +142,15 @@ export function useLessonBoard(lessonId: string) {
   /** Device time of the latest local patch of the cached board (the poll guard below needs it). */
   const patchedAt = useRef(0);
 
+  const lostScope = `lesson:${lessonId}` as const;
+  const lostMarks = useLostMarks(lostScope);
+
   const [notice, setNotice] = useState<BoardNotice | null>(null);
   const [busy, setBusy] = useState<Record<string, ParticipantBusy>>({});
   const [savingItemIds, setSavingItemIds] = useState<readonly string[]>([]);
-  const [itemErrors, setItemErrors] = useState<Record<string, string>>({});
+  /** The server's own words about a mark it refused; a lost connection has none (`lostText`). */
+  const [refusedMarks, setRefusedMarks] = useState<Readonly<Record<string, string>>>({});
   const [undo, setUndo] = useState<UndoRemoval | null>(null);
-  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // One countdown per rate-limit bucket: create + regenerate (10 / 60 s), set saves (60 / 60 s),
   // result marks (240 / 60 s), and the lesson itself (schedule, finish, delete: 30 / 60 s each).
@@ -167,14 +173,36 @@ export function useLessonBoard(lessonId: string) {
   /** Everything else that shows this lesson: the list, the schedule, the student card's "Lessons" tab. */
   const invalidateAround = useCallback(() => invalidateAroundLesson(queryClient), [queryClient]);
 
+  /**
+   * After any refusal: a participant, an item or the whole lesson that is gone (404), or a set that changed under the
+   * teacher (409) — show what is really there now. Without an answer it may even have worked, so everything a success would have changed is
+   * read again too.
+   */
+  const readAfter = useCallback(
+    (error: unknown) => {
+      if (isNetworkError(error)) invalidateAroundLesson(queryClient);
+      return refetchBoard();
+    },
+    [refetchBoard, queryClient],
+  );
   const fail = useCallback(
     (error: unknown, fallback: string) => {
-      setNotice({ tone: 'error', text: errorText(error, fallback) });
-      // A participant, an item or the whole lesson that is gone (404), or a set that changed under the
-      // teacher (409): show what is really there now.
-      void refetchBoard();
+      setNotice({ tone: 'error', text: failedActionText(error, fallback) });
+      void readAfter(error);
     },
-    [refetchBoard],
+    [readAfter],
+  );
+
+  /**
+   * The refusal of something a question or a sheet has asked for (`shared/refusal`): it stays and says itself why, and only what cannot be
+   * pressed again is told on the page. The lesson is read again either way.
+   */
+  const failAsked = useCallback(
+    (error: unknown, fallback: string) => {
+      if (isFinalRefusal(error)) fail(error, fallback);
+      else void readAfter(error);
+    },
+    [fail, readAfter],
   );
 
   // ───────────────────────────── plan generation poll ─────────────────────────────
@@ -244,18 +272,7 @@ export function useLessonBoard(lessonId: string) {
 
   // ───────────────────────────── mutations ─────────────────────────────
 
-  const clearUndo = useCallback(() => {
-    if (undoTimer.current) clearTimeout(undoTimer.current);
-    undoTimer.current = null;
-    setUndo(null);
-  }, []);
-
-  useEffect(
-    () => () => {
-      if (undoTimer.current) clearTimeout(undoTimer.current);
-    },
-    [],
-  );
+  const clearUndo = useCallback(() => setUndo(null), []);
 
   const setBusyFor = (participantId: string, value: ParticipantBusy | null) =>
     setBusy((current) => {
@@ -267,7 +284,7 @@ export function useLessonBoard(lessonId: string) {
 
   const saveSet = useMutation({
     // `known` — every number this board showed: what another leader has added meanwhile is kept, not wiped.
-    mutationFn: (input: { participantId: string; ids: SetIds; known: string[]; undo?: UndoRemoval }) =>
+    mutationFn: (input: { participantId: string; ids: SetIds; known: string[]; undo?: UndoRemoval; adding?: boolean }) =>
       api.planner.saveLessonItems(lessonId, input.participantId, input.ids.mainIds, input.ids.extraIds, input.known),
     onMutate: (input) => {
       setNotice(null);
@@ -277,21 +294,19 @@ export function useLessonBoard(lessonId: string) {
       patchBoard((current) => replaceParticipantItems(current, input.participantId, items));
       void queryClient.invalidateQueries({ queryKey: qk('planner', 'listLessons') });
       void queryClient.invalidateQueries({ queryKey: qk('teacherStudents', 'listStudentLessons') });
-      if (input.undo) {
-        if (undoTimer.current) clearTimeout(undoTimer.current);
-        setUndo(input.undo);
-        undoTimer.current = setTimeout(() => setUndo(null), UNDO_REMOVE_MS);
-      }
+      if (input.undo) setUndo(input.undo);
     },
-    onError: (error) => {
+    onError: (error, input) => {
       itemsWait.note(error);
       // `numbersRequired`, `tooManyMain`, `tooManyExtra`, `participantNotFound`, `homeworkAlreadyIssued`,
-      // `blockedNumbers`, `saveFailed`.
-      fail(error, t.saveItemsFailed);
+      // `blockedNumbers`, `saveFailed`. «Добавить номер» says itself why its numbers are not in the set (`addNumbers`).
+      if (input.adding) void readAfter(error);
+      else fail(error, t.saveItemsFailed);
     },
     onSettled: (_result, _error, input) => setBusyFor(input.participantId, null),
   });
   const mutateSet = saveSet.mutate;
+  const saveSetAsync = saveSet.mutateAsync;
 
   const removeItem = useCallback(
     (participant: LessonBoardParticipant, item: LessonBoardItem) => {
@@ -314,15 +329,23 @@ export function useLessonBoard(lessonId: string) {
     mutateSet({ participantId: undo.participantId, ids: undo.previous, known: allIdsOf(undo.previous) });
   }, [undo, clearUndo, mutateSet]);
 
-  /** «+ Добавить номер»: the picked numbers go to the end of the chosen part; the whole set is saved. */
+  /**
+   * «+ Добавить номер»: the picked numbers go to the end of the chosen part; the whole set is saved. Null — they are in the set, else the
+   * words of the refusal: the sheet waits for them with the numbers still picked.
+   */
   const addNumbers = useCallback(
-    (participant: LessonBoardParticipant, homeworkNumberIds: readonly string[], toExtra: boolean) => {
-      if (homeworkNumberIds.length === 0) return;
+    async (participant: LessonBoardParticipant, homeworkNumberIds: readonly string[], toExtra: boolean): Promise<string | null> => {
+      if (homeworkNumberIds.length === 0) return null;
       clearUndo();
       const shown = setIdsOf(participant.items);
-      mutateSet({ participantId: participant.id, ids: withNumbers(shown, homeworkNumberIds, toExtra), known: allIdsOf(shown) });
+      try {
+        await saveSetAsync({ participantId: participant.id, ids: withNumbers(shown, homeworkNumberIds, toExtra), known: allIdsOf(shown), adding: true });
+        return null;
+      } catch (error) {
+        return failedActionText(error, t.saveItemsFailed);
+      }
     },
-    [clearUndo, mutateSet],
+    [clearUndo, saveSetAsync, t.saveItemsFailed],
   );
 
   const regenerate = useMutation({
@@ -345,7 +368,7 @@ export function useLessonBoard(lessonId: string) {
       // `participantNotFound`, `budgetExhausted`, `plannerUnavailable`, `queueFull`, `setFull`,
       // `editInstructionRequired`, `editNeedsItems`: the previous set and error stay as they are. The form says itself why
       // its pick was not taken (`askAi`); the board is only read again.
-      if (input.params) void refetchBoard();
+      if (input.params) void readAfter(error);
       else fail(error, t.regenerateFailed);
     },
     onSettled: (_result, _error, input) => setBusyFor(input.participantId, null),
@@ -357,7 +380,7 @@ export function useLessonBoard(lessonId: string) {
       await regenerate.mutateAsync({ participantId, params });
       return null;
     } catch (error) {
-      return errorText(error, t.regenerateFailed);
+      return failedActionText(error, t.regenerateFailed);
     }
   };
 
@@ -392,26 +415,18 @@ export function useLessonBoard(lessonId: string) {
     onError: (error, input) => {
       forgetPendingAttendance(input.participantId);
       patchBoard((current) => patchParticipant(current, input.participantId, { attendance: input.previous }));
-      setNotice({ tone: 'error', text: errorText(error, m.planner.lessonBoard.attendanceFailed) });
+      const text = failedActionText(error, m.planner.lessonBoard.attendanceFailed);
+      setNotice({ tone: 'error', text });
+      // Only the answer may have been lost: after the lesson nothing asks for the board again, and «был» stood there as not saved.
+      void readAfter(error).then((read) => {
+        const shown = read.data?.participants.find((participant) => participant.id === input.participantId)?.attendance;
+        if (isNetworkError(error) && shown === input.value) setNotice((current) => (current?.text === text ? null : current));
+      });
     },
   });
 
-  // «Пустить» / «Отказать» of a late student's request (open lessons, while the lesson runs).
-  const decideJoin = useMutation({
-    mutationFn: (input: { requestId: string; decision: JoinDecision }) => api.planner.decideJoinRequest(lessonId, input.requestId, input.decision),
-    onMutate: () => setNotice(null),
-    onSuccess: (_result, input) => {
-      patchBoard((current) => withoutJoinRequest(current, input.requestId));
-      // An admitted student is a new participant: the board and the schedule's seats are re-read.
-      void refetchBoard();
-      invalidateAround();
-    },
-    onError: (error) => {
-      lessonWait.note(error);
-      // `joinRequestNotFound`, `joinRequestDecided`, `lessonEnded`, `noSeatsLeft`, `joinDecisionFailed`.
-      fail(error, sb.joinDecisionFailed);
-    },
-  });
+  // «Пустить» / «Отказать» of a late student's request (open lessons, while the lesson runs): the row says itself what became of it.
+  const joins = useJoinAnswers(lessonId, lessonWait.note);
 
   // The developer's «Ведущие» (`PUT …/teacher` with the whole list; the first is the primary).
   const leaders = useMutation({
@@ -442,12 +457,7 @@ export function useLessonBoard(lessonId: string) {
         ?.participants.find((participant) => participant.id === input.participantId)
         ?.items.find((item) => item.id === input.itemId);
       patchBoard((current) => patchBoardItem(current, input.participantId, input.itemId, { result: input.result, markedAt }));
-      setItemErrors((current) => {
-        if (!(input.itemId in current)) return current;
-        const next = { ...current };
-        delete next[input.itemId];
-        return next;
-      });
+      dropLostMark(lostScope, input.itemId);
       return { markedAt, previous: previous ? { result: previous.result, studentStatus: previous.studentStatus, markedAt: previous.markedAt } : null };
     },
     onSuccess: (saved, input, context) => {
@@ -470,10 +480,16 @@ export function useLessonBoard(lessonId: string) {
         const previous = context.previous;
         patchBoard((current) => patchBoardItem(current, input.participantId, input.itemId, previous));
       }
-      // The error sits with the number, not at the top of the board; the board is re-read.
-      const text = errorText(error, t.saveResultFailed);
-      setItemErrors((current) => ({ ...current, [input.itemId]: text }));
-      void refetchBoard().then((read) => {
+      // It stands at the number, in the row of the student and on the card over the page until it is saved or closed: with his sheet shut
+      // «7/9» used to be back at «4/9» without a word. Sent again only by a press (96 R38).
+      const text = failedActionText(error, t.saveResultFailed);
+      const participant = queryClient.getQueryData<LessonBoardModel>(boardKey)?.participants.find((entry) => entry.id === input.participantId);
+      const item = participant?.items.find((entry) => entry.id === input.itemId);
+      if (participant && item) {
+        keepLostMark(lostScope, { key: item.id, number: item.number, who: { id: participant.id, name: participant.studentName }, value: input.result, at: Date.now() });
+      }
+      setRefusedMarks(({ [input.itemId]: _last, ...others }) => (isNetworkError(error) ? others : { ...others, [input.itemId]: text }));
+      void readAfter(error).then((read) => {
         // A number another leader has taken out leaves the board, and what was said next to it leaves with it.
         const gone = read.data !== undefined && !read.data.participants.some((participant) => participant.items.some((item) => item.id === input.itemId));
         if (gone) setNotice({ tone: 'error', text });
@@ -481,6 +497,20 @@ export function useLessonBoard(lessonId: string) {
     },
     onSettled: (_result, _error, input) => setSavingItemIds((current) => current.filter((id) => id !== input.itemId)),
   });
+
+  // Every read of the board settles them: one it shows was saved after all, a number that has left has nothing to be marked.
+  useEffect(() => {
+    if (!participants) return;
+    const results = new Map(participants.flatMap((participant) => participant.items.map((item) => [item.id, item.result] as const)));
+    settleLostMarks(lostScope, boardUpdatedAt, (key) => results.get(key));
+  }, [participants, boardUpdatedAt, lostScope]);
+  const markItem = markResult.mutate;
+  const retryMarks = useCallback(
+    (marks: readonly LostMark[]) => {
+      for (const { key, who, value } of marks) if (who) markItem({ participantId: who.id, itemId: key, result: value as LessonItemResult | null });
+    },
+    [markItem],
+  );
 
   const schedule = useMutation({
     mutationFn: (startsAtIso: string) => api.planner.scheduleLesson(lessonId, startsAtIso),
@@ -495,12 +525,16 @@ export function useLessonBoard(lessonId: string) {
     onError: (error) => {
       lessonWait.note(error);
       // `invalidStartsAt`, `startsAtInPast`, `lessonNotFound`, `alreadyFinished`, `alreadyStarted`, `scheduleFailed`.
-      fail(error, t.scheduleFailed);
+      failAsked(error, t.scheduleFailed);
     },
   });
 
   const finish = useMutation({
-    mutationFn: () => api.planner.finishLesson(lessonId),
+    mutationFn: async () => {
+      // Who has been let in a second ago is let in before the door closes.
+      await joins.flush();
+      return api.planner.finishLesson(lessonId);
+    },
     onMutate: () => setNotice(null),
     // Over only when the finished board is here: for a second the old page with the same button was back, as if nothing had happened.
     // Without a connection the lesson is over all the same, so the page says so; its figures come with the read.
@@ -512,50 +546,63 @@ export function useLessonBoard(lessonId: string) {
     onError: (error) => {
       lessonWait.note(error);
       // `lessonNotFound`, `lessonNotActive` (it has ended meanwhile, or has not begun), `finishFailed`.
-      fail(error, t.finishFailed);
+      failAsked(error, t.finishFailed);
     },
   });
+
+  /** The lesson is not this teacher's any more: he is taken to where it stood. Only from the board itself: who has left it stays where he is. */
+  const gone = useCallback(
+    (by: 'leave' | 'remove') => {
+      // The cached board is left alone: dropping it now would make this still-mounted screen read the
+      // deleted lesson once more and flash "not found" during the transition. The page it leads to never shows it, though.
+      if (by === 'remove') dropLesson(queryClient, lessonId, zone);
+      invalidateAround();
+      if (!stillHere()) return;
+      if (by === 'remove') navigation.open({ screen: 'planner.lessons' });
+      else navigation.replace({ screen: 'planner.schedule' });
+    },
+    [queryClient, lessonId, zone, invalidateAround, stillHere, navigation],
+  );
 
   // «Отказаться вести» before the start (99 R9: whoever leads an open lesson, the primary leader too): this teacher no longer
   // sees its board — he is taken to the schedule.
   const leave = useMutation({
     mutationFn: () => api.planner.releaseLessonLead(lessonId),
     onMutate: () => setNotice(null),
-    onSuccess: () => {
-      invalidateAround();
-      if (stillHere()) navigation.replace({ screen: 'planner.schedule' });
-    },
+    onSuccess: () => gone('leave'),
     onError: (error) => {
       lessonWait.note(error);
       // `releaseClosed` (the lesson has started meanwhile), `lessonNotFound`, `leadFailed`.
-      fail(error, t.manage.leaveFailed);
+      failAsked(error, t.manage.leaveFailed);
     },
   });
 
   const remove = useMutation({
     mutationFn: () => api.planner.deleteLesson(lessonId),
     onMutate: () => setNotice(null),
-    onSuccess: () => {
-      // The cached board is left alone: dropping it now would make this still-mounted screen read the
-      // deleted lesson once more and flash "not found" during the transition. The page it leads to never shows it, though.
-      dropLesson(queryClient, lessonId, zone);
-      invalidateAround();
-      // Only from the board itself: a teacher who has left it meanwhile is not moved.
-      if (stillHere()) navigation.open({ screen: 'planner.lessons' });
-    },
+    onSuccess: () => gone('remove'),
     onError: (error) => {
       lessonWait.note(error);
       // `403 deleteOnlyPrimary` (the «Управление» of the read was stale): its message, and the board is
       // re-read, so the menu offers what this teacher may really do.
-      fail(error, t.deleteFailed);
+      failAsked(error, t.deleteFailed);
     },
   });
+
+  // Asked to go and heard no answer, and the read says that the lesson is not here: only the answer was lost, it had worked.
+  const missing = board.isError && isNotFoundError(board.error);
+  const unheard = !missing ? null : isNetworkError(remove.error) ? 'remove' : isNetworkError(leave.error) ? 'leave' : null;
+  useEffect(() => {
+    if (unheard) gone(unheard);
+    // Once for a lost answer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unheard]);
 
   return {
     board,
     data,
     /** The lesson is gone (deleted, or it now belongs to another teacher). */
-    notFound: board.isError && isNotFoundError(board.error),
+    notFound: missing && unheard === null,
     now,
     /** Server clock − device clock, ms (the call button of the header appears and leaves by the server's time). */
     clockOffset,
@@ -565,8 +612,15 @@ export function useLessonBoard(lessonId: string) {
     dismissNotice: () => setNotice(null),
     busy,
     savingItemIds,
-    itemErrors,
+    /** Marks of this lesson the server has not taken (`@/services/lost-marks`), in the order they were lost. */
+    lostMarks,
+    lostScope,
+    /** What stands at the number: that the mark is not there, or why the server refused it. */
+    lostText: (mark: LostMark): string => refusedMarks[mark.key] ?? (mark.value === null ? m.common.marks.notRemoved : m.common.marks.notSaved),
+    /** «Повторить»: each of them once more. */
+    retryMarks,
     undo,
+    dismissUndo: clearUndo,
     undoRemoval,
     waits: { plan: planWait, items: itemsWait, result: resultWait, lesson: lessonWait },
     removeItem,
@@ -577,7 +631,7 @@ export function useLessonBoard(lessonId: string) {
     attendance,
     /** The mark the chip shows: the server's, or a fresh click the server has not confirmed yet. */
     attendanceOf,
-    decideJoin,
+    joins,
     leaders,
     markResult: (participantId: string, itemId: string, result: LessonItemResult | null) => markResult.mutate({ participantId, itemId, result }),
     schedule,

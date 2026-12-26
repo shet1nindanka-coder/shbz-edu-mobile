@@ -330,7 +330,11 @@ participant's data, so the row, the sheet and the tablet panel say the same word
 7. **No legend** — [DECISION] here (design §1a, §7 «no legend»): the site draws one for two or more colours
    (`classOverviewLegend`); in the app the colours are the platform's statuses and the outline is explained by the signal
    line. The function is ported with its module and stays unused.
-8. **Order** — `buildClassOverview` order («к кому подойти»), not the server's. The site re-sorts on every render; a
+8. **CORRECTION (round 5 of the test people, 26.12.2026): one order by name for the whole lesson**, before, during and after it — the
+   server's; `classOverviewOf` puts the rows of the port back in it. Two teachers opened somebody else, because the rows had changed places since
+   they last looked, and the pause below did not cure it. A student who is let in while the class is on the screen stands last until it is
+   out of sight (`withArrivals`). The signal of a row says who needs the teacher. What follows is history.
+   ~~**Order** — `buildClassOverview` order («к кому подойти»), not the server's.~~ The site re-sorts on every render; a
    list that is also the way into a student must not move under the finger (owner 09.12.2026): while the student's sheet
    is open, and for `HOLD_MS = 3 000` after a press on a row, the order is frozen (`heldRowOrder`, §3.4). This is what the
    site's `use-held-row.ts` does for its cards. On a tablet the pinned panel student stays pinned (existing).

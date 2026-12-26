@@ -6,10 +6,12 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { FactLine, Icon, PressableScale, SectionCaption, Text, useTextScale } from '@/ui';
 
-import { lessonNameLines, type LaterLessons as LaterLessonsView } from './overview-model';
+import { lessonNameParts, type LaterLessons as LaterLessonsView } from './overview-model';
 
 /** The width of «Логарифмические» in the text of a row: with less room beside the time a name goes under it, or it is torn. */
 const LONG_WORD = 136;
+/** «18:40–19:25» in the semibold of a row: the column of the times has one width in every row, so all names stand on one edge. */
+const SPAN_WIDTH = 102;
 
 export type LaterLessonsProps = {
   later: LaterLessonsView;
@@ -21,19 +23,17 @@ export type LaterLessonsProps = {
 
 export type LiveLessonsProps = {
   /** The other lessons that are on right now (`alsoLive`); nothing — nothing is drawn. */
-  lessons: readonly { id: string; who: string; until: string }[];
+  lessons: readonly { id: string; who: string; until: string; untilSpoken: string }[];
   /** A row opens the board of its lesson. */
   onOpen: (lesson: { id: string }) => void;
 };
 
 /**
- * «Идёт до 17:35  Открытое занятие · Логарифмические уравнения»: a second lesson that is on beside the shown one, under a hairline of
- * its card — till when, as at the first one.
+ * «до 17:35  Открытое занятие»: a second lesson that is on beside the shown one, under a hairline of its card — till when, in the
+ * column of the times of the rows under it. That it «идёт» is said by the first one right above and by the green, and it is spoken.
  */
 export function LiveLessons({ lessons, onOpen }: LiveLessonsProps) {
   const styles = useStyles();
-  const { tablet } = useTheme();
-  const nameWidth = { flexBasis: LONG_WORD * useTextScale().scale };
   if (lessons.length === 0) return null;
   return (
     <View style={styles.block} testID="teacher-home-live">
@@ -41,22 +41,38 @@ export function LiveLessons({ lessons, onOpen }: LiveLessonsProps) {
         <PressableScale
           key={lesson.id}
           accessibilityRole="button"
-          accessibilityLabel={`${lesson.until}, ${lesson.who}`}
+          accessibilityLabel={`${lesson.untilSpoken}, ${lesson.who}`}
           scaleTo={1}
           onPress={() => onOpen(lesson)}
           testID={`teacher-home-live-${lesson.id}`}
           style={[styles.row, styles.named]}
           pressedStyle={styles.pressed}
         >
-          <Text variant="bodyStrong" color="greenText" style={styles.time}>
-            {keepTogether(lesson.until)}
-          </Text>
-          <Text variant="body" numberOfLines={3} style={[styles.name, nameWidth]}>
-            {lessonNameLines(lesson.who, tablet)}
-          </Text>
+          <TimeAndName time={keepTogether(lesson.until)} who={lesson.who} live />
         </PressableScale>
       ))}
     </View>
+  );
+}
+
+/** The time and the name of a row, on the first line of each other; a large text of the OS has the name under the time. */
+function TimeAndName({ time, who, live = false }: { time: string; who: string; live?: boolean }) {
+  const styles = useStyles();
+  const { tablet } = useTheme();
+  const { scale } = useTextScale();
+  const { title, facts } = lessonNameParts(who, tablet);
+  return (
+    <>
+      <Text variant="bodyStrong" color={live ? 'greenText' : undefined} tabular numberOfLines={1} style={[styles.time, { minWidth: SPAN_WIDTH * scale }]}>
+        {time}
+      </Text>
+      <View style={[styles.name, { flexBasis: LONG_WORD * scale }]}>
+        <Text variant="body" numberOfLines={3}>
+          {title}
+        </Text>
+        {facts.length > 0 ? <FactLine facts={facts} color="label" /> : null}
+      </View>
+    </>
   );
 }
 
@@ -69,7 +85,6 @@ export function LaterLessons({ later, onOpen, onMore }: LaterLessonsProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict } = useI18n();
-  const nameWidth = { flexBasis: LONG_WORD * useTextScale().scale };
   const t = dict.teacherHome.next;
 
   if (later.kind === 'then') {
@@ -122,12 +137,7 @@ export function LaterLessons({ later, onOpen, onMore }: LaterLessonsProps) {
           style={[styles.row, styles.named]}
           pressedStyle={styles.pressed}
         >
-          <Text variant="bodyStrong" tabular numberOfLines={1} style={styles.time}>
-            {row.time}
-          </Text>
-          <Text variant="body" numberOfLines={3} style={[styles.name, nameWidth]}>
-            {lessonNameLines(row.who, theme.tablet)}
-          </Text>
+          <TimeAndName time={row.time} who={row.who} />
         </PressableScale>
       ))}
       {later.hidden > 0 ? (
@@ -156,11 +166,11 @@ const useStyles = makeStyles((t) => ({
   today: { paddingTop: t.space.md },
   caption: { paddingHorizontal: 0, paddingTop: 0 },
   row: { minHeight: t.sizes.minTouch, flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.xxs },
-  // One width in every row (tabular digits), so the names stand on one edge.
   time: { flexShrink: 0 },
   text: { flex: 1, minWidth: 0 },
-  // A time and a name: beside each other while the longest word has room (`LONG_WORD`), else one under the other.
-  named: { flexWrap: 'wrap', alignContent: 'center', columnGap: t.space.md, rowGap: 0 },
+  // A time and a name: beside each other while the longest word has room (`LONG_WORD`), else one under the other. The time stands at the
+  // first line of the name, not in the middle of two.
+  named: { flexWrap: 'wrap', alignItems: 'flex-start', alignContent: 'center', columnGap: t.space.md, rowGap: 0, paddingVertical: t.space.xs },
   name: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
   pressed: { opacity: 0.6 },
 }));

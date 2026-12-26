@@ -15,8 +15,9 @@ import { useScreenFocused, useScreenLive, type ScreenParams } from '@/navigation
 import { useHintsEnabled, useLessonCall } from '@/providers';
 import { DetailAppBar } from '@/screens/shell';
 import type { CallEnd, CallEngine, CallStatus } from '@/services/call';
+import { useDarkOfflineStrip } from '@/services/network';
 import { ThemeProvider, makeStyles, useTheme } from '@/theme';
-import { EmptyState, IconButton, Screen, Spinner, useOverlayCovered, useWindowContentTop } from '@/ui';
+import { EmptyState, IconButton, Screen, Spinner, useOverlayCovered } from '@/ui';
 
 import { CallEndCard } from './call-end';
 import { registerCallPage } from './call-page';
@@ -55,8 +56,6 @@ export function LessonCallScreen({ lessonId, onBack }: LessonCallScreenProps) {
   const t = dict.call;
   const focused = useScreenFocused();
   const inFront = useScreenLive();
-  // The strip «нет сети» is light and lies under the clock itself.
-  const underStrip = useWindowContentTop() > 0;
   const { call, live, resumable, open, close, setStage } = useLessonCall();
   const engine = call?.lessonId === lessonId ? call.engine : null;
   const here = useEngineEnd(engine);
@@ -140,11 +139,13 @@ export function LessonCallScreen({ lessonId, onBack }: LessonCallScreenProps) {
     return () => clearTimeout(timer);
   }, [dataUpdatedAt, refetch, serverNow, upcomingAt]);
 
-  if (state === 'call' || state === 'loading' || state === 'ready' || state === 'reopen' || state === 'blocked') {
+  const onDarkField = state === 'call' || state === 'loading' || state === 'ready' || state === 'reopen' || state === 'blocked';
+  useDarkOfflineStrip(onDarkField && focused);
+  if (onDarkField) {
     return (
       <ThemeProvider mode="dark">
         <DarkField waiting={state !== 'call' && state !== 'blocked' && !leaving} removed={state === 'blocked'} onBack={leave} />
-        {focused && !underStrip ? <StatusBar style="light" /> : null}
+        {focused ? <StatusBar style="light" /> : null}
       </ThemeProvider>
     );
   }

@@ -63,6 +63,7 @@ export type StudentRowTexts = {
   redo: string;
   teacher: string;
   done: string;
+  homeworkCancelled: string;
   numberOne: string;
   numbersMany: string;
   until: string;
@@ -177,6 +178,8 @@ export type StudentRowContext = BellLessons & {
   /** Every row of the bell: which of them a check belongs to, what deadline was told before, where a lesson stood. */
   rows: readonly StudentRow[];
   homeworks: ReadonlyMap<string, BellHomework>;
+  /** When the server gave them, epoch ms, as `asOf` of the schedule; absent — not read. */
+  homeworksAsOf?: number;
   texts: StudentRowTexts;
   locale: Locale;
   zone: DisplayZone;
@@ -197,7 +200,22 @@ function leftLessonOf<R extends Pick<NotificationItem, 'type' | 'params' | 'crea
  * lesson set a moment ago the older one said «сейчас его в расписании нет».
  */
 function isReadAfter(item: Pick<NotificationItem, 'createdAt'>, { lessons, asOf }: BellLessons): boolean {
-  return lessons !== undefined && asOf !== undefined && asOf >= Date.parse(item.createdAt);
+  return lessons !== undefined && isWrittenBefore(item, asOf);
+}
+
+function isWrittenBefore(item: Pick<NotificationItem, 'createdAt'>, asOf: number | undefined): boolean {
+  return asOf !== undefined && asOf >= Date.parse(item.createdAt);
+}
+
+/**
+ * A homework the teacher has taken back: he has it no more, and the server sends no word of that. «Номер 226 · до ср, 30 декабря» went
+ * on calling to it (Саша). Only of a row that names a deadline, and only when the homeworks were read after it had been written.
+ */
+function isCancelledHomework(item: StudentRow, { homeworks, homeworksAsOf }: StudentRowContext): boolean {
+  const id = studentHomeworkIdOf(item);
+  return (
+    item.type === NOTIFICATION_TYPES.homeworkAssigned && id !== null && !homeworks.has(id) && typeof item.params?.deadlineAt === 'string' && isWrittenBefore(item, homeworksAsOf)
+  );
 }
 
 /** The rows about the lesson of this one, itself included (`rowsOfLesson`); this one alone while the schedule does not know of them yet. */
@@ -269,9 +287,10 @@ function lessonText(item: StudentRow, context: StudentRowContext): { title: stri
  * been read does not become another text. Of a check this device knows nothing of the server's figures are said: «Проверено: 1
  * номер верно, 1 перерешать» — «верно 1» was read as «№ 1» and as «only one is right». A changed homework says what has been
  * added and taken away, a deadline is written as in the lists. A lesson is told by `lessonText`. Everything else, and a homework the
- * app does not know, stays as the server has written it.
+ * app does not know, stays as the server has written it. `over` — a homework that has been cancelled since: the row is no news, and is
+ * drawn like one that has been read.
  */
-export function studentRowText(item: StudentRow, context: StudentRowContext): { title: string; body: string | null } {
+export function studentRowText(item: StudentRow, context: StudentRowContext): { title: string; body: string | null; over?: true } {
   const { rows, homeworks, texts: t, locale, zone } = context;
   const asWritten = { title: item.title, body: item.body };
   if (item.type === NOTIFICATION_TYPES.lessonScheduled || item.type === NOTIFICATION_TYPES.lessonCancelled) return lessonText(item, context) ?? asWritten;
@@ -280,6 +299,7 @@ export function studentRowText(item: StudentRow, context: StudentRowContext): { 
     // Where to press for it is what the press shows.
     return until ? { title: item.title, body: format(t.pdfUntil, { when: until }) } : asWritten;
   }
+  if (isCancelledHomework(item, context)) return { title: item.title, body: t.homeworkCancelled, over: true };
   const id = studentHomeworkIdOf(item);
   const homework = id === null ? undefined : homeworks.get(id);
   if (item.type === NOTIFICATION_TYPES.homeworkAssigned && !isChangedHomework(item)) {
@@ -346,11 +366,11 @@ export function unreadOfSameLesson<R extends Pick<NotificationItem, 'type' | 'pa
   return storyOf(item, rows, known).filter((row) => row !== item && row.readAt === null && row.type !== NOTIFICATION_TYPES.lessonCancelled);
 }
 
-/** What the bell says about a homework in the lists: it has not been opened yet, the teacher has changed it. */
-export type HomeworkNews = { isNew: boolean; isChanged: boolean };
+/** What the bell says about a homework in the lists: it has not been opened yet, the teacher has changed it, its check is over. */
+export type HomeworkNews = { isNew: boolean; isChanged: boolean; isChecked: boolean };
 
 /**
- * The news of the homeworks, for as long as the bell has them unread: «новое», «изменено». One that has a result of a check in
+ * The news of the homeworks, for as long as the bell has them unread: «новое», «изменено», the result of a check. One that has a result of a check in
  * the bell has been handed in — on another phone, perhaps — and «новое · 1/4» argued with itself.
  */
 export function homeworkNews(items: readonly Pick<NotificationItem, 'type' | 'params' | 'target' | 'readAt'>[]): ReadonlyMap<string, HomeworkNews> {
@@ -361,9 +381,10 @@ export function homeworkNews(items: readonly Pick<NotificationItem, 'type' | 'pa
     if (id === null) continue;
     const isNew = isSetHomework(item) && !handedIn.has(id);
     const isChanged = isChangedHomework(item);
-    if (!isNew && !isChanged) continue;
+    const isChecked = item.type === NOTIFICATION_TYPES.homeworkChecked;
+    if (!isNew && !isChanged && !isChecked) continue;
     const before = news.get(id);
-    news.set(id, { isNew: isNew || before?.isNew === true, isChanged: isChanged || before?.isChanged === true });
+    news.set(id, { isNew: isNew || before?.isNew === true, isChanged: isChanged || before?.isChanged === true, isChecked: isChecked || before?.isChecked === true });
   }
   return news;
 }

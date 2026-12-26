@@ -89,9 +89,8 @@ describe('the deadline of the last homework', () => {
     expect(plain(textOf(offer as unknown as HostNode))).toMatch(/^Как в прошлый раз: (пн|вт|ср|чт|пт|сб|вс), \d{1,2} [а-я]+\.?, 20:00$/);
     await rntl.fireEvent.press(offer);
     expect(view.getByTestId('value').props.children).toBe(toLocalDateTimeInput(at));
-    // The sheet stays for «Готово», and does not offer what is set.
+    // Round 5: the press is the whole answer, no «Готово» after it. What is set is not offered again.
     expect(view.queryByTestId('due-suggestion')).toBeNull();
-    await rntl.fireEvent.press(view.getByText('Готово'));
     expect(opened).toHaveBeenCalledTimes(1);
     expect(opened).toHaveBeenLastCalledWith(false);
     await view.unmount();

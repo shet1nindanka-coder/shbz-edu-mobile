@@ -6,6 +6,8 @@ import { makeStyles, useTheme } from '@/theme';
 export type SegmentScaleProps = {
   main: readonly ClassOverviewSegment[];
   extra: readonly ClassOverviewSegment[];
+  /** Numbers with a solution nobody has looked at (`unseenSolution`), part by part: outlined over their red. */
+  unseen?: { main: readonly boolean[]; extra: readonly boolean[] };
   /** The row under the scale has the soft fill of the selected one: the empty track would melt into it. */
   selected?: boolean;
   testID?: string;
@@ -20,14 +22,14 @@ const DENSE_FROM = 25;
  * outline — the only thing an outline means here; one that is being checked is a shade darker than the empty track of an untouched
  * one. Decorative — the row says the same in words (`describeSegments`).
  */
-export function SegmentScale({ main, extra, selected = false, testID }: SegmentScaleProps) {
+export function SegmentScale({ main, extra, unseen, selected = false, testID }: SegmentScaleProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { colors, status } = theme;
   const dense = main.length + extra.length >= DENSE_FROM;
   const gap = dense ? theme.borders.hairline : theme.space.xxxs;
 
-  const segment = (state: ClassOverviewSegment, key: string) => {
+  const segment = (state: ClassOverviewSegment, key: string, fresh = false) => {
     const fill =
       state === 'SOLVED'
         ? status.GREEN.solid
@@ -44,14 +46,14 @@ export function SegmentScale({ main, extra, selected = false, testID }: SegmentS
                 : selected
                   ? colors.line2
                   : colors.progressTrack;
-    return <View key={key} style={[styles.segment, dense ? styles.dense : null, { backgroundColor: fill }, state === 'awaiting' ? styles.outlined : null, state === 'checking' && selected ? styles.quiet : null]} />;
+    return <View key={key} style={[styles.segment, dense ? styles.dense : null, { backgroundColor: fill }, state === 'awaiting' || fresh ? styles.outlined : null, state === 'checking' && selected ? styles.quiet : null]} />;
   };
 
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.scale, { gap }]} testID={testID}>
-      {main.map((state, index) => segment(state, `main-${index}`))}
+      {main.map((state, index) => segment(state, `main-${index}`, unseen?.main[index]))}
       {main.length > 0 && extra.length > 0 ? <View style={styles.between} /> : null}
-      {extra.map((state, index) => segment(state, `extra-${index}`))}
+      {extra.map((state, index) => segment(state, `extra-${index}`, unseen?.extra[index]))}
     </View>
   );
 }

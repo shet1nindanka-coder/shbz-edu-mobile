@@ -12,6 +12,11 @@ import { BottomSheet, Button, Notice, Segmented, Text, TextArea } from '@/ui';
 import { AI_APPEND_DEFAULT, AI_APPEND_MAX, aiPickModes, aiPickRequest, type AiPickMode, type AiPickTarget } from './board-logic';
 import { CountStepper } from './count-stepper';
 
+/** What stands in the form and has not been sent: the mode, the words (null — nothing typed) and how many. */
+export type AiPickDraft = { mode: AiPickMode | null; typed: string | null; addCount: number };
+
+const EMPTY_DRAFT: AiPickDraft = { mode: null, typed: null, addCount: AI_APPEND_DEFAULT };
+
 export type AiPickSheetProps = {
   visible: boolean;
   /** The student's set has numbers: the pick appends or edits (or, on an open lesson, replaces). */
@@ -24,6 +29,12 @@ export type AiPickSheetProps = {
   initialNote?: string;
   /** The limit of the picks is cooling down (`429`): the owner keeps it, a reopened sheet is still locked. */
   waitSeconds: number;
+  /**
+   * The form as the teacher has left it for this student; null — not begun. Its owner keeps it for as long as the page is open: a wish of
+   * three lines was gone when the sheet was closed to look at a number once more.
+   */
+  draft: AiPickDraft | null;
+  onDraftChange: (draft: AiPickDraft | null) => void;
   onClose: () => void;
   onClosed?: () => void;
   /** Asks for the pick; resolves to the words of the refusal, or to null — accepted. */
@@ -40,21 +51,21 @@ export type AiPickSheetProps = {
  *
  * The sheet closes only when the pick is accepted (owner 24.12.2026, 99 §7.6). A refusal — the AI's limit, a full queue, no
  * connection — is said here, under the fields: the wish is still in its field, and the next change of the form takes the refusal
- * away. Said over the board, it was past the edge of the screen and the words were lost.
+ * away. Said over the board, it was past the edge of the screen and the words were lost. Closed without sending, the wish waits for this
+ * student (`draft`).
  */
-export function AiPickSheet({ visible, hasItems, target, studentName, initialNote = '', waitSeconds, onClose, onClosed, onSubmit }: AiPickSheetProps) {
+export function AiPickSheet({ visible, hasItems, target, studentName, initialNote = '', waitSeconds, draft, onDraftChange, onClose, onClosed, onSubmit }: AiPickSheetProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m } = useI18n();
   const t = dict.planner.lessonBoard.aiPick;
   // The words that differ for a draft: «Подобрать заново», «Весь набор заменится новым.»
   const texts = target === 'draft' ? { ...t, ...dict.planner.homeworkPlans.aiPick } : t;
-  const [picked, setPicked] = useState<AiPickMode | null>(null);
-  /** null — nothing typed yet: the field shows what the mode begins with. */
-  const [typed, setTyped] = useState<string | null>(null);
-  const [addCount, setAddCount] = useState(AI_APPEND_DEFAULT);
+  const { mode: picked, typed, addCount } = draft ?? EMPTY_DRAFT;
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  /** The pick is accepted: the words stay under the eye until the sheet is gone, and then they are forgotten. */
+  const [sent, setSent] = useState(false);
 
   const modes = aiPickModes(hasItems, target);
   const current: AiPickMode | null = picked !== null && modes.includes(picked) ? picked : (modes[0] ?? null);
@@ -63,16 +74,10 @@ export function AiPickSheet({ visible, hasItems, target, studentName, initialNot
   const note = typed ?? (editing || appending ? '' : initialNote);
   const request = aiPickRequest({ mode: current ?? 'append', note, addCount }, hasItems, target);
 
-  const reset = () => {
-    setPicked(null);
-    setTyped(null);
-    setAddCount(AI_APPEND_DEFAULT);
-    setRefusal(null);
-  };
   /** A change of the form: what was refused is not what stands in it any more. */
-  const change = (apply: () => void) => {
+  const change = (patch: Partial<AiPickDraft>) => {
     setRefusal(null);
-    apply();
+    onDraftChange({ ...(draft ?? EMPTY_DRAFT), ...patch });
   };
   const submit = async () => {
     if (!request || sending) return;
@@ -82,8 +87,10 @@ export function AiPickSheet({ visible, hasItems, target, studentName, initialNot
     setSending(true);
     const refused = await onSubmit(request);
     setSending(false);
-    if (refused === null) onClose();
-    else setRefusal(refused);
+    if (refused === null) {
+      setSent(true);
+      onClose();
+    } else setRefusal(refused);
   };
 
   const modeLabels: Record<AiPickMode, string> = { append: t.modeAppend, edit: texts.modeEdit, replace: texts.modeReplace };
@@ -97,7 +104,10 @@ export function AiPickSheet({ visible, hasItems, target, studentName, initialNot
       }}
       dismissible={!sending}
       onClosed={() => {
-        reset();
+        // Sent, or without a word in it: nothing waits. A mode or a figure alone is no wish.
+        if (sent || !typed?.trim()) onDraftChange(null);
+        setSent(false);
+        setRefusal(null);
         onClosed?.();
       }}
       closeLabel={m.common.actions.close}
@@ -125,7 +135,7 @@ export function AiPickSheet({ visible, hasItems, target, studentName, initialNot
             // Two full names fit a phone, three do not.
             compact={modes.length > 2 && !theme.tablet}
             value={current}
-            onChange={(value) => change(() => setPicked(value))}
+            onChange={(value) => change({ mode: value })}
             disabled={sending}
             testID="lesson-ai-pick-mode"
           />
@@ -134,7 +144,7 @@ export function AiPickSheet({ visible, hasItems, target, studentName, initialNot
           label={editing ? t.editLabel : t.noteLabel}
           placeholder={editing ? texts.editPlaceholder : t.notePlaceholder}
           value={note}
-          onChangeText={(value) => change(() => setTyped(value))}
+          onChangeText={(value) => change({ typed: value })}
           maxLength={META_LIMITS.maxTeacherNoteLength}
           disabled={sending}
           testID="lesson-ai-pick-note"
@@ -146,7 +156,7 @@ export function AiPickSheet({ visible, hasItems, target, studentName, initialNot
               value={addCount}
               min={1}
               max={AI_APPEND_MAX}
-              onChange={(value) => change(() => setAddCount(value))}
+              onChange={(value) => change({ addCount: value })}
               disabled={sending}
               accessibilityLabel={t.addCountLabel}
               decreaseLabel={m.planner.lessonBoard.addCountDecrease}

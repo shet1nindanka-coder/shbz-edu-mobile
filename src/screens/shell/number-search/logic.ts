@@ -1,7 +1,8 @@
 // Pure rules of the number search (99 §7.1; the site's `components/header-number-search.tsx`): what a typed or pasted text
 // leaves in the field, which digits of a row are strong, what stands under the field. No React, no React Native — unit-tested in
 // tests/shell-number-search.test.ts.
-import type { NumberSuggestion, NumberSuggestResponse } from '@/api/types';
+import type { NumberSuggestion, NumberSuggestResponse, StudentNumberDetailResponse } from '@/api/types';
+import { suggestNumbers } from '@/domain/number-suggest';
 import { format, type Dictionary } from '@/lib/i18n';
 
 type SearchTexts = Dictionary['numberSearch'];
@@ -56,6 +57,17 @@ export function suggestView(answer: SuggestAnswer, t: SearchTexts): SuggestView 
   if (answer.items.length > 0) return { note: null, rows: answer.items, near: false, more: answer.more ? t.more : null };
   const near = answer.near.length > 0;
   return { note: format(near ? t.noResultsNear : t.noResults, { query: answer.query }), rows: answer.near, near, more: null };
+}
+
+/**
+ * What a student finds without a connection: the numbers whose pages he has opened are in the phone, and the search knew nothing of
+ * them (Тимур). By the rule of the search itself; in the order of the numbers, for the cache has none.
+ */
+export function openedNumbers(details: readonly StudentNumberDetailResponse[], typed: string): NumberSuggestion[] {
+  const topics = [...details]
+    .sort((left, right) => left.number.number.localeCompare(right.number.number))
+    .map(({ topic, number }) => ({ id: topic.id, title: topic.title, homeworkNumbers: [{ number: number.number }] }));
+  return suggestNumbers(topics, typed);
 }
 
 /** «№ 021001, Показательные уравнения, уровень 1». */

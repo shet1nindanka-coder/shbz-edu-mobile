@@ -23,6 +23,8 @@ export type LessonSummaryBarProps = {
   extraTotal: number;
   /** Handed in, and the mark is the teacher's. */
   withTeacher: number;
+  /** Numbers whose solution was sent and has not arrived. */
+  notSent: number;
   /** For a moment in place of the line: why the lock of the extra part has not opened. */
   note: string | null;
 };
@@ -34,13 +36,13 @@ export type LessonSummaryBarProps = {
  * right («1 у учителя · 1/3» when a number waits for him: «0/6» of one who has handed two in said that he had done nothing), and once the
  * main part is closed the site's «Все номера закрыты: 3 из 3.» in its place — «Основные номера…» while something of an extra part is
  * left; on a phone the sentence has a line of its own. The header names the lesson, so the leaders are said to
- * a screen reader here. The owner leaves it out when the lesson has no items.
+ * a screen reader here. A lesson without numbers has its time and nothing else: «до скольких это?» was asked of an empty page (Софья).
  *
  * The lock of the extra part answers a press here (`note`): a line of its own under the tiles pushed the card down.
  *
  * The time left stood on the card of the number with a clock and was read as the time for that number (testers, 26.12.2026).
  */
-export function LessonSummaryBar({ lesson, nowMs, serverOffsetMs, closedMain, mainTotal, closedExtra, extraTotal, withTeacher, note }: LessonSummaryBarProps) {
+export function LessonSummaryBar({ lesson, nowMs, serverOffsetMs, closedMain, mainTotal, closedExtra, extraTotal, withTeacher, notSent, note }: LessonSummaryBarProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -57,17 +59,21 @@ export function LessonSummaryBar({ lesson, nowMs, serverOffsetMs, closedMain, ma
   const leaders = leadersLabel(lesson.teacherNames, t);
   const mainClosed = mainTotal > 0 && closedMain >= mainTotal;
   const allClosed = mainClosed && closedExtra >= extraTotal;
-  const progress = allClosed
-    ? format(dict.student.lessonView.summaryDone, { closed: closedMain + closedExtra, total: mainTotal + extraTotal })
-    : mainClosed
-      ? format(dict.student.lessonView.summaryDoneMain, { closed: closedMain, total: mainTotal })
-      : format(m.common.numbers.doneOf, { done: closedMain, total: mainTotal });
-  const progressSpoken = mainClosed ? progress : format(m.studentWork.lesson.closedOf, { closed: closedMain, total: mainTotal });
+  const empty = mainTotal + extraTotal === 0;
+  const progress = empty
+    ? null
+    : allClosed
+      ? format(dict.student.lessonView.summaryDone, { closed: closedMain + closedExtra, total: mainTotal + extraTotal })
+      : mainClosed
+        ? format(dict.student.lessonView.summaryDoneMain, { closed: closedMain, total: mainTotal })
+        : format(m.common.numbers.doneOf, { done: closedMain, total: mainTotal });
+  const progressSpoken = mainClosed || progress === null ? progress : format(m.studentWork.lesson.closedOf, { closed: closedMain, total: mainTotal });
   const waits = withTeacher > 0 ? format(m.studentWork.lesson.withTeacher, { n: withTeacher }) : null;
+  const left = notSent > 0 ? format(m.studentWork.lesson.notSent, { n: notSent }) : null;
   return (
     <View
       accessible
-      accessibilityLabel={[time, leftSpoken, leaders, waits, progressSpoken].filter(Boolean).join('. ')}
+      accessibilityLabel={[time, leftSpoken, leaders, left, waits, progressSpoken].filter(Boolean).join('. ')}
       testID="lesson-summary"
     >
       {/* Under the words of the lock the line keeps its place, one row or two: nothing below it moves. */}
@@ -78,7 +84,9 @@ export function LessonSummaryBar({ lesson, nowMs, serverOffsetMs, closedMain, ma
         </Text>
         {/* On a phone the sentence has a line of its own from the first one on: «Основные номера закрыты: 5 из 5.» did not fit beside the
             time and «Все номера закрыты: 7 из 7.» did, so the last number moved everything up under the finger. */}
-        <FactLine facts={[waits, progress]} tabular style={mainClosed && !theme.tablet ? styles.ownLine : null} testID="lesson-summary-progress" />
+        {/* What has not arrived stands in the place of what waits for the teacher: three facts took a second row, and the tiles went down
+            under the finger. A screen reader hears both, and a tablet has the room. */}
+        {progress === null ? null : <FactLine facts={[left, left && !theme.tablet ? null : waits, progress]} tabular style={mainClosed && !theme.tablet ? styles.ownLine : null} testID="lesson-summary-progress" />}
       </View>
       {note ? (
         <View style={styles.note}>

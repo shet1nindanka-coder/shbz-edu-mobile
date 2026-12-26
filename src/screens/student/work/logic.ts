@@ -4,7 +4,6 @@
  * and the lesson clock. No React, no React Native — covered by `tests/student-work-logic.test.ts`.
  */
 import type {
-  AttachedPhoto,
   GetHomeworkResponse,
   GetHomeworksResponse,
   GetLessonResponse,
@@ -59,20 +58,24 @@ export function hiddenOverdue<T extends { id: string; deadlineAt: string | null 
   return first && active.indexOf(first) >= FIRST_ROWS ? [first, ...rest] : null;
 }
 
-export type HomeworkRowState = 'running' | 'unsent' | 'new' | 'changed' | null;
+export type HomeworkRowState = 'running' | 'unsent' | 'checked' | 'new' | 'changed' | null;
 
 /**
  * What a row of the list says before its deadline, one thing at a time: the check runs; photos were taken and forgotten — «0/2»
- * alone looked like nothing had been done; the homework has not been opened yet; the teacher has changed it. A photo in a
- * homework that is done waits for nothing: nobody has forgotten it. And one that has been checked is not new, whatever the bell
- * still has unread. `news` — `useHomeworkNews().get(id)`.
+ * alone looked like nothing had been done —, on the server or on this phone alone (`onPhone`); a check has ended and he has not seen
+ * what of it: «Проверяется…» just went out, and the row looked as before the hand-in (Вера); the homework has not been opened yet;
+ * the teacher has changed it. A photo in a homework that is done waits for nothing: nobody has forgotten it. And one that has been
+ * checked is not new, whatever the bell still has unread. `news` — `useHomeworkNews().get(id)`.
  */
 export function homeworkRowState(
   homework: { photosCount: number; latestCheckStatus: SolutionCheckStatus | null; totalNumbers: number; solvedCount: number },
-  news?: { isNew: boolean; isChanged: boolean },
+  news?: { isNew: boolean; isChanged: boolean; isChecked?: boolean },
+  onPhone = false,
 ): HomeworkRowState {
   if (isCheckRunning(homework.latestCheckStatus)) return 'running';
-  if (homework.photosCount > 0 && !isHomeworkCompleted(homework)) return 'unsent';
+  if ((homework.photosCount > 0 || onPhone) && !isHomeworkCompleted(homework)) return 'unsent';
+  // A check that broke off has checked nothing.
+  if (news?.isChecked && homework.latestCheckStatus === 'DONE') return 'checked';
   if (news?.isNew && homework.latestCheckStatus === null) return 'new';
   return news?.isChanged ? 'changed' : null;
 }
@@ -82,6 +85,13 @@ export function applyCheckToList(list: GetHomeworksResponse, assignmentId: strin
   const known = list.assignments.find((homework) => homework.id === assignmentId);
   if (!known || known.latestCheckStatus === status) return list;
   return { ...list, assignments: list.assignments.map((homework) => (homework === known ? { ...homework, latestCheckStatus: status } : homework)) };
+}
+
+/** A photo has been taken off: the row knows it before the list has been read again, and without a connection too. */
+export function applyPhotosCountToList(list: GetHomeworksResponse, assignmentId: string, photosCount: number): GetHomeworksResponse {
+  const known = list.assignments.find((homework) => homework.id === assignmentId);
+  if (!known || known.photosCount === photosCount) return list;
+  return { ...list, assignments: list.assignments.map((homework) => (homework === known ? { ...homework, photosCount } : homework)) };
 }
 
 // ───────────────────────────── AI check (H2.b) ─────────────────────────────
@@ -113,17 +123,6 @@ export function isPollBroken(failures: number, rule: PollingRule): boolean {
 }
 
 // ───────────────────────────── homework detail cache (A.6 rule 3) ─────────────────────────────
-
-/** Photos were stored: append them to the current batch. */
-export function applyUploadedPhotos(
-  detail: GetHomeworkResponse,
-  created: readonly AttachedPhoto[],
-  photosCount: number,
-): GetHomeworkResponse {
-  const known = new Set(detail.assignment.photos.map((photo) => photo.id));
-  const photos = [...detail.assignment.photos, ...created.filter((photo) => !known.has(photo.id))];
-  return { ...detail, assignment: { ...detail.assignment, photos, photosCount } };
-}
 
 /** A photo was deleted: drop it from the current batch. */
 export function applyDeletedPhoto(detail: GetHomeworkResponse, photoId: string, photosCount: number): GetHomeworkResponse {
@@ -526,6 +525,16 @@ export const UNAVAILABLE_RECHECK_MS = 30_000;
  * phone, and the set or the approval must appear by itself.
  */
 export const LESSON_WAIT_REFETCH_MS = 15_000;
+
+// ───────────────────────────── what lies over a page ─────────────────────────────
+
+/** How much of the page's lower end is covered for a part that stands there, all in points of the window. */
+export type CoveredBy = (part: { top: number; bottom: number }, pageBottom: number) => number;
+
+/** Under the dock, and under the floating window of a call when it lies on the part. */
+export function coveredByWindow(dockInset: number, window: { top: number; bottom: number } | null): CoveredBy {
+  return (part, pageBottom) => (window && part.top < window.bottom && part.bottom > window.top ? Math.max(dockInset, pageBottom - window.top) : dockInset);
+}
 
 // ───────────────────────────── photos ─────────────────────────────
 

@@ -513,3 +513,15 @@ None blocks the work. What he will meet on his phone, in case he wants it otherw
 1. A tap on his own lesson in the schedule still opens a sheet (now with the whole menu), in «Занятия» — the board at once (R11).
 2. «Отказаться» also stands on the board of a lesson he leads as the main teacher (R9); the site has it only in the lists.
 3. The line about «с ошибками» is always visible on a yellow number (R16): one more sentence on the screen, by his own rule for the site.
+
+---
+
+## 16. For the site
+
+What the app does better than the site since the test people have walked through it, and the site may want:
+
+- **`pickFollowingLesson`** (`lib/schedule-view.ts`; the app's `src/domain/schedule-view.ts`, `[MOBILE]`, round 5, 26.12.2026). The second line of
+  «Следующее занятие» takes only lessons that are still `upcoming`. In the last twenty minutes of a lesson (`overtime`) the card is held by it
+  (`pickNextLesson`), and from five minutes before its start the next one is `entry`: at 17:36 the lesson of 17:40 stood nowhere, and «Потом» named
+  tomorrow's. The app also takes `entry` and `live` of a lesson other than the one shown.
+- **The order of the class on the lesson board**: 95-sync-lessons §2.4.2 item 8.

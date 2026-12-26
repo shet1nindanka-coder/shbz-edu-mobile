@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 
-import { errorText, hasErrorCode, qk, useApi } from '@/api';
+import { failedActionText, hasErrorCode, qk, useApi } from '@/api';
 import type { DownloadedFile, ReportPeriod } from '@/api/types';
 import { useRetryWait } from '@/components/retry-wait';
 import { useI18n } from '@/i18n';
@@ -80,7 +80,7 @@ export function useStudentReport(studentId: string, onOpenViewer?: () => void): 
     onError: (failure) => {
       setHanding(false);
       // studentNotFound, exportFailed, rateLimited, reportsBusy, no connection — each message is localised.
-      setError(errorText(failure, m.common.errors.exportFailed));
+      setError(failedActionText(failure, m.common.errors.exportFailed));
       noteWait(failure);
       if (hasErrorCode(failure, 'studentNotFound')) void queryClient.invalidateQueries({ queryKey: qk('teacherStudents') });
     },

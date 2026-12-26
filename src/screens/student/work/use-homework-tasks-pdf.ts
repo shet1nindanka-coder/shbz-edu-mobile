@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 
-import { errorText, hasErrorCode, useApi } from '@/api';
+import { failedActionText, hasErrorCode, useApi } from '@/api';
 import type { DownloadedFile } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
@@ -46,7 +46,7 @@ export function useHomeworkTasksPdf(assignmentId: string, title: string): Homewo
       }
       navigation.openFiles([{ id: `homework-tasks-${assignmentId}`, originalName: file.fileName, mimeType, localUri: file.uri }], { title });
     } catch (failure) {
-      setError(errorText(failure, m.common.files.downloadFailed));
+      setError(failedActionText(failure, m.common.files.downloadFailed));
     } finally {
       busy.current = false;
       setPending(false);

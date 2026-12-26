@@ -6,7 +6,7 @@ import type { LessonResultNames } from '@/components/lessons';
 import { LESSON_RESULT_ORDER, lessonResultMeta } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Badge, IconButton, StatusOptionGroup, Text, widthForText } from '@/ui';
+import { Badge, IconButton, StatusOptionGroup, Text, useStatusAnnouncement, widthForText } from '@/ui';
 
 import type { LessonItem } from './lessons-logic';
 
@@ -21,6 +21,8 @@ export type LessonItemRowProps = {
   busy: boolean;
   /** The result of this item is being saved. */
   saving: boolean;
+  /** The mark that was not saved (null — it was to be taken off); undefined — nothing is lost. */
+  lost: string | null | undefined;
   /** Result marks are cooling down after a rate-limit refusal. */
   resultsBlocked: boolean;
   /** Hairline under the row. */
@@ -35,9 +37,10 @@ export type LessonItemRowProps = {
  * One problem of the student's set in a lesson (docs/spec/04-teacher-students.md S6 "row"): the number,
  * "remove from the set", and the "how did it go" marks under them — four worded options do not fit next
  * to a number on a phone; none before the lesson has started (the server would refuse them). The number's
- * topic is spoken with it, not shown: the row is its number, and an extra one says «дополнительный» itself (98 §3.7).
+ * topic is spoken with it, not shown: the row is its number, and an extra one says «дополнительный» itself (98 §3.7). A mark that was
+ * not saved is said beside the number, as in the homework review: nothing moves.
  */
-export function LessonItemRow({ item, names, busy, saving, resultsBlocked, divider, showResult, onResult, onRemove }: LessonItemRowProps) {
+export function LessonItemRow({ item, names, busy, saving, lost, resultsBlocked, divider, showResult, onResult, onRemove }: LessonItemRowProps) {
   const styles = useStyles();
   const theme = useTheme();
   const window = useWindowDimensions();
@@ -45,14 +48,21 @@ export function LessonItemRow({ item, names, busy, saving, resultsBlocked, divid
   const t = dict.students.lessons;
   const numberSign = format(t.number, { n: item.number });
   const { mark, restore } = useClearedMark(item.id, item.result, onResult);
+  const notSaved = lost === undefined ? null : lost === null ? m.teacher.review.markNotRemoved : m.teacher.review.markNotSaved;
+  useStatusAnnouncement(notSaved ? `${numberSign}: ${notSaved}` : null);
   return (
     <View style={[styles.row, divider ? styles.divider : null]} testID={`lesson-item-${item.id}`}>
       <View style={styles.head}>
         <View style={styles.titles}>
-          <Text variant="bodyBold" tabular accessibilityLabel={`${numberSign}. ${item.topicTitle}`}>
+          <Text variant="bodyBold" tabular accessibilityLabel={[numberSign, notSaved, item.topicTitle].filter(Boolean).join('. ')}>
             {item.number}
           </Text>
           {item.isExtra ? <Badge label={dict.planner.lessonBoard.extraChip} /> : null}
+          {notSaved ? (
+            <Text variant="small" color="redText" style={styles.notSaved} testID={`lesson-item-lost-${item.id}`}>
+              {notSaved}
+            </Text>
+          ) : null}
         </View>
         <IconButton
           icon="trash"
@@ -85,7 +95,7 @@ export function LessonItemRow({ item, names, busy, saving, resultsBlocked, divid
         />
       ) : null}
       {/* Under the buttons: a line over them would push them from under the finger. */}
-      <ClearedMark onRestore={restore} disabled={busy || saving || resultsBlocked} testID={`lesson-item-cleared-${item.id}`} />
+      <ClearedMark onRestore={restore} pending={saving} disabled={busy || resultsBlocked} testID={`lesson-item-cleared-${item.id}`} />
     </View>
   );
 }
@@ -95,4 +105,5 @@ const useStyles = makeStyles((t) => ({
   divider: { borderBottomWidth: t.borders.hairline, borderBottomColor: t.colors.rowBorder },
   head: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   titles: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  notSaved: { flexShrink: 1 },
 }));

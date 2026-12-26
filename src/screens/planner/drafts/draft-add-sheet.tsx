@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
@@ -11,6 +11,7 @@ import { makeStyles } from '@/theme';
 import { BottomSheet, Button, LoadingState, Notice } from '@/ui';
 
 import { PickedSummary } from '../shared/picked-summary';
+import { QuestionRefusal } from '../shared/question-refusal';
 import { draftPickerTopics, draftRoom, setNumberIds } from './drafts-logic';
 
 export type DraftAddSheetProps = {
@@ -21,10 +22,13 @@ export type DraftAddSheetProps = {
   topicIds: readonly string[];
   /** The topic of the bank the sheet opens on: of this set, of an empty one — of what it was asked for; null — the first. */
   topicOf: (bank: readonly LessonBankTopic[]) => string | null;
+  /** The limit of the set saves is cooling down (`429`). */
+  waitSeconds: number;
   onClose: () => void;
   /** The sheet has left the screen: the place to bring back the sheet it was opened from. */
   onClosed?: () => void;
-  onAdd: (homeworkNumberIds: string[]) => void;
+  /** Null — they are in the set, else the words of the refusal: the sheet stays with everything picked (`ManualAddSheet`). */
+  onAdd: (homeworkNumberIds: string[]) => Promise<string | null>;
 };
 
 /** The shared number bank changes rarely: one read serves every board of the session. */
@@ -33,13 +37,18 @@ const BANK_STALE_MS = 10 * 60 * 1000;
 /**
  * «+ Добавить номер» of a homework draft (97-sync-staff §2.7): the one number picker of the platform over the bank minus the
  * numbers of the set, several at once, with the student's marks. A counted number is dimmed and says why: the homework
- * would be refused with it.
+ * would be refused with it. It waits for the answer, as the sheet of a lesson does.
  */
-export function DraftAddSheet({ visible, participant, topicIds, topicOf, onClose, onClosed, onAdd }: DraftAddSheetProps) {
+export function DraftAddSheet({ visible, participant: asked, topicIds, topicOf, waitSeconds, onClose, onClosed, onAdd }: DraftAddSheetProps) {
   const styles = useStyles();
   const api = useApi();
   const { dict, m } = useI18n();
   const solvedBlocked = dict.planner.homeworkPlans.board.solvedBlocked;
+
+  const [saving, setSaving] = useState(false);
+  // The set as it was at the press: the numbers that have just reached it stay picked while the sheet slides away.
+  const [participant, setParticipant] = useState(asked);
+  if (visible && !saving && participant !== asked) setParticipant(asked);
 
   const bank = useQuery({
     queryKey: qk('planner', 'getNumberBank'),
@@ -66,18 +75,43 @@ export function DraftAddSheet({ visible, participant, topicIds, topicOf, onClose
   const picked = useMemo(() => pickedIds.filter((id) => offered.has(id)), [pickedIds, offered]);
   const room = draftRoom(participant?.items.length ?? 0);
 
-  const add = () => {
-    if (picked.length === 0) return;
-    onAdd(picked);
-    onClose();
+  const [refusal, setRefusal] = useState<string | null>(null);
+  /** A change of the choice: what was refused is not what is picked any more. */
+  const choose = (next: (current: string[]) => string[]) => {
+    setRefusal(null);
+    setPickedIds(next);
   };
+
+  const add = async () => {
+    if (saving || picked.length === 0) return;
+    setRefusal(null);
+    setSaving(true);
+    const refused = await onAdd(picked);
+    setSaving(false);
+    if (refused === null) onClose();
+    else setRefusal(refused);
+  };
+  // Only the answer was lost: all of them are in the set that has been read again, and there is nothing left to press.
+  const arrived = visible && refusal !== null && pickedIds.length > 0 && topics !== null && picked.length === 0;
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
+  useEffect(() => {
+    if (arrived) close.current();
+  }, [arrived]);
 
   return (
     <BottomSheet
       visible={visible}
-      onClose={onClose}
+      // Also on blur: numbers on their way keep the sheet, their answer has no other place.
+      onClose={() => {
+        if (!saving) onClose();
+      }}
+      dismissible={!saving}
       onClosed={() => {
         setPickedIds([]);
+        setRefusal(null);
         onClosed?.();
       }}
       closeLabel={m.common.actions.close}
@@ -85,14 +119,16 @@ export function DraftAddSheet({ visible, participant, topicIds, topicOf, onClose
       title={[dict.planner.lessonManualAdd.label, participant?.studentName].filter(Boolean).join(' · ')}
       footer={
         <View style={styles.footer}>
+          <QuestionRefusal error={refusal} seconds={waitSeconds} testID="draft-add-refusal" />
           <PickedSummary
             count={picked.length}
             topics={topics ? countSelectedTopics(topics, picked) : 0}
             limits={picked.length >= room ? [format(dict.planner.lessonCompose.limitReached, { max: LIMITS.maxItemsPerPart })] : []}
-            onClear={() => setPickedIds([])}
+            disabled={saving}
+            onClear={() => choose(() => [])}
             testID="draft-add"
           />
-          <Button label={dict.planner.common.add} leftIcon="plus" fullWidth disabled={picked.length === 0} onPress={add} testID="draft-add-submit" />
+          <Button label={dict.planner.common.add} leftIcon="plus" fullWidth loading={saving} disabled={picked.length === 0 || waitSeconds > 0} onPress={add} testID="draft-add-submit" />
         </View>
       }
       testID="draft-add-sheet"
@@ -102,8 +138,9 @@ export function DraftAddSheet({ visible, participant, topicIds, topicOf, onClose
           topics={topics}
           initialTopicId={bankTopics ? topicOf(bankTopics) : null}
           selectedIds={picked}
-          onToggle={(id) => setPickedIds((current) => togglePickedId(current, id))}
+          onToggle={(id) => choose((current) => togglePickedId(current, id))}
           remaining={room - picked.length}
+          disabled={saving}
           layout="inline"
           testID="draft-add"
         />

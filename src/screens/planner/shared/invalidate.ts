@@ -43,20 +43,6 @@ export function invalidateDraftLists(queryClient: QueryClient): void {
   }
 }
 
-/** An answer waits for what it has changed to be read again no longer than this. */
-const READ_AGAIN_MS = 4_000;
-
-/**
- * Asks for a read again and waits for it: the window or the question that has changed the lesson leaves a page that shows it already,
- * not one where for a second nothing seems to have happened. Not for ever, though: with the connection lost the read stands still until
- * it is back, and a window whose request runs cannot be closed.
- */
-export async function untilReadAgain(read: () => Promise<unknown>): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([read().catch(() => undefined), new Promise((resolve) => (timer = setTimeout(resolve, READ_AGAIN_MS)))]);
-  clearTimeout(timer);
-}
-
 /** «Занятия» without this lesson, and one less of its section in the figures of «Показать ещё» and «Прошедшие занятия (14)». */
 export function listWithoutLesson(list: LessonListResponse, lessonId: string, zone: DisplayZone = DEVICE_ZONE): LessonListResponse {
   const gone = list.lessons.find((lesson) => lesson.id === lessonId);

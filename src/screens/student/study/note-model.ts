@@ -10,9 +10,14 @@ export function isNoteDirty(draft: string, saved: string): boolean {
   return draft.trim() !== saved.trim();
 }
 
+/** Spaces are no question: the server keeps nothing of them. */
+export function isBlankNote(text: string): boolean {
+  return text.trim() === "";
+}
+
 /** The field shows a text the server has: «Сохранено», also on a visit that has saved nothing itself. */
 export function isSavedNote(text: string, saved: string): boolean {
-  return text.trim() !== "" && !isNoteDirty(text, saved);
+  return !isBlankNote(text) && !isNoteDirty(text, saved);
 }
 
 /**

@@ -9,8 +9,11 @@ import { isEarlierVerdict, numberVerdict } from '../work/check-model';
 import type { NumberCheckLinesProps } from '../work/number-check-lines';
 import { useKeptVerdicts } from '../work/use-kept-verdicts';
 
-/** `reading` — the page of the homework is on its way: what the checks have said will stand under the statement in a moment. */
-export type ReadNumberVerdict = { check: Omit<NumberCheckLinesProps, 'number'> | null; reading: boolean };
+/**
+ * `reading` — the page of the homework is on its way: what the checks have said will stand under the statement in a moment. `at` — when
+ * that check was handed in.
+ */
+export type ReadNumberVerdict = { check: Omit<NumberCheckLinesProps, 'number'> | null; at: string | null; reading: boolean };
 
 /**
  * What the checks have said about a number, for its own page: the words of its card in the homework that the page names
@@ -33,12 +36,14 @@ export function useNumberVerdict(
   const check = homework.data?.assignment.latestCheck;
   const verdicts = useKeptVerdicts(assignmentId ?? '', check);
   const records = useCheckRecords(assignmentId ?? '', homework.data?.assignment);
-  if (assignment === null || !number) return { check: null, reading: false };
+  if (assignment === null || !number) return { check: null, at: null, reading: false };
   const kept = verdicts[number.id];
   const verdict = numberVerdict(number.status, kept?.result, isLookedAt(records, number.id, number.status));
   // The page of the number may have a mark that the page of the homework has not read yet.
   const unsolved = number.status === null || number.status === 'RED';
   const notFound = unsolved && check?.status === 'DONE' && isMissingIn(records.find((record) => record.id === check.id), number.id);
-  if (verdict || notFound) return { check: { verdict, result: kept?.result, earlier: isEarlierVerdict(kept, check), notFound }, reading: false };
-  return { check: null, reading: homework.isLoading && assignment.latestCheckStatus !== null };
+  if (verdict || notFound) {
+    return { check: { verdict, result: kept?.result, earlier: isEarlierVerdict(kept, check), notFound }, at: (notFound ? check?.createdAt : kept?.at) ?? null, reading: false };
+  }
+  return { check: null, at: null, reading: homework.isLoading && assignment.latestCheckStatus !== null };
 }

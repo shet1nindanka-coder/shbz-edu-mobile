@@ -17,6 +17,8 @@ export type CallRowProps = {
   highlighted: boolean;
   /** Another row on the screen bears the same name: the login stands under the name (95 §2.1 item 5). */
   namesake: boolean;
+  /** A call typed about him, or sent without an answer, is not in the journal (`useCallDrafts`). */
+  unsaved: boolean;
   /** Tablet: the student the panel next to the list is about. */
   selected: boolean;
   divider: boolean;
@@ -27,11 +29,12 @@ export type CallRowProps = {
 
 /**
  * One student of the parent-calls list (06 §1.4 item 4; docs/design/glass-over-paper.md §1a): the avatar
- * and the name; only when a call is due — how long ago the parents were reached and a one-word chip. The
+ * and the name; when a call is due — how long ago the parents were reached and a one-word chip; and the answer to what was
+ * done about him today (`callRowCaption`). The
  * whole row is pressed; the form and the history are behind it, the dates are in the row's spoken name. Two
  * students of one name have their logins there instead of the days.
  */
-export function CallRow({ student, canRecord, highlighted, namesake, selected, divider, onPress, onLayout }: CallRowProps) {
+export function CallRow({ student, canRecord, highlighted, namesake, unsaved, selected, divider, onPress, onLayout }: CallRowProps) {
   const styles = useStyles();
   const theme = useTheme();
   const reducedMotion = useReducedMotion();
@@ -40,7 +43,7 @@ export function CallRow({ student, canRecord, highlighted, namesake, selected, d
   const { locale, dict, m, zone } = useI18n();
   const t = dict.planner.calls;
   const chip = attentionChip(student.reminder.state, t, m.calls.row);
-  const caption = callRowCaption(student, t, m.calls.row.never, locale, namesake);
+  const caption = callRowCaption(student, t, m.calls.row, locale, { namesake, unsaved });
   const id = student.studentId;
 
   // The highlight appears at once and fades out, like the site's row transition.
@@ -76,6 +79,7 @@ export function CallRow({ student, canRecord, highlighted, namesake, selected, d
         // The ear gets the site's label of the state («Звонка ещё не было» included) and its whole meta line;
         // the eye has the chip, the days and the history behind the row.
         accessibilityLabel={accessibilityLabelOf([
+          unsaved ? m.calls.row.unsaved : null,
           action,
           namesake ? `${dict.students.list.loginLabel}: ${student.studentLogin}` : null,
           reminderStateLabel(student.reminder, t),

@@ -16,17 +16,20 @@ import { Badge, BottomSheet, Button, Dialog, FactLine, Notice, Text, accessibili
 
 import { LessonReminder } from './lesson-reminder';
 import {
+  behindOther,
   boardPdfNote,
   cancelBlockedReason,
   clashLine,
   clashingLessons,
   entryWhen,
+  isActionDone,
   isGreenBadge,
   lessonActions,
   lessonBadge,
   lessonMeta,
   lessonRange,
   lessonWhen,
+  opensInTab,
   topicsLine,
   type ScheduleMutation,
 } from './schedule-model';
@@ -39,6 +42,8 @@ export type ScheduleLessonSheetProps = {
   lessons: readonly ScheduleLessonDto[];
   visible: boolean;
   now: number;
+  /** When the server gave the schedule: of a board closed since then it knows nothing. */
+  readAt?: number;
   action: ScheduleActionState;
   /** The sheet lies over the tab «Занятие»: the way in is this page. */
   inLessonTab?: boolean;
@@ -48,13 +53,14 @@ export type ScheduleLessonSheetProps = {
   onOpenBoardPdf: (lessonId: string) => void;
   /** The reminders are refused in the settings of the device: «Профиль» says so. */
   onOpenProfile: () => void;
-  /** The question «Отменить запись?» has left, whatever the answer: the lesson's sheet comes back. */
+  /** The question «Отменить запись?» has left, whatever the answer, or a request has failed after its window was closed: the window comes back. */
   onReopen: (lessonId: string) => void;
 };
 
 /**
  * For so long a button that has come in the place of another one takes no press: «Отозвать просьбу» stands exactly under the finger
- * that has pressed «Попроситься», and the second tap of a hurried one took the request back.
+ * that has pressed «Попроситься», and the second tap of a hurried one took the request back. «Отменить запись» has no such pause: its
+ * question is the guard, and the first press of five people was lost in it.
  */
 const SETTLE_MS = 800;
 
@@ -73,9 +79,11 @@ const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
  * that began first. One line of it per state.
  *
  * Every accepted press answers in the sheet, with the new state in it: a sign-up, a request, a request taken back, a sign-up
- * cancelled — the sheet that simply went away was taken for a fault by seven people. A failed one keeps the sheet open with the
- * server's text. A past lesson of the student's own offers «PDF доски» for the week the document is kept (95-sync-student §2.6), or
- * says why there is none.
+ * cancelled — the sheet that simply went away was taken for a fault by seven people. A failed one says how things stand, «Запись не
+ * отменена, ты в списке», and under it the server's reason, when it gave one; it goes with the next press, with the window, and when
+ * the schedule shows that the request had gone through after all. The window can be closed while its request runs: what has worked is
+ * in the row, what has not opens the window again. A past lesson of the student's own offers «PDF доски» for the week the document is
+ * kept (95-sync-student §2.6), or says why there is none.
  *
  * The rare action — cancel, withdraw — is the quiet button under the main one: a student can do one thing with a lesson, and
  * a menu of one row is not made (96 R21, 99 §6). «Отменить запись» stands at every own lesson that is not over; where it
@@ -83,8 +91,8 @@ const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
  *
  * «Отменить запись» frees a seat someone else may take, and the set the teacher has made for him goes with it, so it asks first (site
  * `cancelConfirm*`, 93 §2.8): the sheet slides away and the confirm dialog takes its place — one window at a time, as everywhere in
- * the app. The request runs only after «Отменить запись» in the dialog; a failure stays in the dialog. Cancelled or kept, the sheet
- * comes back after the dialog has left.
+ * the app. The request runs only after «Отменить запись» in the dialog; a failure stays in the dialog, and «Не отменять» takes it away.
+ * Cancelled or kept, the sheet comes back after the dialog has left.
  */
 // SPEC-GAP: 93-sync-student S3 keeps the sheet open under the dialog; two modals never overlap on iOS, so the sheet leaves and comes back after it.
 export function ScheduleLessonSheet({
@@ -92,6 +100,7 @@ export function ScheduleLessonSheet({
   lessons,
   visible,
   now,
+  readAt,
   action,
   inLessonTab = false,
   onClose,
@@ -117,23 +126,59 @@ export function ScheduleLessonSheet({
   // A blur-close must not bring the sheet back above another screen.
   const focused = useScreenFocused();
   const confirmPending = confirm !== null && action.pending?.lessonId === confirm.id;
-  const confirmError = confirm ? action.errors[confirm.id] : undefined;
   // What has just been taken back — a request, a sign-up — and of which lesson: said over the button until the window is closed.
   const [undone, setUndone] = useState<{ id: string; text: string } | null>(null);
   const answer = undone !== null && undone.id === lesson?.id ? undone.text : null;
 
+  const failure = lesson ? action.errors[lesson.id] : undefined;
+  // The answer was lost, not the request: the schedule has it.
+  const cameThrough = failure !== undefined && lesson !== null && isActionDone(failure.action, lesson);
+  const error =
+    failure === undefined || cameThrough ? null : (testID: string) => <Notice tone="error" title={copy.failed[failure.action]} text={failure.text ?? undefined} testID={testID} />;
+
+  // What the student sees by the time a request has answered.
+  const seen = useRef({ visible, focused, lessonId: lesson?.id ?? null });
+  useEffect(() => {
+    seen.current = { visible, focused, lessonId: lesson?.id ?? null };
+  });
+  const close = () => {
+    if (lesson && !pendingHere) action.clear(lesson.id);
+    onClose();
+  };
+  const finishCancel = (lessonId: string) => {
+    action.clear(lessonId);
+    setUndone({ id: lessonId, text: copy.cancelled });
+    announce(copy.cancelled);
+    setConfirmVisible(false);
+  };
+  // … and there is nothing to ask about any more.
+  const cancelled = confirmVisible && !confirmPending && cameThrough && confirm?.id === lesson?.id;
+  const onCancelled = useRef(finishCancel);
+  useEffect(() => {
+    onCancelled.current = finishCancel;
+  });
+  const confirmId = confirm?.id;
+  useEffect(() => {
+    if (cancelled && confirmId !== undefined) onCancelled.current(confirmId);
+  }, [cancelled, confirmId]);
+
   const offers = lesson ? { ...lessonActions(lesson, now), blocked: cancelBlockedReason(lesson) } : null;
+  const behind = lesson ? behindOther(lesson, lessons, now) : null;
   const isSettling = useSettling(visible ? (lesson?.id ?? null) : null, offers ? `${offers.goToLesson} ${offers.mutation ?? ''} ${offers.blocked ?? ''}` : '');
   // The promise of a request goes on to the button: it takes no second press until that is over.
   const settled = (press: () => unknown) => (isSettling() ? undefined : press());
 
   const footer = (() => {
     if (!lesson || !offers) return null;
-    const { mutation, goToLesson, blocked } = offers;
+    const { mutation, blocked } = offers;
     const { boardPdfUntil } = lesson;
+    // «Занятие» shows another lesson of his: the way in would lead to that one.
+    const goToLesson = offers.goToLesson && behind === null;
+    const opensAt = behind?.opensAt ? format(copy.opensAfter, { time: formatInZone(behind.opensAt, 'time', locale, zone) ?? '' }) : null;
     // Over the main button, or alone where there is none: the answer to the last press, else what this one will come to.
     const line =
       answer ??
+      opensAt ??
       (mutation === 'signUp'
         ? copy.canCancel
         : mutation === 'requestJoin'
@@ -143,9 +188,18 @@ export function ScheduleLessonSheet({
             : null);
     if (!mutation && !blocked && !goToLesson && !boardPdfUntil && !line) return null;
     const run = (kind: Exclude<ScheduleMutation, 'cancel'>) => async () => {
-      if (!(await action.run(lesson.id, kind))) return;
+      // «Запись отменена» over «Записываем…» was the answer to another press.
+      setUndone(null);
+      const done = await action.run(lesson.id, kind);
+      const { visible: open, focused: here, lessonId } = seen.current;
+      if (!done) {
+        if (open ? lessonId !== lesson.id : !here) announce(copy.failed[kind]);
+        // He had closed it, and nothing else on the page says that it has not worked. Not over another lesson's window.
+        else if (!open) onReopen(lesson.id);
+        return;
+      }
       // The sheet now shows what has come of it.
-      setUndone(kind === 'withdrawRequest' ? { id: lesson.id, text: copy.withdrawn } : null);
+      if (kind === 'withdrawRequest' && open) setUndone({ id: lesson.id, text: copy.withdrawn });
       announce(kind === 'signUp' ? t.enrolledBadge : kind === 'requestJoin' ? t.requestedBadge : copy.withdrawn);
     };
     const askCancel = () => {
@@ -164,7 +218,7 @@ export function ScheduleLessonSheet({
           .join('\n'),
       });
       confirmAfterClose.current = true;
-      onClose();
+      close();
     };
     const label = (kind: keyof typeof BUSY, idle: string) => (pendingHere && action.pending?.action === kind ? t[BUSY[kind]] : idle);
     return (
@@ -174,7 +228,7 @@ export function ScheduleLessonSheet({
             {line}
           </Text>
         ) : null}
-        {goToLesson ? <Button label={t.goToLesson} rightIcon="forward" fullWidth onPress={() => settled(onEnterLesson)} disabled={busy} testID="schedule-sheet-enter" /> : null}
+        {goToLesson ? <Button label={t.goToLesson} rightIcon="forward" fullWidth onPress={onEnterLesson} disabled={busy} testID="schedule-sheet-enter" /> : null}
         {mutation === 'signUp' ? (
           <Button label={label('signUp', t.signUp)} leftIcon="calendarPlus" fullWidth loading={pendingHere} disabled={busy} onPress={() => settled(run('signUp'))} testID="schedule-sheet-signup" />
         ) : mutation === 'requestJoin' ? (
@@ -188,7 +242,7 @@ export function ScheduleLessonSheet({
             testID="schedule-sheet-request"
           />
         ) : mutation === 'cancel' ? (
-          <Button label={t.cancel} leftIcon="close" variant="outline" fullWidth disabled={busy} onPress={() => settled(askCancel)} testID="schedule-sheet-cancel" />
+          <Button label={t.cancel} leftIcon="close" variant="outline" fullWidth disabled={busy} onPress={askCancel} testID="schedule-sheet-cancel" />
         ) : mutation === 'withdrawRequest' ? (
           <Button
             label={t.withdrawRequest}
@@ -252,9 +306,9 @@ export function ScheduleLessonSheet({
         : format(m.common.lessonMove.was, { when: formatLessonWhen(move.from, now, locale, dict.planner.common.days, zone) }));
     const ahead = lesson.enrolled && lessonPhase(lesson, now) === 'upcoming';
     const entryTexts = { today: copy.entryToday, tomorrow: copy.entryTomorrow, date: copy.entryDate };
-    const entry = ahead ? format(inLessonTab ? copy.entryHere : copy.entry, { when: entryWhen(lesson.startsAt, now, locale, zone, entryTexts) }) : null;
+    const entry = ahead ? format(inLessonTab ? copy.entryHere : copy.entry, { when: entryWhen(lesson.startsAt, now, locale, zone, entryTexts, opensInTab(lesson, lessons)) }) : null;
     const reminds = ahead && new Date(lesson.startsAt).getTime() - now > LESSON_LEAD_TIME_MS;
-    const pdfNote = boardPdfNote(lesson, now);
+    const pdfNote = boardPdfNote(lesson, now, readAt);
     // Another lesson at the same time matters while something can still be done about this one.
     const concerns = lesson.status !== 'FINISHED' && (lesson.enrolled || offers?.mutation != null);
     const [clash, ...more] = concerns ? clashingLessons(lesson, lessons) : [];
@@ -269,20 +323,17 @@ export function ScheduleLessonSheet({
       return before ? `${all}.\n${copy.busyOpens}` : all;
     })();
     const badge = lessonBadge(lesson);
-    const error = action.errors[lesson.id];
     return (
       <View style={styles.body}>
-        <FactLine
+        {/* Both hours are in it; how many minutes that is, is only spoken. */}
+        <Text
           variant="bodyStrong"
           color="textStrong"
-          facts={[
-            lessonWhen(lesson, now, locale, zone, next),
-            <Text key="duration" variant="body" color="textMuted">
-              {format(t.duration, { n: lesson.durationMinutes })}
-            </Text>,
-          ]}
+          accessibilityLabel={accessibilityLabelOf([lessonWhen(lesson, now, locale, zone, next), format(t.duration, { n: lesson.durationMinutes })])}
           testID="schedule-sheet-when"
-        />
+        >
+          {keepTimes(lessonWhen(lesson, now, locale, zone, next))}
+        </Text>
         {moved ? (
           <Text variant="small" color="label" testID="schedule-sheet-moved">
             {keepTimes(moved)}
@@ -312,7 +363,7 @@ export function ScheduleLessonSheet({
           </Text>
         ) : null}
         {clashText ? <Notice tone="warning" text={clashText} testID="schedule-sheet-clash" /> : null}
-        {error ? <Notice tone="error" text={error} testID="schedule-sheet-error" /> : null}
+        {error?.('schedule-sheet-error')}
       </View>
     );
   })();
@@ -321,7 +372,7 @@ export function ScheduleLessonSheet({
     <>
       <BottomSheet
         visible={visible && lesson !== null}
-        onClose={onClose}
+        onClose={close}
         onClosed={() => {
           setUndone(null);
           if (confirmAfterClose.current) {
@@ -332,7 +383,6 @@ export function ScheduleLessonSheet({
         closeLabel={m.common.actions.close}
         // «Когда» is the line under it: an auto-title leaves out its own day and time there.
         title={lesson ? studentLessonName(lesson, copy.individual) : undefined}
-        dismissible={!pendingHere}
         footer={footer}
         testID="schedule-lesson-sheet"
       >
@@ -350,12 +400,12 @@ export function ScheduleLessonSheet({
         // The place is given up, nothing is deleted: he may sign up again.
         tone="neutral"
         onConfirm={async () => {
-          if (!confirm || !(await action.run(confirm.id, 'cancel'))) return;
-          setUndone({ id: confirm.id, text: copy.cancelled });
-          announce(copy.cancelled);
+          if (confirm && (await action.run(confirm.id, 'cancel'))) finishCancel(confirm.id);
+        }}
+        onCancel={() => {
+          if (confirm) action.clear(confirm.id);
           setConfirmVisible(false);
         }}
-        onCancel={() => setConfirmVisible(false)}
         onClosed={() => {
           // A lesson that has left the schedule meanwhile opens nothing (`useLessonSheet`).
           if (confirm && focused) onReopen(confirm.id);
@@ -363,7 +413,7 @@ export function ScheduleLessonSheet({
         }}
         testID="schedule-cancel-dialog"
       >
-        {confirmError ? <Notice tone="error" text={confirmError} testID="schedule-cancel-error" /> : null}
+        {error?.('schedule-cancel-error')}
       </Dialog>
     </>
   );

@@ -301,6 +301,8 @@ describe('a newcomer (Тимур)', () => {
     const app = await visit({ as: 'timur@example.com', url: '/settings' });
     const heard = listen();
     await tap(app, '#settings-clear-cache');
+    await confirm(app, 'Освободить');
+    await wait(app, 500, 'cleared');
     expect(textIn(app, 'settings-cache-cleared')).toBe('Удалены только копии на этом устройстве');
     expect(hasTestId(app, 'settings-clear-cache')).toBe(false);
     expect(heard()).toContain('Удалены только копии на этом устройстве');
@@ -328,6 +330,8 @@ describe('a newcomer (Тимур)', () => {
     await app.rntl.act(async () => own.forEach((key) => app.queryClient.setQueryData(key, [])));
     await app.rntl.act(async () => void app.queryClient.setQueryData(['studentStudy', 'getTheoryLibrary'], { topics: [] }));
     await tap(app, '#settings-clear-cache');
+    await confirm(app, 'Освободить');
+    await wait(app, 500, 'cleared');
     expect(app.queryClient.getQueryData(['studentStudy', 'getTheoryLibrary'])).toBeUndefined();
     for (const key of own) expect(app.queryClient.getQueryData(key)).toEqual([]);
   });

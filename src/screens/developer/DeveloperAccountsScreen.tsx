@@ -3,7 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useRef, useState } from 'react';
 import { Platform, RefreshControl, View, type TextInputInstance } from 'react-native';
 
-import { errorText, qk, useApi } from '@/api';
+import { errorText, isNetworkError, qk, useApi } from '@/api';
 import type { AccountStudentRow, AccountTeacherRow } from '@/api/types';
 import { LIST_PAGE, ListPageHeader, useListPageStyle, useListTop } from '@/components/list-page';
 import { ListToolbar } from '@/components/list-toolbar';
@@ -22,6 +22,10 @@ import {
   useUnstarred,
   withNamedFavorites,
   type CreatedCredentials,
+  useOnLeave,
+  useStarRefusal,
+  type StarPress,
+  type StarRefusal,
 } from '@/screens/teacher/students';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
@@ -142,6 +146,8 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
   // The scope the server answered with (its default while nothing was picked); none on the teachers' tab.
   const resolvedScope = page && page.role === 'students' ? page.scope : null;
   const unstarred = useUnstarred<AccountStudentRow>([state.role, resolvedScope ?? '', state.q.trim(), state.activity ?? '', state.hw ?? '', state.sort].join('|'));
+  const refused = useStarRefusal();
+  useOnLeave(() => setNotice(null));
   const { refreshing, refresh: reread } = usePullRefresh([accounts]);
   const refresh = () => {
     unstarred.clear();
@@ -182,12 +188,16 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
       return next;
     });
   const favorite = useMutation({
-    mutationFn: (input: { id: string; favorite: boolean }) => api.teacherStudents.setStudentFavorite(input.id, input.favorite),
-    onMutate: (input) => setStarred((current) => new Map(current).set(input.id, input.favorite)),
+    mutationFn: (input: StarPress) => api.teacherStudents.setStudentFavorite(input.id, input.favorite),
+    onMutate: (input) => {
+      refused.clear();
+      setStarred((current) => new Map(current).set(input.id, input.favorite));
+    },
     onError: (error, input) => {
       dropStar(input.id);
       unstarred.forget(input.id);
-      announce({ tone: 'error', text: errorText(error, dict.students.favorites.failed) });
+      refused.note(input, error);
+      if (isNetworkError(error)) invalidate();
     },
     onSuccess: (_result, input) => {
       // The favorites scope and its count follow the star; so do the teachers' student reads.
@@ -213,7 +223,7 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
         unstarred.withKept(page.rows).findIndex((row) => row.id === student.id),
       );
     }
-    favorite.mutate({ id: student.id, favorite: !student.favorite });
+    favorite.mutate({ id: student.id, name: student.name, favorite: !student.favorite });
   };
   const openStudent = (student: AccountStudentRow) => navigation.open({ screen: 'teacher.student.about', studentId: student.id });
 
@@ -238,6 +248,14 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
           const star = starred.get(student.id);
           return { kind: 'student', student: star === undefined ? student : { ...student, favorite: star } };
         });
+
+  const studentOf = (id: string) => rows.flatMap((row) => (row.kind === 'student' && row.student.id === id ? [row.student] : [])).at(0);
+  const starRefusal = refused.refusal && studentOf(refused.refusal.id)?.favorite !== refused.refusal.favorite ? refused.refusal : null;
+  const retryStar = ({ id, name, favorite: wanted }: StarRefusal) => {
+    const student = studentOf(id);
+    if (student) toggleFavorite(student);
+    else favorite.mutate({ id, name, favorite: wanted });
+  };
 
   // Two accounts of one name on the screen are told apart by the login.
   const namesakes = new Set(namesakeIds(rows.map((row) => (row.kind === 'teacher' ? row.teacher : row.student))));
@@ -502,7 +520,9 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
           }}
         />
       </Screen>
-      {unstarred.toast ? (
+      {starRefusal ? (
+        <UndoToast key={`refused-${starRefusal.id}`} text={starRefusal.text} tone="error" undoLabel={m.common.actions.retry} onUndo={() => retryStar(starRefusal)} testID="accounts-star-refused" />
+      ) : unstarred.toast ? (
         <UndoToast
           key={unstarred.toast.id}
           text={format(m.teacher.students.unstarred, { name: unstarred.toast.name })}
@@ -511,7 +531,7 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
             const { toast } = unstarred;
             if (!toast) return;
             unstarred.forget(toast.id);
-            favorite.mutate({ id: toast.id, favorite: true });
+            favorite.mutate({ ...toast, favorite: true });
           }}
           testID="accounts-unstarred"
         />

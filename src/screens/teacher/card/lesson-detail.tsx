@@ -8,6 +8,7 @@ import { homeworkTooEarly } from '@/domain/lesson-status';
 import { planErrorText, planRetryHelps } from '@/domain/plan-error';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
+import { useLostMarks } from '@/services/lost-marks';
 import { makeStyles } from '@/theme';
 import { Button, IconButton, Notice, Spinner, Text } from '@/ui';
 
@@ -82,6 +83,7 @@ export function LessonDetail({
   const { dict, m } = useI18n();
   const t = dict.students.lessons;
   const items = lessonSetInOrder(lesson.items);
+  const lostMarks = useLostMarks(`lesson:${lesson.id}`);
   const names = useResultNames()(studentName);
   const marksShown = items.some((item) => showsItemResult(lesson, item));
   const noNumbers = items.length === 0;
@@ -194,6 +196,7 @@ export function LessonDetail({
               names={names}
               busy={editingPaused}
               saving={savingItemIds.includes(item.id)}
+              lost={lostMarks.find((mark) => mark.key === item.id)?.value}
               resultsBlocked={resultsBlocked}
               divider={index < items.length - 1}
               showResult={showsItemResult(lesson, item)}

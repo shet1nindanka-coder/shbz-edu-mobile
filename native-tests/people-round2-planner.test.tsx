@@ -97,8 +97,8 @@ describe('«Новое ДЗ» says what is missing and remembers', () => {
     await tap(app, '#draft-new-set-deadline');
     await slide(app);
     expect(textAt(app, 'draft-new-deadline-suggestion')).toMatch(/^Как в прошлый раз: .+, 23:59$/);
+    // The whole answer in one press: it closes the sheet (round 5).
     await tap(app, '#draft-new-deadline-suggestion');
-    await tap(app, 'button:Готово');
     await slide(app);
     expect(hasTestId(app, 'draft-new-submit')).toBe(true);
   });

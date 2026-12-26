@@ -8,7 +8,19 @@ export { BottomSheet, type BottomSheetProps } from './bottom-sheet';
 export { OverlayCoverSlot, coveredAccessibilityProps, isOverlayCovered, setOverlayCover, useOverlayCovered } from './overlay-cover';
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './button';
 export { Card, CardPressArea, SurfaceScope, useInsideSurface, useOnSheet, type CardPressAreaProps, type CardProps, type CardVariant } from './card';
-export { DockInsetProvider, setFloatingInset, setPinnedFooterInset, useDockInset, useFloatingInset, usePinnedFooterInset } from './dock-inset';
+export {
+  DockInsetProvider,
+  floatingWindow,
+  setFloatingCardRoom,
+  setFloatingInset,
+  setFloatingWindow,
+  setPinnedFooterInset,
+  useDockInset,
+  useFloatingInset,
+  useFloatingWindow,
+  usePinnedFooterInset,
+  type FloatingWindow,
+} from './dock-inset';
 export {
   Glass,
   GlassBackdropHost,

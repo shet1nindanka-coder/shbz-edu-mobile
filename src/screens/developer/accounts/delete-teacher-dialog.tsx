@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { errorText, hasErrorCode, useApi } from '@/api';
+import { failedActionText, hasErrorCode, useApi } from '@/api';
 import type { AccountTeacherRow } from '@/api/types';
 import { format, plural, useI18n } from '@/i18n';
 import { useLatched } from '@/screens/teacher/students';
@@ -40,7 +40,7 @@ export function DeleteTeacherDialog({ teacher, onClose, onDeleted, onMissing }: 
       onDeleted(target, releasedLessons);
     },
     onError: (failure) => {
-      const text = errorText(failure, notices.teacherDelete);
+      const text = failedActionText(failure, notices.teacherDelete);
       if (hasErrorCode(failure, 'teacherNotFound')) {
         setError(null);
         onMissing(text);

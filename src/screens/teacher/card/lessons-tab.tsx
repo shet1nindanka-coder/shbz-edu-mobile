@@ -18,6 +18,7 @@ import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { EmptyState, ListRow, LoadingState, Notice, Panel, Panels, Text } from '@/ui';
 
+import { useOnLeave } from '../students/use-on-leave';
 import { usePanelRow } from '../students/use-panel-row';
 import { CardScreen, type CardChrome } from './card-screen';
 import { LessonAddSheet } from './lesson-add-sheet';
@@ -54,7 +55,8 @@ const lessonKey = (lesson: TeacherStudentLesson) => lesson.id;
  * A phone lists the lessons as cards that unfold; a tablet lists them on the left and shows the selected one on the
  * right, and with nothing ahead it opens the past ones by itself: its second panel must not be empty.
  * An empty segment says why, hints on or off: a teacher sees only the lessons he leads. When the nearest lesson of the student is
- * with another teacher, one line under the lessons ahead says so (`useOtherTeacherLesson`): the list of students names it.
+ * with another teacher, one line under the lessons ahead says so (`useOtherTeacherLesson`): the list of students names it. The first
+ * show waits for it, or it would push «Прошедшие занятия» down under the finger; one that comes later stands last, where it moves nothing.
  * A lesson without a title of its own is named by its day and time, and one caption stands under the name
  * (`lessonCardTexts`, 98 §3.5); the rest is spoken. Menus and questions call it by its full title.
  */
@@ -68,11 +70,17 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
   const panelRow = usePanelRow();
   const isDeveloper = useCurrentUser().role === 'DEVELOPER';
 
-  const controller = useStudentLessons(studentId);
-  const { list, lessons } = controller;
+  const controller = useStudentLessons(studentId, studentName);
+  const { list } = controller;
   useStudentGone(studentId, list.error);
   const listFailure = loadFailureOf(list);
   const handout = useHandout(onOpenViewer);
+  const { dismissErrors } = controller;
+  // Read or not, they are about something pressed before the teacher went elsewhere.
+  useOnLeave(() => {
+    dismissErrors();
+    handout.dismiss();
+  });
 
   // Every lesson starts collapsed; local view state is reset when the screen is opened again.
   const [expandedIds, setExpandedIds] = useState<readonly string[]>([]);
@@ -82,14 +90,17 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
   // The fold of the past lessons as the teacher left it during this visit.
   const [pastToggle, setPastToggle] = useState<{ visit: number; open: boolean } | null>(null);
 
-  const groups = useStableGroups(lessons ?? NO_LESSONS, lessonKey, lessonGroup, `${studentId}|${visit}`);
+  const groups = useStableGroups(controller.lessons ?? NO_LESSONS, lessonKey, lessonGroup, `${studentId}|${visit}`);
   const noCurrent = (groups.get('current')?.length ?? 0) === 0;
   const pastOpen = pastToggle?.visit === visit ? pastToggle.open : theme.tablet && noCurrent;
   // A teacher's list has his own lessons only, and the list of students names the nearest one with anybody.
   const schedule = useTeacherSchedule();
   const nextLessonAt = useStudentNextLesson({ id: studentId, name: studentName });
-  const otherLesson = useOtherTeacherLesson(nextLessonAt, lessons, schedule, controller.now);
-  const rows = lessons ? buildLessonRows(groups, pastOpen, otherLesson !== null) : NO_ROWS;
+  const other = useOtherTeacherLesson(nextLessonAt, list.data?.lessons, schedule, controller.now);
+  const otherLesson = other.text;
+  // The list waits for that line, or it would be put in over «Прошедшие занятия» under the finger.
+  const lessons = other.settled ? controller.lessons : undefined;
+  const rows = lessons ? buildLessonRows(groups, pastOpen, otherLesson === null ? null : other.late ? 'last' : 'inPlace') : NO_ROWS;
   const studentsOf = (lesson: TeacherStudentLesson) => schedule?.find((entry) => entry.id === lesson.id)?.taken ?? null;
 
   const addLesson = lessons?.find((lesson) => lesson.id === addFor) ?? null;
@@ -296,10 +307,9 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
         existingIds={addLesson?.items.map((item) => item.homeworkNumberId) ?? []}
         mainCount={addLesson?.items.filter((item) => !item.isExtra).length ?? 0}
         extraCount={addLesson?.items.filter((item) => item.isExtra).length ?? 0}
+        wait={controller.waits.items}
         onClose={() => setAddFor(null)}
-        onAdd={(homeworkNumberIds, toExtra) => {
-          if (addLesson) controller.addNumbers(addLesson, homeworkNumberIds, toExtra);
-        }}
+        onAdd={(homeworkNumberIds, toExtra) => (addLesson ? controller.addNumbers(addLesson, homeworkNumberIds, toExtra) : Promise.resolve(null))}
       />
     </CardScreen>
   );

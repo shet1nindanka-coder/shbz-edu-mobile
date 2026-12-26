@@ -17,6 +17,9 @@
 //   node tests/people/phone.mjs net <id> off|on|slow            no connection · it is back · every answer takes seconds
 //   node tests/people/phone.mjs pocket <id> [minutes]           the app goes to the background (a call, a message) and comes back
 //   node tests/people/phone.mjs restart <id>                    the app is thrown out of the memory and opened from its icon
+//   node tests/people/phone.mjs turn <id>                       the tablet is turned: upright ↔ on its side (a phone stays upright)
+//   node tests/people/phone.mjs split <id> half|third|full      another app stands beside it: half of the tablet, a narrow strip, the whole again
+//   node tests/people/phone.mjs evening <id> [light]            the device itself goes over to the dark theme, as it does after sunset
 //   node tests/people/phone.mjs save <id> <file>               the school as this phone knows it: another phone starts --from it
 //   node tests/people/phone.mjs stop <id>
 import { spawn } from 'node:child_process';
@@ -96,7 +99,10 @@ async function daemon() {
   const { chromium } = createRequire(import.meta.url)('playwright');
   const dir = join(home, id);
   const url = flag('url') ?? 'http://localhost:4900';
-  const device = DEVICES[flag('device') ?? 'iphone'] ?? DEVICES.iphone;
+  const kind = flag('device') ?? 'iphone';
+  // Turned and split while it is on: `scroll` and `turn` go by what the window is now.
+  const device = { ...(DEVICES[kind] ?? DEVICES.iphone) };
+  const whole = { width: device.width, height: device.height };
   const from = flag('from');
   const login = flag('as');
   const state = from ? JSON.parse(readFileSync(from, 'utf8')) : undefined;
@@ -190,6 +196,12 @@ async function daemon() {
     const tap = async (x, y) => {
       await page.touchscreen.tap(x, y);
       await settle();
+    };
+    const resize = async (width) => {
+      Object.assign(device, { width, height: whole.height });
+      await page.setViewportSize({ width, height: whole.height });
+      await settle(700);
+      return look();
     };
     const commands = {
       look: () => look(),
@@ -286,6 +298,23 @@ async function daemon() {
           window.peoplePocket(false);
         }, Math.min(600, Number(minutes) || 0) * 60_000);
         await settle(900);
+        return look();
+      },
+      turn: async () => {
+        if (!kind.startsWith('ipad')) return 'телефон не поворачивается: приложение на нём всегда стоит прямо';
+        if (device.width !== whole.width) return 'рядом открыта другая программа: сначала split <id> full';
+        [whole.width, whole.height] = [whole.height, whole.width];
+        return resize(whole.width);
+      },
+      split: async ([part = 'half']) => {
+        if (!kind.startsWith('ipad')) return 'на телефоне две программы рядом не помещаются';
+        // The widths of iPadOS: a strip is as wide as a phone, a half is the screen without the bar between the two.
+        const widths = { third: 375, half: Math.round((whole.width - 10) / 2), full: whole.width };
+        return widths[part] ? resize(widths[part]) : 'split <id> half|third|full';
+      },
+      evening: async ([theme = 'dark']) => {
+        await page.emulateMedia({ colorScheme: theme === 'light' ? 'light' : 'dark' });
+        await settle();
         return look();
       },
       restart: async () => {

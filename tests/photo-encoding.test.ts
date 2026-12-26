@@ -54,11 +54,12 @@ describe('a pick with photos the device cannot open (95-sync-student §2.2)', ()
 });
 
 describe('the photo grid', () => {
-  it('a photo that was not sent is not one of the set', () => {
-    assert.deepEqual(photoGridPositions([{}, { failed: true }, {}, { uploading: true }]), [
-      { index: 0, total: 2 },
-      undefined,
-      { index: 1, total: 2 },
+  it('a photo that waits on the phone is one of the set, one on its way is not yet', () => {
+    const tiles = [{}, { failed: true }, { waiting: true }, { uploading: true }];
+    assert.deepEqual(photoGridPositions(tiles), [
+      { index: 0, total: 3 },
+      { index: 1, total: 3 },
+      { index: 2, total: 3 },
       undefined,
     ]);
   });

@@ -14,7 +14,7 @@ import { DEVICE_ZONE, zonedDayNumber, type DisplayZone } from '@/domain/time-zon
 import type { MobileDictionary } from '@/i18n';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 
-import { hasQuestion, homeworkWaits, isAssignmentCompleted, lastPhotoAt, NO_DOUBTS, NOTHING_MARKED, unmarkedCount, type MarkedHere, type OpenDoubts } from './review-logic';
+import { hasQuestion, homeworkWaits, isAssignmentCompleted, isFreshHomework, lastPhotoAt, NO_DOUBTS, unmarkedCount, type OpenDoubts, type QuestionView } from './review-logic';
 
 type ReviewDict = Dictionary['students']['review'];
 
@@ -28,11 +28,12 @@ export type ReviewDeadline = {
 
 /**
  * The one thing beside the figures of a homework — a tired teacher reads the list by it, without opening the cards:
+ * - `lost` — «не сохранилось: 2»: marks he has made here did not get through;
  * - `waiting` — «на проверку · 1 номер», «Ждут проверки»: it waits for the teacher, in the words of the overview;
  * - `unmarked` — «без отметки · 1 номер»: he has marked a part of it, or the check has not found a number;
  * - `photos` — «фото сегодня, 16:39» or «фото нет»: whether the student has sent anything.
  */
-export type ReviewAside = { kind: 'waiting' | 'unmarked' | 'photos'; text: string };
+export type ReviewAside = { kind: 'lost' | 'waiting' | 'unmarked' | 'photos'; text: string };
 
 export type ReviewSummary = {
   /** «ДЗ 2 · Логарифмические уравнения», or the teacher's own title. */
@@ -51,7 +52,7 @@ export type ReviewSummary = {
   completed: boolean;
   /** What stands beside the figures; null — the homework is done. */
   aside: ReviewAside | null;
-  /** «Вопрос к № 310», «Вопросы: № 310, 312»: the unsolved numbers the student has asked about, and the first of them (`hasQuestion`). */
+  /** «Вопрос к № 310», «Вопросы: № 310, 312»: the numbers the student has asked about, and the first of them (`hasQuestion`). */
   question: { text: string; numberId: string } | null;
   /** «37/50». */
   done: string;
@@ -81,8 +82,8 @@ export function issuedText(
 /** More numbers than this do not make a line. */
 const QUESTIONS_NAMED = 3;
 
-function questionOf(assignment: Pick<TeacherHomeworkAssignment, 'numbers'>, marked: MarkedHere, t: MobileDictionary['teacher']['review']): ReviewSummary['question'] {
-  const asked = assignment.numbers.filter((number) => hasQuestion(number, marked));
+function questionOf(assignment: Pick<TeacherHomeworkAssignment, 'numbers'>, view: QuestionView, t: MobileDictionary['teacher']['review']): ReviewSummary['question'] {
+  const asked = assignment.numbers.filter((number) => hasQuestion(number, view));
   const [first] = asked;
   if (!first) return null;
   if (asked.length === 1) return { text: format(t.questionTo, { n: first.number }), numberId: first.homeworkNumberId };
@@ -104,7 +105,7 @@ export function reviewSummary(
   dict: Dictionary,
   m: MobileDictionary,
   zone: DisplayZone,
-  { doubts = NO_DOUBTS, marked = NOTHING_MARKED }: { doubts?: OpenDoubts; marked?: MarkedHere } = {},
+  { doubts = NO_DOUBTS, marked, read, lost = 0 }: { doubts?: OpenDoubts; lost?: number } & Omit<QuestionView, 'fresh'> = {},
 ): ReviewSummary {
   const t = dict.students.review;
   const completed = isAssignmentCompleted(assignment);
@@ -123,7 +124,8 @@ export function reviewSummary(
   const unmarked = unmarkedCount(assignment);
   const photoAt = lastPhotoAt(assignment.photoGallery);
   let aside: ReviewAside | null = null;
-  if (waits.numbers > 0) aside = { kind: 'waiting', text: plural(locale, waits.numbers, dict.teacherHome.attention.reviewChipForms) };
+  if (lost > 0) aside = { kind: 'lost', text: format(m.teacher.review.notSavedCount, { n: lost }) };
+  else if (waits.numbers > 0) aside = { kind: 'waiting', text: plural(locale, waits.numbers, dict.teacherHome.attention.reviewChipForms) };
   else if (waits.photos) aside = { kind: 'waiting', text: dict.student.photos.gallery.pending };
   // Nothing to mark by — and a number without a mark is no news: the student has not sent it.
   else if (photoAt && assignment.markedCount > 0 && unmarked > 0) aside = { kind: 'unmarked', text: plural(locale, unmarked, m.teacher.review.unmarkedForms) };
@@ -138,7 +140,7 @@ export function reviewSummary(
     attention: deadline?.tone === 'overdue',
     completed,
     aside,
-    question: questionOf(assignment, marked, m.teacher.review),
+    question: questionOf(assignment, { marked, read, fresh: isFreshHomework(assignment, now) }, m.teacher.review),
     done: format(m.common.numbers.doneOf, { done: assignment.solvedCount, total: assignment.totalNumbers }),
     stats: { solved: assignment.solvedCount, total: assignment.totalNumbers, green: assignment.greenCount, yellow: assignment.yellowCount, red: assignment.redCount, unmarked },
     counts: { green: assignment.greenCount, yellow: assignment.yellowCount, red: assignment.redCount, none: unmarked },

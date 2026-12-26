@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
+import type { ScrollViewInstance } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { TheoryLibraryResponse } from '@/api/types';
@@ -7,6 +8,7 @@ import { useLessonHeaderActions } from '@/components/lesson-call-button';
 import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { lessonOpensAt } from '@/domain/lesson-status';
 import { serverClockOffset } from '@/domain/server-clock';
+import { studentLessonName } from '@/domain/student-lesson-name';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, type ScreenParams } from '@/navigation';
 import { ShellAppBar, screenTitle } from '@/screens/shell';
@@ -185,18 +187,24 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
     testID: 'lesson-header-actions',
   });
 
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const { refreshing, refresh } = usePullRefresh([lesson, schedule]);
   const refreshFailure = data ? refreshFailureOf(lesson) : null;
   const refreshError = refreshFailure ? errorText(refreshFailure.error, m.studentWork.lesson.refreshFailed) : null;
   if (data && active) {
+    // «Индивидуальное · Математика», as everywhere: after another «Математика» the bare name told nothing apart. What kind it is only
+    // the schedule knows.
+    const planned = lessons?.find((entry) => entry.id === active.lessonId);
+    const nameNearTime = planned ? studentLessonName({ ...planned, enrolled: true, nameNearTime: active.nameNearTime }, m.student.schedule.individual) : active.nameNearTime;
     return (
       <Screen
         testID="student-lesson-screen"
         // During a lesson the header says which one: its name and the one topic, not the day (it is on right now).
-        header={<ShellAppBar title={screenTitle('student.lesson', m.shell.tabs)} subtitle={lessonHeaderLine(active)} aside={headerActions ?? undefined} />}
+        header={<ShellAppBar title={screenTitle('student.lesson', m.shell.tabs)} subtitle={lessonHeaderLine({ ...active, nameNearTime })} aside={headerActions ?? undefined} />}
         // A tablet shows the lesson as two panels down to the dock: the page itself does not scroll.
         scroll={!theme.tablet}
         maxWidth={theme.tablet ? 'full' : undefined}
+        scrollRef={scrollRef}
         onRefresh={refresh}
         refreshing={refreshing}
       >
@@ -210,6 +218,7 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
           live={live}
           asked={number}
           refreshError={refreshError}
+          scrollRef={scrollRef}
         />
       </Screen>
     );
@@ -221,6 +230,8 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
       header={<ShellAppBar title={screenTitle('student.lesson', m.shell.tabs)} aside={headerActions ?? undefined} />}
       // As wide as the lesson itself: its buttons do not jump when it starts, nor on the way along the dock.
       maxWidth={theme.tablet ? 'full' : undefined}
+      // The same scroller as during the lesson: one that got its ref only then never told it.
+      scrollRef={scrollRef}
       onRefresh={refresh}
       refreshing={refreshing}
     >

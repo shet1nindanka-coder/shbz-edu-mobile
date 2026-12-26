@@ -223,6 +223,9 @@ export const FOLLOWING_LESSON_WINDOW_MS = 7 * 24 * 60 * 60_000;
 /**
  * Занятие после «Следующего»: ближайшее ещё не открывшееся, кроме уже показанного, и не дальше
  * недели от «сейчас». Без него — null: далёкое второе занятие главной не нужно, оно есть в расписании.
+ *
+ * [MOBILE] Открывшееся или идущее тоже считается, если показано другое: последние двадцать минут прошлого занятия карточку
+ * держит оно (`pickNextLesson`), и за пять минут до начала следующее не стояло нигде, а «Потом» называло завтрашнее (Софья, круг 5).
  */
 export function pickFollowingLesson<T extends TimedLesson & { id: string }>(
   lessons: readonly T[],
@@ -239,12 +242,13 @@ export function pickFollowingLesson<T extends TimedLesson & { id: string }>(
     lessons
       .filter((lesson) => {
         const start = new Date(lesson.startsAt).getTime();
+        const phase = lessonPhase(lesson, now);
 
         return (
           lesson.id !== next.id &&
           start >= nextStart &&
           start - now < FOLLOWING_LESSON_WINDOW_MS &&
-          lessonPhase(lesson, now) === "upcoming"
+          (phase === "upcoming" || phase === "entry" || phase === "live")
         );
       })
       .sort((left, right) => new Date(left.startsAt).getTime() - new Date(right.startsAt).getTime())[0] ?? null

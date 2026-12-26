@@ -50,7 +50,7 @@ describe('the first star of «Аккаунты»', () => {
     await tap(app, '#account-favorite-usr_artem');
     await wait(app, 2000, 'the star was refused');
     expect(stars(app)).toEqual([]);
-    expect(hasTestId(app, 'accounts-notice')).toBe(true);
+    expect(hasTestId(app, 'accounts-star-refused')).toBe(true);
     expect(shown(app)).toMatch(/^Ученики ?15$/);
 
     await tap(app, '#account-favorite-usr_artem');

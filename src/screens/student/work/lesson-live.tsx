@@ -1,29 +1,37 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 
 import { qk, useApi } from '@/api';
 import type { ActiveLessonDto, GetLessonResponse, LessonItemDto, ScheduleLessonDto } from '@/api/types';
 import { PhotoSourceSheet } from '@/components/files';
 import { formatInZone } from '@/domain/dates';
 import { format, plural, useI18n } from '@/i18n';
+import { unsentPhotos, useUnsentOfLesson } from '@/providers';
 import { useServerNow } from '@/services/clock';
+import type { UnsentPhoto } from '@/services/unsent-photos';
 import { makeStyles, useTheme } from '@/theme';
-import { Card, Icon, Notice, Panel, Panels, PressableScale, Text, TextButton, useEventAnnouncement } from '@/ui';
+import { Card, Icon, Notice, Panel, Panels, PressableScale, Text, TextButton, floatingWindow, useDockInset, useEventAnnouncement, useFloatingInset } from '@/ui';
 
-import { NO_DRAFTS, addShots, draftOf, openDrafts, removeShot, withoutDraft, type LessonDrafts } from './lesson-drafts';
+import { isTyping } from './is-typing';
+import { KeptRoom } from './kept-room';
 import { LessonItemCard } from './lesson-item-card';
 import { LessonPhoneNumbers, LessonPlan } from './lesson-numbers';
 import { LessonRequests } from './lesson-requests';
 import { LessonSubmitSheet } from './lesson-submit-sheet';
 import { LessonSummaryBar } from './lesson-summary-bar';
-import { latestHandIn, lessonParts, pickLessonItemId, solvedInHomeworks, visibleLessonItems, waitsForTeacher } from './logic';
+import { coveredByWindow, latestHandIn, lessonParts, pickLessonItemId, solvedInHomeworks, visibleLessonItems, waitsForTeacher } from './logic';
 import { lessonTopics } from './sync-model';
 import { useLiveLesson } from './use-live-lesson';
 import { usePhotoSource } from './use-photo-source';
+import { useBringIntoSight } from './use-scroll-to';
 
 /** How long the lock of the extra part explains itself. */
 const LOCK_LINE_MS = 6000;
+/** A formula is drawn after its card: for so long the button is still looked for under the window of the call. */
+const BUTTON_SETTLE_MS = 700;
+
+const NO_SHOTS: readonly UnsentPhoto[] = [];
 
 export type LessonLiveProps = {
   data: GetLessonResponse;
@@ -38,6 +46,8 @@ export type LessonLiveProps = {
   asked?: string;
   /** Text of a failed re-read while the cached lesson stays on screen. */
   refreshError: string | null;
+  /** The scroller of the page (a phone): it brings the main button out from under the window of a call. */
+  scrollRef: RefObject<ScrollViewInstance | null>;
 };
 
 /**
@@ -48,8 +58,11 @@ export type LessonLiveProps = {
  * The tiles are coloured by the outcome; a student only chooses which number to look at. The extra part
  * that is still closed is a lock tile with its count at the end of the strip; a press on it says for a moment when it opens.
  * Over everything stand the student's requests to join other lessons (`LessonRequests`), if he has any.
+ *
+ * The shots of a number lie in one place from the camera until the lesson has taken them (`@/services/unsent-photos`): the window that
+ * shows them, a hand-in that has not arrived, another tab and a restart find the same ones, and only their own ✕ erases them.
  */
-export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked, refreshError }: LessonLiveProps) {
+export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked, refreshError, scrollRef }: LessonLiveProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -63,14 +76,26 @@ export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked,
     nowMs < Date.parse(lesson.startsAt)
       ? format(lesson.items.length > 0 ? m.studentWork.lesson.opensEarly : m.studentWork.lesson.starts, { time: formatInZone(lesson.startsAt, 'time', locale, zone) ?? '' })
       : overtime
-        ? format(t.overtime, { time: formatInZone(lesson.closesAt, 'time', locale, zone) ?? '' })
+        ? lesson.items.length === 0
+          ? // Nothing to hand in: the site's «…но сдать номера ещё можно до …» called to it.
+            dict.schedule.nextUp.kickerOvertime
+          : format(t.overtime, { time: formatInZone(lesson.closesAt, 'time', locale, zone) ?? '' })
         : null;
   const maxPhotos = data.limits.maxPhotosPerSubmission;
 
   const parts = useMemo(() => lessonParts(lesson.items), [lesson.items]);
   const items = useMemo(() => visibleLessonItems(parts), [parts]);
-  // The number whose card is shown; null = let the screen choose (the first that waits for the student).
-  const [pickedId, setPickedId] = useState<string | null>(null);
+  // The item whose photos are being taken, and the shots of every number that are on the phone.
+  const [target, setTarget] = useState<LessonItemDto | null>(null);
+  const onPhone = useUnsentOfLesson(lesson.lessonId);
+  const shotsOf = (itemId: string | undefined) => (itemId === undefined ? NO_SHOTS : (onPhone.get(itemId)?.photos ?? NO_SHOTS)).filter((shot) => shot.status !== 'cropping');
+  /** Sent, and the lesson has not said that it has them. */
+  const hasNotArrived = (itemId: string) => state.uploadingItemId !== itemId && shotsOf(itemId).some((shot) => shot.tried);
+  const unsentIds: ReadonlySet<string> = new Set(items.filter((item) => item.canSubmit && hasNotArrived(item.id)).map((item) => item.id));
+
+  // The number whose card is shown; null = let the screen choose: the one whose solution has not arrived — after a restart the page opened
+  // on another, and he pressed them all to find it (Полина) —, else the first that waits for the student. `own` — he has pressed its tile.
+  const [picked, setPicked] = useState<{ id: string; own: boolean } | null>(null);
   // «Сдать» on the whiteboard, over this tab: the student comes back for the outcome of that number. While the tab is in
   // front nothing but his own tap brings another card.
   const handIn = latestHandIn(items);
@@ -81,10 +106,12 @@ export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked,
   const [followedAsk, setFollowedAsk] = useState<string | undefined>(undefined);
   const askedItem = asked === undefined || asked === followedAsk ? undefined : items.find((item) => item.number === asked);
   if (askedItem || (asked === undefined && followedAsk !== undefined)) setFollowedAsk(asked);
-  const currentId = pickLessonItemId(items, askedItem?.id ?? (fresh && !live ? handIn.itemId : pickedId));
+  const chosen = askedItem?.id ?? (fresh && !live ? handIn.itemId : null);
+  const [firstUnsent] = unsentIds;
+  const currentId = pickLessonItemId(items, chosen ?? (picked?.own ? picked.id : (firstUnsent ?? picked?.id ?? null)));
   // The number the screen chose itself is kept too: once it is handed in (or marked by the teacher) another one waits for
   // the student, and the card would leave before it has shown the check and its outcome.
-  if (currentId !== null && pickedId !== currentId) setPickedId(currentId);
+  if (currentId !== null && (picked?.id !== currentId || (chosen !== null && !picked.own))) setPicked({ id: currentId, own: chosen !== null || picked?.own === true });
   const current = items.find((item) => item.id === currentId) ?? null;
   // The extra part goes on after the main one: «6. № 118», not «1.» again.
   const currentIndex = current ? items.indexOf(current) + 1 : 0;
@@ -100,18 +127,19 @@ export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked,
   });
   const solved = useMemo(() => solvedInHomeworks(homeworks.data?.assignments ?? []), [homeworks.data]);
 
-  // The item whose photos are being taken, and the shots of every number that wait for «Отправить».
-  const [target, setTarget] = useState<LessonItemDto | null>(null);
-  const [kept, setDrafts] = useState<LessonDrafts>(NO_DRAFTS);
-  const drafts = openDrafts(kept, lesson.items);
-  if (drafts !== kept) setDrafts(drafts);
-  const draft = draftOf(drafts, target?.id);
+  /** A repeat of the same shots can help (`canSendAgain`). */
+  const goesAgain = (item: LessonItemDto) => hasNotArrived(item.id) && state.failures[item.id]?.again !== false;
+  const draft = shotsOf(target?.id);
   const [previewOpen, setPreviewOpen] = useState(false);
 
-  const source = usePhotoSource(maxPhotos - draft.length, (files) => {
-    if (!target) return;
-    setDrafts((current) => addShots(current, target.id, files, maxPhotos));
-    setPreviewOpen(true);
+  const source = usePhotoSource({
+    limit: maxPhotos - draft.length,
+    place: target ? { kind: 'lesson', id: target.id, lessonId: lesson.lessonId } : null,
+    subject: target ? format(m.studentWork.photos.cropNumber, { n: target.number }) : undefined,
+    onTaken: () => {
+      if (target) state.forgetFailure(target.id);
+      setPreviewOpen(true);
+    },
   });
   const { clearProblem, openSheet } = source;
 
@@ -125,21 +153,30 @@ export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked,
   const announce = useEventAnnouncement(live);
   const select = (itemId: string) => {
     setLockLine(false);
-    setPickedId(itemId);
+    setPicked({ id: itemId, own: true });
   };
 
-  const begin = (item: LessonItemDto) => {
-    // New shots replace the ones of a hand-in that failed.
-    state.forgetFailed(item.id);
+  /** The window with the shots of a number: to look at them, take one off, add one. */
+  const openShots = (item: LessonItemDto) => {
     setTarget(item);
     clearProblem();
-    // Shots taken before and not sent: the same window with them.
-    if (draftOf(drafts, item.id).length > 0) {
-      // Marked open and not on the screen (below): closed and asked for once more.
-      if (previewOpen) setPreviewOpen(false);
-      setTimeout(() => setPreviewOpen(true), 0);
+    // Marked open and not on the screen (below): closed and asked for once more.
+    if (previewOpen) setPreviewOpen(false);
+    setTimeout(() => setPreviewOpen(true), 0);
+  };
+  const begin = (item: LessonItemDto) => {
+    // A solution that has not arrived goes again as it is, in one press — after the one that is on its way: its window says so.
+    if (goesAgain(item) && state.uploadingItemId === null) {
+      state.submit(item, shotsOf(item.id));
       return;
     }
+    // Shots taken before and not sent: the same window with them.
+    if (shotsOf(item.id).length > 0) {
+      openShots(item);
+      return;
+    }
+    setTarget(item);
+    clearProblem();
     // A preview that is still marked open was never presented (iOS refuses a modal asked for while the
     // system picker is still leaving the screen, and React Native does not ask again): the cards could only
     // be pressed because it is not on screen. Drop it, so the next pick presents a fresh sheet.
@@ -152,20 +189,46 @@ export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked,
     clearProblem();
   };
   const send = () => {
-    if (target && draft.length > 0) {
-      state.submit(target, [...draft]);
-      setDrafts((current) => withoutDraft(current, target.id));
-    }
+    // The number as it is now: it may have got a hand-in since the camera was opened.
+    if (target && draft.length > 0) state.submit(items.find((item) => item.id === target.id) ?? target, draft);
     closePreview();
   };
 
   // `previewOpen` is deliberately not part of it: the open preview is a modal that covers the cards anyway,
   // and if it failed to appear the cards must stay usable — otherwise nothing on screen could reset it.
-  const submitDisabled = state.uploadingItemId !== null || !data.lessonCheckAvailable || state.limit.waiting || source.preparing;
+  // A solution on its way locks its own number alone: the camera of another one opens meanwhile, and its «Отправить» waits.
+  const submitDisabled = !data.lessonCheckAvailable || state.limit.waiting || source.preparing;
 
   const isTarget = current !== null && target?.id === current.id;
-  // A repeat cannot help a number that is closed meanwhile, or whose shots have arrived after all and are being checked.
-  const resendable = current !== null && current.canSubmit && state.canResend(current.id);
+  const failure = current ? (state.failures[current.id] ?? null) : null;
+  // Nothing to say of a number that is closed meanwhile, or whose shots have arrived after all and are being checked.
+  const notArrived = current !== null && current.canSubmit && (failure ? !failure.closed : hasNotArrived(current.id));
+  const sending = lesson.items.find((item) => item.id === state.uploadingItemId) ?? null;
+
+  // The window of a call opens on the lower half of the page, where the main button is: when the window comes or grows, when another
+  // number is picked and when the button changes, the page goes up by as much as is missing, never past the numbers. Not while he types.
+  const dockInset = useDockInset();
+  const windowRoom = useFloatingInset();
+  const numbersRef = useRef<ViewInstance>(null);
+  const submitRef = useRef<ViewInstance>(null);
+  const bringIntoSight = useBringIntoSight(scrollRef, { underStatusBar: true });
+  const clearUntil = useRef(0);
+  const uncover = () => {
+    if (theme.tablet || !live || floatingWindow() === null || isTyping()) return;
+    bringIntoSight(submitRef.current, numbersRef.current, coveredByWindow(dockInset, floatingWindow()));
+  };
+  const uncoverRef = useRef(uncover);
+  useEffect(() => {
+    uncoverRef.current = uncover;
+  });
+  const button = current ? `${current.id} ${current.canSubmit} ${current.submission?.id ?? ''} ${shotsOf(current.id).length} ${notArrived}` : '';
+  const [grown, setGrown] = useState({ room: windowRoom, n: 0 });
+  if (grown.room !== windowRoom) setGrown({ room: windowRoom, n: windowRoom > grown.room ? grown.n + 1 : grown.n });
+  useEffect(() => {
+    clearUntil.current = Date.now() + BUTTON_SETTLE_MS;
+    const timer = setTimeout(() => uncoverRef.current(), 0);
+    return () => clearTimeout(timer);
+  }, [button, grown.n, live]);
 
   const notices = (
     <>
@@ -202,16 +265,21 @@ export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked,
       submitDisabled={submitDisabled}
       // A cool-down locks the button of every number, also the ones never tried (90-addendum-1 A.3).
       wait={state.limit}
-      submitError={state.submitErrors[current.id] ?? null}
-      // The kept shots are nowhere else, and the ✕ would throw them away with the notice (95-sync-student §2.2 item 6).
-      onDismissSubmitError={resendable ? undefined : () => state.forgetFailed(current.id)}
-      onResend={resendable ? () => state.resend(current) : undefined}
+      notArrived={notArrived ? { reason: failure?.reason ?? null } : null}
+      // It is true for as long as the shots wait; what a repeat cannot help is said once.
+      onDismissNotArrived={goesAgain(current) ? undefined : () => state.closeFailure(current.id)}
+      onOpenPhotos={shotsOf(current.id).length > 0 ? () => openShots(current) : undefined}
+      again={goesAgain(current)}
       pickProblem={isTarget && !previewOpen ? source.problem : null}
       onDismissPickProblem={clearProblem}
       preparing={isTarget && source.preparing && !previewOpen}
       solvedInHomework={solved.has(current.homeworkNumberId)}
-      kept={draftOf(drafts, current.id).length}
+      kept={shotsOf(current.id).length}
       onSubmit={begin}
+      submitRef={submitRef}
+      onSubmitLayout={() => {
+        if (Date.now() < clearUntil.current) uncover();
+      }}
       style={theme.tablet ? styles.cardWide : undefined}
     />
   ) : null;
@@ -236,15 +304,24 @@ export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked,
         </Text>
       </PressableScale>
     ) : null;
-  // No summary at all when the lesson has no items (93-sync-student §2.9 item 6).
-  const summary =
-    items.length > 0 ? (
-      <LessonSummaryBar lesson={lesson} nowMs={nowMs} serverOffsetMs={serverOffsetMs} closedMain={parts.closedMain} mainTotal={parts.main.length} closedExtra={parts.closedExtra} extraTotal={parts.extra.length} withTeacher={items.filter(waitsForTeacher).length} note={locked && lockLine ? m.studentWork.lesson.extraLocked : null} />
-    ) : null;
+  const summary = (
+    <LessonSummaryBar
+      lesson={lesson}
+      nowMs={nowMs}
+      serverOffsetMs={serverOffsetMs}
+      closedMain={parts.closedMain}
+      mainTotal={parts.main.length}
+      closedExtra={parts.closedExtra}
+      extraTotal={parts.extra.length}
+      withTeacher={items.filter(waitsForTeacher).length}
+      notSent={unsentIds.size}
+      note={locked && lockLine ? m.studentWork.lesson.extraLocked : null}
+    />
+  );
   const noItems = (
     <Card dashed testID="lesson-no-items">
       <Text variant="small" color="textMuted">
-        {m.studentWork.lesson.noItems}
+        {overtime ? m.studentWork.lesson.noItemsOver : m.studentWork.lesson.noItems}
       </Text>
     </Card>
   );
@@ -268,7 +345,7 @@ export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked,
               }
               testID="lesson-items"
             >
-              <LessonPlan items={items} currentId={currentId} sendingId={state.uploadingItemId} onSelect={select} />
+              <LessonPlan items={items} currentId={currentId} sendingId={state.uploadingItemId} unsentIds={unsentIds} onSelect={select} />
               {locked}
             </Panel>
           </Panels>
@@ -281,9 +358,12 @@ export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked,
             noItems
           ) : (
             // The tiles are the progress: «Закрыто 1 из 3» is said to a screen reader, not printed above them.
-            <LessonPhoneNumbers items={items} currentId={currentId} sendingId={state.uploadingItemId} onSelect={select} accessibilityLabel={closed} trailing={locked} visible={live} />
+            <View ref={numbersRef} collapsable={false}>
+              <LessonPhoneNumbers items={items} currentId={currentId} sendingId={state.uploadingItemId} unsentIds={unsentIds} onSelect={select} accessibilityLabel={closed} trailing={locked} visible={live} />
+            </View>
           )}
-          {card}
+          {/* A shorter card must not shorten a page that has gone up for the window of a call: the tiles would jump under the finger. */}
+          {card ? <KeptRoom card={card} /> : null}
         </>
       )}
 
@@ -302,12 +382,14 @@ export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked,
         photos={draft}
         maxPhotos={maxPhotos}
         preparing={source.preparing}
+        sendingNumber={sending && sending.id !== target?.id ? sending.number : null}
         problem={previewOpen ? source.problem : null}
         onDismissProblem={clearProblem}
         onAddFromCamera={() => source.select('camera')}
         onAddFromLibrary={() => source.select('library')}
-        onRemove={(index) => {
-          if (target) setDrafts((current) => removeShot(current, target.id, index));
+        onRemove={(key) => {
+          unsentPhotos.remove([key]);
+          if (target) state.forgetFailure(target.id);
         }}
         onSend={send}
         onClose={closePreview}

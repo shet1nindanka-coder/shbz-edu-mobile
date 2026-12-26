@@ -8,7 +8,7 @@ import { BottomSheet } from '@/ui';
 
 import { LoginLine } from '../list/login-line';
 import { CallHistory } from './call-history';
-import { RecordCallFields, RecordCallSaveButton } from './record-call-form';
+import { RecordCallFields, RecordCallSave } from './record-call-form';
 import { useRecordCall, type RecordCallTarget } from './use-record-call';
 
 export type { RecordCallTarget } from './use-record-call';
@@ -25,6 +25,10 @@ export type RecordCallSheetProps = {
   onClose: () => void;
   /** The call is saved; the form spins until the returned promise settles (the list has the new state). */
   onSaved: (response: RecordCallResponse, target: RecordCallTarget) => Promise<void> | void;
+  /** The call of a refused «Сохранить» is in the journal after all (`useRecordCall`). */
+  onArrived: (target: RecordCallTarget) => void;
+  /** Reads the list again: after a «Сохранить» without an answer. */
+  readAgain: () => void;
   /** The student is gone (deleted): the list must drop the row. */
   onMissing: (message: string, target: RecordCallTarget) => void;
 };
@@ -33,12 +37,13 @@ export type RecordCallSheetProps = {
  * What a row of the list opens for a teacher (06 §1.4 "Call form", §3.10; 93-sync-teacher-students §2.12): the
  * record form — outcome, the day, the staff-only comment, Save in the sheet's footer — and the student's earlier
  * calls under it, without a caption. After Save the sheet stays with its spinner until the list has the new
- * state, then closes. The form is emptied when the sheet has closed: a cancelled comment never comes back.
+ * state, then closes. Closed with something typed and not saved, it waits for the same student in the memory of the app, and his row
+ * says «звонок не записан»; another student starts empty.
  */
-export function RecordCallSheet({ target, student, login, settling, onClose, onSaved, onMissing }: RecordCallSheetProps) {
+export function RecordCallSheet({ target, student, login, settling, onClose, onSaved, onArrived, readAgain, onMissing }: RecordCallSheetProps) {
   const styles = useStyles();
   const { m } = useI18n();
-  const form = useRecordCall({ target, onSaved, onMissing });
+  const form = useRecordCall({ target, student, onSaved, onArrived, readAgain, onMissing });
   // The history and the login belong to the student the form shows, also while the sheet slides away.
   const shown = useLatched(student);
   const shownLogin = useLatched(student ? (login ?? '') : null) || null;
@@ -57,7 +62,9 @@ export function RecordCallSheet({ target, student, login, settling, onClose, onS
       closeLabel={m.common.actions.close}
       title={form.shown?.studentName}
       dismissible={!form.pending}
-      footer={<RecordCallSaveButton form={form} settling={settling} />}
+      footer={<RecordCallSave form={form} settling={settling} />}
+      // «Не дозвонились» came to where ✕ had been, and the call was turned into another one.
+      holdHeight={form.error !== null || form.dayError !== null || form.wait.waiting}
       testID="call-record-sheet"
     >
       {form.shown ? (

@@ -15,7 +15,12 @@ export type CallStatus = "preview" | "connecting" | "connected" | "reconnecting"
 export type CallEnd = "left" | "moved" | "removed" | "finished" | "lost" | "denied";
 
 export type CallProblem =
-  | { kind: "unsupported" | "network" | "server" | "elsewhere" }
+  | { kind: "unsupported" | "server" | "elsewhere" }
+  /**
+   * The media did not connect, or — `offline` — the phone itself has no internet: advice about a VPN is no help then, and the
+   * engine drops the problem by itself once the connection is back.
+   */
+  | { kind: "network"; offline: boolean }
   /** The server's own words: closed, no seats, removed. */
   | { kind: "refused"; text: string };
 

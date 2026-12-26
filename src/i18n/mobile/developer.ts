@@ -36,7 +36,12 @@ const ru = {
   broadcast: {
     pickStudents: "Выбрать учеников",
     // The send button carries the number of recipients instead of a sentence about them.
-    sendCount: "Отправить · {n}"
+    sendCount: "Отправить · {n}",
+    // The phone was offline at the press.
+    notSent: "Рассылка не отправлена",
+    // The connection went while it was being sent: it may have reached everybody. The line leads to the journal.
+    noAnswer: "Ответа не было. Проверьте в журнале, ушла\u00a0ли\u00a0рассылка",
+    openJournal: "Журнал"
   },
   settings: {
     rangeError: "Введите число от {min} до {max}",
@@ -88,7 +93,10 @@ const en: typeof ru = {
   },
   broadcast: {
     pickStudents: "Choose students",
-    sendCount: "Send · {n}"
+    sendCount: "Send · {n}",
+    notSent: "Not sent",
+    noAnswer: "No answer. Check the journal before sending again",
+    openJournal: "Journal"
   },
   settings: {
     rangeError: "Enter a number from {min} to {max}",

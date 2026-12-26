@@ -23,9 +23,11 @@ export function useCallActions(lessonId: string) {
   const { mutate, mutateAsync, isPending, variables } = useMutation({
     mutationFn: (input: { userId: string; action: LessonCallModeration }) => api.lessonCalls.moderateCall(lessonId, input),
     onMutate: () => setFailed(false),
-    onError: () => setFailed(true),
-    // The removed ones and the counter of the button come from the page of the call.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: qk('lessonCalls', 'getCall', lessonId) }),
+    // The question about a removal stays open and says it itself.
+    onError: (_error, { action }) => setFailed(action !== 'remove'),
+    // The removed ones and the counter of the button come from the page of the call. The answer of the server ends the action: awaited,
+    // the read stood still once the connection had gone, and «Удалить из звонка» span for ever over a question that would not close.
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: qk('lessonCalls', 'getCall', lessonId) }),
   });
 
   useEffect(() => {
@@ -44,8 +46,8 @@ export function useCallActions(lessonId: string) {
     /** undefined — nothing was copied; null — copied. */
     link: copied ? null : (address ?? undefined),
     moderate: (userId: string, action: LessonCallModeration) => mutate({ userId, action }),
-    /** Resolves also after a failure: the line over the picture tells of it. */
-    remove: (userId: string) => mutateAsync({ userId, action: 'remove' }).catch(() => undefined),
+    /** Whether he has been removed; never rejects. */
+    remove: (userId: string): Promise<boolean> => mutateAsync({ userId, action: 'remove' }).then(() => true, () => false),
     /** The student who is being let back right now. */
     allowing: isPending && variables.action === 'allow' ? variables.userId : null,
     copyLink: () => {

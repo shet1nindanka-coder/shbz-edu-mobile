@@ -165,11 +165,12 @@ describe('the deadline in the schedule (Полина, Артём)', () => {
   it.each<PersonaLogin>(['polina@example.com', 'ilya@example.com'])('%s: the words of the page of the homework', async (login) => {
     const app = await visit({ as: login, url: '/student/deadlines' });
     const said = textIn(app, 'schedule-next-deadline-due');
-    const left = /осталось.*$/.exec(said)?.[0] ?? '';
-    const due = said.replace(left, '');
-    // «осталось …» only when the caption has not said it: not beside «завтра» and «сегодня».
-    expect(left === '').toBe(/^(сегодня|завтра)/.test(due));
-    if (left !== '') expect(left).toMatch(/^осталось \d+ д/);
+    // Before it stands what waits in the homework, as in its row on «Обзор»; after it how many more are due that day.
+    const due = said.replace(/^(фото не сдано|проверено|новое|изменено)/, '').replace(/и ещё \d+ ДЗ$/, '');
+    // Round 5: «осталось …» is only spoken, and not beside «завтра» and «сегодня», where it would be the same word twice.
+    expect(said).not.toContain('осталось');
+    const spoken = plain(String(byTestId(app, 'schedule-next-deadline')?.props.accessibilityLabel));
+    expect(/осталось \d+ д/.test(spoken)).toBe(!/^(сегодня|завтра)/.test(due));
     await tap(app, '#schedule-next-deadline');
     expect(textIn(app, 'homework-numbers')).toContain(due);
   });

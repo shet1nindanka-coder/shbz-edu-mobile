@@ -22,6 +22,7 @@ import {
   unreadOfLesson,
   type BellHomework,
   type BellLessons,
+  type StudentRowContext,
   type HomeworkChange,
   type HomeworkNews,
 } from './notification-row';
@@ -61,7 +62,7 @@ function useShellNow(): number {
   return correctedNow(deadlines.data?.serverNow, deadlines.dataUpdatedAt, deviceNow);
 }
 
-/** «новое» and «изменено» of the homework rows, by homework: what the bell has unread about them. Asks nothing. */
+/** «новое», «изменено» and a check that is over, by homework: what the bell has unread about them. Asks nothing. */
 export function useHomeworkNews(): ReadonlyMap<string, HomeworkNews> {
   return homeworkNews(useBellRows() ?? []);
 }
@@ -77,17 +78,19 @@ export function useHomeworkChange(assignmentId: string): HomeworkChange | null {
  * The student's homeworks for the rows of the bell: their names, from the deadlines the app has read, and the ends of their checks,
  * as the device keeps them (`useCheckRecords`). Asks nothing.
  */
-export function useBellHomeworks(rows: readonly NotificationItem[]): ReadonlyMap<string, BellHomework> {
+export function useBellHomeworks(rows: readonly NotificationItem[]): Pick<StudentRowContext, 'homeworks' | 'homeworksAsOf'> {
   const { locale, m } = useI18n();
-  const names = useCachedDeadlines().data?.items ?? [];
+  const deadlines = useCachedDeadlines().data;
+  const names = deadlines?.items ?? [];
   const records = useKeptCheckRecords(checkedHomeworkIds(rows));
-  return new Map(
+  const homeworks: ReadonlyMap<string, BellHomework> = new Map(
     names.map((item) => [
       item.id,
       // With its topics, as on «Обзор» and in «дз»: under a teacher's name alone the row did not say which homework it was.
       { label: homeworkAssignmentLabelWithTopics(item, locale), named: Boolean(item.title?.trim()), checks: records.get(item.id)?.map((record) => toldCheck(record, m.studentWork.check)) },
     ]),
   );
+  return { homeworks, homeworksAsOf: deadlines && Date.parse(deadlines.serverNow) };
 }
 
 /** Marks one row of the bell read, or all of them (no id): at once on the screen, a failure is ignored as on the site. */
@@ -119,8 +122,8 @@ export function useMarkNotificationsRead() {
       queryClient.setQueryData<NotificationsResponse>(NOTIFICATIONS_KEY, (current) => (current ? { ...current, unreadCount } : current));
     },
     // A read that starts after the write is consistent with it (and restores the list a cancelled refetch
-    // did not deliver).
-    onSettled: () => queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_KEY }),
+    // did not deliver). Not waited for: without a connection it stands still, and so would the mutation.
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_KEY }),
   });
 }
 

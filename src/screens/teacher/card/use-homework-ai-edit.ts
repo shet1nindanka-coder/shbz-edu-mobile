@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
-import { ApiError, errorText, hasErrorCode, useApi } from '@/api';
+import { ApiError, failedActionText, hasErrorCode, isNetworkError, useApi } from '@/api';
 import type { HomeworkAiEditView } from '@/api/types';
 import { useI18n } from '@/i18n';
 
@@ -104,8 +104,9 @@ export function useHomeworkAiEdit(assignmentId: string, initial: HomeworkAiEditV
       setError(null);
     },
     onError: (failure) => {
-      setError((failure instanceof ApiError && refusals[failure.code]) || errorText(failure, t.requestFailed));
-      if (hasErrorCode(failure, 'homeworkNotFound')) void invalidateStudentData(queryClient);
+      setError((failure instanceof ApiError && refusals[failure.code]) || failedActionText(failure, t.requestFailed));
+      // Without an answer the edit may be running all the same.
+      if (hasErrorCode(failure, 'homeworkNotFound') || isNetworkError(failure)) void invalidateStudentData(queryClient);
     },
   });
 

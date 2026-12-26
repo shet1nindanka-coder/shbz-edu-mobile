@@ -11,7 +11,7 @@ import type { ActiveLessonDto, GetHomeworksResponse, HomeworkDeadlineSummary, Ho
 import { getDictionary } from "../src/i18n/get-dictionary";
 import { markToneOf, toDeadlineItems } from "../src/screens/student/study/deadline-model";
 import { upcomingHomeworks } from "../src/screens/student/study/home-model";
-import { homeworksWithNumber, numberInHomeworks, numberPlace } from "../src/screens/student/study/number-model";
+import { homeworksWithNumber, lessonWord, numberInHomeworks, numberPlace, type LessonWordTexts } from "../src/screens/student/study/number-model";
 import { correctedNow } from "@/domain/server-clock";
 import {
   NOTE_MAX_LENGTH,
@@ -155,6 +155,71 @@ describe("where a number is set", () => {
     assert.equal(of("207", null, list(), locked)?.lesson, null);
     const open = lesson([item({ id: "li_main", homeworkNumberId: "204", passed: true }), item({ id: "li_extra", order: 2, isExtra: true })]);
     assert.equal(of("207", null, list(), open)?.lesson, "li_extra");
+  });
+});
+
+// Софья, Полина, round 5: five minutes after «1 у учителя» the page of the number said «в твоих ДЗ его нет», and during the lesson
+// «Перерешай» without a word of what was wrong.
+describe("what a lesson has said of a number, on its page", () => {
+  const HANDED = "2026-11-16T09:00:00.000Z";
+  const now = Date.parse("2026-11-16T10:00:00.000Z");
+  const texts: LessonWordTexts = {
+    outcome: { accepted: "Принято", partial: "Засчитано", redo: "Перерешай", skipped: "Не успел", correct: "Верно", teacher: "Проверит учитель", unclear: "Фото не разобрали" },
+    checking: "Проверяется…",
+    failure: (code) => `Сорвалась: ${code}`,
+    handedIn: "Сдано {when}",
+    waits: "Сдано {when}, отметку поставит учитель",
+    redo: "На занятии: перерешай",
+    when: () => "сегодня в 12:00",
+  };
+  type Submission = NonNullable<LessonItemDto["submission"]>;
+  const submission = (patch: Partial<Submission>): Submission => ({
+    id: "sub_1", itemId: "li_1", status: "DONE", verdict: "UNCERTAIN", comment: null, errorCode: null, submittedAt: HANDED, checkedAt: HANDED, checkSkipped: false, ...patch,
+  });
+  const wrong = submission({ verdict: "INCORRECT", comment: "Ошибка в знаке." });
+  const after = (patch: Partial<Submission>, extra: { result?: LessonItemDto["result"]; status?: "GREEN" | "YELLOW" | "RED" | null; checkedAt?: string; at?: number } = {}) =>
+    lessonWord(
+      {
+        status: extra.status ?? null,
+        item: null,
+        record: { lessonId: "les_1", submittedAt: HANDED, result: extra.result ?? null, submission: submission(patch), seenAt: now },
+        checkedAt: extra.checkedAt ?? null,
+        now: extra.at ?? now,
+      },
+      texts,
+    );
+
+  it("while the lesson is on — the words and the remark of its card", () => {
+    const on = (item: Pick<LessonItemDto, "result" | "submission">, checkedAt: string | null = null) => lessonWord({ status: null, item, record: null, checkedAt, now }, texts);
+    assert.deepEqual(on({ result: null, submission: wrong }), { tone: "RED", text: "Перерешай", remark: "Ошибка в знаке." });
+    assert.equal(on({ result: "SOLVED", submission: null })?.text, "Принято");
+    // Полина: a photo was being checked, and the page said «Задан на занятии» and nothing else.
+    for (const status of ["PENDING", "CHECKING"] as const) {
+      assert.deepEqual(on({ result: null, submission: submission({ status, verdict: null }) }), { tone: "waiting", text: "Проверяется…", remark: null });
+    }
+    assert.equal(on({ result: null, submission: submission({ status: "FAILED", verdict: null, errorCode: "timeout" }) })?.text, "Сорвалась: timeout");
+    assert.equal(on({ result: null, submission: null }), null);
+    // A photo handed in with the homework since then: the check of it speaks.
+    assert.equal(on({ result: null, submission: wrong }, "2026-11-16T09:30:00.000Z"), null);
+  });
+
+  it("when it is over — who marks it, or that it is to be solved again", () => {
+    assert.deepEqual(after({}), { tone: "waiting", text: "Сдано сегодня в 12:00, отметку поставит учитель", remark: null });
+    assert.deepEqual(after({ checkSkipped: true, comment: "Проверка выключена" })?.text, "Сдано сегодня в 12:00, отметку поставит учитель");
+    assert.deepEqual(after(wrong), { tone: "RED", text: "На занятии: перерешай", remark: "Ошибка в знаке." });
+    // Its check was still on, or had broken off, when the lesson was last seen.
+    for (const status of ["CHECKING", "FAILED"] as const) assert.equal(after({ status, verdict: null })?.text, "Сдано сегодня в 12:00");
+  });
+
+  it("ends with a mark, with a newer check and after a week", () => {
+    assert.equal(after({}, { status: "GREEN" }), null);
+    assert.equal(after(wrong, { status: "YELLOW" }), null);
+    assert.equal(after(wrong, { status: "RED" })?.tone, "RED");
+    assert.equal(after({}, { checkedAt: "2026-11-16T09:30:00.000Z" }), null);
+    assert.notEqual(after({}, { checkedAt: "2026-11-15T09:30:00.000Z" }), null);
+    assert.equal(after({}, { at: Date.parse("2026-11-23T09:00:00.000Z") }), null);
+    assert.equal(after({}, { result: "SKIPPED" }), null);
+    assert.equal(lessonWord({ status: null, item: null, record: null, checkedAt: null, now }, texts), null);
   });
 });
 

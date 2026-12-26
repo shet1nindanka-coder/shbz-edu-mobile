@@ -1,9 +1,9 @@
 import { FlashList } from '@shopify/flash-list';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { RefreshControl, View } from 'react-native';
 
-import { errorText, hasErrorCode, qk, useApi } from '@/api';
+import { errorText, failedActionText, hasErrorCode, isNetworkError, qk, useApi } from '@/api';
 import type { IssueHomeworkRequest } from '@/api/types';
 import { useDateTimeLabels, useDeadlineSuggestion } from '@/components/date-time';
 import { DisclosureRow } from '@/components/disclosure-row';
@@ -18,6 +18,7 @@ import { format, plural, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused } from '@/navigation';
 import { useNowTick } from '@/services/clock';
 import { handDraftSeed, rememberDeadline } from '@/services/homework-memory';
+import { useKeptForm } from '@/services/kept-forms';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import {
@@ -37,10 +38,15 @@ import {
 import { joinFacts, keepTail } from '../facts-line';
 import {
   ASSIGN_TITLE_MAX,
+  EMPTY_ASSIGN_FORM,
+  assignFormOf,
   assignRows,
   buildIssueRequest,
   canAssign,
+  isAssignForm,
+  isAssignFormEmpty,
   issuedDeadline,
+  liveDeadline,
   liveSelection,
   openingTopicId,
   pickTopic,
@@ -78,6 +84,8 @@ const NO_NUMBERS: readonly AssignNumber[] = [];
  * The page opens on the topic the student works on (`openingTopicId`). The button at the bottom always names the next step: with
  * numbers and no deadline it is «Поставить срок» and opens the date sheet, whose first line is the deadline of the last homework
  * given; what is set here goes with «Подобрать ИИ» into «Новое ДЗ».
+ *
+ * What is chosen waits for this student until it is issued — behind another segment, another page, a closed app (`AssignForm`).
  */
 export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const styles = useStyles();
@@ -111,11 +119,14 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const onLessons = unmarkedLessonNumbers(lessons.data?.lessons ?? [], now);
   const suggestion = useDeadlineSuggestion();
 
-  const [topicId, setTopicId] = useState<string | null>(null);
-  const [selected, setSelected] = useState<readonly string[]>([]);
-  const [deadline, setDeadline] = useState('');
+  const form = useKeptForm(assignFormOf(studentId), { empty: EMPTY_ASSIGN_FORM, isForm: isAssignForm, isEmpty: isAssignFormEmpty });
+  const { selected, title } = form.value;
+  // The topic on the screen; it goes with the form once something is chosen.
+  const [topicId, setTopicId] = useState<string | null>(form.value.topicId);
+  const change = (patch: Partial<Omit<typeof form.value, 'topicId'>>) => form.change({ topicId, ...patch });
+  const [openedAt] = useState(() => Date.now());
+  const deadline = liveDeadline(form.value.deadline, openedAt, zone);
   const [deadlineOpen, setDeadlineOpen] = useState(false);
-  const [title, setTitle] = useState('');
   const [titleOpen, setTitleOpen] = useState(false);
   const [notice, setNotice] = useState<BarNotice | null>(null);
   const [countedOpen, setCountedOpen] = useState(false);
@@ -158,6 +169,13 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const numbers = topic ? withConditions(topic, conditions.data) : NO_NUMBERS;
   const rows = assignRows(numbers, countedOpen, columns);
   const picked = liveSelection(topics, selected);
+  // A number that is gone or has been solved meanwhile leaves the form too: the tab counts by it («Выдать · 2»).
+  const { change: changeForm } = form;
+  const liveKey = topics ? picked.join(' ') : null;
+  const keptKey = selected.join(' ');
+  useEffect(() => {
+    if (liveKey !== null && liveKey !== keptKey) changeForm({ selected: liveKey === '' ? [] : liveKey.split(' ') });
+  }, [changeForm, keptKey, liveKey]);
   const pickedByTopic = topics ? selectedByTopic(topics, picked) : new Map<string, number>();
 
   const issue = useMutation({
@@ -165,9 +183,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
     onMutate: () => setNotice(null),
     onSuccess: (result, request) => {
       rememberDeadline(request.deadlineAt);
-      setSelected([]);
-      setDeadline('');
-      setTitle('');
+      form.forget();
       // With «Открыть ДЗ» → the review scrolled to it (93 §2.9.2).
       const when = keepWhen(issuedDeadline(request.deadlineAt, Date.now(), locale, zone));
       setNotice({
@@ -182,9 +198,10 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
       // studentOrNumberNotFound, solvedConflict (the message names the solved numbers), migrationMissing,
       // rateLimited, no connection: the selection, the deadline and the title are kept.
       wait.note(error);
-      setNotice({ tone: 'error', text: errorText(error, t.assignFailed) });
+      setNotice({ tone: 'error', text: failedActionText(error, t.assignFailed) });
       // A number that is gone, or one the student solved meanwhile: show the board as it is now.
-      if (hasErrorCode(error, 'studentOrNumberNotFound', 'solvedConflict')) invalidateStudentData(queryClient);
+      // Without an answer it may have been issued all the same: then the numbers say «Уже в ДЗ до 30 дек.».
+      if (hasErrorCode(error, 'studentOrNumberNotFound', 'solvedConflict') || isNetworkError(error)) void invalidateStudentData(queryClient);
     },
   });
 
@@ -205,13 +222,14 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const changeTopic = (next: string) => {
     if (next === topic?.id) return;
     setTopicId(next);
+    if (form.kept) form.change({ topicId: next });
     setCountedOpen(false);
     // The selection is kept across topics (one homework may hold several); the banners go.
     setNotice(null);
   };
 
   const toggle = (id: string) => {
-    setSelected((current) => toggleSelection(current, id));
+    form.change((current) => ({ ...current, topicId, selected: toggleSelection(current.selected, id) }));
     // The next homework has begun.
     if (notice?.tone === 'success') setNotice(null);
   };
@@ -252,7 +270,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
               // Nothing is lost by it: red is for what destroys.
               tone="muted"
               disabled={picked.length === 0 || issue.isPending}
-              onPress={() => setSelected([])}
+              onPress={() => change({ selected: [] })}
               testID="assign-clear"
             />
           </View>
@@ -329,7 +347,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
           <DateTimeField
             value={deadline}
             today={() => zonedDayKey(Date.now(), zone)}
-            onChange={setDeadline}
+            onChange={(next) => change({ deadline: next })}
             // A deadline in the past is refused by the server (`400 deadlinePassed`): no past day is offered.
             disablePastDays
             // The device wall clock: the time is shown and entered in the user's own zone, without a suffix.
@@ -454,7 +472,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
         {/* The sheet's title names the field; an empty title gets «ДЗ N» by itself, so nothing is asked. */}
         <TextField
           value={title}
-          onChangeText={setTitle}
+          onChangeText={(next) => change({ title: next })}
           accessibilityLabel={t.titlePlaceholder}
           maxLength={ASSIGN_TITLE_MAX}
           returnKeyType="done"

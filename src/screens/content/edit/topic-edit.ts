@@ -15,19 +15,6 @@ export function numbersFieldText(numbers: readonly Pick<TopicNumber, 'number'>[]
   return numbers.map((entry) => entry.number).join(', ');
 }
 
-/**
- * A field of the form holds `null` while the user has not changed it, so it keeps following the server
- * value (another developer's save must not be reverted by a form that was merely open).
- */
-export function draftValue(draft: string | null, saved: string): string {
-  return draft ?? saved;
-}
-
-/** What to store for a typed value: `null` again once it equals the saved one. */
-export function nextDraft(value: string, saved: string): string | null {
-  return value === saved ? null : value;
-}
-
 export type TopicFormValues = { title: string; description: string; numbers: string };
 
 /** The site's `required` fields: the title and the numbers text (the description is optional). */
@@ -159,3 +146,53 @@ export function numberRowView(
   return { condition, answer, parts, warning: condition === 'unsaved' || answer === 'unsaved' };
 }
 
+// ───────────────────────────── what is typed and not saved ─────────────────────────────
+
+type Field = keyof TopicFormValues;
+
+/**
+ * What is typed over the saved topic, by field; null — as it is saved. `over` — the saved value it was typed over: kept until another
+ * day (`useKeptForm`), a list of numbers must not wipe out what another developer has saved since.
+ */
+export type TopicDrafts = Readonly<Record<Field, { text: string; over: string } | null>>;
+export const NO_TOPIC_DRAFTS: TopicDrafts = { title: null, description: null, numbers: null };
+const FIELDS: readonly Field[] = ['title', 'description', 'numbers'];
+
+export function isTopicDrafts(value: unknown): value is TopicDrafts {
+  if (typeof value !== 'object' || value === null) return false;
+  const drafts = value as Record<string, unknown>;
+  return FIELDS.every((field) => {
+    const draft = drafts[field];
+    if (draft === null) return true;
+    if (typeof draft !== 'object' || draft === undefined) return false;
+    const { text, over } = draft as Record<string, unknown>;
+    return typeof text === 'string' && typeof over === 'string';
+  });
+}
+
+export function hasTopicDrafts(drafts: TopicDrafts): boolean {
+  return FIELDS.some((field) => drafts[field] !== null);
+}
+
+/** The text of a field: what was typed — in this visit (`here`), or earlier over the very value that is still saved — else the saved one. */
+export function draftedValue(drafts: TopicDrafts, field: Field, saved: string, here: boolean): string {
+  const draft = drafts[field];
+  return draft && (here || draft.over === saved) ? draft.text : saved;
+}
+
+/** The draft after a keystroke; the saved text typed back is no draft. */
+export function typedOver(text: string, saved: string): TopicDrafts[Field] {
+  return text === saved ? null : { text, over: saved };
+}
+
+/** What is typed about a topic that is not created yet. */
+export type NewTopicForm = TopicFormValues;
+export const EMPTY_NEW_TOPIC: NewTopicForm = { title: '', description: '', numbers: '' };
+
+export function isNewTopicForm(value: unknown): value is NewTopicForm {
+  return typeof value === 'object' && value !== null && FIELDS.every((field) => typeof (value as Record<string, unknown>)[field] === 'string');
+}
+
+export function isNewTopicEmpty(form: NewTopicForm): boolean {
+  return FIELDS.every((field) => form[field].trim() === '');
+}

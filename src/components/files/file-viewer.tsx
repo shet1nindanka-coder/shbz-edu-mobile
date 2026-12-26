@@ -20,8 +20,8 @@ import { useI18n } from '@/i18n';
 import { format } from '@/lib/i18n/format';
 import { SHARE_IS_DOWNLOAD } from '@/services/files/file-actions';
 import { useFileService } from '@/services/files/file-service-context';
-import { makeStyles } from '@/theme';
-import { Button, IconButton, Notice, ProgressBar, Spinner, Text, useAnnounce } from '@/ui';
+import { makeStyles, useTheme } from '@/theme';
+import { Button, IconButton, Notice, ProgressBar, Spinner, Text, accessibilityLabelOf, useAnnounce } from '@/ui';
 
 import { FileHandOff } from './file-hand-off';
 import { PdfView } from './pdf-view';
@@ -38,6 +38,8 @@ export type FileViewerProps = {
   initialIndex?: number;
   /** Header title instead of the file name (the student's theory viewer shows the topic title). */
   title?: string;
+  /** What a screen reader hears in place of a `title` that leaves out what the picture shows («PDF доски, 27 дек., 16:05 · …»). */
+  spokenTitle?: string;
   /**
    * Files known by id alone (a deep link, a web reload — `viewer-handoff.ts`): their name, type and size come
    * from `FileService.describe` (access checked), never from the reference passed in.
@@ -50,6 +52,12 @@ export type FileViewerProps = {
   onRemove?: (file: ViewerFile, index: number) => void;
   /** Name of the bin for a screen reader; default «Удалить фото 2 из 3». */
   removeLabel?: string;
+  /**
+   * One line under the picture about what stands there: why there is no bin («Фото уже у учителя»), where the student looks for it. Heard
+   * with the name of the window, out of the way while the picture is zoomed. From the page that opens the viewer over itself only
+   * (`FileViewerModal`), never from a URL: anybody writes those.
+   */
+  note?: string;
   onClose: () => void;
   testID?: string;
 };
@@ -58,8 +66,9 @@ function clampIndex(index: number, count: number): number {
   return Math.min(Math.max(0, Math.floor(index) || 0), Math.max(0, count - 1));
 }
 
-export function FileViewer({ files: givenFiles, initialIndex = 0, title, describeIds, onRemove, removeLabel, onClose, testID }: FileViewerProps) {
+export function FileViewer({ files: givenFiles, initialIndex = 0, title, spokenTitle, describeIds, onRemove, removeLabel, note, onClose, testID }: FileViewerProps) {
   const styles = useStyles();
+  const theme = useTheme();
   const { files, pendingIds, missingIds, failedIds, retry: retryDescribe } = useDescribedFiles(givenFiles, describeIds);
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
@@ -68,6 +77,8 @@ export function FileViewer({ files: givenFiles, initialIndex = 0, title, describ
   const pager = useRef<ScrollViewInstance>(null);
   const [index, setIndex] = useState(() => clampIndex(initialIndex, files.length));
   const [zoomed, setZoomed] = useState(false);
+  // The line leaves its room behind when it goes: the picture would be fitted anew in the middle of a pinch.
+  const [noteRoom, setNoteRoom] = useState(0);
   // `contentOffset` is an initial position only. Native scroll views apply every CHANGE of the prop as an
   // immediate programmatic scroll (iOS sets `contentOffset`, Android calls `scrollTo`), so feeding the live
   // index back into it would yank the pager to the next page half-way through a swipe — and on Android
@@ -122,13 +133,14 @@ export function FileViewer({ files: givenFiles, initialIndex = 0, title, describ
     <View
       testID={testID}
       accessibilityViewIsModal
-      accessibilityLabel={format(dict.student.fullscreen.dialogAria, { name: heading })}
+      accessibilityLabel={accessibilityLabelOf([format(dict.student.fullscreen.dialogAria, { name: spokenTitle ?? heading }), note], '. ')}
       style={styles.root}
     >
-      <View style={[styles.header, { paddingTop: insets.top }]}>
+      {/* Clear of the strip about the internet: it takes the first eight points under the status bar. */}
+      <View style={[styles.header, { paddingTop: insets.top + theme.space.sm }]}>
         <View style={styles.headerRow}>
           <View style={styles.titleBlock}>
-            <Text variant="smallBold" numberOfLines={1} accessibilityRole="header">
+            <Text variant="smallBold" numberOfLines={1} accessibilityRole="header" accessibilityLabel={spokenTitle}>
               {heading}
             </Text>
             {many ? (
@@ -247,7 +259,17 @@ export function FileViewer({ files: givenFiles, initialIndex = 0, title, describ
           />
         </View>
       ) : (
-        <View style={{ height: insets.bottom }} />
+        <View style={{ paddingBottom: insets.bottom }}>
+          {note ? (
+            <View style={{ minHeight: noteRoom }} onLayout={(event) => setNoteRoom(Math.round(event.nativeEvent.layout.height))}>
+              {zoomed ? null : (
+                <Text variant="small" color="textMuted" align="center" style={styles.note} testID={testID ? `${testID}-note` : undefined}>
+                  {note}
+                </Text>
+              )}
+            </View>
+          ) : null}
+        </View>
       )}
     </View>
   );
@@ -465,4 +487,5 @@ const useStyles = makeStyles((t) => ({
   arrowLeft: { left: 10 },
   arrowRight: { right: 10 },
   notice: { paddingHorizontal: t.space.gutter, paddingTop: 10, backgroundColor: t.colors.softBg },
+  note: { paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm },
 }));

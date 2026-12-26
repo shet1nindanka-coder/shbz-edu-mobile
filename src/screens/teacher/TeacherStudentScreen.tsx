@@ -13,20 +13,24 @@ import { RetryWaitLine } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type ScreenParams } from '@/navigation';
 import { useCurrentUser } from '@/providers';
+import { useKeptForm } from '@/services/kept-forms';
 import { DetailAppBar, NotFoundScreen, useBackTitle } from '@/screens/shell';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Button, LoadingState, Notice, Screen, Segmented, Spinner, Text } from '@/ui';
 
 import { AboutTab } from './card/about-tab';
+import { EMPTY_ASSIGN_FORM, assignFormOf, isAssignForm, isAssignFormEmpty } from './card/assign-logic';
 import { AssignTab } from './card/assign-tab';
 import type { CardChrome } from './card/card-screen';
 import { LessonsTab } from './card/lessons-tab';
 import { ReviewTab } from './card/review-tab';
 import { StudentMenuSheet, type StudentMenuAction } from './card/student-menu-sheet';
 import { useCardVisit } from './card/use-card-visit';
+import { useKnownName } from './card/use-known-name';
 import { useStudentReport } from './card/use-student-report';
 import { DeleteStudentDialog } from './students/delete-student-dialog';
 import { ResetPasswordSheet } from './students/reset-password-sheet';
+import { useOnLeave } from './students/use-on-leave';
 
 export type TeacherStudentSegment = 'about' | 'review' | 'assign' | 'lessons';
 
@@ -68,6 +72,8 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   const { dict, m } = useI18n();
   const t = dict.students.detail;
   const isDeveloper = useCurrentUser().role === 'DEVELOPER';
+  // The row he has pressed had the name: the page is called by it from the first moment, also without a connection.
+  const knownName = useKnownName(studentId);
 
   const card = useQuery({
     queryKey: qk('teacherStudents', 'getStudentCard', studentId),
@@ -80,6 +86,9 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   const visit = useCardVisit();
   const report = useStudentReport(studentId, visit.openingViewer);
 
+  // A homework that was begun and not issued: its tab counts the numbers.
+  const begun = useKeptForm(assignFormOf(studentId), { empty: EMPTY_ASSIGN_FORM, isForm: isAssignForm, isEmpty: isAssignFormEmpty }).value.selected.length;
+
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   // What to do once the menu has finished closing.
   const queued = useRef<StudentMenuAction | null>(null);
@@ -87,6 +96,13 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
     tone: 'success' | 'error';
     text: string;
   } | null>(null);
+
+  // What a banner says about something pressed has been read when the card is left; a finished report waits (`report.ready`).
+  const dismissReportError = report.dismissError;
+  useOnLeave(() => {
+    setNotice(null);
+    dismissReportError();
+  });
 
   const student = card.data?.student;
   // «‹ Ученики», «‹ Обзор», «‹ Звонки»: the card is opened from many places.
@@ -97,8 +113,9 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
 
   if (!student) {
     return (
-      // The width and the link of the loaded card: of the header only the name changes when the student arrives.
-      <Screen testID="teacher-student-screen" header={<DetailAppBar title={dict.roles.STUDENT} backTitle={backTitle} />} maxWidth={theme.tablet ? 'full' : undefined}>
+      // The width and the link of the loaded card: of the header nothing changes when the student arrives — or only the name, which no
+      // page has read yet.
+      <Screen testID="teacher-student-screen" header={<DetailAppBar title={knownName ?? dict.roles.STUDENT} backTitle={backTitle} />} maxWidth={theme.tablet ? 'full' : undefined}>
         {cardFailure ? (
           <LoadFailure query={card} testID="student-card-error" />
         ) : (
@@ -109,6 +126,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   }
 
   const activeCount = card.data?.activeHomeworksCount ?? 0;
+  const assignLabel = theme.tablet ? t.tabAssign : t.tabAssignShort;
   const target = { id: student.id, name: student.name, login: student.email };
 
   const runQueued = () => {
@@ -175,7 +193,8 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
               },
               {
                 value: 'assign',
-                label: theme.tablet ? t.tabAssign : t.tabAssignShort,
+                label: begun > 0 ? format(m.common.statuses.groupCount, { label: assignLabel, n: begun }) : assignLabel,
+                accessibilityLabel: begun > 0 ? format(m.teacher.card.assignTabBegun, { label: t.tabAssign, n: begun }) : t.tabAssign,
               },
               { value: 'lessons', label: t.tabLessons },
             ]}

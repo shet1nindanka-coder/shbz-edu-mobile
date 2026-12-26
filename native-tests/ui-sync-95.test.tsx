@@ -222,7 +222,7 @@ describe('a text of the AI', () => {
 });
 
 describe('a photo that was not sent', () => {
-  it('cannot be opened, and its ✕ says what it removes', async () => {
+  it('is one of the set: it opens while the phone has it, says that it is not loaded, and its ✕ names its place', async () => {
     const { rntl, wrap } = harness();
     const { PhotoGrid } = require('@/components/files') as typeof import('@/components/files');
     const onOpen = jest.fn();
@@ -232,9 +232,27 @@ describe('a photo that was not sent', () => {
       { key: 'p2', fileId: '', name: 'b.jpg', localUri: 'file:///b.jpg', failed: true },
     ];
     const view = await rntl.render(wrap(<PhotoGrid photos={photos} onOpen={onOpen} onRemove={onRemove} />));
-    expect(view.getByLabelText('Удалить фото 1 из 1, a.jpg')).toBeTruthy();
+    expect(view.getByLabelText('Открыть фото 1 из 2, a.jpg')).toBeTruthy();
+    await rntl.fireEvent.press(view.getByLabelText('Открыть фото 2 из 2, b.jpg, не загружено'));
+    expect(onOpen.mock.calls).toEqual([[1]]);
+    expect(view.getByLabelText('Удалить фото 1 из 2, a.jpg')).toBeTruthy();
+    await rntl.fireEvent.press(view.getByLabelText('Удалить фото 2 из 2, b.jpg'));
+    expect(onRemove).toHaveBeenCalledWith(photos[1], 1);
+    await view.unmount();
+  });
+
+  it('cannot be opened when the phone has no picture of it either', async () => {
+    const { rntl, wrap } = harness();
+    const { PhotoGrid } = require('@/components/files') as typeof import('@/components/files');
+    const onRemove = jest.fn();
+    const photos = [
+      { key: 'p1', fileId: 'file_1', name: 'a.jpg', localUri: 'file:///a.jpg' },
+      { key: 'p2', fileId: '', name: 'b.jpg', failed: true },
+    ];
+    const view = await rntl.render(wrap(<PhotoGrid photos={photos} onOpen={() => undefined} onRemove={onRemove} />));
     expect(view.getAllByRole('imagebutton')).toHaveLength(1);
-    await rntl.fireEvent.press(view.getByLabelText('Убрать неотправленное фото, b.jpg'));
+    expect(view.getByLabelText('Фото 2 из 2, b.jpg, не загружено')).toBeTruthy();
+    await rntl.fireEvent.press(view.getByLabelText('Удалить фото 2 из 2, b.jpg'));
     expect(onRemove).toHaveBeenCalledWith(photos[1], 1);
     await view.unmount();
   });

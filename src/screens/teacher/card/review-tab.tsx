@@ -8,6 +8,7 @@ import { HIGHLIGHT_FLASH_MS } from '@/api/types/limits';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { useListPageStyle } from '@/components/list-page';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
+import { LostMarksToast } from '@/components/lost-marks';
 import { ProgressHistorySheet } from '@/components/progress-history';
 import { useRetryWait } from '@/components/retry-wait';
 import { useStableGroups } from '@/components/stable-list';
@@ -18,10 +19,11 @@ import { useAppNavigation, useScreenFocused } from '@/navigation';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { EmptyState, FactLine, ListCard, ListRow, LoadingState, Notice, Panel, Panels } from '@/ui';
+import { EmptyState, FactLine, ListCard, ListRow, LoadingState, Notice, Panel, Panels, useEventAnnouncement } from '@/ui';
 
 import { unbrokenFacts } from '../facts-line';
 import { useLatched } from '../students/use-latched';
+import { useOnLeave } from '../students/use-on-leave';
 import { usePanelRow } from '../students/use-panel-row';
 import { useNoticeScroll } from '../students/use-notice-scroll';
 import { CancelHomeworkDialog } from './cancel-homework-dialog';
@@ -29,11 +31,12 @@ import { CardScreen, type CardChrome, type CardMenuRow } from './card-screen';
 import { ReviewAssignmentCard } from './review-assignment-card';
 import { ReviewAssignmentPanel } from './review-assignment-panel';
 import { HomeworkAside } from './homework-head';
-import { buildReviewRows, galleryPhotos, hasDiagnostics, missingNumbers, NO_DOUBTS, reviewAssignmentGroup, reviewOrder, reviewRowIndex, type ReviewOrder, type ReviewRow } from './review-logic';
+import { buildReviewRows, galleryPhotos, hasDiagnostics, hasQuestion, isFreshHomework, lostHere, lostMarkKey, missingNumbers, NO_DOUBTS, NOTHING_LOST, reviewAssignmentGroup, reviewOrder, reviewRowIndex, type ReviewOrder, type ReviewRow } from './review-logic';
 import { ReviewNumbersSheet } from './review-numbers-sheet';
 import { ReviewQuestionLink } from './review-question-link';
 import { reviewSummary } from './review-summary';
 import { StudentDrafts } from './student-drafts';
+import { useReadQuestions } from './use-read-questions';
 import { useReview } from './use-review';
 import { useStudentDrafts } from './use-student-drafts';
 import { useStudentGone } from './use-student-gone';
@@ -97,6 +100,8 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
 
   const review = useReview(studentId);
   const { homeworks, assignments } = review;
+  const questions = useReadQuestions(studentId);
+  const { read } = questions;
   const drafts = useStudentDrafts(studentId);
   const waitingLesson = useWaitingLesson(studentId);
   // The drafts stand over the list: it waits for their first answer, or it would jump down under the finger.
@@ -118,6 +123,8 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const [cancelFor, setCancelFor] = useState<TeacherHomeworkAssignment | null>(null);
   // Cancelling has its own bucket (shared with issuing, 120 / 60 s), separate from the status marks.
   const cancelWait = useRetryWait();
+  // The cancelled homework is gone from the page; a screen reader hears it.
+  const announceEvent = useEventAnnouncement();
   const [historyFor, setHistoryFor] = useState<NumbersTarget & { numberId: string } | null>(null);
   const [numbersFor, setNumbersFor] = useState<NumbersTarget | null>(null);
   // The status history asked for from the numbers sheet: opened once that sheet has left, and closed it comes back to the
@@ -208,6 +215,8 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const { refreshing, refresh } = usePullRefresh([homeworks, drafts]);
 
   const announce = (next: ListNotice) => setNotice(next);
+  // Read or not, it is about something pressed before the teacher went elsewhere.
+  useOnLeave(() => setNotice(null));
   useNoticeScroll(listRef, notice);
 
   const { height: windowHeight } = useWindowDimensions();
@@ -239,6 +248,12 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   // The sheet keeps its homework while it slides away.
   const shownNumbers = useLatched(numbersFor);
   const numbersAssignment = shownNumbers ? (assignments?.find((assignment) => assignment.id === shownNumbers.assignmentId) ?? null) : null;
+
+  /** The window of a number is left: what the student asks there is the first thing in it, so it has been read. */
+  const leaveNumber = () => {
+    const left = numbersAssignment?.numbers.find((number) => number.homeworkNumberId === numbersFor?.numberId);
+    if (left) questions.note(left.homeworkNumberId, left.note);
+  };
 
   const refreshFailure = data ? refreshFailureOf(homeworks) : null;
   const hasNotices = notice !== null || refreshFailure !== null || (data !== undefined && !data.assignmentsEnabled);
@@ -301,11 +316,13 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     doubts: review.doubts.get(assignment.id) ?? NO_DOUBTS,
     touched: review.touchedIds.includes(assignment.id),
     marked: review.markedHere,
+    read,
     missing: missingOf(assignment),
     lessonMode,
     now,
     savingIds: review.savingIds,
     numberErrors: review.numberErrors,
+    lost: lostHere(review.lost, assignment.id),
     blocked: review.wait.waiting,
     waitSeconds: review.wait.seconds,
     sheetNumberId: numbersFor?.assignmentId === assignment.id ? numbersFor.numberId : null,
@@ -320,9 +337,14 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     onOpenViewer,
   });
 
+  // Every number of a completed homework is solved: a question in one that nobody has read is seen without the fold being opened.
+  const askedInside = (assignments ?? []).some(
+    (assignment) => order.done.includes(assignment.id) && assignment.numbers.some((number) => hasQuestion(number, { marked: review.markedHere, read, fresh: isFreshHomework(assignment, now) })),
+  );
   const completedToggle = (row: Extract<ReviewRow, { kind: 'completedToggle' }>) => (
     <DisclosureRow
       label={format(t.completedHomeworks, { n: row.count })}
+      meta={askedInside ? m.teacher.review.questionInside : undefined}
       expanded={row.open}
       onToggle={() => setCompletedToggled(!row.open)}
       testID="review-completed-toggle"
@@ -357,7 +379,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
         renderItem={renderRow}
         // Everything a card shows besides its homework: expansion, lesson mode, the clock, the request states
         // and the number whose sheet is open.
-        extraData={[expandedIds, lessonMode, now, flashId, review.savingIds, review.numberErrors, review.wait.seconds, numbersFor, data?.aiEditAvailable, review.doubts, review.touchedIds, review.markedHere, review.checked]}
+        extraData={[expandedIds, lessonMode, now, flashId, review.savingIds, review.numberErrors, review.lost, review.wait.seconds, numbersFor, data?.aiEditAvailable, review.doubts, review.touchedIds, review.markedHere, review.checked, read]}
         // Nothing to say — no header: an empty one would still add its padding above the first card.
         ListHeaderComponent={
           hasNotices || hasTop ? (
@@ -410,7 +432,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
                       </View>
                     );
                   }
-                  const summary = reviewSummary(row.assignment, now, locale, dict, m, zone, { doubts: review.doubts.get(row.assignment.id), marked: review.markedHere });
+                  const summary = reviewSummary(row.assignment, now, locale, dict, m, zone, { doubts: review.doubts.get(row.assignment.id), marked: review.markedHere, read, lost: lostHere(review.lost, row.assignment.id).size });
                   return (
                     <View key={row.key} onLayout={(event) => rowTops.current.set(row.assignment.id, event.nativeEvent.layout.y)}>
                       <ListRow
@@ -453,73 +475,92 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   }
 
   return (
-    <CardScreen chrome={chrome} menuRow={lessonModeRow} panels={tablet}>
-      {content}
+    <>
+      <CardScreen chrome={chrome} menuRow={lessonModeRow} panels={tablet}>
+        {content}
 
-      <CancelHomeworkDialog
-        assignment={cancelFor}
-        wait={cancelWait}
-        onClose={() => setCancelFor(null)}
-        onCancelled={() => setCancelFor(null)}
-        onMissing={(message) => {
-          setCancelFor(null);
-          announce({ tone: 'error', text: message });
-        }}
-      />
+        <CancelHomeworkDialog
+          studentId={studentId}
+          assignment={cancelFor}
+          wait={cancelWait}
+          onClose={() => setCancelFor(null)}
+          onCancelled={() => {
+            setCancelFor(null);
+            announceEvent(m.teacher.cancelHomework.done);
+          }}
+          onMissing={(message) => {
+            setCancelFor(null);
+            announce({ tone: 'error', text: message });
+          }}
+        />
 
-      <ReviewNumbersSheet
-        visible={numbersFor !== null}
-        assignment={numbersAssignment}
-        doubts={(numbersAssignment && review.doubts.get(numbersAssignment.id)) ?? NO_DOUBTS}
-        missing={numbersAssignment ? missingOf(numbersAssignment) : NO_NUMBERS}
-        numberId={shownNumbers?.numberId ?? null}
-        viaAll={shownNumbers?.viaAll ?? false}
-        lessonMode={lessonMode}
-        savingIds={review.savingIds}
-        numberErrors={review.numberErrors}
-        blocked={review.wait.waiting}
-        onClose={() => {
-          queuedHistory.current = null;
-          setNumbersFor(null);
-        }}
-        onClosed={() => {
-          const next = queuedHistory.current;
-          queuedHistory.current = null;
-          if (next) setHistoryFor(next);
-        }}
-        onShow={(numberId) => setNumbersFor((current) => (current ? { ...current, numberId } : current))}
-        onStatus={(homeworkNumberId, status) => {
-          if (numbersAssignment) review.setStatus(numbersAssignment, homeworkNumberId, status);
-        }}
-        onHistory={(homeworkNumberId) => {
-          if (!numbersFor) return;
-          queuedHistory.current = { ...numbersFor, numberId: homeworkNumberId };
-          setNumbersFor(null);
-        }}
-      />
+        <ReviewNumbersSheet
+          visible={numbersFor !== null}
+          assignment={numbersAssignment}
+          doubts={(numbersAssignment && review.doubts.get(numbersAssignment.id)) ?? NO_DOUBTS}
+          missing={numbersAssignment ? missingOf(numbersAssignment) : NO_NUMBERS}
+          numberId={shownNumbers?.numberId ?? null}
+          viaAll={shownNumbers?.viaAll ?? false}
+          lessonMode={lessonMode}
+          savingIds={review.savingIds}
+          numberErrors={review.numberErrors}
+          lost={numbersAssignment ? lostHere(review.lost, numbersAssignment.id) : NOTHING_LOST}
+          onRetryLost={(homeworkNumberId) => {
+            if (numbersAssignment) review.retryLost(review.lost.filter((mark) => mark.key === lostMarkKey(numbersAssignment.id, homeworkNumberId)));
+          }}
+          blocked={review.wait.waiting}
+          onClose={() => {
+            queuedHistory.current = null;
+            leaveNumber();
+            setNumbersFor(null);
+          }}
+          onClosed={() => {
+            const next = queuedHistory.current;
+            queuedHistory.current = null;
+            if (next) setHistoryFor(next);
+          }}
+          onShow={(numberId) => {
+            leaveNumber();
+            setNumbersFor((current) => (current ? { ...current, numberId } : current));
+          }}
+          onStatus={(homeworkNumberId, status) => {
+            if (numbersAssignment) review.setStatus(numbersAssignment, homeworkNumberId, status);
+          }}
+          onHistory={(homeworkNumberId) => {
+            if (!numbersFor) return;
+            leaveNumber();
+            queuedHistory.current = { ...numbersFor, numberId: homeworkNumberId };
+            setNumbersFor(null);
+          }}
+        />
 
-      <ProgressHistorySheet
-        visible={historyFor !== null}
-        studentId={studentId}
-        homeworkNumberId={historyFor?.numberId ?? ''}
-        currentAssignmentId={historyFor?.assignmentId}
-        onClose={() => {
-          backToNumber.current = historyFor;
-          setHistoryFor(null);
-        }}
-        onClosed={() => {
-          const number = backToNumber.current;
-          backToNumber.current = null;
-          // A link of the history has led to another screen: its page is not covered by a sheet of this one.
-          if (number && inFront.current) setNumbersFor(number);
-        }}
-        // Already on this student's review: bring the homework into view instead of opening the card again.
-        onOpenHomework={(id) => {
-          backToNumber.current = null;
-          focusAssignment(id);
-        }}
-      />
-    </CardScreen>
+        <ProgressHistorySheet
+          visible={historyFor !== null}
+          studentId={studentId}
+          homeworkNumberId={historyFor?.numberId ?? ''}
+          currentAssignmentId={historyFor?.assignmentId}
+          onClose={() => {
+            backToNumber.current = historyFor;
+            setHistoryFor(null);
+          }}
+          onClosed={() => {
+            const number = backToNumber.current;
+            backToNumber.current = null;
+            // A link of the history has led to another screen: its page is not covered by a sheet of this one.
+            if (number && inFront.current) setNumbersFor(number);
+          }}
+          // Already on this student's review: bring the homework into view instead of opening the card again.
+          onOpenHomework={(id) => {
+            backToNumber.current = null;
+            focusAssignment(id);
+          }}
+        />
+      </CardScreen>
+      {/* A sibling of the screen, over the dock: the row that was marked stays where it is. A window over the page says it itself. */}
+      {numbersFor === null && historyFor === null ? (
+        <LostMarksToast scope={review.lostScope} onRetry={review.retryLost} pending={review.wait.waiting} testID="review-lost-marks" />
+      ) : null}
+    </>
   );
 }
 

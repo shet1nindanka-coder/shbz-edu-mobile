@@ -16,9 +16,22 @@ const ru = {
     loading: "Загрузка…",
     saving: "Сохраняем…"
   },
+  // The strip over the app, one line; {time} — «17:45», of another day «26 дек., 17:45».
   offline: {
-    banner: "Нет подключения к интернету",
-    bannerHint: "Показываем сохранённые данные. Изменения станут доступны после подключения."
+    banner: "Нет интернета",
+    // The connection went while the app was open.
+    since: "Нет интернета с {time}",
+    // The app was opened without one: how old what it shows is.
+    dataAt: "Нет интернета · данные на {time}",
+    // Under `banner` on a page that has nothing to show yet.
+    opensItself: "Откроется само, когда связь вернётся"
+  },
+  // A note that is typed and kept by itself (a student's question has the same words in `m.student.note`).
+  noteState: {
+    saving: "Сохраняем…",
+    saved: "Сохранено",
+    queued: "Сохраним при подключении",
+    retrying: "Не сохранено, повторим"
   },
   errors: {
     // Only for an exception that is not an `ApiError`; a lost connection and a failed server say `dict.connection` (96 R23).
@@ -64,7 +77,9 @@ const ru = {
     openPhoto: "Открыть фото {name}",
     openPhotoOf: "Открыть фото {n} из {total}",
     removePhotoOf: "Удалить фото {n} из {total}",
-    photoOf: "Фото {n} из {total}"
+    photoOf: "Фото {n} из {total}",
+    // Spoken after the name of a tile that is on the phone alone.
+    notUploaded: "не загружено"
   },
   dateTime: {
     pickDate: "Выбрать дату",
@@ -85,8 +100,25 @@ const ru = {
   },
   // A second press on the lit mark takes it off (05 §1.3): the line that says so, with the way back.
   marks: {
+    // The write is on its way: «снята» is said when it is.
+    removing: "Снимаем…",
     removed: "Отметка снята",
     putBack: "Вернуть",
+    // A mark the server has not taken: next to its number …
+    notSaved: "Отметка не сохранилась",
+    notRemoved: "Отметка не снята",
+    // … and on the card over the page. {numbers} — «010206, 010207».
+    lostOne: "Отметка не сохранилась: № {numbers}",
+    lostMany: "Отметки не сохранились: № {numbers}",
+    lostRemovedOne: "Отметка не снята: № {numbers}",
+    lostRemovedMany: "Отметки не сняты: № {numbers}",
+    // In a class: «Полина — 010206, 010207; Захар — 521».
+    lostOf: "{name} — {numbers}",
+    lostInClass: "Не\u00a0сохранилось: {list}",
+    // Marks that were to be taken off and stand as they stood: «не сохранилась» was read as the mark itself.
+    lostRemovedInClass: "Не\u00a0снято: {list}",
+    // After the first four.
+    lostMore: "и ещё {n}",
     // The way on from the marks of one number (`MarkFooter`).
     next: "Дальше: № {n}",
     // A yellow number counts as done, and nothing on the button says so. {redo} — the word of the mark that gives it back.
@@ -107,6 +139,8 @@ const ru = {
   // What a statement says about itself when it cannot be shown whole.
   math: {
     brokenFormula: "Формула записана с ошибкой",
+    // The student reads it right over the red verdict of his own work.
+    brokenFormulaStudent: "Ошибка в условии, не у тебя. Спроси учителя",
     noStatement: "Условия на платформе нет"
   },
   // The one caption of a homework row (`deadlineCaption`). Weekdays are in the genitive («до пятницы»).
@@ -168,8 +202,16 @@ const en: typeof ru = {
     saving: "Saving…"
   },
   offline: {
-    banner: "No internet connection",
-    bannerHint: "Showing saved data. Changes will be available once you are back online."
+    banner: "No internet",
+    since: "No internet since {time}",
+    dataAt: "No internet · data as of {time}",
+    opensItself: "It will open by itself once you are back online"
+  },
+  noteState: {
+    saving: "Saving…",
+    saved: "Saved",
+    queued: "Will save when online",
+    retrying: "Not saved yet, retrying"
   },
   errors: {
     generic: "Something went wrong. Please try again.",
@@ -213,7 +255,8 @@ const en: typeof ru = {
     openPhoto: "Open photo {name}",
     openPhotoOf: "Open photo {n} of {total}",
     removePhotoOf: "Remove photo {n} of {total}",
-    photoOf: "Photo {n} of {total}"
+    photoOf: "Photo {n} of {total}",
+    notUploaded: "not uploaded"
   },
   dateTime: {
     pickDate: "Pick a date",
@@ -229,8 +272,19 @@ const en: typeof ru = {
     barPart: "{n} {label}"
   },
   marks: {
+    removing: "Removing…",
     removed: "Mark removed",
     putBack: "Put back",
+    notSaved: "Mark not saved",
+    notRemoved: "Mark not removed",
+    lostOne: "Mark not saved: No. {numbers}",
+    lostMany: "Marks not saved: No. {numbers}",
+    lostRemovedOne: "Mark not removed: No. {numbers}",
+    lostRemovedMany: "Marks not removed: No. {numbers}",
+    lostOf: "{name} — {numbers}",
+    lostInClass: "Not\u00a0saved: {list}",
+    lostRemovedInClass: "Not\u00a0removed: {list}",
+    lostMore: "and {n} more",
     next: "Next: No. {n}",
     mistakesMean: "Counted: solved not on the first try or with slips. To have it redone, mark “{redo}”."
   },
@@ -246,6 +300,7 @@ const en: typeof ru = {
   },
   math: {
     brokenFormula: "The formula is written with an error",
+    brokenFormulaStudent: "The mistake is in the problem, not yours. Ask your teacher",
     noStatement: "No statement on the platform"
   },
   deadline: {

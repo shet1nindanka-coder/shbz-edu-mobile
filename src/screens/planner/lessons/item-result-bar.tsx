@@ -9,7 +9,7 @@ import { RetryWaitLine } from '@/components/retry-wait';
 import { LESSON_RESULT_ORDER, lessonResultMeta } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { StatusOptionGroup } from '@/ui';
+import { StatusOptionGroup, Text, TextButton, useStatusAnnouncement } from '@/ui';
 
 export type ItemResultBarProps = {
   /** The number picked in the grid. */
@@ -18,6 +18,8 @@ export type ItemResultBarProps = {
   names: LessonResultNames;
   /** Another request of this participant, a save of this result, or the cool-down: no marking now. */
   disabled: boolean;
+  /** This very mark is on its way: «Снимаем…», not yet «Отметка снята». */
+  saving: boolean;
   /** Seconds until result marks may be saved again (`429` / `503` of the result bucket); 0 when free. */
   waitSeconds: number;
   onResult: (result: LessonItemResult | null) => void;
@@ -25,13 +27,18 @@ export type ItemResultBarProps = {
   participantId: string;
   /**
    * The bar stands on the bottom edge of a sheet or a panel and grows upwards; otherwise (right on the page) downwards. The
-   * lines that come and go — what «с ошибками» means, «Отметка снята» — are on that side, so the buttons do not leave the finger.
+   * lines that come and go — what «с ошибками» means, «Отметка снята», «Отметка не сохранилась» — are on that side, so the buttons do not leave the finger.
    */
   pinned?: boolean;
   /** «Засчитан: … Чтобы переделать — «не решил»» under a yellow mark; off where the foot around the bar says it (`MarkFooter`). */
   meaning?: boolean;
-  /** «Решение и ответ» of the number is open over the bar and speaks that line itself. */
+  /** «Решение и ответ» of the number is open over the bar and speaks its lines itself. */
   silent?: boolean;
+  /**
+   * The last mark of this number did not reach the server: it is not lit any more. Said over the marks, where the finger is, with the way
+   * to send the same mark once more; at the end of the scrolled card above nobody saw it.
+   */
+  lost?: { text: string; onRetry: () => void } | null;
 };
 
 /**
@@ -50,7 +57,7 @@ const ONE_ROW_MIN_WINDOW = 1180;
  * never needs a scroll. Tapping the active option clears it — a line next to the buttons says so and puts it back. The four
  * options name themselves: the group's title is only its accessible name.
  */
-export function ItemResultBar({ item, names, disabled, waitSeconds, onResult, participantId, pinned = true, meaning = true, silent = false }: ItemResultBarProps) {
+export function ItemResultBar({ item, names, disabled, saving, waitSeconds, onResult, participantId, pinned = true, meaning = true, silent = false, lost = null }: ItemResultBarProps) {
   const styles = useStyles();
   const theme = useTheme();
   const window = useWindowDimensions();
@@ -59,7 +66,23 @@ export function ItemResultBar({ item, names, disabled, waitSeconds, onResult, pa
   const [oneRow, setOneRow] = useState(() => theme.tablet && window.width >= ONE_ROW_MIN_WINDOW);
   const { mark, restore } = useClearedMark(item.id, item.result, onResult);
 
-  const cleared = <ClearedMark onRestore={restore} disabled={disabled} testID={`lesson-item-cleared-${item.id}`} />;
+  const cleared = <ClearedMark onRestore={restore} pending={saving} disabled={disabled} testID={`lesson-item-cleared-${item.id}`} />;
+  // It appears without moving focus: spoken on both platforms (an Android `alert` role alone is silent), the web reads the alert.
+  useStatusAnnouncement(lost?.text, !silent);
+  const lostLine = lost ? (
+    <View style={styles.lost}>
+      <Text variant="smallStrong" color="redText" accessibilityRole="alert" style={styles.lostText} testID={`lesson-item-error-${item.id}`}>
+        {lost.text}
+      </Text>
+      <TextButton
+        label={m.common.actions.retry}
+        accessibilityLabel={`${m.common.actions.retry}, ${numberSign}`}
+        disabled={disabled}
+        onPress={lost.onRetry}
+        testID={`lesson-item-retry-${item.id}`}
+      />
+    </View>
+  ) : null;
   // Drawn only while the number is «с ошибками»: the room that was kept for it cut the statement above off.
   const meaningLine = meaning ? (
     <MarkMeaning shown={item.result === 'PARTIAL'} redo={names.NOT_SOLVED} silent={silent} testID={`lesson-item-meaning-${item.id}`} />
@@ -75,6 +98,7 @@ export function ItemResultBar({ item, names, disabled, waitSeconds, onResult, pa
     >
       {pinned ? meaningLine : null}
       {pinned ? cleared : null}
+      {pinned ? lostLine : null}
       <StatusOptionGroup
         // The same group serves every number: the number tells its options apart out of context.
         accessibilityLabel={format(m.planner.lessonBoard.resultGroupAria, { number: numberSign })}
@@ -92,6 +116,7 @@ export function ItemResultBar({ item, names, disabled, waitSeconds, onResult, pa
         disabled={disabled}
         testID={`lesson-item-result-${item.id}`}
       />
+      {pinned ? null : lostLine}
       {pinned ? null : cleared}
       {pinned ? null : meaningLine}
       {/* The result bucket locks every mark of the board: the reason stays next to the locked buttons. */}
@@ -102,4 +127,7 @@ export function ItemResultBar({ item, names, disabled, waitSeconds, onResult, pa
 
 const useStyles = makeStyles((t) => ({
   bar: { gap: t.space.xs },
+  // One line on a phone; the server's own words may take more, and the link stays beside them.
+  lost: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, minHeight: t.sizes.control.xs },
+  lostText: { flexShrink: 1 },
 }));

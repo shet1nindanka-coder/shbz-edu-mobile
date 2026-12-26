@@ -5,6 +5,8 @@
 // Memory only: nothing goes to the disk or to the server, and it is empty after a sign-out. Pure module (no React): a
 // component reads the deadline through `useDeadlineSuggestion` (`@/components/date-time`).
 
+import { clearLostMarks } from '@/services/lost-marks/lost-marks-store';
+
 /** The beginning of «Новое ДЗ»; everything the form has no answer for stays as the form opens by itself. */
 export type HomeworkDraftSeed = {
   studentId?: string;
@@ -90,6 +92,8 @@ export function subscribeWishes(listener: () => void): () => void {
 
 /** Forgets everything: the next account must not see what the previous one was typing. */
 export function forgetHomeworkMemory(): void {
+  // Marks the server has not taken are of the same kind: what this teacher was doing.
+  clearLostMarks();
   seed = null;
   wishes.clear();
   tell(wishListeners);

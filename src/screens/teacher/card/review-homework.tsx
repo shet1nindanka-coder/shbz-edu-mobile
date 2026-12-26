@@ -10,7 +10,7 @@ import { Icon, NumberTile, PressableScale, Text, TextButton } from '@/ui';
 
 import { ReviewCheckHistory } from './review-check-history';
 import { ReviewInjectionBanner } from './review-injection-banner';
-import { freshestVerdicts, hasQuestion, latestDoneCheck, numberWaits, rowNumberIds, type MarkedHere, type OpenDoubts } from './review-logic';
+import { freshestVerdicts, hasQuestion, isFreshHomework, latestDoneCheck, numberWaits, rowNumberIds, type LostHere, type MarkedHere, type OpenDoubts, type ReadQuestions } from './review-logic';
 import { ReviewNumberRow } from './review-number-row';
 import { ReviewPhotoGallery } from './review-photo-gallery';
 
@@ -23,12 +23,16 @@ export type ReviewHomeworkProps = {
   missing: readonly string[];
   /** The numbers the teacher has marked while the page is open. */
   marked: MarkedHere;
+  /** The student's questions the teacher has read (`useReadQuestions`). */
+  read: ReadQuestions;
   /** The teacher has marked a number of it on this visit: the marks are not from earlier work alone any more. */
   touched: boolean;
   lessonMode: boolean;
   now: number;
   savingIds: readonly string[];
   numberErrors: Record<string, string>;
+  /** The marks of this homework the server has not taken. */
+  lost: LostHere;
   /** Status writes are cooling down; `waitSeconds` says for how long. */
   blocked: boolean;
   waitSeconds: number;
@@ -63,11 +67,13 @@ export function ReviewHomework({
   doubts,
   missing: notFound,
   marked,
+  read,
   touched,
   lessonMode,
   now,
   savingIds,
   numberErrors,
+  lost,
   blocked,
   waitSeconds,
   sheetNumberId,
@@ -100,6 +106,7 @@ export function ReviewHomework({
   const rows = showAll ? listed : listed.slice(0, theme.tablet ? ROWS_SHOWN.tablet : ROWS_SHOWN.phone);
   const others = assignment.numbers.filter((number) => !kept.includes(number.homeworkNumberId));
   const tiles = others.slice(0, TILES_SHOWN);
+  const fresh = isFreshHomework(assignment, now);
   const oldMarks = gallery.total === 0 && assignment.markedCount > 0 && !touched;
 
   return (
@@ -119,10 +126,11 @@ export function ReviewHomework({
                 result={result}
                 doubt={number.status !== null && numberWaits(number, result?.verdict, doubts)}
                 missing={number.status === null && missing.includes(number.number)}
-                question={hasQuestion(number, marked) ? number.note.trim() : ''}
+                question={hasQuestion(number, { marked, read, fresh }) ? number.note.trim() : ''}
                 saving={savingIds.includes(number.homeworkNumberId)}
                 blocked={blocked}
                 error={numberErrors[number.homeworkNumberId]}
+                lost={lost.get(number.homeworkNumberId)}
                 divider={index < rows.length - 1}
                 sheetOpen={sheetNumberId === number.homeworkNumberId}
                 onStatus={(status) => onStatus(number.homeworkNumberId, status)}
@@ -185,6 +193,7 @@ export function ReviewHomework({
 
       <ReviewCheckHistory
         checks={assignment.checks}
+        gallery={gallery}
         currentId={latestDone?.id ?? null}
         missing={notFound}
         onOpenPhoto={onOpenCheckPhoto}

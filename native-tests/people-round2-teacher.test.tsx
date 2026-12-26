@@ -122,8 +122,11 @@ describe('a doubt of the AI about a number that had a mark', () => {
     app.mock.controls.set('forceNextError', { method: 'teacherStudents.setNumberStatus', error: 'serviceUnavailable', times: 1 });
     await tap(app, '#review-number-status-num_218-RED');
     await app.settle();
-    expect(textAt(app, 'review-waiting-hw_sasha_open')).toBe('на проверку · 1 номер');
+    // First of all that the mark was not saved (round 5); under it the number still waits.
+    expect(textAt(app, 'review-lost-hw_sasha_open')).toBe('не сохранилось: 1');
     expect(isLit(app, 'review-number-status-num_218-RED')).toBe(false);
+    await tap(app, '#review-lost-marks-close');
+    expect(textAt(app, 'review-waiting-hw_sasha_open')).toBe('на проверку · 1 номер');
   });
 });
 
@@ -198,13 +201,13 @@ describe('the actions of a homework', () => {
 
   it('«Скрыть диагностику» is a row of «⋯» on «ДЗ», disabled where there is nothing to hide', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review?assignmentId=hw_ilya_uncertain' });
-    expect(visibleText(app)).toContain('надпись-инструкция');
+    expect(visibleText(app)).toContain('На фото приписка для проверяющего');
     await tap(app, '#student-card-menu');
     await app.settle();
     expect(textAt(app, 'review-lesson-mode')).toBe('Скрыть диагностику на время занятия');
     await tap(app, '#review-lesson-mode');
     await slide(app);
-    expect(visibleText(app)).not.toContain('надпись-инструкция');
+    expect(visibleText(app)).not.toContain('На фото приписка для проверяющего');
     await app.unmount();
 
     const kirill = await visit({ as: ANNA, url: '/teacher/students/usr_kirill/review' });

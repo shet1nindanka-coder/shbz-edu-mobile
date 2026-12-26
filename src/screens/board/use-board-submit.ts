@@ -4,7 +4,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 
-import { errorText, hasErrorCode, qk, useApi, type GetLessonResponse, type SubmitBoardRegionResult } from '@/api';
+import { failedActionText, hasErrorCode, isNetworkError, qk, useApi, type GetLessonResponse, type SubmitBoardRegionResult } from '@/api';
 import type { Box } from '@/domain/whiteboard';
 import { format, useI18n } from '@/i18n';
 import { mergeQueryData } from '@/services/query';
@@ -91,7 +91,9 @@ export function useBoardSubmit(input: { lessonId: string; engine: BoardEngine; o
     onError: (error) => {
       // The sheet would cover the toast; the frame stays on the board.
       setQuestion(null);
-      const text = errorText(error, dict.whiteboard.errors.generic);
+      const text = failedActionText(error, dict.whiteboard.errors.generic);
+      // Only the answer may have been lost: the lesson shows the hand-in then.
+      if (isNetworkError(error)) void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'getLiveLesson') });
       // There is nothing to press «Сдать» for once more: the frame goes, and the sentence of the server says it all.
       if (hasErrorCode(error, 'boardNothingToSubmit')) {
         clear();

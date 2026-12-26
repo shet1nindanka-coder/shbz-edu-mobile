@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { errorText, isNotFoundError, qk, useApi } from '@/api';
+import { failedActionText, isNetworkError, isNotFoundError, qk, useApi } from '@/api';
 import type { HomeworkPlanBoardModel, HomeworkPlanItem, HomeworkPlanParticipant, ParticipantPlanRequest } from '@/api/types';
 import { META_LIMITS, POLLING } from '@/api/types/limits';
 import { useRetryWait } from '@/components/retry-wait';
@@ -11,6 +11,7 @@ import { format, plural, useI18n } from '@/i18n';
 import { noteEditWish } from '../shared/edit-answer';
 import { invalidateDraftLists } from '../shared/invalidate';
 import { countReady, planSignature, planStateOf, statusRowsOnBoard } from '../shared/plan-state';
+import { isFinalRefusal } from '../shared/refusal';
 import { usePlanProgressObservers } from '../shared/use-plan-progress-observers';
 import { useAppNavigation, useRefetchOnFocus, useScreenLive, useStillHere } from '@/navigation';
 import { useNowTick } from '@/services/clock';
@@ -46,11 +47,9 @@ export type DraftParticipantBusy = 'items' | 'regenerate' | 'issue';
 /** What the whole draft is busy with. */
 export type DraftBusy = 'issueAll' | 'undoIssue' | 'deadline';
 
-/** «№ 12 убран из набора»: the set before the removal, for as long as it can be put back. */
+/** «№ 12 убран из набора»: the set before the removal. It goes with the next step, as on the lesson board (`UndoRemoval`). */
 export type DraftUndoRemoval = { participantId: string; homeworkNumberId: string; numberIds: string[]; label: string };
 
-/** How long a removed number can be put back (the site's `UNDO_REMOVE_MS`, as on the lesson board). */
-const UNDO_REMOVE_MS = 5000;
 /** How long «Отменить» stands beside «ДЗ выдано»: enough to notice a mistake, not to take back work that has begun. */
 const UNDO_ISSUE_MS = 20_000;
 
@@ -109,13 +108,6 @@ export function useDraftBoard(planId: string) {
   const [draftBusy, setDraftBusy] = useState<DraftBusy | null>(null);
   const [undo, setUndo] = useState<DraftUndoRemoval | null>(null);
 
-  // «№ 12 убран» leaves by itself.
-  useEffect(() => {
-    if (!undo) return;
-    const timer = setTimeout(() => setUndo(null), UNDO_REMOVE_MS);
-    return () => clearTimeout(timer);
-  }, [undo]);
-
   // «ДЗ выдано» stays, only «Отменить» leaves.
   useEffect(() => {
     if (!notice?.issuedAssignmentIds) return;
@@ -157,14 +149,32 @@ export function useDraftBoard(planId: string) {
     [queryClient, planId],
   );
 
+  /**
+   * After any refusal: a participant or the whole draft that is gone (404), or a set that was issued or changed under
+   * the teacher (409) — show what is really there now. Without an answer it may even have worked: the lists are read again too.
+   */
+  const readAfter = useCallback(
+    (error: unknown) => {
+      void refetchBoard();
+      if (isNetworkError(error)) invalidateDraftLists(queryClient);
+    },
+    [refetchBoard, queryClient],
+  );
   const fail = useCallback(
     (error: unknown, fallback: string) => {
-      setNotice({ tone: 'error', text: errorText(error, fallback) });
-      // A participant or the whole draft that is gone (404), or a set that was issued or changed under
-      // the teacher (409): show what is really there now.
-      void refetchBoard();
+      setNotice({ tone: 'error', text: failedActionText(error, fallback) });
+      readAfter(error);
     },
-    [refetchBoard],
+    [readAfter],
+  );
+
+  /** The refusal of a question or a sheet: it stays and says itself why (`shared/refusal`); only what is over for good is told on the page. */
+  const failAsked = useCallback(
+    (error: unknown, fallback: string) => {
+      if (isFinalRefusal(error)) fail(error, fallback);
+      else readAfter(error);
+    },
+    [fail, readAfter],
   );
 
   const setBusyFor = (participantId: string, value: DraftParticipantBusy | null) =>
@@ -223,7 +233,7 @@ export function useDraftBoard(planId: string) {
 
   const saveSet = useMutation({
     // `known` — every number this board showed: what another leader has added meanwhile is kept, not wiped.
-    mutationFn: (input: { participantId: string; ids: string[]; known: string[]; undo?: DraftUndoRemoval }) =>
+    mutationFn: (input: { participantId: string; ids: string[]; known: string[]; undo?: DraftUndoRemoval; adding?: boolean }) =>
       api.planner.saveLessonItems(planId, input.participantId, input.ids, [], input.known),
     onMutate: (input) => {
       begin();
@@ -236,15 +246,17 @@ export function useDraftBoard(planId: string) {
       void refetchBoard();
       invalidateDraftLists(queryClient);
     },
-    onError: (error) => {
+    onError: (error, input) => {
       itemsWait.note(error);
       // `numbersRequired`, `tooManyMain` (40 numbers in a set), `participantNotFound`, `homeworkAlreadyIssued`,
-      // `blockedNumbers`, `saveFailed`.
-      fail(error, t.saveItemsFailed);
+      // `blockedNumbers`, `saveFailed`. «Добавить номер» says itself why its numbers are not in the set (`addNumbers`).
+      if (input.adding) readAfter(error);
+      else fail(error, t.saveItemsFailed);
     },
     onSettled: (_result, _error, input) => setBusyFor(input.participantId, null),
   });
   const mutateSet = saveSet.mutate;
+  const saveSetAsync = saveSet.mutateAsync;
 
   const removeItem = useCallback(
     (participant: HomeworkPlanParticipant, item: HomeworkPlanItem) => {
@@ -263,12 +275,18 @@ export function useDraftBoard(planId: string) {
     if (undo) mutateSet({ participantId: undo.participantId, ids: undo.numberIds, known: undo.numberIds });
   }, [undo, mutateSet]);
 
+  /** Null — the numbers are in the set, else the words of the refusal: the sheet waits for them with the numbers still picked. */
   const addNumbers = useCallback(
-    (participant: HomeworkPlanParticipant, homeworkNumberIds: readonly string[]) => {
+    async (participant: HomeworkPlanParticipant, homeworkNumberIds: readonly string[]): Promise<string | null> => {
       const numberIds = setNumberIds(participant.items);
-      mutateSet({ participantId: participant.id, ids: withDraftNumbers(numberIds, homeworkNumberIds), known: numberIds });
+      try {
+        await saveSetAsync({ participantId: participant.id, ids: withDraftNumbers(numberIds, homeworkNumberIds), known: numberIds, adding: true });
+        return null;
+      } catch (error) {
+        return failedActionText(error, t.saveItemsFailed);
+      }
     },
-    [mutateSet],
+    [saveSetAsync, t.saveItemsFailed],
   );
 
   // ───────────────────────────── regenerate ─────────────────────────────
@@ -303,7 +321,7 @@ export function useDraftBoard(planId: string) {
       // `participantNotFound`, `homeworkAlreadyIssued`, `editInstructionRequired`, `editNeedsItems`, `budgetExhausted`,
       // `plannerUnavailable`, `queueFull`: the previous set and error stay as they are. The form says itself why its pick was
       // not taken (`askAi`); the board is only read again.
-      if (params) void refetchBoard();
+      if (params) readAfter(error);
       else fail(error, t.regenerateFailed);
     },
     onSettled: (_result, _error, { participantId }) => setBusyFor(participantId, null),
@@ -315,7 +333,7 @@ export function useDraftBoard(planId: string) {
       await regenerate.mutateAsync({ participantId, params });
       return null;
     } catch (error) {
-      return errorText(error, t.regenerateFailed);
+      return failedActionText(error, t.regenerateFailed);
     }
   };
 
@@ -382,7 +400,7 @@ export function useDraftBoard(planId: string) {
       patchBoard((current) => markDraftUnissued(current, assignmentIds));
       setNotice({ tone: 'success', text: t.issueUndone });
     },
-    onError: (error) => setNotice({ tone: 'error', text: errorText(error, t.undoFailed) }),
+    onError: (error) => setNotice({ tone: 'error', text: failedActionText(error, t.undoFailed) }),
     onSettled: () => {
       setDraftBusy(null);
       // Also after a failure: some of the homework may be cancelled by then.
@@ -407,29 +425,38 @@ export function useDraftBoard(planId: string) {
     onError: (error) => {
       draftWait.note(error);
       // `topicAndDeadlineRequired` (the time has passed while the sheet stood open), `draftNotFound`, no network.
-      fail(error, t.deadlineFailed);
+      failAsked(error, t.deadlineFailed);
     },
     onSettled: () => setDraftBusy(null),
   });
 
   // ───────────────────────────── delete ─────────────────────────────
 
+  const deleted = () => {
+    // The cached board is left alone: dropping it now would make this still-mounted screen read the
+    // deleted draft once more and flash "not found" during the transition.
+    invalidateDraftLists(queryClient);
+    if (data?.sourceLesson) forgetLessonHomework(queryClient, data.sourceLesson.id, planId);
+    // Only from the board itself: a teacher who has left it meanwhile is not moved.
+    if (stillHere()) navigation.open({ screen: 'planner.drafts' });
+  };
   const remove = useMutation({
     mutationFn: () => api.planner.deleteHomeworkPlan(planId),
     onMutate: begin,
-    onSuccess: () => {
-      // The cached board is left alone: dropping it now would make this still-mounted screen read the
-      // deleted draft once more and flash "not found" during the transition.
-      invalidateDraftLists(queryClient);
-      if (data?.sourceLesson) forgetLessonHomework(queryClient, data.sourceLesson.id, planId);
-      // Only from the board itself: a teacher who has left it meanwhile is not moved.
-      if (stillHere()) navigation.open({ screen: 'planner.drafts' });
-    },
+    onSuccess: deleted,
     onError: (error) => {
       draftWait.note(error);
-      fail(error, t.deleteFailed);
+      failAsked(error, t.deleteFailed);
     },
   });
+  // Asked to delete it and heard no answer, and the read says that the draft is not here: only the answer was lost, it had worked.
+  const missing = board.isError && isNotFoundError(board.error);
+  const unheard = missing && isNetworkError(remove.error);
+  useEffect(() => {
+    if (unheard) deleted();
+    // Once for a lost answer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unheard]);
 
   const anyBusy = draftBusy !== null || Object.keys(busy).length > 0;
 
@@ -437,7 +464,7 @@ export function useDraftBoard(planId: string) {
     board,
     data,
     /** The draft is gone (deleted, its topic was removed, or it now belongs to another teacher). */
-    notFound: board.isError && isNotFoundError(board.error),
+    notFound: missing && !unheard,
     now,
     pendingCount,
     readyCount: participants ? countReady(participants) : 0,
@@ -457,6 +484,7 @@ export function useDraftBoard(planId: string) {
     waits: { plan: planWait, items: itemsWait, draft: draftWait },
     removeItem,
     undo,
+    dismissUndo: () => setUndo(null),
     undoRemoval,
     addNumbers,
     regenerate: (participantId: string) => regenerate.mutate({ participantId }),

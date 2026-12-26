@@ -6,8 +6,9 @@ import { useAppNavigation } from '@/navigation';
 import { useLessonCall } from '@/providers';
 import type { ActiveCall, CallTile } from '@/services/call';
 import { useKeepScreenAwake } from '@/services/keep-awake';
+import { useIsOnline } from '@/services/network';
 import { makeStyles, useTheme } from '@/theme';
-import { IconButton, setFloatingInset } from '@/ui';
+import { IconButton, setFloatingInset, setFloatingWindow } from '@/ui';
 
 import { CallEndCard } from './call-end';
 import { CallMoreSheet, CallTileMenu } from './call-menus';
@@ -58,6 +59,7 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
   const snapshot = useSyncExternalStore(engine.subscribe, engine.getSnapshot, engine.getSnapshot);
   const { tiles } = snapshot;
   const inFront = useAppInFront();
+  const online = useIsOnline();
   const { boardOf, onCallPage, ...surroundings } = useCallSurroundings();
   const { onBoard } = surroundings;
   // What the page of the call lies on: the screen that was in front before it.
@@ -131,10 +133,20 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
 
   // What is under the window, or under its capsule, can always be scrolled clear of it.
   const covered = window && !onBoard ? size.height + theme.space.sm : 0;
+  const { x: left, y: top } = place;
+  const right = left + size.width;
   useEffect(() => {
+    // The place first: a page that is told of the room asks at once where the window is.
+    setFloatingWindow(covered === 0 ? null : { top, bottom: top + covered, left, right });
     setFloatingInset(covered);
-    return () => setFloatingInset(0);
-  }, [covered]);
+  }, [covered, top, left, right]);
+  useEffect(
+    () => () => {
+      setFloatingWindow(null);
+      setFloatingInset(0);
+    },
+    [],
+  );
 
   // ── the pictures
 
@@ -166,7 +178,7 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
     mainWidth: mainBox.width,
     tileWidth: grid ? (layout.cells?.[0]?.width ?? 0) : (layout.strip?.tile.width ?? 0),
   });
-  const message = callMessage({ snapshot, failed: actions.failed, link: actions.link, frozen: quality.frozen, weak: quality.weak });
+  const message = callMessage({ snapshot, online, failed: actions.failed, link: actions.link, frozen: quality.frozen, weak: quality.weak });
 
   // «✕» of the advice about the own link holds until the link is good again.
   const [adviceHidden, setAdviceHidden] = useState(false);

@@ -2,6 +2,7 @@
 // pending-writes queue (read the header of `pending-writes.ts` before using it), and `mergeQueryData` for
 // patching a cached response without moving its fetch time.
 export { clearServerAnswers, isServerAnswer } from './clear-answers';
+export { mergeLocalWrite } from './merge-local-write';
 export { mergeQueryData } from './merge-query-data';
 export {
   PENDING_WRITES_STORAGE_KEY,
@@ -45,3 +46,4 @@ export {
 export { BACKGROUND_RETRY_DELAYS_MS, backgroundRetryDelay, isPassingFailure } from './background-retry';
 export { cancelBackgroundRetries, cancelPendingRefreshes, refreshQueries, retryBackgroundFailures, type RefreshFilters } from './refresh-queries';
 export { isPullRefreshing, usePullRefresh, type PullRefresh, type PullRefreshQuery } from './use-pull-refresh';
+export { READ_AGAIN_MS, untilReadAgain } from './until-read-again';

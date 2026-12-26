@@ -7,11 +7,12 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
-import { QueryObserver, onlineManager, type QueryClient, type QueryObserverResult } from "@tanstack/react-query";
+import { QueryObserver, dehydrate, onlineManager, type QueryClient, type QueryObserverResult } from "@tanstack/react-query";
 
 import { ApiError, isNetworkError } from "@/api/errors";
 import { PERSIST_STORAGE_KEY } from "@/services/query/persist-policy";
-import { createAppQueryClient, markRestoredQueriesStale, removePersistedQueries } from "@/services/query/query-client";
+import { createAppQueryClient, createPersistOptions, markRestoredQueriesStale, removePersistedQueries } from "@/services/query/query-client";
+import { createMemoryStorage } from "@/mock/store/persistence";
 import { isPullRefreshing } from "@/services/query/use-pull-refresh";
 
 const NETWORK_TEXT = "Нет связи с сервером.";
@@ -212,5 +213,32 @@ describe("query client offline rules", () => {
     assert.deepEqual([...stored.keys()], ["other"]);
     // A storage that throws must not break sign-out.
     await removePersistedQueries({ ...storage, removeItem: () => Promise.reject(new Error("unavailable")) });
+  });
+});
+
+// Илья, the check of round 5: the homework he was reading was asked for again as the connection went, and that failure wiped it off the
+// disk. After a restart without the internet the page with his unsent photo said «Нет интернета».
+describe("what of the cache is written to the disk", () => {
+  const key = (id: string) => ["studentWork", "getHomework", id] as const;
+  const failWith = async (client: QueryClient, id: string, error: ApiError) => {
+    client.setQueryData(key(id), { id });
+    await client.fetchQuery({ queryKey: key(id), queryFn: () => Promise.reject(error), retry: false, staleTime: 0 }).catch(() => undefined);
+  };
+
+  it("keeps a page whose last read found no server, as it was before that read; not one the server has refused", async () => {
+    const client = createAppQueryClient();
+    client.setQueryData(key("read"), { id: "read" });
+    await failWith(client, "lost", ApiError.network(NETWORK_TEXT));
+    await failWith(client, "gone", new ApiError({ code: "homeworkNotFound", message: "Нет такого ДЗ.", status: 404 }));
+    await client.fetchQuery({ queryKey: key("never"), queryFn: () => Promise.reject(ApiError.network(NETWORK_TEXT)), retry: false }).catch(() => undefined);
+    assert.equal(client.getQueryState(key("lost"))?.status, "error");
+
+    const { persister, dehydrateOptions, buster } = createPersistOptions(createMemoryStorage());
+    await persister.persistClient({ buster: buster ?? "", timestamp: Date.now(), clientState: dehydrate(client, dehydrateOptions) });
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    const kept = (await persister.restoreClient())?.clientState.queries ?? [];
+    assert.deepEqual(kept.map(({ queryKey }) => queryKey[2]).sort(), ["lost", "read"]);
+    for (const { state } of kept) assert.deepEqual([state.status, state.error, state.fetchFailureCount], ["success", null, 0]);
+    client.clear();
   });
 });

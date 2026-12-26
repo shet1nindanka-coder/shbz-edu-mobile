@@ -18,6 +18,7 @@ import {
   usePreferences,
   useSession,
 } from '@/providers';
+import { isOnline, useIsOnline } from '@/services/network';
 import { makeStyles, useTheme } from '@/theme';
 import {
   Button,
@@ -48,7 +49,8 @@ const LOCALE_OPTIONS = [
  * `auth.login` (docs/spec/01-shell-auth.md §1.2, §3.1; 90-addendum-6 §7.2): login + password, nothing
  * else — no registration, no password recovery. The error line is rendered from its code (`login-error.ts`),
  * so it follows the language switch. An empty field is named and takes the cursor; so does the password after a refusal, which has
- * cleared it. The form keeps the login, and the password only when the server did not answer. A rate-limit refusal disables the button until the wait is over or the login is changed (the client
+ * cleared it. What is typed next answers the refusal, and it goes; a lost connection goes when it is back. Its place stays, or «Войти»
+ * would leave the finger. The form keeps the login, and the password only when the server did not answer. A rate-limit refusal disables the button until the wait is over or the login is changed (the client
  * cannot tell which bucket refused).
  */
 export function LoginScreen() {
@@ -63,6 +65,10 @@ export function LoginScreen() {
   const [password, setPassword] = useState('');
   // Kept as a code, not as text: the notice must follow the language switch above the form.
   const [failure, setFailure] = useState<LoginFailure | null>(null);
+  // How high the last refusal stood: once it is gone, its place is kept.
+  const [failureHeight, setFailureHeight] = useState(0);
+  const online = useIsOnline();
+  if (failure?.offline && online) setFailure(null);
   const [pending, setPending] = useState(false);
   // `pending` is the last render's value: a second submit in the same frame (return key + button) passes it.
   const inFlight = useRef(false);
@@ -94,8 +100,14 @@ export function LoginScreen() {
 
   const changeLogin = (value: string) => {
     setLogin(value);
+    setFailure(null);
     // Another login may not be limited: let the user try it right away.
     if (locked) clearLock();
+  };
+  const changePassword = (value: string) => {
+    setPassword(value);
+    // A wait goes on, whatever he types here: without its line the button would be grey for nothing.
+    if (!locked) setFailure(null);
   };
 
   const submit = async () => {
@@ -116,7 +128,7 @@ export function LoginScreen() {
       await signIn({ login: input.login, password: input.password });
       // The session change swaps the auth stack for the role's tree; nothing to do here.
     } catch (error) {
-      const refusal: LoginFailure = isApiError(error) ? loginFailureOf(error) : { code: 'unknown' };
+      const refusal: LoginFailure = { ...(isApiError(error) ? loginFailureOf(error) : { code: 'unknown' }), offline: !isOnline() };
       setFailure(refusal);
       if (!keepsPassword(refusal)) setPassword('');
       if (isRateLimited(error)) startLock(error.retryAfterSeconds);
@@ -204,7 +216,7 @@ export function LoginScreen() {
               size="lg"
               label={dict.login.passwordLabel}
               value={password}
-              onChangeText={setPassword}
+              onChangeText={changePassword}
               showLabel={dict.login.showPassword}
               hideLabel={dict.login.hidePassword}
               showAccessibilityLabel={dict.login.showPasswordAria}
@@ -217,7 +229,11 @@ export function LoginScreen() {
             {error ? (
               // The notice announces itself (live region on Android, `useAnnounce` on iOS); a counting one says
               // its first text only.
-              <Notice tone="error" text={error} announcement={errorAnnouncement} testID="login-error" />
+              <View onLayout={(event) => setFailureHeight(event.nativeEvent.layout.height)}>
+                <Notice tone="error" text={error} announcement={errorAnnouncement} testID="login-error" />
+              </View>
+            ) : failureHeight > 0 ? (
+              <View style={{ height: failureHeight }} testID="login-error-place" />
             ) : null}
             <Button
               label={pending ? dict.login.submitting : dict.login.submit}
@@ -257,7 +273,6 @@ export function LoginScreen() {
                     onPress={() => {
                       changeLogin(persona.login);
                       setPassword(persona.password);
-                      setFailure(null);
                       // The list is long: folding it brings the filled form back into view.
                       setDemoOpen(false);
                     }}

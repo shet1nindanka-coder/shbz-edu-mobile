@@ -7,25 +7,28 @@ import { statusLabel } from '@/components/numbers';
 import { shortDay } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Badge, Card, IconButton, Text, TextButton, accessibilityLabelOf, useStatusAnnouncement } from '@/ui';
+import { Badge, Card, IconButton, Text, TextButton, accessibilityLabelOf } from '@/ui';
 
+import type { CardReveal } from '../shared/use-card-reveal';
 import { SubmissionInfo } from './submission-info';
 
 export type BoardItemCardProps = {
   item: LessonBoardItem;
   /** Another request of this participant is running, or set saves are cooling down: no removal now. */
   busy: boolean;
-  /** Why the last result save of this number failed. */
-  error?: string;
   spentMinutes?: number;
   now: number;
   /** The lesson is running. */
   live: boolean;
+  /** The lesson is over and nobody has looked at this solution: why the check could not read it is said beside the photo again. */
+  unseen?: boolean;
   /** The answer of the bank stands under the statement: one choice for all the numbers of the page. */
   answerShown: boolean;
   onToggleAnswer: () => void;
   /** The number that has just been taken out with this very bin, while it can be put back. */
   removed?: ReactNode;
+  /** The number and its statement are brought into sight over the marks (`useCardReveal`): a phone, where the tiles take the room. */
+  reveal?: CardReveal;
   onRemove: () => void;
   onHistory: () => void;
   onOpenPhoto: (index: number) => void;
@@ -35,7 +38,7 @@ export type BoardItemCardProps = {
 
 /**
  * The ONE card of the number picked in a student's grid (docs/spec/05-teacher-lessons-plans.md §1.3 "Item
- * row"; layout: mockup `T-board`): the number with why it is in the set — until it has a result — the two things done
+ * row"; layout: mockup `T-board`): the number with why it is in the set, when that tells something and until it has a result — the two things done
  * to a number besides its result — its status history and taking it out of the set — as icon buttons, its
  * statement in a soft panel and the latest submission with the check's remarks. The student's own status
  * of the number is spelled out only when it is «не решено». The result buttons stay under the card,
@@ -44,7 +47,7 @@ export type BoardItemCardProps = {
  * The bank's answer is under the statement behind «Показать ответ»: a teacher who prepares the lesson solved every number by hand,
  * though the page knew it. Closed at first — the screen may be turned to the student; a number without an answer has no link.
  */
-export function BoardItemCard({ item, busy, error, spentMinutes, now, live, answerShown, onToggleAnswer, removed, onRemove, onHistory, onOpenPhoto, onReview }: BoardItemCardProps) {
+export function BoardItemCard({ item, busy, spentMinutes, now, live, unseen = false, answerShown, onToggleAnswer, removed, reveal, onRemove, onHistory, onOpenPhoto, onReview }: BoardItemCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -53,10 +56,16 @@ export function BoardItemCard({ item, busy, error, spentMinutes, now, live, answ
   const t = m.planner.lessonBoard;
   const reasons: Record<string, string> = t.reasons;
   const answer = item.answerLatex?.trim() || null;
-  const noStatement = (
-    <Text variant="small" color="textMuted">
-      {m.common.math.noStatement}
-    </Text>
+  const statement = (
+    <View ref={reveal?.statementRef} collapsable={false} onLayout={reveal?.onStatementLayout}>
+      {item.conditionLatex ? (
+        <MathContent value={item.conditionLatex} variant="bare" />
+      ) : (
+        <Text variant="small" color="textMuted">
+          {m.common.math.noStatement}
+        </Text>
+      )}
+    </View>
   );
   // «уже в ДЗ до 24 дек.» is the one caption when the number sits in an active homework of the student
   // (93-sync-lessons §2.7.4): a fact, grey; the reason is still read out.
@@ -65,18 +74,15 @@ export function BoardItemCard({ item, busy, error, spentMinutes, now, live, answ
     : null;
   // Once the number has a result the reason is over: beside a mark «новый номер» reads as the state of the work.
   const reason = item.result === null ? (reasons[item.reason] ?? t.reasons.NEW) : null;
-  const caption = inHomework ?? reason;
-  // The row's error appears without moving focus: spoken on both platforms (an Android `alert` role alone
-  // is silent), the web reads the alert.
-  useStatusAnnouncement(error);
-
+  // «новый номер» is nearly every number: it is only spoken. «пробел в теме» and «повторение» tell something.
+  const caption = inHomework ?? (item.reason in reasons && item.reason !== 'NEW' ? reason : null);
   // Main part only, until the lesson gives a result: the student's current status of the number. Only the
   // one that asks for attention is drawn (red); every status is still read out.
   const studentStatus = !item.isExtra && item.result === null ? item.studentStatus : null;
   const statusText = studentStatus ? statusLabel(studentStatus, m.common.statuses) : null;
 
   return (
-    <View style={styles.block} testID={`lesson-item-${item.id}`}>
+    <View ref={reveal?.cardRef} collapsable={false} style={styles.block} testID={`lesson-item-${item.id}`}>
       <View style={styles.head}>
         <View accessible accessibilityLabel={accessibilityLabelOf([numberSign, item.isExtra ? dict.planner.lessonBoard.extraChip : null, reason, inHomework, statusText])} style={styles.titles}>
           <View style={styles.number}>
@@ -86,12 +92,12 @@ export function BoardItemCard({ item, busy, error, spentMinutes, now, live, answ
             {/* There is no caption over the extra tiles: the number says itself that it is one (98 §3.7). */}
             {item.isExtra ? <Badge tone="none" label={dict.planner.lessonBoard.extraChip} /> : null}
           </View>
-          {caption ? (
-            <Text variant="small" color="textMuted" numberOfLines={1} testID={inHomework ? `lesson-item-in-homework-${item.id}` : undefined}>
+          {caption || studentStatus === 'RED' ? (
+            <Text variant="small" color="textMuted" numberOfLines={1} testID={inHomework ? `lesson-item-in-homework-${item.id}` : `lesson-item-caption-${item.id}`}>
               {caption}
               {studentStatus === 'RED' ? (
                 <Text variant="small" color="redText">
-                  {` · ${statusText}`}
+                  {[caption ? ' · ' : '', statusText].join('')}
                 </Text>
               ) : null}
             </Text>
@@ -121,7 +127,7 @@ export function BoardItemCard({ item, busy, error, spentMinutes, now, live, answ
 
       {item.conditionLatex || answer ? (
         <Card style={styles.statement}>
-          {item.conditionLatex ? <MathContent value={item.conditionLatex} variant="bare" /> : noStatement}
+          {statement}
           {answer && answerShown ? (
             <View style={styles.answer} testID={`lesson-item-answer-${item.id}`}>
               <Text variant="label" color="textMuted">
@@ -142,7 +148,7 @@ export function BoardItemCard({ item, busy, error, spentMinutes, now, live, answ
           ) : null}
         </Card>
       ) : (
-        noStatement
+        statement
       )}
 
       {item.submission ? (
@@ -151,18 +157,13 @@ export function BoardItemCard({ item, busy, error, spentMinutes, now, live, answ
           spentMinutes={spentMinutes}
           now={now}
           live={live}
-          unmarked={item.result === null}
+          result={item.result}
+          unread={item.result === null || unseen}
           onOpenPhoto={onOpenPhoto}
           onReview={item.submission.status === 'DONE' || item.submission.status === 'FAILED' ? onReview : undefined}
           numberLabel={numberSign}
           testID={`lesson-item-submission-${item.id}`}
         />
-      ) : null}
-
-      {error ? (
-        <Text variant="smallStrong" color="redText" accessibilityRole="alert" testID={`lesson-item-error-${item.id}`}>
-          {error}
-        </Text>
       ) : null}
     </View>
   );

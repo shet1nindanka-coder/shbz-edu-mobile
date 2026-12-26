@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { View, type TextInputInstance } from 'react-native';
 
-import { errorText, hasErrorCode, useApi } from '@/api';
+import { failedActionText, hasErrorCode, isNetworkError, useApi } from '@/api';
 import type { StudentCreateInput } from '@/api/types';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { composeStudentName, suggestStudentLogin } from '@/domain/login-suggest';
@@ -117,7 +117,9 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
     },
     onError: (error) => {
       limit.note(error);
-      const text = errorText(error, dict.students.actions.createStudent.save);
+      const text = failedActionText(error, m.teacher.students.notCreated);
+      // Perhaps only the answer was lost: then the list has the student.
+      if (isNetworkError(error)) invalidateStudents(queryClient);
       if (hasErrorCode(error, 'exists')) {
         setLoginError(text);
         setFormError(null);

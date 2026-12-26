@@ -4,7 +4,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 
 import { format, plural, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
-import { IS_MOCK_BUILD, useCurrentUser, usePendingWritesCount, useSession } from '@/providers';
+import { IS_MOCK_BUILD, useCurrentUser, usePendingWritesCount, useSession, useUnsentPhotosCount } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { Avatar, BottomSheet, Button, Card, Dialog, Divider, Icon, ListCard, ListRow, Panel, Panels, Screen, Text, navIcons } from '@/ui';
 
@@ -49,6 +49,8 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
   };
 
   const pendingCount = usePendingWritesCount();
+  const photosCount = useUnsentPhotosCount();
+  const changesCount = pendingCount - photosCount;
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const logout = () => {
@@ -161,8 +163,12 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
       <Dialog
         visible={confirmOpen}
         // Nothing typed offline is lost silently: unsent changes are named before they are deleted.
-        title={pendingCount > 0 ? m.shell.settings.signOutPendingTitle : m.shell.settings.signOutTitle}
-        description={[pendingCount > 0 ? plural(locale, pendingCount, m.shell.settings.signOutPendingBodyForms) : null, format(m.shell.settings.signOutBody, { login: user.email })]
+        title={changesCount > 0 ? m.shell.settings.signOutPendingTitle : photosCount > 0 ? m.shell.settings.signOutPhotosTitle : m.shell.settings.signOutTitle}
+        description={[
+          changesCount > 0 ? plural(locale, changesCount, m.shell.settings.signOutPendingBodyForms) : null,
+          photosCount > 0 ? plural(locale, photosCount, m.shell.settings.signOutPhotosBodyForms) : null,
+          format(m.shell.settings.signOutBody, { login: user.email }),
+        ]
           .filter(Boolean)
           .join('\n')}
         confirmLabel={dict.nav.logout}

@@ -1,13 +1,11 @@
 /**
  * Geometry of the device window, for content that is NOT laid out inside the app's root content box.
  *
- * `useSafeAreaInsets()` answers for the place a component sits in: under the offline strip the tree gets a
- * zero top inset, because the strip already took the status bar. That answer is wrong for anything drawn
- * in a native window of its own — a `Modal` (sheets, the in-place file viewer) and, on iOS, a modal route:
- * those start at the top of the screen whatever the root window shows. This module keeps the real numbers
- * reachable:
+ * `useSafeAreaInsets()` answers for the place a component sits in, and a host may take a part of the window for itself. That answer is
+ * wrong for anything drawn in a native window of its own — a `Modal` (sheets, the in-place file viewer) and, on iOS, a modal route:
+ * those start at the top of the screen whatever the root window shows. This module keeps the real numbers reachable:
  *
- *   <WindowFrameProvider insets={deviceInsets} contentTop={stripHeight}>   the host of the offline strip
+ *   <WindowFrameProvider insets={deviceInsets} contentTop={0}>   the host of the offline strip, which lies over the app and takes no room
  *   useWindowInsets()        the device insets, wherever the caller sits
  *   useWindowContentTop()    how far the root content box starts below the top of the window
  *   <WindowInsetsScope>      a subtree that is its own window: safe-area insets are the device's again
@@ -22,7 +20,7 @@ const WindowFrameContext = createContext<WindowFrame | null>(null);
 export type WindowFrameProviderProps = {
   /** Safe-area insets of the device window (read above any override). */
   insets: EdgeInsets;
-  /** Height of what the host draws above the content (the offline strip); 0 when there is nothing. */
+  /** Height of what the host draws above the content; 0 when there is nothing (the offline strip lies over it). */
   contentTop: number;
   children: ReactNode;
 };

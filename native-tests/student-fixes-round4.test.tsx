@@ -115,7 +115,7 @@ describe('homework check (#305, #341)', () => {
     expect(checkIsRunning(app)).toBe(true);
     expect(textIn(byTestId(app, 'homework-check-start'))).toContain('Проверяется…');
     // What the page now shows under the button is told to a screen reader, once.
-    expect(spoken()).toEqual(['Отправлено. Можно уйти: результат придёт в уведомления']);
+    expect(spoken()).toEqual(['Сдано. Можно уйти: результат придёт в уведомления']);
   });
 
   it('a poll answer read before an upload does not hide the uploaded photo; the detail is re-read', async () => {

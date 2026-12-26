@@ -21,7 +21,8 @@ import {
   applyLessonState,
   applyStartedCheck,
   applySubmission,
-  applyUploadedPhotos,
+  applyPhotosCountToList,
+  coveredByWindow,
   delayUntilLessonEdge,
   freePhotoSlots,
   hasRunningSubmission,
@@ -145,6 +146,27 @@ describe("homework list: what a row and the line over it say", () => {
     assert.equal(homeworkRowState({ ...open, photosCount: 0, latestCheckStatus: "DONE" }), null);
   });
 
+  // Илья and Вера, round 5: a photo that was still on the phone, and a check that had just ended, left no trace in the row.
+  it("knows of a photo that is on the phone alone, and of a result nobody has seen", () => {
+    const open = { totalNumbers: 3, solvedCount: 1, photosCount: 0, latestCheckStatus: "DONE" as const };
+    const isChecked = { isNew: false, isChanged: true, isChecked: true };
+    assert.equal(homeworkRowState(open, isChecked), "checked");
+    assert.equal(homeworkRowState(open, isChecked, true), "unsent");
+    assert.equal(homeworkRowState({ ...open, latestCheckStatus: "CHECKING" }, isChecked, true), "running");
+    // A check that broke off has checked nothing, whatever the bell has.
+    assert.equal(homeworkRowState({ ...open, latestCheckStatus: "FAILED" }, { ...isChecked, isChanged: false }), null);
+    // Done: a photo waits for nothing, the result is still news.
+    assert.equal(homeworkRowState({ ...open, solvedCount: 3 }, isChecked, true), "checked");
+  });
+
+  it("a photo taken off is out of the row at once, also without a connection", () => {
+    const list = { serverNow: "", available: true, limits: { maxPhotosPerAssignment: 10 }, assignments: [hw("a", 0, 3, { photosCount: 1 }), hw("b", 0, 3)] };
+    const next = applyPhotosCountToList(list, "a", 0);
+    assert.deepEqual(next.assignments.map((item) => homeworkRowState(item)), [null, null]);
+    assert.equal(applyPhotosCountToList(next, "a", 0), next);
+    assert.equal(applyPhotosCountToList(list, "gone", 0), list);
+  });
+
   // Мария and Саша, round 2: «фото не отправлено» at a homework under «Выполненные»; «новое» at one that had been checked.
   it("a homework that is done calls to nothing, and one that has been checked is not new", () => {
     const done = { totalNumbers: 2, solvedCount: 2 };
@@ -225,14 +247,6 @@ const pendingCheck: StudentCheckDto = {
 };
 
 describe("homework detail cache", () => {
-  it("uploaded photos are appended once", () => {
-    const created = { id: "p2", fileId: "f2", originalName: "IMG_2.jpg", mimeType: "image/jpeg", createdAt: "2026-11-16T10:00:00.000Z" };
-    const next = applyUploadedPhotos(detail(), [created], 2);
-    assert.deepEqual(next.assignment.photos.map((photo) => photo.id), ["p1", "p2"]);
-    assert.equal(next.assignment.photosCount, 2);
-    assert.equal(applyUploadedPhotos(next, [created], 2).assignment.photos.length, 2);
-  });
-
   it("a deleted photo leaves the batch", () => {
     const next = applyDeletedPhoto(detail(), "p1", 0);
     assert.deepEqual(next.assignment.photos, []);
@@ -254,11 +268,9 @@ describe("homework detail cache", () => {
     };
     // A photo was uploaded on this screen after the server read this answer: the answer's empty batch
     // and its statuses must not undo it — the detail is re-read when the check ends.
-    const uploaded = applyUploadedPhotos(
-      applyStartedCheck(detail(), pendingCheck),
-      [{ id: "p2", fileId: "f2", originalName: "IMG_2.jpg", mimeType: "image/jpeg", createdAt: "2026-11-16T10:00:05.000Z" }],
-      2
-    );
+    const started = applyStartedCheck(detail(), pendingCheck);
+    const added = { id: "p2", fileId: "f2", originalName: "IMG_2.jpg", mimeType: "image/jpeg", createdAt: "2026-11-16T10:00:05.000Z" };
+    const uploaded = { ...started, assignment: { ...started.assignment, photosCount: 2, photos: [...started.assignment.photos, added] } };
     const next = applyLatestCheck(uploaded, {
       check: done,
       photos: [],
@@ -700,5 +712,17 @@ describe("photo slots", () => {
     assert.equal(freePhotoSlots(10, 9, 1), 0);
     assert.equal(freePhotoSlots(10, 12), 0);
     assert.equal(freePhotoSlots(3, 0), 3);
+  });
+});
+
+describe("the window of a call over the main button (round 5)", () => {
+  it("covers the page from its upper edge on when it lies on the button; elsewhere there is the dock alone", () => {
+    const button = { top: 541, bottom: 594 };
+    // An iPhone: 874 high, 102 of it the dock.
+    assert.equal(coveredByWindow(102, null)(button, 874), 102);
+    assert.equal(coveredByWindow(102, { top: 510, bottom: 760 })(button, 874), 364);
+    // Dragged up over the title, folded at the bottom: the button is free.
+    assert.equal(coveredByWindow(102, { top: 70, bottom: 320 })(button, 874), 102);
+    assert.equal(coveredByWindow(102, { top: 700, bottom: 760 })(button, 874), 102);
   });
 });

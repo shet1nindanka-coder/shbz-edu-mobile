@@ -72,6 +72,12 @@ export type BottomSheetProps = {
   footer?: ReactNode;
   /** Share of the window height the sheet may take; default 0.88. */
   maxHeightRatio?: number;
+  /**
+   * `true` — the sheet stays as high as it was a moment ago, and what has come since (a refusal over the button of the `footer`) takes
+   * its room from the scrolling body: grown, the sheet carried its title row up, and the finger that went for ✕ pressed a field. Pass
+   * `false` while there is nothing to hold, not `undefined`: that is when the height is measured.
+   */
+  holdHeight?: boolean;
   /** Called one tick after the exit animation, when the sheet has left the tree: the place to open the next sheet or dialog. */
   onClosed?: () => void;
   testID?: string;
@@ -102,6 +108,7 @@ export function BottomSheet({
   padded = true,
   footer,
   maxHeightRatio = 0.88,
+  holdHeight,
   onClosed,
   testID,
   contentStyle,
@@ -120,6 +127,7 @@ export function BottomSheet({
   const progress = useSharedValue(0);
   const drag = useSharedValue(0);
   const sheetHeight = useSharedValue(window.height);
+  const [heldHeight, setHeldHeight] = useState<number | null>(null);
   const { sheetIn, sheetOut } = theme.motion.duration;
   const wide = window.width > theme.sizes.wideBreakpoint;
   // The field the sheet was opened from must not keep the keyboard over the sheet (iOS).
@@ -261,13 +269,17 @@ export function BottomSheet({
           <Animated.View
             testID={testID}
             accessibilityViewIsModal
-            onLayout={(event) => sheetHeight.set(event.nativeEvent.layout.height)}
+            onLayout={(event) => {
+              const { height } = event.nativeEvent.layout;
+              sheetHeight.set(height);
+              if (holdHeight === false) setHeldHeight(height);
+            }}
             style={[
               styles.sheet,
               wide ? styles.sheetWide : styles.sheetPhone,
               theme.shadows.popover,
               { maxHeight },
-              steady ? { height: maxHeight } : null,
+              steady ? { height: maxHeight } : holdHeight && heldHeight !== null ? { height: heldHeight } : null,
               sheetStyle,
             ]}
           >

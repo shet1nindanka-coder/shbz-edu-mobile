@@ -5,6 +5,7 @@ import { ApiProvider } from '@/api';
 import { isApiError, isSessionExpired, type ApiError } from '@/api/errors';
 import type { AuthenticatedUser, LoginRequest, UserRole } from '@/api/types';
 import { clearViewerHandoff } from '@/navigation/viewer-handoff';
+import { forgetParkedBoards } from '@/services/board-outbox';
 import { clearFileCache } from '@/services/files';
 import { forgetHomeworkMemory } from '@/services/homework-memory';
 import { subscribeOnline } from '@/services/network';
@@ -19,6 +20,7 @@ import { getPendingWrites, holdPendingWritesForExpiredSession, setPendingWritesU
 import { usePreferences } from './preferences-provider';
 import { getQueryClient } from './query';
 import { getAppRuntime, getRequestLocale, setSessionErrorHandlers } from './services';
+import { clearUnsentPhotos, openUnsentPhotos, releaseUnsentPhotos } from './unsent-photos';
 
 export type SessionStatus =
   /** Reading the stored token and asking `GET /me`. */
@@ -58,7 +60,7 @@ export type SessionValue = {
   signIn: (input: LoginRequest) => Promise<AuthenticatedUser>;
   /**
    * Deletes this session on the server (best effort) and everything it left on the device — except the
-   * unsent writes (note drafts): they stay tied to this user (as after an expiry), are sent when the same
+   * unsent writes (note drafts, photos of a solution): they stay tied to this user (as after an expiry), are sent when the same
    * user signs in again and are dropped when another account signs in. Only `discardUnsentWrites: true`
    * deletes them; pass it only after the user confirmed losing them (Settings names them first).
    */
@@ -104,11 +106,14 @@ async function clearSessionData(options: { keepPendingWrites: boolean }): Promis
   // first deletes them — the caller has to say so.
   const { keepPendingWrites } = options;
   if (!keepPendingWrites) setPendingWritesUser(null);
+  // The shots that have not been sent, by the same rule. Nothing of them is shown from here on.
+  releaseUnsentPhotos();
   getQueryClient().clear();
   clearViewerHandoff();
   clearOneShotNotices();
   clearNumberDrafts();
   forgetHomeworkMemory();
+  forgetParkedBoards();
   try {
     clearFileCache();
   } catch {
@@ -120,6 +125,7 @@ async function clearSessionData(options: { keepPendingWrites: boolean }): Promis
     tokenStorage.clear().catch(() => false),
     runtime.sessionCache.clear(),
     keepPendingWrites ? Promise.resolve() : getPendingWrites().clear(),
+    keepPendingWrites ? Promise.resolve() : clearUnsentPhotos(),
     localNotifications.removeAll(),
   ]);
   // The cache in memory is empty already; its copy on disk is removed now, not left to the persister's
@@ -214,6 +220,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // Drafts kept from an expired session of another account are never shown or sent to this one.
     void getPendingWrites().dropOtherUsers(user.id);
     void getPendingWrites().flush();
+    openUnsentPhotos(user.id);
   }, []);
 
   const expire = useCallback((error: ApiError) => {
@@ -288,6 +295,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           // waiting writes now; a failure without an answer re-tries them with backoff by itself.
           void getPendingWrites().dropOtherUsers(outcome.user.id);
           void getPendingWrites().flush();
+          openUnsentPhotos(outcome.user.id);
           break;
         case 'expired':
           setState({ ...NO_SESSION, status: 'signedOut', notice: outcome.message });
@@ -443,6 +451,11 @@ export function useCurrentUser(): AuthenticatedUser {
   const { user } = useSession();
   if (!user) throw new Error('useCurrentUser() was called on a screen that is reachable while signed out.');
   return user;
+}
+
+/** The role of whoever looks, for a shared piece that is drawn outside the app's tree as well (a gallery, a test): null there, and signed out. */
+export function useViewerRole(): UserRole | null {
+  return use(SessionContext)?.user?.role ?? null;
 }
 
 /** The current role, or null while signed out. */

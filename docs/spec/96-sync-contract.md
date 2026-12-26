@@ -878,7 +878,7 @@ rules of the profile, `RouteErrorBoundary` (second crash within 60 s) and `RootE
 
 ### Areas (parallel, after WP-10; each by its `95` file, inside its folders of §6)
 
-1. **student** — order and «Все ДЗ» on the home, photo batches (★ `work/photo-batch.ts`), the hand-in without the AI, `joinLesson`
+1. **student** — order and «Все ДЗ» on the home, photo batches (★ `work/photo-batch.ts`; since round 5 `src/services/unsent-photos`), the hand-in without the AI, `joinLesson`
    repeats, «PDF доски» in the lesson sheet (opens `board.pdf`), `cancelHasWork`, the day panel, the note on background,
    the crop shield; the header row through `useLessonHeaderActions`. Mock: student M1–M4, M8, M11, M12, M14, M18.
 2. **teacher-students + calls** — portions and seen rows of «Звонки», namesakes, attention without a check, «⋯» of the

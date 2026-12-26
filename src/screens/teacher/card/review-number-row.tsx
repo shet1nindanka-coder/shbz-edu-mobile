@@ -27,8 +27,10 @@ export type ReviewNumberRowProps = {
   saving: boolean;
   /** Status writes are cooling down after a refusal that named a wait. */
   blocked: boolean;
-  /** Why the last status save failed. */
+  /** What the server said to the last mark it refused. */
   error?: string;
+  /** The mark that was not saved (null — it was to be taken off); undefined — nothing is lost. */
+  lost: string | null | undefined;
   /** Hairline under the row. */
   divider: boolean;
   /** The number's sheet is open over the row: it has the same marks and speaks a refused one itself. */
@@ -46,11 +48,12 @@ const ONE_LINE_MIN_WINDOW = 1000;
  * at the end — the line opens the number — a mark
  * of the teacher is not written, the lit button is his word — and under them the three marks in words, the same as in the
  * number's sheet: a turn-back arrow read as «cancel». An iPad held sideways has the room for one line. The lit mark pressed again goes off,
- * and a line under the row puts it back. The student's question stands in the row. The rest — the solution, the answer, what the
+ * and a line under the row puts it back. A mark that was not saved is said beside the number, in red, over the buttons: a line under them
+ * was under the dock just where he had pressed. The student's question stands in the row. The rest — the solution, the answer, what the
  * AI wrote — is in the sheet, which the texts open (docs/design/glass-over-paper.md §1a). The marks are the texts' sibling, so
  * each has its own touch target.
  */
-export function ReviewNumberRow({ number, result, doubt, missing, question: asked, saving, blocked, error, divider, sheetOpen, onStatus, onOpen }: ReviewNumberRowProps) {
+export function ReviewNumberRow({ number, result, doubt, missing, question: asked, saving, blocked, error, lost, divider, sheetOpen, onStatus, onOpen }: ReviewNumberRowProps) {
   const styles = useStyles();
   const theme = useTheme();
   const wide = useWindowDimensions().width >= ONE_LINE_MIN_WINDOW && theme.tablet;
@@ -67,13 +70,14 @@ export function ReviewNumberRow({ number, result, doubt, missing, question: aske
   const word = doubt ? 'ai' : numberWord(number.status, result?.verdict ?? null);
   const status = statusLabel(number.status, m.common.statuses);
   const verdict = result && word === 'ai' ? t.verdict[result.verdict].chip : '';
-  const caption = doubt ? format(mt.doubtWas, { verdict, status: keepTogether(status) }) : verdict || (missing ? mt.notOnPhoto : '');
-  const attention = !doubt && word === 'ai' && result?.verdict === 'INCORRECT';
+  const notSaved = lost === undefined ? null : lost === null ? mt.markNotRemoved : mt.markNotSaved;
+  const caption = notSaved ?? (doubt ? format(mt.doubtWas, { verdict, status: keepTogether(status) }) : verdict || (missing ? mt.notOnPhoto : ''));
+  const attention = notSaved !== null || (!doubt && word === 'ai' && result?.verdict === 'INCORRECT');
   const question = asked ? format(mt.questionLine, { text: asked }) : '';
   // Spoken: what the AI wrote too. A verdict it could not reach leads the line — its comment alone («Верно.») would read as one.
   const comment = word === 'ai' ? (result?.comment?.trim() ?? '') : '';
   const said = doubt || result?.verdict === 'UNCERTAIN' ? [caption, comment] : [comment || caption];
-  const spoken = [...(word === 'teacher' ? [status] : said), question].filter(Boolean);
+  const spoken = [...(notSaved ? [notSaved, status] : word === 'teacher' ? [status] : said), question].filter(Boolean);
   // While the number waits, no answer is lit: the same colour once more is an answer, not a mark taken off.
   const mark = useClearedMark(number.homeworkNumberId, doubt ? null : number.status, onStatus);
 
@@ -119,7 +123,7 @@ export function ReviewNumberRow({ number, result, doubt, missing, question: aske
           style={wide ? styles.marksWide : null}
         />
       </View>
-      <ClearedMark onRestore={mark.restore} disabled={saving || blocked} testID={`review-number-cleared-${number.homeworkNumberId}`} />
+      <ClearedMark onRestore={mark.restore} pending={saving} disabled={blocked} testID={`review-number-cleared-${number.homeworkNumberId}`} />
       {error ? (
         <Text variant="captionStrong" color="dangerText" accessibilityRole="alert" testID={`review-number-row-error-${number.homeworkNumberId}`}>
           {error}

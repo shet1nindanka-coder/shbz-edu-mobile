@@ -154,6 +154,19 @@ const NUMBER_FIELDS = ALL_FIELDS.filter((field): field is NumberFieldSpec => fie
 /** What the form holds: numbers as typed text (a field may be blank while it is edited). */
 export type SettingsDraft = { [K in keyof SiteSettings]: SiteSettings[K] extends number ? string : SiteSettings[K] };
 
+/**
+ * The typed values of the form and the stored ones they were typed over (as text). A save sends all of them, so a form that waited
+ * while somebody else has saved is not taken up again: it would put his settings back.
+ */
+export type KeptSettings = { draft: SettingsDraft; over: string } | { draft: null; over: '' };
+export const NO_KEPT_SETTINGS: KeptSettings = { draft: null, over: '' };
+
+export function isKeptSettings(value: unknown): value is KeptSettings {
+  if (typeof value !== 'object' || value === null) return false;
+  const { draft, over } = value as Record<string, unknown>;
+  return typeof over === 'string' && typeof draft === 'object';
+}
+
 /** Whether a field is on screen now: the list of teachers belongs to the mode «selected» alone. */
 export function isFieldShown(field: SettingFieldSpec, draft: SettingsDraft): boolean {
   return field.kind !== 'callTeachers' || draft.lessonCallsMode === 'selected';

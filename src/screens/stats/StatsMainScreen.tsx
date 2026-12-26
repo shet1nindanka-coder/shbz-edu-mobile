@@ -2,7 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 
-import { errorText, qk, useApi } from '@/api';
+import { errorText, failedActionText, qk, useApi } from '@/api';
 import type { PlatformStatisticsQuery, StatsPeriodQuery, StatsSelection, TeacherSort } from '@/api/types';
 import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
@@ -122,7 +122,7 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
     },
     onError: (failure) => {
       exportWait.note(failure);
-      setExportError(errorText(failure, m.stats.hours.exportFailed));
+      setExportError(failedActionText(failure, m.stats.hours.exportFailed));
     },
   });
 

@@ -86,8 +86,11 @@ describe('«Новое ДЗ» by hand, and the draft it makes (97-sync-staff §2
     expect(idsOf(app, /^draft-tile-/)).toEqual(['draft-tile-num_112', 'draft-tile-num_113']);
     // The number that came back is the shown one again.
     expect(hasTestId(app, 'draft-item-num_112')).toBe(true);
+    // Not a clock but the next step takes the line away (round 5): five seconds were over before the phone was out of the pocket.
     await tap(app, '#draft-item-remove-num_112');
-    await wait(app, 5000);
+    await wait(app, 20_000);
+    expect(hasTestId(app, 'draft-removed')).toBe(true);
+    await tap(app, '#draft-tile-num_113');
     expect(hasTestId(app, 'draft-removed')).toBe(false);
 
     await tap(app, '#draft-issue-all');

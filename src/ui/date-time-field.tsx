@@ -105,8 +105,9 @@ export type DateTimeFieldProps = {
   minDay?: string;
   maxDay?: string;
   /**
-   * The first line of the sheet: one press sets this value, and the sheet stays open for «Готово». Not shown while it is the
-   * value already, and never for a moment that has passed or a day that cannot be picked.
+   * The first line of the sheet: one press sets this value and closes the sheet, as a day does in `mode="date"` — it is the whole answer,
+   * and the field with the date is what is seen of it; to correct it one presses the field. Not shown while it is the value already,
+   * and never for a moment that has passed or a day that cannot be picked.
    */
   suggestion?: DateTimeSuggestion | null;
   /**
@@ -280,7 +281,10 @@ export function DateTimeField({
           variant="outline"
           size="sm"
           leftIcon="calendar"
-          onPress={() => change(suggested.value)}
+          onPress={() => {
+            onChange(suggested.value);
+            close(suggested.value);
+          }}
           testID={testID ? `${testID}-suggestion` : undefined}
           style={styles.suggestion}
         />

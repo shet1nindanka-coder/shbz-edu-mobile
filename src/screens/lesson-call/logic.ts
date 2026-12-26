@@ -162,6 +162,8 @@ export type CallMessage =
 /** One line at a time, the most important first (95 §3.9.2). */
 export function callMessage(input: {
   snapshot: Pick<CallSnapshot, "status" | "notice" | "tiles">;
+  /** The device has a connection. Without one the strip over the app says so, and «подключаемся снова» under it was the same once more. */
+  online: boolean;
   failed: boolean;
   /** undefined — nothing was copied. */
   link: string | null | undefined;
@@ -172,6 +174,7 @@ export function callMessage(input: {
   if (input.failed) return { kind: "failed" };
   if (input.link !== undefined) return { kind: "link", address: input.link };
   if (snapshot.notice) return { kind: "notice", notice: snapshot.notice.kind };
+  if (snapshot.status === "reconnecting" && !input.online) return null;
   if (snapshot.status === "connecting" || snapshot.status === "reconnecting") return { kind: snapshot.status };
   if (isAlone(snapshot)) return { kind: "alone" };
   // A picture that stands still matters more than a weak link: it may be taken for a live notebook.
@@ -199,7 +202,7 @@ export function balancedWidth(text: string, room: number, letter = LETTER): numb
 type DeviceKind = Exclude<MediaErrorKind, "other">;
 export type ProblemAction = "retryCamera" | "retryMic" | "retryBoth" | "settings";
 export type CallProblemView =
-  | { source: "join"; kind: "unsupported" | "network" | "server" | "elsewhere" }
+  | { source: "join"; kind: "unsupported" | "offline" | "network" | "server" | "elsewhere" }
   | { source: "join"; kind: "refused"; text: string }
   | { source: "device"; device: "camera" | "mic" | "both"; kind: DeviceKind; action: ProblemAction | null }
   | { source: "weak" };
@@ -207,7 +210,8 @@ export type CallProblemView =
 /** One card at a time: could not join › a device › a weak link of one's own. */
 export function callProblem(snapshot: Pick<CallSnapshot, "problem" | "cameraProblem" | "micProblem" | "permissionBlocked">, weakOwn = false): CallProblemView | null {
   const { problem, cameraProblem, micProblem } = snapshot;
-  if (problem) return problem.kind === "refused" ? { source: "join", kind: "refused", text: problem.text } : { source: "join", kind: problem.kind };
+  if (problem?.kind === "refused") return { source: "join", kind: "refused", text: problem.text };
+  if (problem) return { source: "join", kind: problem.kind === "network" && problem.offline ? "offline" : problem.kind };
   const kindOf = (kind: MediaErrorKind): DeviceKind => (kind === "other" ? "busy" : kind);
   if (cameraProblem === "denied" && micProblem === "denied") {
     return { source: "device", device: "both", kind: "denied", action: snapshot.permissionBlocked ? "settings" : "retryBoth" };
@@ -226,16 +230,20 @@ export type JoinPress = "joining" | "moveHere" | "retry" | "join" | "withoutCame
 /**
  * The main button of the check. The way out of a failed entry is the same press («нажать «Повторить»»), so the button says
  * it instead of a second one next to it. Whatever is off is named: «Войти» with a silent microphone was found out in the call.
+ * Without the internet there is nothing to repeat: the button keeps its own words and waits (`joinBlocked`).
  */
 export function joinButton(snapshot: Pick<CallSnapshot, "status" | "problem" | "cameraOn" | "cameraBusy" | "micOn">): JoinPress {
   if (snapshot.status === "connecting") return "joining";
-  const kind = snapshot.problem?.kind;
-  if (kind === "elsewhere") return "moveHere";
-  if (kind === "network" || kind === "server") return "retry";
+  const { problem } = snapshot;
+  if (problem?.kind === "elsewhere") return "moveHere";
+  if (problem?.kind === "server" || (problem?.kind === "network" && !problem.offline)) return "retry";
   const camera = snapshot.cameraOn || snapshot.cameraBusy;
   if (camera) return snapshot.micOn ? "join" : "withoutMic";
   return snapshot.micOn ? "withoutCamera" : "withoutBoth";
 }
+
+/** The main button of the check cannot help now, and the card over it says why. */
+export const joinBlocked = ({ problem }: Pick<CallSnapshot, "problem">): boolean => problem?.kind === "unsupported" || (problem?.kind === "network" && problem.offline);
 
 /** Whom a leader may mute or remove: the students of the lesson. */
 export const canModerate = (role: CallTile["role"], tile: CallTile): boolean => role === "leader" && !tile.self && tile.role === "student";

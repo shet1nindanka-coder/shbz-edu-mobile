@@ -1,9 +1,9 @@
 import { View } from 'react-native';
 
 import type { TeacherHomeworkCheckResult } from '@/api/types';
+import { quoteIn } from '@/domain/checker-note';
 import { format, useI18n } from '@/i18n';
-import { makeStyles, useTheme } from '@/theme';
-import { Icon, Text } from '@/ui';
+import { Notice, accessibilityLabelOf } from '@/ui';
 
 export type ReviewInjectionBannerProps = {
   /** Results of the latest finished check that carry the injection flag. */
@@ -12,47 +12,24 @@ export type ReviewInjectionBannerProps = {
 };
 
 /**
- * "The photo contains an instruction aimed at the AI" (docs/spec/04-teacher-students.md S4): a security
- * signal, not a grade — an ink outline on the soft tone, never the red of an incorrect answer. The warning
- * is its title and the quoted writing; «Вердикты этой проверки могут быть недостоверны» follows from it
- * and is spoken with the title (docs/design/glass-over-paper.md §1a).
+ * «На фото приписка для проверяющего» over the numbers of a homework, with the quote of each. The words and the look are those of the
+ * number's own window and of a lesson (`checkerNoteQuoted`): the site's «надпись-инструкция для ИИ» in a grey frame here and the red
+ * line there read as two different things (Анна, round 5). «Вердикты этой проверки могут быть недостоверны» follows from it and is
+ * spoken with it (docs/design/glass-over-paper.md §1a).
  */
 export function ReviewInjectionBanner({ results, testID }: ReviewInjectionBannerProps) {
-  const styles = useStyles();
-  const theme = useTheme();
-  const { dict } = useI18n();
+  const { dict, m } = useI18n();
   const t = dict.students.review;
+  const title = m.planner.lessonBoard.checkerNoteTitle;
+  const quotes = results.flatMap(({ number, injectionNote }) => {
+    const note = injectionNote?.trim();
+    if (!note) return [];
+    const quote = quoteIn(note);
+    return [`${format(t.number, { n: number })}: ${quote ? `«${quote}»` : note}`];
+  });
   return (
-    <View accessibilityRole="alert" style={styles.banner} testID={testID}>
-      <View style={styles.title}>
-        <Icon name="alert" size={theme.sizes.icon.sm} color="textStrong" />
-        <Text variant="smallBold" accessibilityLabel={`${t.injectionTitle}. ${t.injectionUnreliable}`} style={styles.titleText}>
-          {t.injectionTitle}
-        </Text>
-      </View>
-      {results.map((result) =>
-        result.injectionNote ? (
-          <View key={result.number} style={styles.quote}>
-            <Text variant="mono" selectable>
-              {`${format(t.number, { n: result.number })}: ${result.injectionNote}`}
-            </Text>
-          </View>
-        ) : null,
-      )}
+    <View accessible accessibilityRole="alert" accessibilityLabel={accessibilityLabelOf([title, ...quotes, t.injectionUnreliable], '. ')} testID={testID}>
+      <Notice tone="error" title={title} text={quotes.join('\n') || undefined} announcement={null} />
     </View>
   );
 }
-
-const useStyles = makeStyles((t) => ({
-  banner: {
-    gap: t.space.sm,
-    padding: t.space.lg,
-    borderRadius: t.radii.lg,
-    borderWidth: t.borders.interactive,
-    borderColor: t.colors.textStrong,
-    backgroundColor: t.colors.softBg,
-  },
-  title: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.sm },
-  titleText: { flex: 1 },
-  quote: { paddingVertical: t.space.xs, paddingHorizontal: t.space.md, borderRadius: t.radii.sm, backgroundColor: t.colors.soft2 },
-}));

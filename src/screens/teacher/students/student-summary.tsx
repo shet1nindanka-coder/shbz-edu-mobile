@@ -68,7 +68,7 @@ export function StudentSummary({ student }: StudentSummaryProps) {
   const lost = useLostPicks(ahead?.filter((lesson) => lesson.planPending) ?? NO_LESSONS);
 
   // His row says «занятие сегодня в 17:40» of a lesson with anybody, and here are the teacher's own.
-  const otherLesson = useOtherTeacherLesson(student.nextLessonAt, lessons.data?.lessons, useTeacherSchedule(), now);
+  const { text: otherLesson } = useOtherTeacherLesson(student.nextLessonAt, lessons.data?.lessons, useTeacherSchedule(), now);
 
   const details = studentRowDetails(student, student.name, now, locale, dict.students.row, zone);
 

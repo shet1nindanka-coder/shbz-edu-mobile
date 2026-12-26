@@ -21,7 +21,9 @@ export type PhotoGridItem = {
   /** Local picture shown while (or instead of) the stored one. */
   localUri?: string;
   uploading?: boolean;
-  /** The photo was not sent and waits for «Повторить»: a red edge and its own ✕ (`PhotoThumb.failed`). */
+  /** On the phone alone, until a press sends it: dimmed, with the sign of a lost connection (`PhotoThumb.waiting`). */
+  waiting?: boolean;
+  /** The server has refused it: a red edge (`PhotoThumb.failed`). */
   failed?: boolean;
   /** The photo is there to look at only (it is already checked): the tile opens but has no ✕, though its neighbours do. */
   locked?: boolean;
@@ -97,11 +99,12 @@ function PhotoTiles({
               fileId={photo.fileId}
               name={photo.name}
               // Each tile names its place in the set: three photos are not three identical «Удалить фото».
-              // Photos still uploading or not sent are not counted (`photoGridPositions`).
+              // A photo still uploading is not counted (`photoGridPositions`).
               position={positions[index]}
               size={tile}
               localUri={photo.localUri}
               uploading={photo.uploading}
+              waiting={photo.waiting}
               failed={photo.failed}
               removing={removingKey === photo.key}
               onPress={onOpen ? () => onOpen(index) : undefined}

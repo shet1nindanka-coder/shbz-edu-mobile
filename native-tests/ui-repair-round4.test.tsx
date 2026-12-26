@@ -121,7 +121,7 @@ describe('screen events are spoken only from the focused screen (#313 review)', 
       const start = byTestId(app, 'homework-check-start');
       expect(start?.props.accessibilityLabel).toBe('Проверяется…');
       expect((start?.props.accessibilityState as { busy?: boolean } | undefined)?.busy).toBe(true);
-      expect(voice.spoken()).toEqual(['Отправлено. Можно уйти: результат придёт в уведомления']);
+      expect(voice.spoken()).toEqual(['Сдано. Можно уйти: результат придёт в уведомления']);
 
       await app.rntl.act(async () => {
         app.router.navigate('/student/lesson' as never);

@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import { LessonNumberPicker, togglePickedId } from '@/components/lesson-number-picker';
 import { loadFailureOf } from '@/components/load-failure';
+import { RetryWaitLine, type RetryWait } from '@/components/retry-wait';
 import { MAX_PLAN_ITEMS } from '@/domain/lesson-plan';
 import { planItemsRoom } from '@/domain/plan-items-limit';
 import { topicOfSet } from '@/domain/topic-of-set';
@@ -21,9 +22,11 @@ export type LessonAddSheetProps = {
   /** How many numbers the main and the extra part hold already: each takes at most 40. */
   mainCount: number;
   extraCount: number;
+  /** Saves of the set are cooling down after a refusal that named a wait. */
+  wait: RetryWait;
   onClose: () => void;
-  /** The picked numbers, in the order they were picked, to the main or to the extra part — one write. */
-  onAdd: (homeworkNumberIds: string[], toExtra: boolean) => void;
+  /** The picked numbers, in the order they were picked, to the main or to the extra part — one write. Null — saved, else why it was not. */
+  onAdd: (homeworkNumberIds: string[], toExtra: boolean) => Promise<string | null>;
 };
 
 /** The shared number bank changes rarely: one read serves every sheet of the session. */
@@ -35,8 +38,10 @@ const BANK_STALE_MS = 10 * 60 * 1000;
  * numbers already in the set left out — with several numbers picked at once. The footer says how many are
  * picked and adds them «В основную» or «В доп.» in one write. A part holds at most 40 numbers (owner 18.12.2026):
  * one can pick as many as fit the emptier part, and the part they do not fit is locked with the places it has left.
+ * The sheet waits for the answer: refused, it stays with the choice and says why over its buttons, and the button is the retry. It used
+ * to close at the press, and ten picked numbers went with a lost connection.
  */
-export function LessonAddSheet({ visible, existingIds, mainCount, extraCount, onClose, onAdd }: LessonAddSheetProps) {
+export function LessonAddSheet({ visible, existingIds, mainCount, extraCount, wait, onClose, onAdd }: LessonAddSheetProps) {
   const styles = useStyles();
   const api = useApi();
   const { dict, m } = useI18n();
@@ -73,21 +78,41 @@ export function LessonAddSheet({ visible, existingIds, mainCount, extraCount, on
         ? format(dict.planner.lessonCompose.limitReached, { max: MAX_PLAN_ITEMS })
         : null;
 
-  const add = (toExtra: boolean) => {
-    if (picked.length === 0 || (toExtra ? extraBlocked : mainBlocked)) return;
-    onAdd(picked, toExtra);
-    onClose();
+  /** The part that is being written to; null — nothing is. */
+  const [adding, setAdding] = useState<'main' | 'extra' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const busy = adding !== null;
+  const add = async (toExtra: boolean) => {
+    if (busy || picked.length === 0 || (toExtra ? extraBlocked : mainBlocked)) return;
+    setAdding(toExtra ? 'extra' : 'main');
+    setError(null);
+    const refusal = await onAdd(picked, toExtra);
+    setAdding(null);
+    if (refusal === null) onClose();
+    else setError(refusal);
   };
+  // Only the answer was lost: the set, read again, has every one of them.
+  const arrived = visible && error !== null && !busy && selected.length > 0 && selected.every((id) => existingIds.includes(id));
+  const finish = useEffectEvent(onClose);
+  useEffect(() => {
+    if (arrived) finish();
+  }, [arrived]);
 
   return (
     <BottomSheet
       visible={visible}
       onClose={onClose}
-      onClosed={() => setSelected([])}
+      onClosed={() => {
+        setSelected([]);
+        setError(null);
+      }}
+      dismissible={!busy}
       closeLabel={m.common.actions.close}
       title={t.label}
       footer={
         <View style={styles.footer}>
+          {error ? <Notice tone="error" text={error} testID="student-lesson-add-refused" /> : null}
+          <RetryWaitLine wait={wait} testID="student-lesson-add-wait" />
           <Text variant="captionStrong" color={picked.length > 0 ? 'textStrong' : 'textMuted'} accessibilityLiveRegion="polite" testID="student-lesson-add-count">
             {format(dict.planner.lessonCompose.selected, { n: picked.length })}
           </Text>
@@ -101,9 +126,10 @@ export function LessonAddSheet({ visible, existingIds, mainCount, extraCount, on
             <Button
               label={t.toMain}
               size="lg"
-              disabled={picked.length === 0 || mainBlocked}
+              loading={adding === 'main'}
+              disabled={picked.length === 0 || mainBlocked || adding === 'extra' || wait.waiting}
               accessibilityHint={mainBlocked ? mainRoom : undefined}
-              onPress={() => add(false)}
+              onPress={() => void add(false)}
               testID="student-lesson-add-main"
               style={styles.footerButton}
             />
@@ -111,9 +137,10 @@ export function LessonAddSheet({ visible, existingIds, mainCount, extraCount, on
               label={t.toExtra}
               size="lg"
               variant="outline"
-              disabled={picked.length === 0 || extraBlocked}
+              loading={adding === 'extra'}
+              disabled={picked.length === 0 || extraBlocked || adding === 'main' || wait.waiting}
               accessibilityHint={extraBlocked ? extraRoom : undefined}
-              onPress={() => add(true)}
+              onPress={() => void add(true)}
               testID="student-lesson-add-extra"
               style={styles.footerButton}
             />
@@ -130,7 +157,11 @@ export function LessonAddSheet({ visible, existingIds, mainCount, extraCount, on
           initialTopicId={bank.data ? topicOfSet(bank.data.topics, existingIds) : null}
           selectedIds={picked}
           remaining={room.pick - picked.length}
-          onToggle={(id) => setSelected((current) => togglePickedId(current, id))}
+          disabled={busy}
+          onToggle={(id) => {
+            setError(null);
+            setSelected((current) => togglePickedId(current, id));
+          }}
           testID="student-lesson-add"
         />
       ) : bankFailure ? (

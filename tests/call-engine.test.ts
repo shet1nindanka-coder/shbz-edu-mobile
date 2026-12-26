@@ -96,6 +96,14 @@ function setUp({ role = "student" as "student" | "leader", prefs = {} as Partial
     return () => null;
   }
 
+  const phone = {
+    online: true,
+    listeners: new Set<(online: boolean) => void>(),
+    turn(online: boolean) {
+      phone.online = online;
+      [...phone.listeners].forEach((listener) => listener(online));
+    },
+  };
   const engine = new DemoCallEngine({
     lessonId: "les_live",
     role,
@@ -108,6 +116,13 @@ function setUp({ role = "student" as "student" | "leader", prefs = {} as Partial
       return { url: "mock-call://mock-les_live", token: `pass-${server.passes}` };
     },
     report: (reason, detail) => reports.push(`${reason} | ${detail}`),
+    connection: {
+      isOnline: () => phone.online,
+      subscribe(listener) {
+        phone.listeners.add(listener);
+        return () => phone.listeners.delete(listener);
+      },
+    },
     backend: {
       deviceOverride: () => server.override,
       async connect(): Promise<DemoCallConnection> {
@@ -146,7 +161,7 @@ function setUp({ role = "student" as "student" | "leader", prefs = {} as Partial
     await settle();
     assert.equal(now().status, "connected");
   };
-  return { engine, now, joined, server, view, port, reports, saved, emits: () => emits };
+  return { engine, now, joined, server, phone, view, port, reports, saved, emits: () => emits };
 }
 
 beforeEach(() => mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW }));
@@ -214,7 +229,8 @@ describe("the check and the entry", () => {
   it("names every refusal; only the link and the server are reported", async () => {
     for (const [error, problem, report] of [
       [refusal("lessonCallElsewhere", 409), { kind: "elsewhere" }, []],
-      [refusal("network", 0), { kind: "network" }, ["network | token"]],
+      // The phone has the internet and our server is silent: no «Выключить VPN» for that.
+      [refusal("network", 0), { kind: "server" }, ["network | token"]],
       [refusal("lessonCallServerDown", 503), { kind: "server" }, ["server | token"]],
       [refusal("internalError", 500), { kind: "server" }, ["server | token"]],
       [refusal("lessonCallFull", 409, "В звонке уже 12 человек"), { kind: "refused", text: "В звонке уже 12 человек" }, []],
@@ -240,8 +256,37 @@ describe("the check and the entry", () => {
     server.connectFails = true;
     await engine.join();
     await settle();
-    assert.deepEqual([now().status, now().problem], ["preview", { kind: "network" }]);
+    assert.deepEqual([now().status, now().problem], ["preview", { kind: "network", offline: false }]);
     assert.deepEqual(reports, ["network | ApiError"]);
+  });
+
+  it("without the internet it is the internet, not a VPN; back on, the reason goes and nobody enters by himself (round 5)", async () => {
+    const { engine, now, phone, server } = setUp();
+    phone.turn(false);
+    server.refuse = refusal("network", 0);
+    await engine.join();
+    await settle();
+    assert.deepEqual([now().status, now().problem], ["preview", { kind: "network", offline: true }]);
+    server.refuse = null;
+    const { passes } = server;
+    phone.turn(true);
+    await settle();
+    assert.deepEqual([now().status, now().problem, server.passes], ["preview", null, passes]);
+    assert.equal(phone.listeners.size, 0, "waits no longer");
+    await engine.join();
+    await settle();
+    assert.equal(now().status, "connected");
+  });
+
+  it("the pass came and the internet went before the picture: the same reason; a closed check waits for nothing", async () => {
+    const { engine, now, phone, server } = setUp();
+    server.connectFails = true;
+    phone.turn(false);
+    await engine.join();
+    await settle();
+    assert.deepEqual(now().problem, { kind: "network", offline: true });
+    engine.dispose();
+    assert.equal(phone.listeners.size, 0);
   });
 
   it("a browser without cameras cannot hold a call", async () => {
