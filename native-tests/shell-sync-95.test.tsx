@@ -58,7 +58,7 @@ describe('after a sign-in', () => {
       await app.settle();
     };
     await change('Lev-2027');
-    expect(textOf(byTestId(app, 'settings-password-notice') as HostNode)).toContain('Этот пароль слишком распространён');
+    expect(textOf(byTestId(app, 'settings-password-notice') as HostNode)).toContain('В пароле есть имя или логин, нужен другой');
     expect(app.mock.backend.store.users.get('usr_orphan')?.password).toBe('lev-2026');
     await change('Gorod-zima-81');
     expect(textOf(byTestId(app, 'settings-password-notice') as HostNode)).toContain('Пароль успешно обновлен');

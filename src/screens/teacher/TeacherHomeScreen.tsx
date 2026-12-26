@@ -7,11 +7,13 @@ import type { StudentAttentionItem, CallsAttentionItem } from '@/api/types';
 import { lessonAudience, lessonRowView } from '@/components/lesson-row';
 import { useListPage } from '@/components/list-portions';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
+import { useLostPicks } from '@/components/lost-picks';
 import { lessonRowName } from '@/domain/auto-title';
 import { describeAttentionItem } from '@/domain/teacher-attention';
 import { factsOf, keepTogether } from '@/domain/keep-together';
 import { correctedNow } from '@/domain/server-clock';
 import { pickNextLesson } from '@/domain/teacher-home';
+import { zonedDayKey } from '@/domain/time-zone';
 import { format, plural, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { Hint } from '@/providers';
@@ -42,7 +44,7 @@ import {
 
 import { joinFacts, keepFact } from './facts-line';
 import { LaterLessons, LiveLessons } from './home/later-lessons';
-import { alsoLive, attentionTarget, callsDetails, laterLessonsView, lessonEndClock, lessonHeadLines, lessonWho, shownAttentionTexts } from './home/overview-model';
+import { alsoLive, attentionTarget, callsDetails, callsShown, laterLessonsView, lessonEndClock, lessonHeadLines, lessonWho, shownAttentionTexts } from './home/overview-model';
 import { PulseCard } from './home/pulse-card';
 
 /**
@@ -100,6 +102,7 @@ export function TeacherHomeScreen() {
   const summary = portion.page;
   const pick = lessons.data ? pickNextLesson(lessons.data.lessons, now) : null;
   const nextLesson = pick?.lesson ?? null;
+  const lost = useLostPicks(nextLesson && nextLesson.pendingCount > 0 ? [nextLesson] : []);
   const later = pick ? laterLessonsView(pick, { now, locale, days: dict.planner.common.days, spanSpoken: mt.spanSpoken, zone }) : null;
 
   const openBoard = (lesson: { id: string }) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id });
@@ -112,9 +115,10 @@ export function TeacherHomeScreen() {
       const row = describeAttentionItem(item, locale, shownTexts);
       const spoken = describeAttentionItem(item, locale, t);
       const calls = item.kind === 'calls' ? callsDetails(item, t.attention.andMore, mt) : null;
+      const callsSeen = item.kind === 'calls' ? callsShown(item, t.attention.andMore, mt) : null;
       // A line wraps between the facts: «1 номер на проверку» does not leave its figure behind. A comma may end a line, a dot not.
-      const details = calls ?? row.details.map(keepFact).join(', ');
-      const chip = <Chip label={row.chip} tone={row.chipTone} size="sm" />;
+      const details = callsSeen?.details ?? row.details.map(keepFact).join(', ');
+      const chip = <Chip label={callsSeen?.chip ?? row.chip} tone={row.chipTone} size="sm" />;
       return (
         <ListRow
           key={row.key}
@@ -169,7 +173,7 @@ export function TeacherHomeScreen() {
     </View>
   );
 
-  const next = nextLesson ? lessonRowView(nextLesson, { now, locale, t: dict.planner, zone }) : null;
+  const next = nextLesson ? lessonRowView(nextLesson, { now, lost: lost.countOf(nextLesson.id), locale, t: dict.planner, zone }) : null;
   const live = pick?.live === true;
   // A running lesson: until when, and with whom — unless its name is that student already.
   const liveCaption = pick?.live
@@ -181,7 +185,13 @@ export function TeacherHomeScreen() {
       }
     : null;
   const liveSpoken = liveCaption ? [liveCaption.until, liveCaption.audience].filter(Boolean).join(', ') : null;
-  const others = lessons.data ? alsoLive(lessons.data.lessons, pick, now).map((lesson) => ({ id: lesson.id, who: lessonWho(lesson) })) : [];
+  const others = lessons.data
+    ? alsoLive(lessons.data.lessons, pick, now).map((lesson) => ({
+        id: lesson.id,
+        who: lessonWho(lesson),
+        until: format(mt.liveUntil, { time: lessonEndClock(lesson, locale, zone) }),
+      }))
+    : [];
   const lessonCard =
     nextLesson && next ? (
       <Card style={styles.lesson} accessibilityLabel={live ? t.next.labelLive : t.next.label} testID="teacher-home-lesson">
@@ -218,7 +228,10 @@ export function TeacherHomeScreen() {
           />
         </View>
         <LiveLessons lessons={others} onOpen={openBoard} />
-        {later ? <LaterLessons later={later} onOpen={openBoard} onMore={() => navigation.open({ screen: 'planner.schedule' })} /> : null}
+        {later ? (
+          // Today by name: the schedule keeps the day that was picked there last.
+          <LaterLessons later={later} onOpen={openBoard} onMore={() => navigation.open({ screen: 'planner.schedule', day: zonedDayKey(now, zone) })} />
+        ) : null}
       </Card>
     ) : lessons.data ? (
       <Card style={styles.lesson} accessibilityLabel={t.next.label} testID="teacher-home-lesson-none">

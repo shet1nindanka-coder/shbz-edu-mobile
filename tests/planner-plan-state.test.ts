@@ -12,6 +12,7 @@ import {
   planAnchorMs,
   planProgressMoved,
   planRetryHelps,
+  planRetryOffered,
   planSignature,
   planStateOf,
   statusRowsOnBoard,
@@ -198,4 +199,12 @@ test("the answer of the AI to an edit: which one was closed, the wish quoted bac
   assert.equal(quotedWish("9".repeat(80)), `${"9".repeat(48)}…`);
   assert.equal(exampleNumbers([{ number: "207" }, { number: "112" }, { number: "113" }]), "112, 113");
   assert.equal(exampleNumbers([{ number: "207" }]), "207");
+});
+
+test("planRetryOffered: a lost pick always, a failed one while the same request can pass and the AI is on", () => {
+  assert.equal(planRetryOffered({ stale: true }, null, false), true);
+  assert.equal(planRetryOffered({ stale: false }, "plan-error:failed", true), true);
+  assert.equal(planRetryOffered({ stale: false }, "plan-error:failed", false), false);
+  assert.equal(planRetryOffered({ stale: false }, "plan-error:noCandidates", true), false);
+  assert.equal(planRetryOffered({ stale: false }, null, true), false);
 });

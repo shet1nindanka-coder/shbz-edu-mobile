@@ -9,6 +9,7 @@ import { useHandout } from '@/components/lessons';
 import { useListPageStyle } from '@/components/list-page';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { useStableGroups } from '@/components/stable-list';
+import { useStudentNextLesson } from '@/components/student-next-lesson';
 import { nameLines } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
@@ -25,6 +26,7 @@ import { LessonCard } from './lesson-card';
 import { LessonComposeCard } from './lesson-compose-card';
 import { LessonDetail } from './lesson-detail';
 import { buildLessonRows, lessonCardTexts, lessonGroup, type LessonItem, type LessonRow } from './lessons-logic';
+import { useOtherTeacherLesson, useTeacherSchedule } from './use-other-lesson';
 import { useStudentGone } from './use-student-gone';
 import { useStudentLessons } from './use-student-lessons';
 
@@ -51,7 +53,8 @@ const lessonKey = (lesson: TeacherStudentLesson) => lesson.id;
  * «Прошедшие занятия (N)» (owner 23.12.2026), closed on every visit; a lesson that ends meanwhile stays where it is.
  * A phone lists the lessons as cards that unfold; a tablet lists them on the left and shows the selected one on the
  * right, and with nothing ahead it opens the past ones by itself: its second panel must not be empty.
- * An empty segment says why, hints on or off: a teacher sees only the lessons he leads.
+ * An empty segment says why, hints on or off: a teacher sees only the lessons he leads. When the nearest lesson of the student is
+ * with another teacher, one line under the lessons ahead says so (`useOtherTeacherLesson`): the list of students names it.
  * A lesson without a title of its own is named by its day and time, and one caption stands under the name
  * (`lessonCardTexts`, 98 §3.5); the rest is spoken. Menus and questions call it by its full title.
  */
@@ -82,7 +85,12 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
   const groups = useStableGroups(lessons ?? NO_LESSONS, lessonKey, lessonGroup, `${studentId}|${visit}`);
   const noCurrent = (groups.get('current')?.length ?? 0) === 0;
   const pastOpen = pastToggle?.visit === visit ? pastToggle.open : theme.tablet && noCurrent;
-  const rows = lessons ? buildLessonRows(groups, pastOpen) : NO_ROWS;
+  // A teacher's list has his own lessons only, and the list of students names the nearest one with anybody.
+  const schedule = useTeacherSchedule();
+  const nextLessonAt = useStudentNextLesson({ id: studentId, name: studentName });
+  const otherLesson = useOtherTeacherLesson(nextLessonAt, lessons, schedule, controller.now);
+  const rows = lessons ? buildLessonRows(groups, pastOpen, otherLesson !== null) : NO_ROWS;
+  const studentsOf = (lesson: TeacherStudentLesson) => schedule?.find((entry) => entry.id === lesson.id)?.taken ?? null;
 
   const addLesson = lessons?.find((lesson) => lesson.id === addFor) ?? null;
   const waitSeconds = Math.max(controller.waits.result.seconds, controller.waits.items.seconds, controller.waits.plan.seconds);
@@ -91,12 +99,13 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
 
   const toggle = (id: string) => setExpandedIds((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
 
-  const textsOf = (row: Extract<LessonRow, { kind: 'lesson' }>) => lessonCardTexts(row.lesson, row.folded, controller.now, locale, dict, zone);
+  const textsOf = (row: Extract<LessonRow, { kind: 'lesson' }>) => lessonCardTexts(row.lesson, row.folded, controller.now, locale, dict, zone, studentsOf(row.lesson));
 
   /** What every view of a lesson needs besides the lesson itself. */
   const detailProps = (lesson: TeacherStudentLesson) => ({
     lesson,
     studentName,
+    now: controller.now,
     planState: controller.planStateOf(lesson),
     busy: controller.busy[lesson.id],
     savingItemIds: controller.savingItemIds,
@@ -140,9 +149,16 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
     />
   ) : null;
 
+  const otherLine = (align?: 'center') =>
+    otherLesson ? (
+      <Text variant="small" color="textMuted" align={align} testID="student-lessons-other">
+        {otherLesson}
+      </Text>
+    ) : null;
+
   // Not a hint: a teacher must not read an empty segment as «this student never had a lesson» (96 R22).
   const placeholder = lessons ? (
-    <EmptyState variant="plain" title={isDeveloper ? t.empty : t.emptyOwn} testID="student-lessons-empty" />
+    <EmptyState variant="plain" title={isDeveloper ? t.empty : otherLesson ? m.teacher.lessons.noneYet : t.emptyOwn} action={otherLine('center')} testID="student-lessons-empty" />
   ) : listFailure ? (
     <LoadFailure query={list} testID="student-lessons-error" />
   ) : (
@@ -168,6 +184,8 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
         renderItem={({ item: row }) =>
           row.kind === 'pastToggle' ? (
             <View style={styles.past}>{pastRow(row)}</View>
+          ) : row.kind === 'other' ? (
+            <View style={styles.other}>{otherLine()}</View>
           ) : (
             // Keyed by the lesson: a recycled cell must not carry another card's open menu.
             <View key={row.lesson.id} style={styles.item}>
@@ -176,7 +194,7 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
           )
         }
         // Everything a card shows besides its lesson: expansion, the clock and the request states.
-        extraData={[expandedIds, controller.now, controller.busy, controller.savingItemIds, controller.errors, waitSeconds, handout.failure, handout.wait.waiting]}
+        extraData={[expandedIds, controller.now, controller.busy, controller.savingItemIds, controller.errors, waitSeconds, handout.failure, handout.wait.waiting, schedule, otherLesson]}
         ListHeaderComponent={
           <View style={styles.header}>
             {intro}
@@ -223,10 +241,10 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
               testID="student-lessons-list"
             >
               {rows.map((row, index) => {
-                if (row.kind === 'pastToggle') {
+                if (row.kind !== 'lesson') {
                   return (
-                    <View key={row.key} style={styles.panelPast}>
-                      {pastRow(row)}
+                    <View key={row.key} style={row.kind === 'other' ? styles.panelOther : styles.panelPast}>
+                      {row.kind === 'other' ? otherLine() : pastRow(row)}
                     </View>
                   );
                 }
@@ -292,7 +310,10 @@ const useStyles = makeStyles((t) => ({
   item: { paddingBottom: t.space.block },
   // The fold stands between two lists of cards: the gap above it is the card's, below it is a little tighter.
   past: { paddingHorizontal: t.space.xxs, paddingBottom: t.space.xs },
+  // The line belongs to the cards above it.
+  other: { paddingHorizontal: t.space.xxs, paddingBottom: t.space.sm },
   panelPast: { paddingHorizontal: t.space.card },
+  panelOther: { paddingHorizontal: t.space.card, paddingVertical: t.space.sm },
   // The invitation stays above the rows of the tablet's list panel; the rows bring their own padding.
   // As wide as the selected row under it.
   panelCompose: { padding: t.space.sm, paddingBottom: 0 },

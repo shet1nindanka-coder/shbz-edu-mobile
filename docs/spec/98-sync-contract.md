@@ -160,13 +160,24 @@ CORRECTION (26.12.2026, the first walk of the test people): the red count of err
 lesson nor of a draft — it is a red chip with the site's word («ошибка подбора: 3») under the caption. While «Идёт», the spinner or «Завершено» stands on the right of a lesson,
 its caption says with whom it is («сегодня, 15:50 · 3 ученика»). «Идёт» follows the timetable, not the five minutes before it.
 
+CORRECTION (test people, round 4). **Every list of today** — «Занятия», the panel of the day of all roles — runs «идёт → впереди → закончилось»
+(`todayOrder`), and a finished lesson of today stays above the fold «Прошедшие занятия (N)». A **student's row** of a schedule has the figure of the
+seats alone, «3/10»: «Осталось мест: 1» beside it in the next row meant the opposite of the same figure. An auto-titled **individual lesson** of his
+is «Индивидуальное · Математика» (`studentLessonName`), not a bare «Математика» with the word in the caption. The **draft at the student** has the
+caption «Черновик»; that he does not see it is spoken and stands on the draft's own page. The **topic** under a student's name on the page of
+a lesson is written only when the lesson's name does not say it (`topicIsLessons`). In a **student's row** the topics his lesson's name leaves out are
+«Ещё тема: Линейные уравнения» (`topicFact`), and a lesson the teacher has moved says «Перенесено учителем» — an open one «Перенесено · Ты в списке» —
+in place of «Назначено учителем», first under the name. The figure of an **overdue homework** is grey in every list: red is the word «просрочено».
+Two own lessons of a teacher at one time: «Накладка по времени», beside another state «Вы ведёте · накладка»; the hours under the date count that
+time once. A pick that was lost is «ошибка подбора» in «Занятия» too, not a spinner (`useLostPicks`).
+
 | Row | Title | Caption | Right | Always spoken |
 |---|---|---|---|---|
 | **Lesson in «Занятия»**, the following lessons of the overview, the lessons of a student's summary | `lessonRowName`: own title; auto-titled with one student — his name (not in the student's own summary: «Математика»); else «Математика» | `formatLessonWhen` «сегодня, 17:00», «пт, 18 декабря, 18:30» · without a time «время не назначено» (red, as now) · an open lesson with nobody: « · пока никто не записался», over «· никто не записался» (the one second fact; it asks for attention) | first of: red count of errors · «Идёт» · spinner (AI) · «Завершено» as grey text, only above the fold · the student, when he is not the title · «3 ученика» | full title, when, duration, for whom, status |
 | **Lesson in a list of a schedule** (S · T · D) | staff `lessonRowName`; student `nameNearTime` | the state word (green «Идёт сейчас», else `label` colour) · who leads (student) or the students (staff, when not the title) | seats «3/10» of an open lesson | the day, too |
 | — its left column | «Сегодня» · «Завтра» · «Пт, 18 дек.», the time, the duration | | | |
 | **Lesson in the picked day** | the same | the same; staff: «Вы ведёте» heads it only when the day has both own and others' lessons; student: «Ты в списке» / «Назначено учителем» heads it wherever the list has no «Мои занятия» title | the same | the same, without the day |
-| **Lesson on a student's card** («Занятия» tab) | auto-titled — its time with a capital «Пт, 18 декабря, 18:30»; own title as it is; auto-titled without a time «Математика» | first of: «Идёт» · «Завершено» (only above the fold) · the time (own title) · «время не назначено» · «60 мин» | chevron of the fold, as now | everything |
+| **Lesson on a student's card** («Занятия» tab) | auto-titled — its time with a capital «Пт, 18 декабря, 18:30»; own title as it is; auto-titled without a time «Математика» | first of: «Идёт» · «Завершено» (only above the fold) · the time (own title) · «время не назначено» · «60 мин». CORRECTION (test people, round 4): a lesson ahead with several students says how many, «60 мин · 5 учеников» (a TEACHER, from his `getSchedule`); a nearest lesson with another teacher is one muted line over the fold, «Сегодня, 17:40 — занятие с другим учителем» (`otherTeacherLessonAt`) | chevron of the fold, as now | everything |
 | **Next lesson of the teacher's overview** (a card) | `lessonRowName` (`bodyBold` phone, `sectionTitle` tablet), no word above it | green «Идёт» while it runs, else `formatLessonWhen` | button «Открыть доску» | `next.label` / `next.labelLive` first |
 | **Homework of a student** (list) | «ДЗ 2 · Логарифмы, Дроби» or its own title | `deadlineCaption` (no change) | «0/3» | = |
 | **Homework in «Проверка ДЗ»** (a card) | = | «до 18 декабря, 19:00 · через 2 дня», red when overdue, without the word «Срок» | boxes: solved «0/3» always, red and unmarked only above 0; no «Выполнено» inside the fold | = |

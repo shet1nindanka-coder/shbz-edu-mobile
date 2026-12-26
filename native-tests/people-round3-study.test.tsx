@@ -32,7 +32,7 @@ describe('the window of a lesson (Илья, Мария, Саша)', () => {
     const signup = () => app.mock.backend.store.joinRequests.filter((row) => row.lessonId === 'les_live' && row.studentId === 'usr_ilya' && row.status === 'PENDING').length;
     await app.rntl.fireEvent.press(inside(app, 'schedule-day-panel', 'schedule-lesson-les_live') as never);
     await wait(app, 500, 'the window');
-    expect(textIn(app, 'schedule-sheet-request-note')).toBe('Учитель решит, пустить ли');
+    expect(textIn(app, 'schedule-sheet-note')).toBe('Учитель решит, пустить ли');
     await touch(app, 'schedule-sheet-request');
     // Until the other button has come, and not a moment longer.
     for (let step = 0; step < 100 && !hasTestId(app, 'schedule-sheet-withdraw'); step += 1) await app.advance(50);
@@ -44,14 +44,14 @@ describe('the window of a lesson (Илья, Мария, Саша)', () => {
     await tap(app, '#schedule-sheet-withdraw');
     await wait(app, 1_000, 'withdrawn');
     expect(signup()).toBe(0);
-    expect(textIn(app, 'schedule-sheet-request-note')).toBe('Просьба отозвана');
+    expect(textIn(app, 'schedule-sheet-note')).toBe('Просьба отозвана');
     expect(hasTestId(app, 'schedule-sheet-request')).toBe(true);
     // Of this visit only.
     await tap(app, 'button:Закрыть');
     await wait(app, 500, 'closed');
     await app.rntl.fireEvent.press(inside(app, 'schedule-day-panel', 'schedule-lesson-les_live') as never);
     await wait(app, 500, 'opened again');
-    expect(textIn(app, 'schedule-sheet-request-note')).toBe('Учитель решит, пустить ли');
+    expect(textIn(app, 'schedule-sheet-note')).toBe('Учитель решит, пустить ли');
   });
 
   it('a request that waits is on the overview, and is taken back from there', async () => {
@@ -65,7 +65,7 @@ describe('the window of a lesson (Илья, Мария, Саша)', () => {
     await wait(app, 1_000, 'withdrawn');
     expect(hasTestId(app, 'home-requests')).toBe(false);
     // The window has not emptied under the finger.
-    expect(textIn(app, 'schedule-sheet-request-note')).toBe('Просьба отозвана');
+    expect(textIn(app, 'schedule-sheet-note')).toBe('Просьба отозвана');
     expect(app.path()).toBe('/student');
   });
 
@@ -77,8 +77,9 @@ describe('the window of a lesson (Илья, Мария, Саша)', () => {
     expect(alone).toBeDefined();
     await app.open(`/student/deadlines?lesson=${String(alone?.id)}`);
     await wait(app, 500, 'its day');
-    expect(plain(textOf(inside(app, 'schedule-day-panel', `schedule-lesson-facts-${String(alone?.id)}`) as HostNode))).toMatch(/^Индивидуальное/);
-    expect(textIn(app, 'schedule-sheet-meta')).toMatch(/^Индивидуальное/);
+    // In the name, as a teacher writes it himself (round 4): in its row and in its window.
+    expect(plain(textOf(inside(app, 'schedule-day-panel', `schedule-lesson-${String(alone?.id)}`) as HostNode))).toMatch(/Индивидуальное\n\S/);
+    expect(plain(visibleText(app))).toMatch(/Индивидуальное( · |\n)\S/);
   });
 });
 
@@ -86,7 +87,7 @@ describe('lessons that are over (Илья, Саша)', () => {
   it('are folded under the list, the last one first; the picked day is one row there', async () => {
     const app = await visit({ as: 'ilya@example.com', url: '/student/deadlines' });
     expect(hasTestId(app, 'schedule-past')).toBe(false);
-    expect(prop(app, 'schedule-past-toggle', 'accessibilityLabel')).toMatch(/^Прошедшие занятия \(\d+\)$/);
+    expect(prop(app, 'schedule-past-toggle', 'accessibilityLabel')).toMatch(/^Мои прошедшие занятия \(\d+\)$/);
     await tap(app, '#schedule-past-toggle');
     const ids = () =>
       all(byTestId(app, 'schedule-past') as HostNode, (node) => /^schedule-(lesson-les|day-elsewhere)/.test(String(node.props.testID)) && !isHidden(node)).map((node) =>
@@ -164,7 +165,7 @@ describe('the bell (Вера, Мария, Полина)', () => {
   it('«Назначено занятие» opens that very lesson', async () => {
     const app = await visit({ as: 'vera.g@example.com', url: '/student' });
     await tap(app, '#app-bar-bell');
-    const row = pressables(root(app)).find((node) => /^notification-/.test(String(node.props.testID)) && /^Назначено занятие/.test(String(node.props.accessibilityLabel)));
+    const row = pressables(root(app)).find((node) => /^notification-/.test(String(node.props.testID)) && /^(Новое\. )?Назначено занятие/.test(String(node.props.accessibilityLabel)));
     await tap(app, `#${String(row?.props.testID)}`);
     await wait(app, 1_500, 'the lesson');
     expect(app.path()).toMatch(/^\/student\/deadlines/);

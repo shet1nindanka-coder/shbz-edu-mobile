@@ -1,19 +1,21 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode, type RefObject } from 'react';
 import { View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { makeStyles, useTheme } from '@/theme';
-import { useDockInset, useFloatingInset } from '@/ui';
+import { useDockInset, useFloatingInset, useTabAgain } from '@/ui';
 
 /**
  * A phone page that IS a virtualised list (the accounts, the journal, the tabs of a student's card). `Screen` pads a
  * page with its own list down to the dock, which ends the rows in a straight cut above the glass, and pins the header
- * over them. With these three pieces the page behaves like every scrolling one: the header leaves with the rows, and
+ * over them. With these pieces the page behaves like every scrolling one: the header leaves with the rows, and
  * the rows run under the dock until the last one stands clear of it. A page whose header stays pinned (tabs) takes
  * `useListPageStyle` alone, with `contentContainerStyle={LIST_PAGE.contentContainerStyle}` on its `Screen`.
  *
  *   <Screen {...LIST_PAGE}>
  *     <FlashList
+ *       ref={useListTop<FlashListRef<Row>>()}
  *       ListHeaderComponent={<><ListPageHeader><ShellAppBar … /></ListPageHeader>{toolbar}</>}
  *       contentContainerStyle={useListPageStyle()}
  *     />
@@ -36,6 +38,21 @@ export function useListPageStyle(): { paddingHorizontal: number; paddingBottom: 
   const dock = useDockInset();
   const floating = useFloatingInset();
   return { paddingHorizontal: theme.space.gutter, paddingBottom: theme.space.pageBottom + (dock > 0 ? dock : insets.bottom) + floating };
+}
+
+/** What a `FlashList` can do, as far as this file needs it. */
+type ScrollableList = { scrollToOffset: (params: { offset: number; animated?: boolean }) => unknown };
+
+/**
+ * The ref of such a list: a second press on the lit item of the dock brings it to its top, the header with it, as every scrolling
+ * `Screen` does (`tab-again`). `list` — the ref the page has already.
+ */
+export function useListTop<T extends ScrollableList>(list?: RefObject<T | null>): RefObject<T | null> {
+  const own = useRef<T>(null);
+  const ref = list ?? own;
+  const reducedMotion = useReducedMotion();
+  useTabAgain(() => void ref.current?.scrollToOffset({ offset: 0, animated: !reducedMotion }));
+  return ref;
 }
 
 /**

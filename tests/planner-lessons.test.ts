@@ -14,7 +14,9 @@ import {
   lessonDateOf,
   lessonListQuery,
   nextOnlyPast,
+  openedLesson,
   pastPortion,
+  todayHalf,
 } from "@/screens/planner/lessons/lessons-list-logic";
 import { checkedMemberIds } from "@/screens/planner/lessons/new-lesson-logic";
 
@@ -71,13 +73,54 @@ test("groupLessons: «Без времени» first (newest first), today by the
     sections.map((section) => [section.key, section.lessons.map((item) => item.id)]),
     [
       ["untimed", ["untimed_new", "untimed_running", "untimed_old"]],
-      ["today", ["today_finished", "untimed_finished_today", "today_late"]],
+      // What is still ahead comes before what is over, of which the last one is the first.
+      ["today", ["today_late", "untimed_finished_today", "today_finished"]],
       ["upcoming", ["upcoming_near", "upcoming_far"]],
       ["past", ["past_new", "untimed_finished_old", "past_old"]],
     ],
   );
   assert.deepEqual(groupLessons([lesson({ id: "only", startsAt: at(18, 10) })], NOW, MSK).map((section) => section.key), ["upcoming"]);
   assert.deepEqual(groupLessons([], NOW, MSK), []);
+});
+
+test("today begins with the lesson that is on, then what is ahead, then what is over (test people, round 4)", () => {
+  const today = [
+    lesson({ id: "12:30", status: "FINISHED", startsAt: at(16, 9, 30) }),
+    lesson({ id: "13:30", status: "FINISHED", startsAt: at(16, 10, 30) }),
+    lesson({ id: "running", status: "ACTIVE", startsAt: at(16, 11, 45) }),
+    lesson({ id: "17:40", startsAt: at(16, 17, 40) }),
+    lesson({ id: "21:00", startsAt: at(16, 21) }),
+  ];
+  const [untimed, day, later] = groupLessons([lesson({ id: "later", startsAt: at(18, 10) }), ...today, lesson({ id: "untimed" })], NOW, MSK);
+  assert.deepEqual(day?.lessons.map((item) => item.id), ["running", "17:40", "21:00", "13:30", "12:30"]);
+  assert.deepEqual([untimed?.key, later?.key], ["untimed", "upcoming"]);
+  assert.deepEqual(day?.lessons.map((item) => todayHalf(item, NOW)), ["ahead", "ahead", "ahead", "over", "over"]);
+});
+
+test("today is told by the clock: the answer may be hours old when the phone is taken out again", () => {
+  // Read at noon: 11:45 was on, 13:00 and 15:30 were ahead. It is 15:40 now.
+  const read = [
+    lesson({ id: "11:45", status: "ACTIVE", startsAt: at(16, 11, 45) }),
+    lesson({ id: "13:00", startsAt: at(16, 13) }),
+    lesson({ id: "15:30", startsAt: at(16, 15, 30) }),
+  ];
+  const later = Date.parse(at(16, 15, 40));
+  const [day] = groupLessons(read, later, MSK);
+  assert.deepEqual(day?.lessons.map((item) => item.id), ["15:30", "13:00", "11:45"]);
+  assert.deepEqual(day?.lessons.map((item) => todayHalf(item, later)), ["ahead", "over", "over"]);
+  // Finished by the teacher before its time: by the clock alone it would still be on.
+  assert.equal(todayHalf(lesson({ id: "early", status: "FINISHED", startsAt: at(16, 15, 30) }), later), "over");
+});
+
+test("openedLesson: the panel of a tablet opens on the running lesson, else the next with a time, else the first row", () => {
+  const untimed = lesson({ id: "untimed" });
+  const running = lesson({ id: "running", status: "ACTIVE", startsAt: at(16, 11, 45) });
+  const next = lesson({ id: "next", startsAt: at(16, 17) });
+  const over = lesson({ id: "over", status: "FINISHED", startsAt: at(16, 9) });
+  assert.equal(openedLesson([untimed, running, next, over], NOW)?.id, "running");
+  assert.equal(openedLesson([untimed, next, over], NOW)?.id, "next");
+  assert.equal(openedLesson([untimed, over], NOW)?.id, "untimed");
+  assert.equal(openedLesson([], NOW), null);
 });
 
 test("groupLessons: the device zone's day decides", () => {

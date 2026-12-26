@@ -451,11 +451,8 @@ export function finishDialogLines(
   return lines;
 }
 
-/** The homework «по итогам» is given from the start of the lesson on: before it there are no results, and without a time there is no start. */
-export function homeworkTooEarly(lesson: Pick<LessonBoardModel, 'status' | 'startsAt'>, now: number): boolean {
-  if (lesson.status === 'FINISHED') return false;
-  return lesson.startsAt === null || now < Date.parse(lesson.startsAt);
-}
+// Of the domain: the lesson in the student card has the same button.
+export { homeworkTooEarly } from '@/domain/lesson-status';
 
 // ───────────────────────────── schedule ─────────────────────────────
 

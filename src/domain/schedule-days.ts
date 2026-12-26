@@ -1,0 +1,61 @@
+// The days of a «Расписание», one set of rules for the student and the staff (test people, round 4): where the button of an empty
+// day leads, in what order the lessons of today stand, what a list says in the place of the day that is open beside it. Days are
+// day keys «2026-12-27» of the device zone. No React — tests/domain-schedule-days.test.ts.
+import type { DerivedLessonStatus } from "./lesson-status";
+import { zonedDayKey, type DisplayZone } from "./time-zone";
+
+/**
+ * The day «Ближайшее — …» of an empty day leads to. From a day that is not over: the first one with something AFTER it, else the
+ * last one before it, but not earlier than today — counted from today alone, it led from 31 December back to the 26th past the
+ * lesson of tomorrow. From a day that is over: the nearest from today on. Null: nothing is ahead. Never the picked day itself.
+ */
+export function jumpDay(dayKeys: Iterable<string>, pickedKey: string, todayKey: string): string | null {
+  const days = [...dayKeys].filter((key) => key >= todayKey && key !== pickedKey).sort();
+  return days.find((key) => key > pickedKey) ?? days.at(-1) ?? null;
+}
+
+/** So many lessons that are over are worth a fold: one row in its place says more than «Прошедшие занятия (1)». */
+const FOLDED_FROM = 2;
+
+type LessonOfToday = { status: DerivedLessonStatus; startsAt: string | null };
+
+export type TodayOrder<T> = {
+  /** What is on — the viewer's own before the others' — then what is still ahead; each by time. */
+  ahead: T[];
+  /** What is over, by time. */
+  over: T[];
+  /** What is over stands behind one fold: there are several of them, and something else to look at. */
+  folds: boolean;
+};
+
+/**
+ * THE order of every list of today: what is on → what is ahead → what is over. By time alone the running lesson stood under the
+ * finished ones of the morning; and on two pages of the app the same day began with different lessons.
+ */
+export function todayOrder<T extends LessonOfToday>(lessons: readonly T[], isOwn: (lesson: T) => boolean = () => false): TodayOrder<T> {
+  // A lesson without a time has no place among the hours: after all that have one.
+  const at = (lesson: T) => (lesson.startsAt === null ? Number.POSITIVE_INFINITY : new Date(lesson.startsAt).getTime());
+  const byTime = (left: T, right: T) => (at(left) === at(right) ? 0 : at(left) - at(right));
+  const running = lessons.filter((lesson) => lesson.status === "ACTIVE").sort((left, right) => Number(isOwn(right)) - Number(isOwn(left)) || byTime(left, right));
+  const coming = lessons.filter((lesson) => lesson.status === "PLANNED").sort(byTime);
+  const over = lessons.filter((lesson) => lesson.status === "FINISHED").sort(byTime);
+  const ahead = [...running, ...coming];
+  return { ahead, over, folds: over.length >= FOLDED_FROM && ahead.length > 0 };
+}
+
+/** A row of a list of many days: a lesson, or the day that is left out because it is open beside the list. */
+export type DayFoldedRow<T> = { kind: "lesson"; lesson: T } | { kind: "day"; dayKey: string; startsAt: string };
+
+/**
+ * The lessons with those of the chosen day folded into ONE row at the place of the first of them: left out without a word, they
+ * were taken for cancelled. `selectedKey` null — nothing is left out.
+ */
+export function withDayFolded<T extends { startsAt: string }>(lessons: readonly T[], selectedKey: string | null, zone: DisplayZone): DayFoldedRow<T>[] {
+  let named = false;
+  return lessons.flatMap((lesson): DayFoldedRow<T>[] => {
+    if (selectedKey === null || zonedDayKey(lesson.startsAt, zone) !== selectedKey) return [{ kind: "lesson", lesson }];
+    if (named) return [];
+    named = true;
+    return [{ kind: "day", dayKey: selectedKey, startsAt: lesson.startsAt }];
+  });
+}

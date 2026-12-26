@@ -6,7 +6,7 @@ import { errorText } from '@/api';
 import type { LessonBoardItem, LessonBoardModel, LessonBoardParticipant } from '@/api/types';
 import { ActionSheet, MoreButton, type SheetAction } from '@/components/action-sheet';
 import { FileViewerModal, type ViewerFile } from '@/components/files';
-import { planRequestedAtOf, useHandout, useResultNames } from '@/components/lessons';
+import { lastPlanRequest, useHandout, useResultNames } from '@/components/lessons';
 import { ProgressHistorySheet } from '@/components/progress-history';
 import { RetryWaitLine, useWaitText } from '@/components/retry-wait';
 import { formatClockTime } from '@/domain/dates';
@@ -39,6 +39,7 @@ import { menuLessonOfBoard, withBoardRows } from '../shared/lesson-menu';
 import { neighbourOf, shownNumber, type NumberPick } from '../shared/number-pick';
 import { planStateOf } from '../shared/plan-state';
 import { RemovedNotice } from '../shared/removed-notice';
+import { toldLine } from '../shared/told';
 import { useLatched } from '../shared/use-latched';
 import { useLessonMenu } from '../shared/use-lesson-menu';
 import { AiPickSheet } from './ai-pick-sheet';
@@ -193,7 +194,6 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
     handout,
     leave: { run: (_lesson, done) => controller.leave.mutate(undefined, { onSettled: done }), pending: controller.leave.isPending, wait: controller.waits.lesson },
     remove: { run: (_lesson, done) => controller.remove.mutate(undefined, { onSettled: done }), pending: controller.remove.isPending, wait: controller.waits.lesson },
-    deleteTexts: { title: t.deleteTitle, description: t.deleteDescription },
   });
 
   // The answer to an action is shown at the top of the board; the row that caused it may be far below. After a question the
@@ -259,9 +259,9 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
   const rowsById = new Map(
     overview.rows.map((row) => {
       const participant = byId.get(row.id)!;
-      const planState = planStateOf(participant, now, planRequestedAtOf(participant.id));
+      const planState = planStateOf(participant, now, lastPlanRequest(participant));
       const signal = boardSignal(participant, planState, lesson, now);
-      return [row.id, { row, planState, signal, view: signals.rowView(row, signal, lesson.status) }] as const;
+      return [row.id, { row, planState, signal, view: signals.rowView(row, signal, lesson) }] as const;
     }),
   );
   const { order, hold } = useHeldRows(
@@ -565,6 +565,10 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
   // Before the lesson there is no line above the class: the places of an open one stand with its time.
   const seats = lesson.status === 'PLANNED' ? seatsLine(lesson, dict.schedule.card) : null;
   const leaderNames = lesson.leaders.map((leader) => leader.name);
+  // «Кирилл Зайцев получит уведомление»; of several their number: their names are the class under the sheet.
+  const names = participants.map((participant) => participant.studentName);
+  const toldText = toldLine({ names, count: names.length }, m.planner.told, locale, 1);
+  const told = toldText === null ? null : keepNames(toldText, names);
   const subtitle = [
     whenOf(lesson),
     seats ? keepTogether(seats.charAt(0).toLocaleLowerCase(locale) + seats.slice(1)) : null,
@@ -607,6 +611,16 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
         ) : null}
       </View>
     ) : undefined;
+  // Before its start students come into an open lesson and leave it by themselves: a teacher looked for «добавить» and «убрать» through
+  // the whole app. Said on the page, not in a hint.
+  const signsUpByItself = lesson.isOpen && lesson.status === 'PLANNED';
+  const nobodyText = signsUpByItself ? m.planner.lessonBoard.openNobody : dict.schedule.board.noParticipants;
+  const selfSignUp =
+    signsUpByItself && !nobody ? (
+      <Text variant="small" color="textMuted" testID="lesson-board-self-sign-up">
+        {m.planner.lessonBoard.selfSignUp}
+      </Text>
+    ) : null;
   const startsBy = lesson.status === 'PLANNED' && lesson.startsAt ? formatClockTime(lesson.startsAt, locale, zone) : null;
 
   return (
@@ -654,7 +668,7 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
         />
       ) : null}
 
-      <BoardStanding lesson={lesson} controller={controller} />
+      <BoardStanding lesson={lesson} told={told} controller={controller} />
 
       {theme.tablet ? (
         <Panels testID="lesson-board-list">
@@ -663,6 +677,7 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
             <>
               <Panel header={panelHead(panelParticipant.studentName)} footer={classFooter} scrollRef={panelScrollRef}>
                 {detailOf(panelParticipant, { split: true })}
+                {selfSignUp}
               </Panel>
               <Panel footer={resultBarOf(panelParticipant)}>
                 {panelParticipant.items.length > 0 ? null : rowsById.get(panelParticipant.id)?.planState.pending ? (
@@ -682,11 +697,12 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
               <Panel padded={false} edges contentStyle={styles.classPanel} header={panelHead()} footer={classFooter}>
                 {nobody ? (
                   <Text variant="small" color="textMuted" style={styles.nobodyInPanel} testID="lesson-board-nobody">
-                    {dict.schedule.board.noParticipants}
+                    {nobodyText}
                   </Text>
                 ) : (
                   rows
                 )}
+                {selfSignUp ? <View style={styles.selfSignUpInPanel}>{selfSignUp}</View> : null}
               </Panel>
               {/* Equal panels: the student's numbers, statement, photos and result buttons need the width. */}
               <Panel
@@ -713,7 +729,7 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
               // An open lesson nobody has signed up for yet.
               <Card testID="lesson-board-nobody">
                 <Text variant="small" color="textMuted">
-                  {dict.schedule.board.noParticipants}
+                  {nobodyText}
                 </Text>
               </Card>
             ) : single && participants[0] ? (
@@ -731,6 +747,7 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
                 {rows}
               </ListCard>
             )}
+            {selfSignUp}
           </View>
           {homeworkRows}
           {/* Apart from the class: a tap meant for the last student does not reach «Завершить занятие». */}
@@ -797,6 +814,8 @@ export function LessonBoardView({ lesson, controller, backTitle }: LessonBoardVi
         lessonId={lesson.id}
         durationMinutes={lesson.durationMinutes}
         currentStartsAt={lesson.startsAt}
+        told={told}
+        student={single && participants[0] ? { id: participants[0].studentId, name: participants[0].studentName } : null}
         pending={controller.schedule.isPending}
         disabled={controller.waits.lesson.waiting}
         onClose={() => setMoveOpen(false)}
@@ -897,4 +916,5 @@ const useStyles = makeStyles((t) => ({
   // A gap between the head and the soft fill of the selected first row.
   classPanel: { gap: 0, paddingTop: t.space.md, paddingBottom: t.space.sm },
   nobodyInPanel: { paddingHorizontal: t.space.card, paddingVertical: t.space.md },
+  selfSignUpInPanel: { paddingHorizontal: t.space.card, paddingTop: t.space.sm },
 }));

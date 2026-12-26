@@ -251,7 +251,8 @@ App:
 3. **Cancelling a sign-up with work in it is refused**: `409 cancelHasWork` «На этом занятии уже есть твои решения —
    отменить запись нельзя.» The lesson opens 5 minutes before its start, and cancelling wiped the verdict and the
    photos. The dialog shows the text (its error slot exists).
-4. **«Осталось мест: N» is not shown for a finished lesson.** `fewSeatsLeft` gains `status` in its input and returns
+4. CORRECTION (test people, round 4): «Осталось мест: N» is not shown at all, `fewSeatsLeft` is gone — the seats are always «3/10», how many of how
+   many are taken. **«Осталось мест: N» is not shown for a finished lesson.** `fewSeatsLeft` gains `status` in its input and returns
    null for `FINISHED`; the row falls back to «Занято N из M».
 5. **A tap on a day brings its panel into view.** On a phone the panel is under the grid, and the tap looked as if
    nothing had happened. After a day is chosen by a tap (or by «Ближайшее — …»), the page scrolls by the smallest

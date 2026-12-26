@@ -12,7 +12,7 @@ import { getDictionary } from "../src/i18n/get-dictionary";
 import { format } from "../src/lib/i18n/format";
 import { pickNextLesson } from "../src/domain/teacher-home";
 import { getMobileDictionary } from "../src/i18n/mobile";
-import { alsoLive, attentionTarget, callsDetails, inPairs, laterLessonsView, lessonEndClock, lessonHeadLines, lessonNameLines, lessonWho, pulseRest, pulseRowView } from "../src/screens/teacher/home/overview-model";
+import { alsoLive, attentionTarget, callsDetails, callsShown, inPairs, laterLessonsView, lessonEndClock, lessonHeadLines, lessonNameLines, lessonWho, pulseRest, pulseRowView } from "../src/screens/teacher/home/overview-model";
 
 const lesson = (id: string, extra: Partial<LessonListItem> = {}): LessonListItem => ({
   id,
@@ -73,6 +73,15 @@ describe("overview: the lessons after the nearest one (99 §7.2)", () => {
     const many = later([next, ...today]);
     assert.ok(many?.kind === "today");
     assert.deepEqual([many.rows.length, many.hidden], [4, 2]);
+  });
+
+  it("one over the limit is a row of its own: «Ещё сегодня: 1» was as high as the lesson it hid (test people, round 4)", () => {
+    const today = ["10:30", "11:30", "12:30", "13:30", "14:30"].map((time, index) => solo(`l${index + 1}`, `Ученик ${index + 1}`, `2026-11-16T${time}:00.000Z`));
+    // Tomorrow's lesson is not «сегодня», whatever its place in the answer.
+    const shown = later([solo("tomorrow", "Лев Орлов", "2026-11-17T06:00:00.000Z"), next, ...today]);
+    assert.ok(shown?.kind === "today");
+    assert.deepEqual([shown.rows.map((row) => row.id), shown.hidden], [["l1", "l2", "l3", "l4", "l5"], 0]);
+    assert.deepEqual(shown.rows.at(-1), { id: "l5", time: "17:30–18:30", timeSpoken: "17:30, до 18:30", who: "Ученик 5" });
   });
 
   it("nothing more today: under a running lesson the nearest one of any day, under a lesson ahead nothing", () => {
@@ -163,6 +172,20 @@ describe("overview: «Требует внимания»", () => {
     // Fewer names than overdue calls came: only those that are known.
     assert.equal(read("ru", 3, 2, ["Кирилл"]), "Кирилл");
     assert.equal(read("ru", 0, 1, []), "");
+  });
+
+  it("one overdue call is named by the chip, and the line under it has the others only (test people, round 4)", () => {
+    const read = (locale: "ru" | "en", overdue: number, due: number, names: string[]) => {
+      const { chip, details } = callsShown({ overdue, due, names }, getDictionary(locale).teacherHome.attention.andMore, getMobileDictionary(locale).teacher.home);
+      return [chip?.replace(/\u00a0/g, " ") ?? null, details.replace(/\u00a0/g, " ")];
+    };
+    assert.deepEqual(read("ru", 1, 3, ["Кирилл", "Софья", "Артём", "Мария"]), ["просрочено: Кирилл", "пора: Софья, Артём, Мария"]);
+    assert.deepEqual(read("en", 1, 1, ["Kirill", "Sofia"]), ["overdue: Kirill", "due: Sofia"]);
+    // Two overdue, nobody else, nobody known: the chip keeps its number.
+    assert.deepEqual(read("ru", 2, 1, ["Кирилл", "Лев", "Мария"]), [null, "просрочено: Кирилл, Лев; пора: Мария"]);
+    assert.deepEqual(read("ru", 1, 0, ["Кирилл"]), [null, "Кирилл"]);
+    assert.deepEqual(read("ru", 0, 2, ["Софья", "Артём"]), [null, "Софья, Артём"]);
+    assert.deepEqual(read("ru", 1, 2, []), [null, ""]);
   });
 });
 

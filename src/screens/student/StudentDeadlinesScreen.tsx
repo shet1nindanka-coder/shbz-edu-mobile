@@ -1,33 +1,33 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ScrollViewInstance } from 'react-native';
+import { View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 
 import { qk, useApi } from '@/api';
 import type { ScheduleLessonDto } from '@/api/types';
 import { useDayPanelReveal } from '@/components/day-panel-reveal';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { useScheduleChangeRefresh } from '@/components/schedule-refresh';
+import { jumpDay } from '@/domain/schedule-days';
 import { correctedNow } from '@/domain/server-clock';
 import { zonedDayKey } from '@/domain/time-zone';
 import { useI18n } from '@/i18n';
-import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type ScreenParams } from '@/navigation';
+import { useAppNavigation, useRefetchOnFocus, useScreenFocused, useTabAgain, type ScreenParams } from '@/navigation';
 import { ShellAppBar, screenTitle } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { ListCard, ListRow, Panel, Panels, Screen, useDockInset, useRowInset } from '@/ui';
+import { ListCard, ListRow, Panel, Panels, Screen, useDockInset, useEventAnnouncement, useRowInset } from '@/ui';
 
 import { CalendarSkeleton } from './study/calendar-skeleton';
 import { toDeadlineItems, type DeadlineItem } from './study/deadline-model';
 import { RefreshError, staleDataFailure } from './study/refresh-error';
 import { ScheduleCalendar } from './study/schedule-calendar';
-import { ScheduleDayPanel } from './study/schedule-day-panel';
+import { ScheduleDayPanel, useDaySpoken } from './study/schedule-day-panel';
 import { ScheduleLessonList, SchedulePastLessons } from './study/schedule-lessons';
 import {
   bucketByDay,
   monthOf,
   monthOfDayKey,
-  nearestEventDay,
   opensFirst,
   shiftScheduleMonth,
   splitStudentSchedule,
@@ -41,7 +41,7 @@ import { useScrollTo, useShowUnder } from './work/use-scroll-to';
 /** The clock of the next-up card (site `TICK_MS`): the «Перейти к занятию» button appears without a refetch. */
 const TICK_MS = 20_000;
 
-/** Route params of `student.deadlines`: the day a link asks for and the lesson of that day (`ScreenParams`). */
+/** Route params of `student.deadlines`: the day a link asks for, the lesson of that day, or «Можно записаться» (`ScreenParams`). */
 export type StudentDeadlinesScreenProps = NonNullable<ScreenParams['student.deadlines']>;
 
 /**
@@ -52,7 +52,12 @@ export type StudentDeadlinesScreenProps = NonNullable<ScreenParams['student.dead
  * a card. Last of all the student's own lessons that are over, folded (owner 23.12.2026; the calendar has them as dots only). A
  * lesson row opens a sheet with its action (sign up, cancel, ask to join, withdraw the request, go to the lesson).
  * Days and times are in the device zone. A link may name a day (`?day=`) or a lesson (`?lesson=`, the bell's «Назначено занятие»):
- * the day is picked and the lesson's sheet opens; followed once, an unknown lesson is ignored.
+ * the day is picked and the lesson's sheet opens; or it leads to «Можно записаться» (`?signUp=1`: a cancelled lesson, «С чего начать»),
+ * on today. Followed once, an unknown lesson is ignored.
+ *
+ * The picked day stands under the grid only while its month is shown: under «Декабрь 2027» hung the 28th of 2026 (Полина). It is not
+ * forgotten: back in its month its panel is there again. «Сегодня» brings today and its rows into sight, a second press on the dock
+ * today and the top of the page.
  *
  * With no lessons of one's own ahead the open ones stand above the month, whole (owner, 09.12.2026; a tablet has them in the
  * right panel anyway) — and stay there for the visit: signing up for one must not turn the page over under the finger. That nothing is ahead is said once: by the card on top or, without one, by one line under the month.
@@ -65,7 +70,7 @@ export type StudentDeadlinesScreenProps = NonNullable<ScreenParams['student.dead
  * Reads `getSchedule` + `getHomeworkDeadlines`; `schedule-changed` and the deadline events invalidate them
  * (shell realtime), a refetch on focus and pull-to-refresh are the fallbacks.
  */
-export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId }: StudentDeadlinesScreenProps = {}) {
+export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId, signUp: linkedSignUp }: StudentDeadlinesScreenProps = {}) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
@@ -99,6 +104,10 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId 
   const [pickedKey, setPickedKey] = useState<string | null>(null);
   const month = chosenMonth ?? todayMonth;
   const selectedKey = pickedKey ?? todayKey;
+  const selectedMonth = monthOfDayKey(selectedKey);
+  // The day whose panel is under the grid; null — its month is not the shown one.
+  const openKey = selectedMonth.year === month.year && selectedMonth.monthIndex === month.monthIndex ? selectedKey : null;
+  useDaySpoken(openKey, now);
 
   const lessons = useMemo(() => schedule.data?.lessons ?? [], [schedule.data]);
   const items = useMemo(() => (deadlines.data ? toDeadlineItems(deadlines.data.items, locale) : []), [deadlines.data, locale]);
@@ -115,8 +124,8 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId 
   const openFirst = visit?.openFirst ?? opensFirst(sections);
   const nextUpShown = comesUp && !(visit?.openFirst && !visit.nextUp && !theme.tablet);
   const layout = useMemo(
-    () => studentScheduleLayout(sections, selectedKey, zone, { nextUpShown, openFirst, texts: dict.schedule.sections }),
-    [sections, selectedKey, zone, nextUpShown, openFirst, dict],
+    () => studentScheduleLayout(sections, openKey, zone, { nextUpShown, openFirst, texts: dict.schedule.sections }),
+    [sections, openKey, zone, nextUpShown, openFirst, dict],
   );
   const lessonsByDay = useMemo(() => bucketByDay(lessons, (lesson) => lesson.startsAt, zone), [lessons, zone]);
   const deadlinesByDay = useMemo(() => bucketByDay(items, (item) => item.deadlineAt, zone), [items, zone]);
@@ -132,32 +141,62 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId 
     setChosenMonth(monthOfDayKey(dayKey));
     pickDay(dayKey);
   };
+  const goToday = () => {
+    setPickedKey(null);
+    setChosenMonth(null);
+  };
+  // «расписание» pressed once more: the page goes to its top by itself, the month to today.
+  useTabAgain(goToday);
   const pressLesson = (lesson: ScheduleLessonDto) => openLesson(lesson.id);
   // The link is followed once, when the schedule has come and the page is in front; then its params go, so the same lesson can be
   // asked for again.
-  const link = linkedDay || linkedLessonId ? `${linkedDay ?? ''} ${linkedLessonId ?? ''}` : null;
+  const link = linkedDay || linkedLessonId || linkedSignUp ? `${linkedDay ?? ''} ${linkedLessonId ?? ''} ${linkedSignUp ? 'signUp' : ''}` : null;
   const [followed, setFollowed] = useState<string | null>(null);
   if (link === null && followed !== null) setFollowed(null);
   if (link !== null && link !== followed && focused && loaded) {
     setFollowed(link);
     const linked = linkedLessonId ? lessons.find((lesson) => lesson.id === linkedLessonId) : undefined;
     const dayKey = linked ? zonedDayKey(linked.startsAt, zone) : linkedDay;
-    if (dayKey) {
+    if (linkedSignUp) {
+      goToday();
+    } else if (dayKey) {
       setPickedKey(dayKey);
       setChosenMonth(monthOfDayKey(dayKey));
     }
     if (linked) openLesson(linked.id);
   }
-  useEffect(() => {
-    if (followed === null || !focused) return;
-    if (!theme.tablet) reveal();
-    navigation.setParams({ day: undefined, lesson: undefined });
-  }, [followed, focused, navigation, reveal, theme.tablet]);
-
   const scrollTo = useScrollTo(scrollRef, { underStatusBar: true });
   const listsRef = useRef<ScrollViewInstance>(null);
+  const monthRef = useRef<ScrollViewInstance>(null);
+  const openRef = useRef<ViewInstance>(null);
+  const scrollListsTo = useScrollTo(listsRef, { underStatusBar: false });
+  const announce = useEventAnnouncement();
+  const canSignUp = layout.parts.other;
+  const showSignUp = () => {
+    // Nothing to sign up for, or the page begins with it and with the word that nothing is his yet: the page from its beginning.
+    (theme.tablet ? scrollListsTo : scrollTo)(layout.noneOwn ? 'top' : (openRef.current ?? 'top'));
+    if (openRef.current && canSignUp) announce(canSignUp);
+  };
+  const follow = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    follow.current = () => {
+      if (linkedSignUp) showSignUp();
+      else if (!theme.tablet) reveal();
+    };
+  });
+  useEffect(() => {
+    if (followed === null || !focused) return;
+    // The page may have been drawn with this very commit, or got another day: it is measured in the frame after it.
+    const frame = requestAnimationFrame(() => {
+      follow.current();
+      navigation.setParams({ day: undefined, lesson: undefined, signUp: undefined });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [followed, focused, navigation]);
+
   // «Прошедшие занятия» is the last row: without this only its arrow turned, and the lessons were under the edge.
   const showPast = useShowUnder(theme.tablet ? listsRef : scrollRef, { underStatusBar: !theme.tablet });
+  const showOver = useShowUnder(theme.tablet ? monthRef : scrollRef, { underStatusBar: !theme.tablet });
   const dockInset = useDockInset();
   const openHomework = (item: DeadlineItem) => navigation.open({ screen: 'student.homework', assignmentId: item.assignmentId });
 
@@ -165,7 +204,7 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId 
   const failed = isLoadFailed(schedule) ? schedule : isLoadFailed(deadlines) ? deadlines : null;
   const refreshFailure = staleDataFailure([schedule, deadlines]);
   const refreshNotice = refreshFailure ? <RefreshError error={refreshFailure.error} testID="deadlines-refresh-error" /> : null;
-  const viewingToday = selectedKey === todayKey && month.year === todayMonth.year && month.monthIndex === todayMonth.monthIndex;
+  const viewingToday = openKey === todayKey;
 
   const nextUp = (
     <ScheduleNextUp
@@ -194,21 +233,28 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId 
         viewingToday
           ? undefined
           : () => {
-              setPickedKey(null);
-              setChosenMonth(null);
+              goToday();
+              // As a tap on that day: at the top of the page nothing seemed to have happened (Илья).
+              if (!theme.tablet) reveal();
             }
       }
       dayPanel={
-        <ScheduleDayPanel
-          dayKey={selectedKey}
-          lessons={lessonsByDay.get(selectedKey) ?? []}
-          deadlines={deadlinesByDay.get(selectedKey) ?? []}
-          nearestKey={nearestEventDay(lessonsByDay, deadlinesByDay, todayKey)}
-          now={now}
-          onJump={jumpToDay}
-          onOpenLesson={pressLesson}
-          onOpenHomework={openHomework}
-        />
+        openKey !== null ? (
+          <ScheduleDayPanel
+            dayKey={openKey}
+            lessons={lessonsByDay.get(openKey) ?? []}
+            deadlines={deadlinesByDay.get(openKey) ?? []}
+            jumpKey={jumpDay([...lessonsByDay.keys(), ...deadlinesByDay.keys()], openKey, todayKey)}
+            now={now}
+            onJump={jumpToDay}
+            onOpenLesson={pressLesson}
+            onOpenHomework={openHomework}
+            onUnfoldOver={(rows, toggle) => showOver(rows, toggle, theme.tablet ? 0 : dockInset)}
+          />
+        ) : theme.tablet ? (
+          // The soft floor under the grid stays, empty.
+          <View testID="schedule-day-none" />
+        ) : undefined
       }
     />
   );
@@ -219,7 +265,7 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId 
     now,
   } as const;
   const list = layout.list ? (
-    <ScheduleLessonList {...rowsProps} rows={layout.list} parts={layout.parts} testID="schedule-list" />
+    <ScheduleLessonList {...rowsProps} rows={layout.list} parts={layout.parts} noneOwn={layout.noneOwn} otherRef={openRef} testID="schedule-list" />
   ) : layout.empty ? (
     <NothingAhead text={dict.schedule.empty.student} />
   ) : null;
@@ -232,7 +278,7 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId 
         <Panels>
           {/* Two equal panels, as on the staff's «Расписание»: on an upright iPad each is as wide as a phone, and the title
               of an open lesson keeps its topic. No strip of the card's colour under the soft floor of the day. */}
-          <Panel padded={false} contentStyle={styles.month} refreshing={refreshing} onRefresh={refresh} testID="schedule-month-panel">
+          <Panel padded={false} contentStyle={styles.month} scrollRef={monthRef} refreshing={refreshing} onRefresh={refresh} testID="schedule-month-panel">
             {calendar(true)}
           </Panel>
           <Panel contentStyle={styles.lists} scrollRef={listsRef} testID="schedule-lists-panel">

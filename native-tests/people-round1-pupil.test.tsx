@@ -144,7 +144,7 @@ describe('ways through the app (Артём, Софья, Тимур, Саша)', 
     const app = await visit({ as: 'ilya@example.com', url: '/student/deadlines?lesson=les_open_mine', expectPath: null });
     await wait(app, 1_000, 'the window');
     expect(hasTestId(app, 'schedule-sheet-when')).toBe(true);
-    expect(textIn(app, 'schedule-sheet-entry')).toMatch(/^Вход — во вкладке «Занятие», с \d\d:\d\d$/);
+    expect(textIn(app, 'schedule-sheet-entry')).toMatch(/^Вход — во вкладке «Занятие», (завтра |\d+ [а-я]+ )?с \d\d:\d\d$/);
     expect(hasTestId(app, 'schedule-day-elsewhere-own')).toBe(true);
     // The bell's «Назначено занятие» leads to its day, in another month too.
     const day = await visit({ as: 'ilya@example.com', url: '/student/deadlines?day=2027-01-05', expectPath: null });

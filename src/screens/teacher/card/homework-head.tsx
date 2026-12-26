@@ -24,9 +24,10 @@ const DIGIT_WIDTH = 0.65;
  * solved, unmarked; all but the first only when there are any (98 §3.4: a zero is not written, but «0/3» is the size of the
  * homework). Every number stands under one dot, so the figures by the dots add up to the homework: with yellow ones among the
  * solved «3/5» has no dot, and the green ones are a figure of their own. The words are for screen readers (the site's `sr-only`
- * and tooltips): those of the marks.
+ * and tooltips): those of the marks. `unmarkedSaid` — the chip «без отметки · 2 номера» is on the card: the grey «2» beside it was
+ * the same number twice, so it is only spoken.
  */
-function HomeworkStats({ stats, testID }: { stats: ReviewSummary['stats']; testID?: string }) {
+function HomeworkStats({ stats, unmarkedSaid, testID }: { stats: ReviewSummary['stats']; unmarkedSaid: boolean; testID?: string }) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m } = useI18n();
@@ -48,7 +49,7 @@ function HomeworkStats({ stats, testID }: { stats: ReviewSummary['stats']; testI
       accessibilityLabel={`${dict.students.review.statusAria}: ${boxes.flatMap((box) => (box.label ? [`${box.label} ${box.value}`] : [])).join(', ')}`}
       testID={testID}
     >
-      {boxes.map((box) => (
+      {boxes.filter((box) => !(unmarkedSaid && box.key === 'unmarked')).map((box) => (
         <View key={box.key} style={styles.box}>
           {box.color ? <View style={[styles.dot, { backgroundColor: box.color }]} /> : null}
           <Text variant="smallStrong" tabular>
@@ -100,6 +101,8 @@ export type HomeworkActionsProps = {
   /** The homework's label: titles of the sheets and of the PDF viewer. */
   label: string;
   stats: ReviewSummary['stats'];
+  /** The chip «без отметки · 2 номера» stands on the card, here or by the deadline (`ReviewAside`): the grey figure is not drawn. */
+  unmarkedSaid: boolean;
   /** The progress bar: it draws the figures of `stats`, so it stands right under them and never under the buttons. */
   bar: ReactNode;
   /** `aiEnabled && homeworkPlanEnabled`. */
@@ -139,7 +142,7 @@ type Sheet = 'more' | 'aiEdit';
  * (99 O7), in a folded one from the first press on the grey button until the card is opened or left. The menus are bottom
  * sheets; a chosen row runs after the sheet has left (two modals never overlap).
  */
-export function HomeworkActions({ assignment, label, stats, bar, aiEditAvailable, aiEdit, pdf, onCancel, inline = false, explained = false, aside = null }: HomeworkActionsProps) {
+export function HomeworkActions({ assignment, label, stats, unmarkedSaid, bar, aiEditAvailable, aiEdit, pdf, onCancel, inline = false, explained = false, aside = null }: HomeworkActionsProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m } = useI18n();
@@ -147,7 +150,7 @@ export function HomeworkActions({ assignment, label, stats, bar, aiEditAvailable
   const { scale } = useTextScale();
   const dot = DOT_SIZE + theme.space.xxs;
   const digit = theme.typography.smallStrong.fontSize * DIGIT_WIDTH * scale;
-  const beside = useBeside(theme.sizes.minTouch + 2 * theme.space.sm + roomForMarks(stats, { figure: dot + digit + theme.space.md, dot }));
+  const beside = useBeside(theme.sizes.minTouch + 2 * theme.space.sm + roomForMarks(unmarkedSaid ? { ...stats, unmarked: 0 } : stats, { figure: dot + digit + theme.space.md, dot }));
   const t = dict.students.review;
   // The grey button of a folded card was pressed. Opened, the card says it by itself; folded again it says nothing.
   const [asked, setAsked] = useState(false);
@@ -161,8 +164,8 @@ export function HomeworkActions({ assignment, label, stats, bar, aiEditAvailable
 
   const boxes = (
     // Other figures are another view: measured before they are drawn.
-    <View key={Object.values(stats).join('-')} {...beside.figures} style={styles.whole}>
-      <HomeworkStats stats={stats} testID={`review-stats-${assignmentId}`} />
+    <View key={[...Object.values(stats), unmarkedSaid].join('-')} {...beside.figures} style={styles.whole}>
+      <HomeworkStats stats={stats} unmarkedSaid={unmarkedSaid} testID={`review-stats-${assignmentId}`} />
     </View>
   );
   const button = aiEditAvailable ? (

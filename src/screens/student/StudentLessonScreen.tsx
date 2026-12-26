@@ -101,10 +101,23 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
   });
   const data = lesson.data;
 
+  // The requests to join other lessons: read beside the lesson, not after it, or the numbers would move down under the finger when
+  // their card comes. The lesson itself does not wait for it. One read with «Расписание» and «Обзор».
+  const schedule = useQuery({
+    queryKey: qk('studentStudy', 'getSchedule'),
+    queryFn: ({ signal }) => api.studentStudy.getSchedule({ signal }),
+  });
+  const lessons = schedule.data?.lessons;
+  const scheduleStale = schedule.isStale;
+
   // Back on the tab or back in the foreground: timers do not run reliably while hidden, and a lesson may
   // have started, ended or been rescheduled meanwhile. Server-side changes: a read already on its way is
   // kept (`refreshQueries`), not cancelled.
-  useOnReturn(live, () => void refreshQueries(queryClient, { queryKey: qk('studentWork', 'getLiveLesson'), exact: true }));
+  useOnReturn(live, () => {
+    void refreshQueries(queryClient, { queryKey: qk('studentWork', 'getLiveLesson'), exact: true });
+    // The teacher may have answered a request while he was on another page.
+    if (scheduleStale) void refreshQueries(queryClient, { queryKey: qk('studentStudy', 'getSchedule'), exact: true });
+  });
 
   const serverOffsetMs = data ? serverClockOffset(data.serverNow, lesson.dataUpdatedAt) : 0;
   const nowMs = useServerNow(serverOffsetMs, 15_000);
@@ -112,8 +125,8 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
   // live (offline, a cold start from the persisted cache): the tab waits while the re-read is on its way.
   const active = data?.active && secondsUntil(data.active.closesAt, nowMs) > 0 ? data.active : null;
 
-  // What the waiting card offers meanwhile. Read beside the lesson, not after it: the row of the theory came a second later and the
-  // card grew while it was being read.
+  // What the waiting card offers meanwhile. Beside the lesson, too: the row of the theory came a second later and the card grew while
+  // it was being read.
   const library = useQuery({
     queryKey: qk('studentStudy', 'getTheoryLibrary'),
     queryFn: () => api.studentStudy.getTheoryLibrary(),
@@ -172,7 +185,7 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
     testID: 'lesson-header-actions',
   });
 
-  const { refreshing, refresh } = usePullRefresh([lesson]);
+  const { refreshing, refresh } = usePullRefresh([lesson, schedule]);
   const refreshFailure = data ? refreshFailureOf(lesson) : null;
   const refreshError = refreshFailure ? errorText(refreshFailure.error, m.studentWork.lesson.refreshFailed) : null;
   if (data && active) {
@@ -192,6 +205,7 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
           key={active.lessonId}
           data={data}
           lesson={active}
+          lessons={lessons}
           serverOffsetMs={serverOffsetMs}
           live={live}
           asked={number}
@@ -210,10 +224,10 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
       onRefresh={refresh}
       refreshing={refreshing}
     >
-      {data && !(upcoming && library.isLoading) ? (
+      {data && !schedule.isLoading && !(upcoming && library.isLoading) ? (
         <>
           {refreshError ? <Notice tone="error" text={refreshError} testID="lesson-refresh-error" /> : null}
-          <LessonWaiting upcoming={upcoming} pendingJoinRequest={pendingJoinRequest} serverOffsetMs={serverOffsetMs} library={library.data?.topics ?? NO_TOPICS} />
+          <LessonWaiting upcoming={upcoming} pendingJoinRequest={pendingJoinRequest} lessons={lessons} serverOffsetMs={serverOffsetMs} library={library.data?.topics ?? NO_TOPICS} />
         </>
       ) : isLoadFailed(lesson) ? (
         <LoadFailure query={lesson} testID="lesson-error" />

@@ -71,6 +71,10 @@ function LessonSheet({ lessonId, visible, inLessonTab, onOpen, onClose }: Lesson
         onClose();
         navigation.open({ screen: 'board.pdf', lessonId: id });
       }}
+      onOpenProfile={() => {
+        onClose();
+        navigation.open({ screen: 'shell.settings' });
+      }}
       onReopen={onOpen}
     />
   );

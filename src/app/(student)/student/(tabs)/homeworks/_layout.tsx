@@ -1,12 +1,10 @@
-// Stack of the student's «дз» tab: `student.homeworks` → `student.homework`.
+// The student's «дз» tab: `student.homeworks`. One homework lies over the tabs (`student/homeworks/[assignmentId]`), so that «back»
+// leads to the page it was opened from (test people, round 4).
 import { Stack } from 'expo-router';
 
 import { useTheme } from '@/theme';
 
 export { RouteErrorBoundary as ErrorBoundary } from '@/screens/shell';
-
-// The list is always under a detail, also when the detail is opened directly (a notification, a web reload).
-export const unstable_settings = { anchor: 'index' };
 
 export default function StudentHomeworksTabLayout() {
   const theme = useTheme();

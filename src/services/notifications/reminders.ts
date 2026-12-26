@@ -4,9 +4,10 @@
  * (docs/spec/01-shell-auth.md §7 item 7), so the app schedules on-device notifications:
  *
  * - STUDENT · homework deadlines: 24 h and 2 h before the deadline of every unfinished homework;
- * - STUDENT · lesson start: 10 minutes before the upcoming lesson and at its start («Занятие через 10 минут»,
- *   «Занятие началось»; the body is the lesson title as the server sent it — 94 R1: the mock already renders
- *   an auto-title in the reader's language and zone, so the app never assembles one);
+ * - STUDENT · lesson start: 10 minutes before EVERY lesson of his that is ahead and at its start («Занятие через 10 минут» with
+ *   the moment the way in opens, «Занятие началось»; the title is the one the server sent — 94 R1: the mock already renders
+ *   an auto-title in the reader's language and zone, so the app never assembles one). The nearest lesson alone left the one of
+ *   Wednesday without a reminder until the app was opened after Tuesday's (test people, round 4);
  * - DEVELOPER · parent calls: 10:00 Moscow time, one reminder a day for all students whose call becomes due
  *   that day — like the one summary in the bell (site 22.12.2026; 95-sync-shell §2.7).
  *
@@ -15,7 +16,8 @@
  * Privacy: a reminder never contains a parent-call comment or AI diagnostics; it carries only what the
  * in-app bell already shows (homework label, topic, how many students).
  */
-import type { GetLessonResponse, HomeworkDeadlinesResponse, ParentCallsOverviewResponse } from "@/api/types";
+import type { GetLessonResponse, HomeworkDeadlinesResponse, ParentCallsOverviewResponse, ScheduleLessonDto } from "@/api/types";
+import { lessonOpensAt } from "@/domain/lesson-status";
 import { mskDayKey } from "@/domain/moscow-time";
 import { format, plural } from "@/lib/i18n/format";
 import type { Locale } from "@/lib/i18n/locale";
@@ -62,6 +64,8 @@ export type ReminderTexts = {
   lessonSoonTitle: string;
   /** «Занятие началось» */
   lessonStartTitle: string;
+  /** «{title}. Вход откроется в {time}» — of the reminder before the lesson. */
+  lessonSoonBody: string;
   /** «{title}» — the lesson title. */
   lessonBody: string;
   /** «Пора позвонить: {n} ученика» (`dict.notifications.parentCall.summaryTitleForms`), the forms of a count. */
@@ -75,6 +79,8 @@ export type ReminderFormatters = {
   homeworkLabel: (homework: { title: string | null; orderInTopic: number }) => string;
   /** Day, month and time in the device zone (91-sync-shell §2.2), in the interface language. */
   dateTime: (iso: string) => string;
+  /** The time alone, in the same zone. */
+  time: (at: Date) => string;
 };
 
 function timeOf(iso: string | null | undefined): number | null {
@@ -87,7 +93,7 @@ export function planHomeworkReminders(
   response: HomeworkDeadlinesResponse | undefined,
   now: number,
   texts: ReminderTexts,
-  formatters: ReminderFormatters,
+  formatters: Pick<ReminderFormatters, "homeworkLabel" | "dateTime">,
 ): LocalReminder[] {
   if (!response) return [];
   const reminders: LocalReminder[] = [];
@@ -116,28 +122,34 @@ export function planHomeworkReminders(
   return reminders;
 }
 
-export function planLessonReminders(response: GetLessonResponse | undefined, now: number, texts: ReminderTexts): LocalReminder[] {
-  const upcoming = response?.upcoming;
-  if (!upcoming) return [];
-  const startsAt = timeOf(upcoming.startsAt);
-  if (startsAt === null) return [];
-  const body = format(texts.lessonBody, { title: upcoming.title });
+/** The lessons a student is reminded of: his own ones of the schedule; until it is read — the next one of the live lesson. */
+export type ReminderLessons = {
+  schedule: { lessons: readonly Pick<ScheduleLessonDto, "id" | "title" | "startsAt" | "enrolled">[] } | undefined;
+  live: Pick<GetLessonResponse, "upcoming"> | undefined;
+};
+
+export function planLessonReminders({ schedule, live }: ReminderLessons, now: number, texts: ReminderTexts, formatters: Pick<ReminderFormatters, "time">): LocalReminder[] {
+  const next = live?.upcoming;
+  const lessons = schedule
+    ? schedule.lessons.filter((lesson) => lesson.enrolled)
+    : next
+      ? [{ id: next.lessonId, title: next.title, startsAt: next.startsAt }]
+      : [];
   const link: ReminderLink = { screen: "student.lesson" };
-  const reminders: LocalReminder[] = [];
-  if (startsAt - LESSON_LEAD_TIME_MS > now) {
-    reminders.push({
-      id: `${upcoming.lessonId}:soon`,
+  return lessons.flatMap(({ id, title, startsAt }): LocalReminder[] => {
+    const start = timeOf(startsAt);
+    if (start === null || start <= now) return [];
+    const soon: LocalReminder = {
+      id: `${id}:soon`,
       category: "lessonStart",
-      fireAt: startsAt - LESSON_LEAD_TIME_MS,
+      fireAt: start - LESSON_LEAD_TIME_MS,
       title: texts.lessonSoonTitle,
-      body,
+      body: format(texts.lessonSoonBody, { title, time: formatters.time(lessonOpensAt(startsAt)) }),
       link,
-    });
-  }
-  if (startsAt > now) {
-    reminders.push({ id: `${upcoming.lessonId}:start`, category: "lessonStart", fireAt: startsAt, title: texts.lessonStartTitle, body, link });
-  }
-  return reminders;
+    };
+    const begun: LocalReminder = { id: `${id}:start`, category: "lessonStart", fireAt: start, title: texts.lessonStartTitle, body: format(texts.lessonBody, { title }), link };
+    return soon.fireAt > now ? [soon, begun] : [begun];
+  });
 }
 
 /** Epoch ms of `hour`:00 Moscow time, `daysAhead` Moscow calendar days after the Moscow day of `now`. */

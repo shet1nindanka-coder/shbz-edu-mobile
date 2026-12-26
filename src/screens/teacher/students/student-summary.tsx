@@ -2,9 +2,10 @@ import { useQuery } from '@tanstack/react-query';
 import { View } from 'react-native';
 
 import { qk, useApi } from '@/api';
-import type { TeacherStudentRow } from '@/api/types';
+import type { TeacherStudentLesson, TeacherStudentRow } from '@/api/types';
 import { MoreButton } from '@/components/action-sheet';
 import { LessonRowBase, lessonRunning, type LessonRowMark } from '@/components/lesson-row';
+import { useLostPicks } from '@/components/lost-picks';
 import { deadlineCaption } from '@/domain/deadline-caption';
 import { homeworkAssignmentLabelWithTopics } from '@/domain/homework-label';
 import { factsOf, keepWhen } from '@/domain/keep-together';
@@ -17,6 +18,7 @@ import { makeStyles, useTheme } from '@/theme';
 import { Avatar, Button, FactLine, ListRow, LoadingState, SectionCaption, Text } from '@/ui';
 
 import { lessonsByStart } from '../card/lessons-logic';
+import { useOtherTeacherLesson, useTeacherSchedule } from '../card/use-other-lesson';
 
 export type StudentSummaryProps = { student: TeacherStudentRow };
 
@@ -26,13 +28,16 @@ export type StudentSummaryActionsProps = {
   onActions: (student: TeacherStudentRow) => void;
 };
 
+const NO_LESSONS: readonly TeacherStudentLesson[] = [];
+
 /** How many rows each block of the summary shows; the rest is on the student's card. */
 const SUMMARY_ROWS = 4;
 
 /**
  * The selected student next to the list (tablet; docs/design/glass-over-paper.md §7 "Tablet", texts: §1a):
  * who it is with the details line of the row («ДЗ до 7 дек. · занимался вчера»), the homeworks that are
- * still open (the deadline and «1/3») and the lessons ahead (what and when; his name is the head, so no row repeats it).
+ * still open (the deadline and «1/3») and the lessons ahead (what and when; his name is the head, so no row repeats it),
+ * under them a line about a nearer one with another teacher (`useOtherTeacherLesson`).
  * Two kinds of rows in one panel, so each has its caption under the name (98 §3.7). Everything here is a way into the student's card — the review, a
  * homework, a lesson board; the card itself opens by the button of the panel's footer (`StudentSummaryActions`).
  *
@@ -59,6 +64,11 @@ export function StudentSummary({ student }: StudentSummaryProps) {
   // Open homework only, in the server's attention order; the completed ones are on the card.
   const open = homeworks.data?.assignments.filter((assignment) => assignment.solvedCount < assignment.totalNumbers).slice(0, SUMMARY_ROWS);
   const ahead = lessons.data ? lessonsByStart(lessons.data.lessons.filter((lesson) => lesson.status !== 'FINISHED')).slice(0, SUMMARY_ROWS) : undefined;
+
+  const lost = useLostPicks(ahead?.filter((lesson) => lesson.planPending) ?? NO_LESSONS);
+
+  // His row says «занятие сегодня в 17:40» of a lesson with anybody, and here are the teacher's own.
+  const otherLesson = useOtherTeacherLesson(student.nextLessonAt, lessons.data?.lessons, useTeacherSchedule(), now);
 
   const details = studentRowDetails(student, student.name, now, locale, dict.students.row, zone);
 
@@ -107,7 +117,7 @@ export function StudentSummary({ student }: StudentSummaryProps) {
         )}
       </View>
 
-      {ahead && ahead.length > 0 ? (
+      {ahead && (ahead.length > 0 || otherLesson) ? (
         <View>
           <SectionCaption style={styles.caption}>{dict.students.detail.tabLessons}</SectionCaption>
           {ahead.map((lesson, index) => {
@@ -116,8 +126,11 @@ export function StudentSummary({ student }: StudentSummaryProps) {
             const when = lesson.startsAt ? formatLessonWhen(lesson.startsAt, now, locale, common.days, zone) : common.noTimeShort;
             const active = lessonRunning(lesson, now);
             // His set has numbers: the AI has only refused to change them, and the lesson is ready (as in «Занятия», `lessonChips`).
-            const failed = lesson.planError !== null && lesson.items.length === 0 ? format(common.errorsCount, { n: 1 }) : null;
-            const mark: LessonRowMark = active ? { kind: 'status', status: 'ACTIVE' } : lesson.planPending ? { kind: 'selecting', ready: 0, total: 1 } : null;
+            // One student, one set: in the words of his card, not «ошибка подбора: 1».
+            const gone = lesson.planPending && lost.has(lesson.id, lesson.participantId);
+            const failed = (gone || lesson.planError !== null) && lesson.items.length === 0 ? m.planner.planState.pickFailed : null;
+            const picking = lesson.planPending && !gone;
+            const mark: LessonRowMark = active ? { kind: 'status', status: 'ACTIVE' } : picking ? { kind: 'selecting', ready: 0, total: 1 } : null;
             return (
               <LessonRowBase
                 key={lesson.id}
@@ -131,7 +144,7 @@ export function StudentSummary({ student }: StudentSummaryProps) {
                   when,
                   format(common.minutesShort, { n: lesson.durationMinutes }),
                   active ? dict.planner.lessonStatus.ACTIVE : null,
-                  failed ?? (lesson.planPending ? dict.students.lessons.aiPicking : null),
+                  failed ?? (picking ? dict.students.lessons.aiPicking : null),
                 ]
                   .filter(Boolean)
                   .join('. ')}
@@ -142,6 +155,11 @@ export function StudentSummary({ student }: StudentSummaryProps) {
               />
             );
           })}
+          {otherLesson ? (
+            <Text variant="small" color="textMuted" style={ahead.length > 0 ? styles.other : null} testID="student-summary-lesson-other">
+              {otherLesson}
+            </Text>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -178,6 +196,7 @@ const useStyles = makeStyles((t) => ({
   titles: { flex: 1, minWidth: 0, gap: t.space.xxxs },
   // On the left edge of the rows under it.
   caption: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: t.space.xxs },
+  other: { paddingTop: t.space.sm },
   actions: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   open: { flex: 1 },
 }));

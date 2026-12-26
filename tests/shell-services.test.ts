@@ -388,6 +388,7 @@ const TEXTS: ReminderTexts = {
   homeworkBody: "{homework} · {topic} — сдать до {deadline}",
   lessonSoonTitle: "Занятие через 10 минут",
   lessonStartTitle: "Занятие началось",
+  lessonSoonBody: "{title}. Вход откроется в {time}",
   lessonBody: "{title}",
   parentCallTitleForms: ["Пора позвонить: {n} ученик", "Пора позвонить: {n} ученика", "Пора позвонить: {n} учеников"],
   parentCallBody: "С их родителями не говорили 30 дней и дольше.",
@@ -395,6 +396,8 @@ const TEXTS: ReminderTexts = {
 const FORMATTERS = {
   homeworkLabel: (homework: { title: string | null; orderInTopic: number }) => homework.title ?? `ДЗ ${homework.orderInTopic}`,
   dateTime: (iso: string) => iso.slice(0, 16),
+  // Moscow, like the lessons below.
+  time: (at: Date) => new Date(at.getTime() + 3 * 3_600_000).toISOString().slice(11, 16),
 };
 const HOUR = 3_600_000;
 const NOW = Date.parse("2026-11-16T09:00:00.000Z"); // 12:00 Moscow
@@ -474,7 +477,8 @@ describe("local reminders", () => {
         topicTitles: [],
       },
     });
-    const both = planLessonReminders(lesson(HOUR), NOW, TEXTS);
+    const plan = (live: GetLessonResponse) => planLessonReminders({ schedule: undefined, live }, NOW, TEXTS, FORMATTERS);
+    const both = plan(lesson(HOUR));
     assert.deepEqual(
       both.map((reminder) => [reminder.id, reminder.title, reminder.fireAt - NOW]),
       [
@@ -482,16 +486,44 @@ describe("local reminders", () => {
         ["les_1:start", "Занятие началось", HOUR],
       ],
     );
-    assert.equal(both[0]?.body, "Занятие от 16 ноября");
+    // 13:00 Moscow time: the student can go in five minutes before it.
+    assert.equal(both[0]?.body, "Занятие от 16 ноября. Вход откроется в 12:55");
+    assert.equal(both[1]?.body, "Занятие от 16 ноября");
     assert.deepEqual(both[0]?.link, { screen: "student.lesson" });
     // Less than ten minutes left: only the start is announced.
-    const late = planLessonReminders(lesson(5 * 60_000), NOW, TEXTS);
+    const late = plan(lesson(5 * 60_000));
     assert.deepEqual(
       late.map((reminder) => reminder.id),
       ["les_1:start"],
     );
     assert.equal(late[0]?.body, "Занятие от 16 ноября");
-    assert.deepEqual(planLessonReminders({ ...lesson(HOUR), upcoming: null }, NOW, TEXTS), []);
+    assert.deepEqual(plan({ ...lesson(HOUR), upcoming: null }), []);
+  });
+
+  it("reminds a student of every lesson of his that is ahead, not of the nearest one alone (round 4)", () => {
+    const row = (id: string, startsAt: string, enrolled = true) => ({ id, title: `Занятие ${id}`, startsAt, enrolled });
+    // Tomorrow and on Wednesday; an open lesson he has not signed up for, one that is over.
+    const tomorrow = row("les_t", "2026-11-17T14:00:00.000Z");
+    const wednesday = row("les_w", "2026-11-18T15:00:00.000Z");
+    const others = [row("les_open", "2026-11-17T10:00:00.000Z", false), row("les_past", "2026-11-15T10:00:00.000Z")];
+    const plan = (lessons: (typeof tomorrow)[]) => planLessonReminders({ schedule: { lessons }, live: undefined }, NOW, TEXTS, FORMATTERS);
+    const planned = plan([...others, tomorrow, wednesday]);
+    assert.deepEqual(
+      planned.map((reminder) => reminder.id),
+      ["les_t:soon", "les_t:start", "les_w:soon", "les_w:start"],
+    );
+    assert.ok(planned[0]?.body.endsWith("Вход откроется в 16:55"), planned[0]?.body);
+    // Wednesday is cancelled: its reminders go with it.
+    assert.deepEqual(
+      plan([...others, tomorrow]).map((reminder) => reminder.id),
+      ["les_t:soon", "les_t:start"],
+    );
+    // Many lessons: the soonest are kept, whatever their number (`selectReminders`).
+    const enabled = { homeworkDeadlines: true, lessonStart: true, parentCalls: true };
+    const month = Array.from({ length: 30 }, (_, index) => row(`les_${String(index).padStart(2, "0")}`, new Date(NOW + (index + 1) * 24 * HOUR).toISOString()));
+    const kept = selectReminders(plan(month), enabled);
+    assert.equal(kept.length, 24);
+    assert.equal(kept.at(-1)?.id, "les_11:start");
   });
 
   it("reminds the developer once a day at 10:00 Moscow time, whatever the number of students", () => {

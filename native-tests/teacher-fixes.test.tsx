@@ -3,17 +3,22 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import { byTestId, fill, hasTestId, locate, tap, visibleText, visit, wait } from './support/drive';
 import { setAppState } from './support/fakes';
-import type { AppHandle } from './support/launch';
+import type { AppHandle, LaunchOptions } from './support/launch';
 import type { HostNode } from './support/tree';
 
 const ANNA = 'teacher@example.com';
 
 describe('teacher card', () => {
   it('shows a plan that is still pending as being built, however old the lesson is', async () => {
-    // les_stale was created 20 minutes before T0 and its plan never resolves: on the site's lessons tab the
-    // 15 minutes run from when the page first saw it pending, not from the lesson's creation.
-    const app = await visit({ as: ANNA, url: '/teacher/students/usr_dasha/lessons' });
+    // les_stale was created 20 minutes before T0 and its plan never resolves. Asked for again a moment ago — on another phone, this one
+    // has not seen it — it is being built: the 15 minutes run from the request, not from the lesson's creation.
+    const arrange: NonNullable<LaunchOptions['arrange']> = ({ mock }) => {
+      const [participant] = mock.backend.store.participants.by('lessonId', 'les_stale');
+      mock.backend.store.participants.update(participant!.id, { updatedAt: new Date().toISOString() });
+    };
+    const app = await visit({ as: ANNA, url: '/teacher/students/usr_dasha/lessons', arrange });
     await tap(app, '#student-lesson-toggle-les_stale');
+    await app.settle();
     expect(hasTestId(app, 'student-lesson-pending-les_stale')).toBe(true);
     expect(hasTestId(app, 'student-lesson-stale-les_stale')).toBe(false);
     await wait(app, 16 * 60_000, 'student lessons: 16 minutes later');

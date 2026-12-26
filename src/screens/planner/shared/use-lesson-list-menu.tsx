@@ -7,7 +7,7 @@ import { RetryWaitLine, useRetryWait, type RetryWait } from '@/components/retry-
 import { useI18n } from '@/i18n';
 import { Notice } from '@/ui';
 
-import { invalidateAroundLesson } from './invalidate';
+import { dropLesson, invalidateAroundLesson, untilReadAgain } from './invalidate';
 import type { LessonMenuLesson } from './lesson-menu';
 import { useLessonMenu, type LessonMenu } from './use-lesson-menu';
 
@@ -21,13 +21,14 @@ export type LessonListMenu = LessonMenu & {
 };
 
 /**
- * The one lesson menu where a lesson is a row — «Занятия» and «Расписание»: after «Отказаться» or a deletion the list is read again in
- * place, and so it is after a refusal: the state has moved under the teacher (the lesson has begun, somebody has deleted it).
+ * The one lesson menu where a lesson is a row — «Занятия» and «Расписание»: after «Отказаться вести» or a deletion the list is read again
+ * in place, and so it is after a refusal: the state has moved under the teacher (the lesson has begun, somebody has deleted it). The
+ * question leaves a page that is right already: a deleted lesson is out of every list by then, a given up one is waited for.
  */
 export function useLessonListMenu({ now, testID }: { now: number; testID: string }): LessonListMenu {
   const api = useApi();
   const queryClient = useQueryClient();
-  const { dict, m } = useI18n();
+  const { dict, m, zone } = useI18n();
   const handout = useHandout();
   const leadWait = useRetryWait();
   const deleteWait = useRetryWait();
@@ -46,7 +47,12 @@ export function useLessonListMenu({ now, testID }: { now: number; testID: string
   const leave = useMutation({
     mutationFn: (lesson: LessonMenuLesson) => api.planner.releaseLessonLead(lesson.id),
     onMutate: () => setFailure(null),
-    onSuccess: (_result, lesson) => gone(lesson),
+    onSuccess: async (_result, lesson) => {
+      gone(lesson);
+      // Its row stays in the schedule and becomes somebody else's: only the server knows what can be done with it now.
+      const lists = [qk('planner', 'getSchedule'), qk('planner', 'listLessons')];
+      await untilReadAgain(() => Promise.all(lists.map((queryKey) => queryClient.refetchQueries({ queryKey, type: 'active' }, { cancelRefetch: false }))));
+    },
     onError: (error) => {
       leadWait.note(error);
       // `releaseClosed` (the lesson has begun meanwhile), `lessonNotFound`, `leadFailed`, no network.
@@ -56,7 +62,10 @@ export function useLessonListMenu({ now, testID }: { now: number; testID: string
   const remove = useMutation({
     mutationFn: (lesson: LessonMenuLesson) => api.planner.deleteLesson(lesson.id),
     onMutate: () => setFailure(null),
-    onSuccess: (_result, lesson) => gone(lesson),
+    onSuccess: (_result, lesson) => {
+      dropLesson(queryClient, lesson.id, zone);
+      gone(lesson);
+    },
     onError: (error) => {
       deleteWait.note(error);
       // `lessonNotFound` — somebody has already removed it; `deleteOnlyPrimary`, no network.

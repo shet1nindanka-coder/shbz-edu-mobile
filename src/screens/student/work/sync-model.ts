@@ -191,7 +191,15 @@ type RequestedLesson = Pick<ScheduleLessonDto, 'id' | 'startsAt' | 'durationMinu
 const ANSWERED: ReadonlySet<ScheduleLessonDto['signup']> = new Set<ScheduleLessonDto['signup']>(['request', 'declined']);
 
 /**
- * The rows of «Ждём ответа учителя»: the requests of the schedule (`waitingRequests`), the earliest first. `newest` — the one request
+ * The requests that can still be answered (`waitingRequests`): a schedule read some time ago does not know that a lesson has closed
+ * since.
+ */
+export function openRequests<T extends Pick<ScheduleLessonDto, 'enrolled' | 'signup' | 'status' | 'startsAt' | 'durationMinutes'>>(lessons: readonly T[], nowMs: number): T[] {
+  return waitingRequests(lessons).filter((lesson) => (lessonClosesAt(lesson)?.getTime() ?? 0) > nowMs);
+}
+
+/**
+ * The rows of «Ждём ответа учителя»: the requests of the schedule (`openRequests`), the earliest first. `newest` — the one request
  * the lesson tab is told of. It is shown until the schedule says it was taken back or answered: before that has been read, and in the
  * twenty minutes after the end, when the schedule has the lesson as over but the teacher may still let the student in.
  */
@@ -206,8 +214,7 @@ export function requestRows(
     keepTogether(capitalized(`${formatLessonWhen(startsAt, nowMs, locale, days, zone)}${end ? `–${formatInZone(end, 'time', locale, zone) ?? ''}` : ''}`));
   const known = newest && lessons?.find((lesson) => lesson.id === newest.lessonId);
   const waits = known ? !known.enrolled && !ANSWERED.has(known.signup) : newest !== null;
-  // A schedule read some time ago does not know that the lesson has closed since.
-  const rows = waitingRequests(lessons ?? []).filter((lesson) => lesson.id === known?.id || (lessonClosesAt(lesson)?.getTime() ?? 0) > nowMs);
+  const rows = openRequests(lessons ?? [], nowMs);
   if (known && waits && !rows.includes(known)) rows.push(known);
   const shown = rows.map((lesson) => ({ lessonId: lesson.id, name: lesson.nameNearTime, startsAt: lesson.startsAt, end: endOf(lesson) as string | null }));
   if (newest && !known) shown.push({ lessonId: newest.lessonId, name: newest.title, startsAt: newest.startsAt, end: null });
@@ -220,6 +227,14 @@ const THEORY_ROWS = 4;
 /** The topics of a lesson that have a theory file, in the lesson's order. */
 export function theoryOfLesson<T extends { title: string }>(titles: readonly string[], library: readonly T[]): T[] {
   return [...new Set(titles)].flatMap((title) => library.find((topic) => topic.title === title) ?? []).slice(0, THEORY_ROWS);
+}
+
+/**
+ * The name of the lesson is its one topic: «Индивидуальное · Квадратные функции». Then the row of the topic's theory under it is
+ * «Теория» — the same two words twice in a card told nothing apart. Of several topics each row names its own.
+ */
+export function nameIsTopic(name: string, topicTitles: readonly string[]): boolean {
+  return new Set(topicTitles).size === 1 && topicsBeyondTitle(name, topicTitles).length === 0;
 }
 
 /** «ведёт Анна Петрова» / «ведут Анна Петрова, Олег Смирнов»; null without leaders (site `leadersLabel`). */

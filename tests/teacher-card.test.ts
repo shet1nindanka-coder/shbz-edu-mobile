@@ -38,6 +38,7 @@ import {
   bankPickerTopics,
   buildLessonRows,
   lessonCardTexts,
+  otherTeacherLessonAt,
   lessonSetInOrder,
   lessonGroup,
   lessonPlanState,
@@ -653,6 +654,26 @@ describe("lessons segment", () => {
     assert.deepEqual(buildLessonRows(keepFirstSeenGroup([answer[1]!], new Map(), key, lessonGroup), false).map((row) => row.kind), ["pastToggle"]);
   });
 
+  it("a lesson with another teacher is a line under the lessons ahead, over the fold; an empty list says it itself (test people, round 4)", () => {
+    const groups = keepFirstSeenGroup([lesson({ id: "planned" }), lesson({ id: "over", status: "FINISHED" })], new Map(), key, lessonGroup);
+    assert.deepEqual(buildLessonRows(groups, true, true).map((row) => row.key), ["planned", "other", "past", "over"]);
+    assert.deepEqual(buildLessonRows(keepFirstSeenGroup([lesson({ status: "FINISHED" })], new Map(), key, lessonGroup), false, true).map((row) => row.key), ["other", "past"]);
+    assert.deepEqual(buildLessonRows(new Map(), false, true), []);
+
+    const now = Date.parse("2026-11-16T09:00:00.000Z");
+    const at = "2026-11-16T14:40:00.000Z";
+    const open = (startsAt: string, hasTeacher: boolean) => ({ startsAt, hasTeacher, isOpen: true });
+    assert.equal(otherTeacherLessonAt(at, [lesson({ startsAt: "2026-11-20T15:00:00.000Z" }), lesson()], [], now), at);
+    // His own one begins then: the list of students and the card agree.
+    assert.equal(otherTeacherLessonAt(at, [lesson({ startsAt: "2026-11-16T14:40:00Z" })], [], now), null);
+    assert.equal(otherTeacherLessonAt(null, [], [], now), null);
+    // It has begun: an old answer of the list.
+    assert.equal(otherTeacherLessonAt("2026-11-16T09:00:00.000Z", [], [], now), null);
+    // An open lesson of that hour that nobody leads may be the one: «с другим учителем» could be untrue.
+    assert.equal(otherTeacherLessonAt(at, [], [open(at, false)], now), null);
+    assert.equal(otherTeacherLessonAt(at, [], [open(at, true), open("2026-11-16T15:00:00.000Z", false)], now), at);
+  });
+
   it("stands in order of time: without a time first, then the nearest; what is over goes back from the latest", () => {
     const at = (id: string, startsAt: string | null, status: TeacherStudentLesson["status"] = "PLANNED") => lesson({ id, startsAt, status });
     // The server answers in the order the lessons were created.
@@ -725,6 +746,21 @@ describe("lessons segment", () => {
       assert.deepEqual(read(own(late)), ["Разбор пробника", "Завершено", "muted"]);
       // The same minute it begins.
       assert.deepEqual(read(own({ status: "ACTIVE", startsAt: "2026-11-16T09:00:00.000Z" })), ["Разбор пробника", "Идёт", "live"]);
+    });
+
+    it("says of a lesson with several students how many, once the schedule is read (test people, round 4)", () => {
+      const withStudents = (entry: TeacherStudentLesson, students: number | null, folded = false) => lessonCardTexts(entry, folded, now, "ru", ru, msk, students);
+      assert.equal(withStudents(auto(), 5).caption, "60 мин · 5 учеников");
+      assert.equal(withStudents(auto(), 2).caption, "60 мин · 2 ученика");
+      assert.equal(withStudents(own(), 5).caption, "пт, 20 ноября, 18:30 · 5 учеников");
+      assert.equal(withStudents(auto(), 5).spoken, "пт, 20 ноября, 18:30 · 60 мин · 5 учеников");
+      // With him alone, or not known.
+      assert.equal(withStudents(auto(), 1).caption, "60 мин");
+      assert.equal(withStudents(auto(), null).caption, "60 мин");
+      // It is on or over: that is the fact.
+      assert.equal(withStudents(auto({ status: "ACTIVE", startsAt: "2026-11-16T08:30:00.000Z" }), 5).caption, "Идёт");
+      assert.equal(withStudents(own({ status: "FINISHED", startsAt: "2026-11-16T06:00:00.000Z" }), 5).caption, "Завершено");
+      assert.equal(withStudents(auto({ status: "FINISHED", startsAt: "2026-11-15T06:00:00.000Z" }), 5, true).caption, "60 мин");
     });
 
     it("speaks everything the eye does not get", () => {

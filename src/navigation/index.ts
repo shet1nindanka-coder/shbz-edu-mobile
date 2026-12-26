@@ -10,7 +10,9 @@
 //   useCurrentTab()          route name of the tab in front, null under an overlay or a pushed screen
 //   useScreenFocused()       the screen is the focused one (joins, keep-awake)
 //   useScreenLive()          focused AND the app is in the foreground (interval polling)
+//   useVisit()               a number that grows with every return to the screen, from another page or to the app after a while
 //   useStillHere()           () => still mounted and focused: ask it before navigating when a request ends
+//   useTabAgain(callback)    the lit item of the dock was pressed again while this screen is in front (from `@/ui`)
 //   useRefetchOnFocus(queries, { always? })   refetch on return to the screen
 export {
   navigateBackTo,
@@ -53,6 +55,8 @@ export { useDockFrame } from './use-dock-frame';
 export { useRefetchOnFocus, type FocusQuery, type RefetchOnFocusOptions } from './use-refetch-on-focus';
 export { useScreenLive } from './use-screen-live';
 export { useStillHere } from './use-still-here';
+export { useVisit } from './use-visit';
+export { useTabAgain } from '@/ui';
 export {
   dockActiveIndex,
   dockHasMore,

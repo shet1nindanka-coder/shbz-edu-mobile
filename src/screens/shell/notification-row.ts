@@ -1,11 +1,17 @@
 // Pure rules of the rows of the bell (97-sync-student-shell §2.12). No React: unit-tested in tests/shell-logic.test.ts.
 import type { NotificationItem, ScheduleLessonDto } from '@/api/types';
+import { lessonNameNearTime } from '@/domain/auto-title';
 import { checkedHomeworkIds, recordOfRow, type CheckRecord } from '@/domain/check-record';
 import { checkSummary, type CheckSummaryTexts } from '@/domain/check-summary';
+import { formatInZone } from '@/domain/dates';
 import { breakQuotes, factsOf, keepDashes, keepDots, keepTimes } from '@/domain/keep-together';
+import { leftLessonOfNotice, lessonOfNotice, rowsOfLesson, startBefore, type LessonMove } from '@/domain/lesson-move';
 import { DAY_MS } from '@/domain/moscow-time';
 import { NOTIFICATION_TYPES, renderNotificationText } from '@/domain/notification-text';
+import { studentLessonName, topicFact, type TopicFactTexts } from '@/domain/student-lesson-name';
+import { capitalized } from '@/domain/text';
 import { zonedDayKey, type DisplayZone } from '@/domain/time-zone';
+import { getDictionary } from '@/i18n/get-dictionary';
 import { format, plural, type Locale } from '@/lib/i18n';
 import type { AppLink } from '@/navigation/routes';
 
@@ -57,7 +63,24 @@ export type StudentRowTexts = {
   redo: string;
   teacher: string;
   done: string;
-};
+  numberOne: string;
+  numbersMany: string;
+  until: string;
+  newDeadline: string;
+  pdfUntil: string;
+  lessonNew: string;
+  lessonMoved: string;
+  lessonCancelled: string;
+  was: string;
+  becomes: string;
+  newTime: string;
+  movedTo: string;
+  notInSchedule: string;
+  notOnList: string;
+  pickAnother: string;
+  /** «Индивидуальное», `m.student.schedule.individual`. */
+  individual: string;
+} & TopicFactTexts;
 
 /** A homework as the student knows it: «ДЗ 1 · Квадратные функции», or the teacher's own name of it. */
 export type HomeworkName = { label: string; named: boolean };
@@ -107,18 +130,51 @@ export function toldCheck(record: CheckRecord, texts: CheckSummaryTexts): BellCh
   return { at: record.at, summary: checkSummary(record.results, record.numbers, texts, record.askedId)?.text ?? null, completed: record.completed };
 }
 
-/**
- * What the teacher has changed, «Добавлен № 121 · убран № 010205»; its deadline only when it is not the one that has been told
- * before (`rows`): the server writes it always, and «срок 30 декабря» in a row about one number read as a new deadline.
- */
-function changeText(item: StudentRow, rows: readonly StudentRow[], id: string, locale: Locale, zone: DisplayZone): string | null {
-  const before = newestRow(rows, id, (row) => typeof row.params?.deadlineAt === 'string', Date.parse(item.createdAt));
-  const sameDeadline = before !== null && Date.parse(String(before.params?.deadlineAt)) === Date.parse(String(item.params?.deadlineAt));
-  return renderNotificationText(item.type, sameDeadline ? { ...item.params, deadlineAt: null } : item.params, locale, zone)?.body ?? null;
+/** «ср, 30 декабря, 20:00»: a moment in a row of the bell, the weekday first — a date alone sent people to the calendar. */
+export function bellMoment(value: unknown, locale: Locale, zone: DisplayZone): string | null {
+  const at = typeof value === 'string' && value !== '' ? new Date(value) : null;
+  const day = at && formatInZone(at, 'weekdayDayMonth', locale, zone);
+  return day ? `${day}, ${formatInZone(at, 'time', locale, zone) ?? ''}` : null;
 }
 
-export type StudentRowContext = {
-  /** Every row of the bell: which of them a check belongs to, and what deadline was told before. */
+/** «Номера 204, 207 · до ср, 30 декабря, 20:00» of a homework that has been set, or has got its deadline; null — an old row without them. */
+function setText(params: NotificationItem['params'], t: StudentRowTexts, locale: Locale, zone: DisplayZone): string | null {
+  const numbers = typeof params?.numbers === 'string' ? params.numbers.trim() : '';
+  if (numbers === '') return null;
+  const until = bellMoment(params?.deadlineAt, locale, zone);
+  return [format(Number(params?.count) > 1 ? t.numbersMany : t.numberOne, { numbers }), until && format(t.until, { when: until })].filter(Boolean).join(' · ');
+}
+
+/**
+ * What the teacher has changed, «Добавлен № 121 · убран № 010205»; its deadline only when it is not the one that has been told
+ * before (`rows`): the server writes it always, and «срок 30 декабря» in a row about one number read as a new deadline. A new one is
+ * called so; of one with nothing before it the app cannot say.
+ */
+function changeText(item: StudentRow, { rows, texts: t, locale, zone }: StudentRowContext, id: string): string | null {
+  const before = newestRow(rows, id, (row) => typeof row.params?.deadlineAt === 'string', Date.parse(item.createdAt));
+  const sameDeadline = before !== null && Date.parse(String(before.params?.deadlineAt)) === Date.parse(String(item.params?.deadlineAt));
+  const until = sameDeadline ? null : bellMoment(item.params?.deadlineAt, locale, zone);
+  const numbers = renderNotificationText(item.type, { ...item.params, deadlineAt: null }, locale, zone)?.body ?? null;
+  const parts = [numbers, until && format(before === null ? t.until : t.newDeadline, { when: until })].filter(Boolean);
+  return parts.length > 0 ? capitalized(parts.join(' · ')) : null;
+}
+
+type BellLesson = Pick<ScheduleLessonDto, 'id' | 'startsAt' | 'durationMinutes' | 'enrolled' | 'isOpen' | 'title' | 'autoTitle' | 'nameNearTime' | 'teacherNames' | 'topicTitles'>;
+
+/** What the phone knows of the lessons the rows are about. */
+export type BellLessons = {
+  /** The schedule as the app has read it; undefined — not read. */
+  lessons: readonly BellLesson[] | undefined;
+  /** When the server gave it, epoch ms: of what a later row tells it knows nothing yet. Absent while it is not read. */
+  asOf?: number;
+  /** The moves this phone has seen (`useLessonMoves`). */
+  moves: readonly LessonMove[];
+  /** The server's now. */
+  now: number;
+};
+
+export type StudentRowContext = BellLessons & {
+  /** Every row of the bell: which of them a check belongs to, what deadline was told before, where a lesson stood. */
   rows: readonly StudentRow[];
   homeworks: ReadonlyMap<string, BellHomework>;
   texts: StudentRowTexts;
@@ -126,23 +182,113 @@ export type StudentRowContext = {
   zone: DisplayZone;
 };
 
+/** The lesson of a row, if it is still the student's (`lessonOfNotice`): the server does not name it. */
+function lessonOf<R extends Pick<NotificationItem, 'type' | 'params' | 'createdAt'>>(item: R, rows: readonly R[], { lessons, moves }: BellLessons): BellLesson | null {
+  return lessonOfNotice(item, rows, lessons ?? [], moves);
+}
+
+/** The same, of an open lesson he has given his place up at. */
+function leftLessonOf<R extends Pick<NotificationItem, 'type' | 'params' | 'createdAt'>>(item: R, rows: readonly R[], { lessons, moves }: BellLessons): BellLesson | null {
+  return leftLessonOfNotice(item, rows, lessons ?? [], moves);
+}
+
+/**
+ * The schedule was read after the row had been written: what is not in it is not there. The bell and the schedule are two reads, and of a
+ * lesson set a moment ago the older one said «сейчас его в расписании нет».
+ */
+function isReadAfter(item: Pick<NotificationItem, 'createdAt'>, { lessons, asOf }: BellLessons): boolean {
+  return lessons !== undefined && asOf !== undefined && asOf >= Date.parse(item.createdAt);
+}
+
+/** The rows about the lesson of this one, itself included (`rowsOfLesson`); this one alone while the schedule does not know of them yet. */
+function storyOf<R extends Pick<NotificationItem, 'type' | 'params' | 'createdAt'>>(item: R, rows: readonly R[], known: BellLessons): R[] {
+  if (!isReadAfter(item, known)) return [item];
+  return rowsOfLesson(item, rows.filter((row) => isReadAfter(row, known)), known.lessons ?? [], known.moves);
+}
+
+/** A row only a lesson for him alone has: the teacher has set it, or has taken it away. */
+function isOfOneToOne(row: Pick<NotificationItem, 'type' | 'params'>): boolean {
+  const variant = row.params?.variant;
+  return row.type === NOTIFICATION_TYPES.lessonCancelled ? variant === 'assigned' : row.type === NOTIFICATION_TYPES.lessonScheduled && variant !== 'moved';
+}
+
+/** How the lesson of a row is called: as in the schedule; one that is not there any more by what its rows have kept of it. */
+function lessonNameOf(item: StudentRow, lesson: BellLesson | null, context: StudentRowContext): string {
+  const { texts: t, locale, zone } = context;
+  if (lesson) return studentLessonName(lesson, t.individual);
+  const { title, autoTitle, subject } = item.params ?? {};
+  const nameNearTime = lessonNameNearTime(
+    { title: String(title ?? ''), autoTitle: autoTitle === true, subject: typeof subject === 'string' ? subject : null, startsAt: null },
+    getDictionary(locale).lessonTitle,
+    locale,
+    zone,
+  );
+  // «Перенесено» alone does not say whose the lesson was: another row about it does.
+  const alone = storyOf(item, context.rows, context).some(isOfOneToOne);
+  return studentLessonName({ enrolled: true, isOpen: !alone, nameNearTime }, t.individual);
+}
+
+/**
+ * A row about a lesson: which one, when, who leads it and what about — «Перенесено: Математика», «Было: пт, 1 января, 18:00 · Стало: сб,
+ * 2 января, 12:00–13:00 · Анна Петрова». The server's text said the new time twice, the old one and the teacher never. A row about a
+ * time the lesson has left since says where it stands now; one that is not in the schedule any more says that, and of an open one he
+ * has given his place up at — that he is not on its list. Null: the row has nothing to build it from.
+ */
+function lessonText(item: StudentRow, context: StudentRowContext): { title: string; body: string | null } | null {
+  const { texts: t, locale, zone, lessons, moves, now } = context;
+  const at = lessonStartOf(item);
+  const when = bellMoment(item.params?.startsAt, locale, zone);
+  if (at === null || when === null) return null;
+  const lesson = lessonOf(item, context.rows, context);
+  const name = lessonNameOf(item, lesson, context);
+  const row = (title: string, facts: (string | null)[]) => ({ title: format(title, { name }), body: facts.filter(Boolean).join(' · ') });
+
+  if (item.type === NOTIFICATION_TYPES.lessonCancelled) {
+    return row(t.lessonCancelled, [format(t.was, { when }), item.params?.variant === 'assigned' ? null : t.pickAnother]);
+  }
+  const moved = item.params?.variant === 'moved';
+  const title = moved ? t.lessonMoved : t.lessonNew;
+  if (!lesson) {
+    const gone = at <= now || !isReadAfter(item, context) ? null : leftLessonOf(item, context.rows, context) ? t.notOnList : t.notInSchedule;
+    return row(title, [moved ? format(t.newTime, { when }) : capitalized(when), gone]);
+  }
+  const about = [lesson.teacherNames.join(', '), topicFact(lesson, t)];
+  const stands = bellMoment(lesson.startsAt, locale, zone) ?? '';
+  if (Date.parse(lesson.startsAt) !== at) return row(title, [format(t.movedTo, { when: stands }), ...about]);
+  const end = new Date(at + Math.max(0, lesson.durationMinutes) * 60_000);
+  const range = `${stands}–${formatInZone(end, 'time', locale, zone) ?? ''}`;
+  if (!moved) return row(title, [capitalized(range), ...about]);
+  const was = bellMoment(startBefore(item, context.rows, lessons ?? [], moves), locale, zone);
+  return row(title, [...(was ? [format(t.was, { when: was }), format(t.becomes, { when: range })] : [format(t.newTime, { when: range })]), ...about]);
+}
+
 /**
  * What a student's row says. The server's «Результат автопроверки готов — верно — 1, перерешать — 0. Обновлено статусов: 1»
  * names neither the homework nor what to do; the app has its name (`homeworks`, the deadlines it has read) and drops the zeros.
  * A result names the numbers, as the homework's page does («Верно: 113 · …»), and goes on naming them after the next one: what has
  * been read does not become another text. Of a check this device knows nothing of the server's figures are said: «Проверено: 1
  * номер верно, 1 перерешать» — «верно 1» was read as «№ 1» and as «only one is right». A changed homework says what has been
- * added and taken away. Everything else, and a homework the app does not know, stays as the server
- * has written it.
+ * added and taken away, a deadline is written as in the lists. A lesson is told by `lessonText`. Everything else, and a homework the
+ * app does not know, stays as the server has written it.
  */
-export function studentRowText(item: StudentRow, { rows, homeworks, texts: t, locale, zone }: StudentRowContext): { title: string; body: string | null } {
+export function studentRowText(item: StudentRow, context: StudentRowContext): { title: string; body: string | null } {
+  const { rows, homeworks, texts: t, locale, zone } = context;
   const asWritten = { title: item.title, body: item.body };
+  if (item.type === NOTIFICATION_TYPES.lessonScheduled || item.type === NOTIFICATION_TYPES.lessonCancelled) return lessonText(item, context) ?? asWritten;
+  if (item.type === NOTIFICATION_TYPES.whiteboardPdf) {
+    const until = bellMoment(item.params?.until, locale, zone);
+    // Where to press for it is what the press shows.
+    return until ? { title: item.title, body: format(t.pdfUntil, { when: until }) } : asWritten;
+  }
   const id = studentHomeworkIdOf(item);
   const homework = id === null ? undefined : homeworks.get(id);
+  if (item.type === NOTIFICATION_TYPES.homeworkAssigned && !isChangedHomework(item)) {
+    const body = setText(item.params, t, locale, zone) ?? item.body;
+    return homework && isSetHomework(item) ? { title: format(homework.named ? t.newNamed : t.newNumbered, { homework: homework.label }), body } : { title: item.title, body };
+  }
   if (id === null || !homework) return asWritten;
-  if (isSetHomework(item)) return { title: format(homework.named ? t.newNamed : t.newNumbered, { homework: homework.label }), body: item.body };
   if (isChangedHomework(item)) {
-    return { title: format(homework.named ? t.changedNamed : t.changedNumbered, { homework: homework.label }), body: changeText(item, rows, id, locale, zone) ?? item.body };
+    return { title: format(homework.named ? t.changedNamed : t.changedNumbered, { homework: homework.label }), body: changeText(item, context, id) ?? item.body };
   }
   if (item.type !== NOTIFICATION_TYPES.homeworkChecked || !item.params) return asWritten;
 
@@ -170,25 +316,34 @@ function lessonStartOf(item: Pick<NotificationItem, 'params'>): number | null {
 }
 
 /**
- * Where a student's row leads: the result of a check — to the homework with that result on top; a lesson set by the teacher —
- * to its day in the schedule, not to today, and to the window of that very lesson. The server does not name the lesson, so it is
- * the student's own one that begins at that moment in the schedule the app has read (`lessons`); of two at one hour, or without a
- * schedule, the day alone.
+ * Where a student's row leads: the result of a check — to the homework with that result on top; a lesson set or moved by the teacher
+ * — to the window of that very lesson on the day it stands on NOW (`lessonOfNotice`): by the hour of an old row alone Кирилл came to a
+ * bare day with a stranger's «Математика» to sign up for; so does an open one he has given his place up at: it can be taken again there.
+ * It is not in the schedule any more — to the schedule, without a day; it is long over, or the schedule was read before the row had been
+ * written — to its day. A cancelled open lesson and a declined request say «выбери другое
+ * занятие», and lead to those one can sign up for; a cancelled lesson of the teacher's — to the day it was on.
  */
-export function studentRowTarget(
-  item: Pick<NotificationItem, 'type' | 'params' | 'target'>,
-  zone: DisplayZone,
-  lessons: readonly Pick<ScheduleLessonDto, 'id' | 'startsAt' | 'enrolled'>[] = [],
-): AppLink | null {
+export function studentRowTarget<R extends Pick<NotificationItem, 'type' | 'params' | 'target' | 'createdAt'>>(item: R, rows: readonly R[], known: BellLessons, zone: DisplayZone): AppLink | null {
   const { target } = item;
   if (item.type === NOTIFICATION_TYPES.homeworkChecked && target?.screen === 'student.homework') return { ...target, checked: true };
-  if (item.type === NOTIFICATION_TYPES.lessonScheduled && target?.screen === 'student.deadlines') {
-    const at = lessonStartOf(item);
-    if (at === null) return target;
-    const [lesson, ...more] = lessons.filter((entry) => entry.enrolled && Date.parse(entry.startsAt) === at);
-    return { ...target, day: zonedDayKey(at, zone), ...(lesson && more.length === 0 ? { lesson: lesson.id } : {}) };
-  }
-  return target;
+  if (target?.screen !== 'student.deadlines') return target;
+  if (item.type === NOTIFICATION_TYPES.lessonJoinDecided) return item.params?.decision === 'decline' ? { screen: 'student.deadlines', signUp: true } : target;
+  const cancelled = item.type === NOTIFICATION_TYPES.lessonCancelled;
+  if (cancelled && item.params?.variant !== 'assigned') return { screen: 'student.deadlines', signUp: true };
+  if (!cancelled && item.type !== NOTIFICATION_TYPES.lessonScheduled) return target;
+  const at = lessonStartOf(item);
+  if (at === null) return target;
+  const lesson = lessonOf(item, rows, known) ?? leftLessonOf(item, rows, known);
+  if (lesson) return { screen: 'student.deadlines', day: zonedDayKey(lesson.startsAt, zone), lesson: lesson.id };
+  return !cancelled && isReadAfter(item, known) && at > known.now ? { screen: 'student.deadlines' } : { screen: 'student.deadlines', day: zonedDayKey(at, zone) };
+}
+
+/**
+ * The other unread rows about the lesson of this one, «Назначено …» and «Перенесено …»: read with it, they would call to the same window, or
+ * to none. «Отменено …» goes out by itself only: it is the news that has made the others old.
+ */
+export function unreadOfSameLesson<R extends Pick<NotificationItem, 'type' | 'params' | 'createdAt' | 'readAt'>>(item: R, rows: readonly R[], known: BellLessons): R[] {
+  return storyOf(item, rows, known).filter((row) => row !== item && row.readAt === null && row.type !== NOTIFICATION_TYPES.lessonCancelled);
 }
 
 /** What the bell says about a homework in the lists: it has not been opened yet, the teacher has changed it. */

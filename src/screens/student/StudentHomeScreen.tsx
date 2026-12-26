@@ -6,6 +6,7 @@ import { errorText, qk, useApi } from '@/api';
 import type { HomeworkSummaryDto, ScheduleLessonDto } from '@/api/types';
 import { useScheduleChangeRefresh } from '@/components/schedule-refresh';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
+import { pickNextLesson } from '@/domain/schedule-view';
 import { correctedNow } from '@/domain/server-clock';
 import { showStudentStarter } from '@/domain/student-starter';
 import { format, useI18n } from '@/i18n';
@@ -117,10 +118,13 @@ export function StudentHomeScreen() {
       <ScheduleNextUp variant="lesson" lessons={own} now={now} onEnterLesson={openLesson} onOpenLesson={showLesson} />
     </>
   );
+  const openLessonCount = countUpcomingOpenLessons(lessons);
+  const hasLesson = pickNextLesson(own, now) !== null;
   const starterCard = (
     <StarterCard
-      openLessonCount={countUpcomingOpenLessons(lessons)}
-      onOpenSchedule={() => navigation.open({ screen: 'student.deadlines' })}
+      openLessonCount={openLessonCount}
+      hasLesson={hasLesson}
+      onOpenSchedule={() => navigation.open(openLessonCount > 0 && !hasLesson ? { screen: 'student.deadlines', signUp: true } : { screen: 'student.deadlines' })}
       onOpenTheory={() => navigation.open({ screen: 'student.theory' })}
       testID="home-starter"
     />

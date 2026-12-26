@@ -53,6 +53,13 @@ const ru = {
     languageAria: "Язык интерфейса",
     sessionNoticeDismiss: "Скрыть сообщение",
     tokenNotRemoved: "Вы вышли, но сохранённый вход не удалось стереть с этого устройства.",
+    // One field alone is empty; both — the site's «Введите логин и пароль.»
+    emptyLogin: "Введите логин",
+    emptyPassword: "Введите пароль",
+    // The site says «преподавателю»; the word is «Учитель» (owner 09.12.2026).
+    help: "Не получается войти? Напишите учителю:",
+    copyHint: "Скопировать",
+    copied: "Скопировано",
     demoTitle: "Демо-аккаунты",
     demoShow: "Показать",
     demoHide: "Скрыть",
@@ -65,6 +72,10 @@ const ru = {
     // rows of the profile screen
     scores: "Баллы ЕГЭ и ОГЭ",
     account: "Имя и пароль",
+    // Under «Новый пароль», before it is typed: the rules came one by one, a press each.
+    passwordRules: "От 8 символов, буквы и цифры, без имени и простых слов",
+    // The site calls such a password «слишком распространён».
+    passwordFromName: "В пароле есть имя или логин, нужен другой",
     remindersKicker: "Напоминания",
     reminderHomeworkHint: "За сутки и за два часа до срока сдачи.",
     reminderLessonHint: "За 10 минут до занятия и в момент начала.",
@@ -81,11 +92,14 @@ const ru = {
       "{n} изменения не сохранены: сервер их не принял. Откройте номера, чтобы повторить.",
       "{n} изменений не сохранены: сервер их не принял. Откройте номера, чтобы повторить."
     ],
-    clearCache: "Очистить кэш",
-    cacheCleared: "Сохранённые данные удалены.",
-    clearCacheOfflineTitle: "Очистить кэш без подключения?",
+    clearCache: "Освободить место",
+    // In the place of the button. «Сохранённые данные удалены» was read as the work being gone.
+    cacheCleared: "Удалены только копии на этом устройстве",
+    clearCacheOfflineTitle: "Освободить место без подключения?",
     clearCacheOfflineBody:
-      "Сейчас нет подключения, и сохранённые данные — всё, что может показать приложение. После очистки разделы останутся пустыми, пока связь не вернётся.",
+      "Сейчас нет подключения, и сохранённые данные — всё, что может показать приложение. После этого разделы останутся пустыми, пока связь не вернётся.",
+    signOutTitle: "Выйти из аккаунта?",
+    signOutBody: "Чтобы войти снова, понадобятся логин {login} и пароль.",
     signOutPendingTitle: "Выйти без отправки изменений?",
     signOutPendingBodyForms: [
       "{n} изменение ещё не отправлено. При выходе оно будет удалено с устройства и не сохранится.",
@@ -110,7 +124,29 @@ const ru = {
     redo: "{n} перерешать",
     teacher: "{n} проверит учитель",
     // After the line of the last check («Верно: 121 · ДЗ выполнено»): every number of the homework is solved.
-    done: "ДЗ выполнено"
+    done: "ДЗ выполнено",
+    // Spoken before a row that has not been read; seen by its weight and its dot.
+    unread: "Новое",
+    // {when} everywhere — «ср, 30 декабря, 20:00» (`bellMoment`), as the deadline is written in the lists.
+    numberOne: "Номер {numbers}",
+    numbersMany: "Номера {numbers}",
+    until: "до {when}",
+    newDeadline: "новый срок — до {when}",
+    pdfUntil: "PDF доски можно скачать до {when}",
+    // A lesson: which one, then when it is, who leads it and what it is about.
+    lessonNew: "Назначено занятие: {name}",
+    lessonMoved: "Перенесено: {name}",
+    lessonCancelled: "Отменено: {name}",
+    was: "Было: {when}",
+    becomes: "Стало: {when}",
+    // The old time is not known.
+    newTime: "Новое время: {when}",
+    // A row about a time the lesson has left since.
+    movedTo: "Перенесено на {when}",
+    notInSchedule: "Сейчас его в расписании нет",
+    // … of an open lesson that is there, but he has given his place up («Ты в списке» — the words of its window)
+    notOnList: "Сейчас тебя нет в списке",
+    pickAnother: "Выбери другое занятие"
   },
   biometrics: {
     title: "Вход по биометрии",
@@ -187,6 +223,11 @@ const en: typeof ru = {
     languageAria: "Interface language",
     sessionNoticeDismiss: "Hide the message",
     tokenNotRemoved: "You are signed out, but the saved sign-in could not be removed from this device.",
+    emptyLogin: "Enter the login",
+    emptyPassword: "Enter the password",
+    help: "Can't sign in? Write to your teacher:",
+    copyHint: "Copy",
+    copied: "Copied",
     demoTitle: "Demo accounts",
     demoShow: "Show",
     demoHide: "Hide",
@@ -198,6 +239,8 @@ const en: typeof ru = {
   settings: {
     scores: "EGE and OGE scores",
     account: "Name and password",
+    passwordRules: "At least 8 characters, letters and digits, no name, no common words",
+    passwordFromName: "The password contains your name or login, choose another one",
     remindersKicker: "Reminders",
     reminderHomeworkHint: "A day and two hours before the deadline.",
     reminderLessonHint: "10 minutes before the lesson and when it starts.",
@@ -213,11 +256,13 @@ const en: typeof ru = {
       "{n} change was not saved: the server did not accept it. Open the problem to try again.",
       "{n} changes were not saved: the server did not accept them. Open the problems to try again."
     ],
-    clearCache: "Clear cache",
-    cacheCleared: "Saved data has been removed.",
-    clearCacheOfflineTitle: "Clear the cache while offline?",
+    clearCache: "Free up space",
+    cacheCleared: "Only the copies on this device were removed",
+    clearCacheOfflineTitle: "Free up space while offline?",
     clearCacheOfflineBody:
-      "There is no connection right now, and saved data is all the app can show. After clearing, sections stay empty until the connection returns.",
+      "There is no connection right now, and saved data is all the app can show. After that, sections stay empty until the connection returns.",
+    signOutTitle: "Log out?",
+    signOutBody: "To sign in again you will need the login {login} and the password.",
     signOutPendingTitle: "Log out without sending your changes?",
     signOutPendingBodyForms: [
       "{n} change has not been sent yet. Logging out deletes it from this device, and it will not be saved.",
@@ -237,7 +282,23 @@ const en: typeof ru = {
     correct: "{n} correct",
     redo: "{n} to redo",
     teacher: "{n} for the teacher",
-    done: "homework done"
+    done: "homework done",
+    unread: "New",
+    numberOne: "Problem {numbers}",
+    numbersMany: "Problems {numbers}",
+    until: "due {when}",
+    newDeadline: "new deadline: {when}",
+    pdfUntil: "You can download the whiteboard PDF until {when}",
+    lessonNew: "Lesson scheduled: {name}",
+    lessonMoved: "Moved: {name}",
+    lessonCancelled: "Cancelled: {name}",
+    was: "Was: {when}",
+    becomes: "Now: {when}",
+    newTime: "New time: {when}",
+    movedTo: "Moved to {when}",
+    notInSchedule: "It is not in the schedule now",
+    notOnList: "You are not on the list now",
+    pickAnother: "Pick another lesson"
   },
   biometrics: {
     title: "Biometric sign-in",

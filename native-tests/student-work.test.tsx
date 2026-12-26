@@ -479,7 +479,7 @@ describe('deadline card title wraps inside the card', () => {
     const app = await visit({ as: ILYA, url: '/student/deadlines' });
     // Every day of the month is pressable; a day with homeworks says so in its name.
     const day = pressables(root(app)).find(
-      (node) => /^calendar-day-/.test(String(node.props.testID)) && /дедлайнов: \d+/.test(String(node.props.accessibilityLabel ?? '')),
+      (node) => /^calendar-day-/.test(String(node.props.testID)) && /ДЗ: \d+/.test(String(node.props.accessibilityLabel ?? '')),
     );
     expect(day).toBeDefined();
     await tap(app, `#${String(day?.props.testID)}`);

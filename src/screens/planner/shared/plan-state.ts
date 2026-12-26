@@ -1,71 +1,26 @@
 // Pure rules of the AI-plan state of a participant, shared by the lesson board and the homework-draft
 // board (docs/spec/05-teacher-lessons-plans.md §4.2, §5.2, §5.3). No React, no RN imports — unit-tested
 // in tests/planner-plan-state.test.ts.
-import { LIMITS } from '@/api/types/limits';
-import { planErrorCodeOf } from '@/domain/plan-error';
+import type { PlanParticipantLike, PlanState } from '@/components/lost-picks/plan-state';
+import { planRetryHelps } from '@/domain/plan-error';
 
-/** The fields of a participant the plan state depends on (lesson and draft participants both have them). */
-export type PlanParticipantLike = {
-  id: string;
-  planGeneratedAt: string | null;
-  planError: string | null;
-  createdAt: string;
-  /** Homework drafts only: an issued participant is frozen and never "pending". */
-  issuedAssignmentId?: string | null;
-};
-
-export type PlanState = {
-  /** Generation is running: no plan, no error, not issued — and the job is not older than 15 minutes. */
-  pending: boolean;
-  /** Same condition, but the job has been "running" for more than 15 minutes: it was lost — offer Retry. */
-  stale: boolean;
-  /** `planError` is set. A failed participant keeps whatever items it had. */
-  failed: boolean;
-};
-
-function epoch(value: string | null | undefined): number {
-  if (!value) return Number.NaN;
-  return Date.parse(value);
-}
-
-/**
- * When the running generation was requested: the participant's `createdAt`, or the `planRequestedAt` of
- * the latest accepted "Retry" when the app knows it. The server never moves `createdAt` on a retry
- * (05 §7 item 5), so without the second value a retried participant of an old lesson would look stale
- * while its plan is being built.
- */
-export function planAnchorMs(participant: Pick<PlanParticipantLike, 'createdAt'>, planRequestedAt?: string | null): number {
-  const created = epoch(participant.createdAt);
-  const requested = epoch(planRequestedAt);
-  if (Number.isNaN(requested)) return created;
-  if (Number.isNaN(created)) return requested;
-  return Math.max(created, requested);
-}
-
-/** `now` — the ticking clock of the board (30 s), in epoch ms. */
-export function planStateOf(participant: PlanParticipantLike, now: number, planRequestedAt?: string | null): PlanState {
-  const failed = participant.planError !== null;
-  const waiting = participant.planGeneratedAt === null && !failed && !participant.issuedAssignmentId;
-  if (!waiting) return { pending: false, stale: false, failed };
-  const anchor = planAnchorMs(participant, planRequestedAt);
-  const stale = !Number.isNaN(anchor) && now - anchor > LIMITS.stalePlanMs;
-  return { pending: !stale, stale, failed: false };
-}
+// Of the shared `lost-picks`: the lists and the student card ask the same.
+export { planAnchorMs, planStateOf, type PlanParticipantLike, type PlanState } from '@/components/lost-picks/plan-state';
 
 /** The pick has found no number left: `noCandidates` of a lesson, `homeworkNoCandidates` of a homework. */
 export function isNoCandidates(code: string | null): boolean {
   return code === 'noCandidates' || code === 'homeworkNoCandidates';
 }
 
-/** Failures the very same request would end in again: something else has to change first — the request, the set, the deadline. */
-const HOPELESS_CODES: ReadonlySet<string | null> = new Set(['noCandidates', 'homeworkNoCandidates', 'editNoChanges', 'setFull', 'studentMissing', 'homeworkParams']);
+// Of the domain: the student card asks the same (`src/screens/teacher/card/lesson-detail.tsx`).
+export { planRetryHelps };
 
 /**
- * Whether «Повторить» can help: the model did not answer, the queue was full, the day's limit was used up, the planner was off.
- * An unknown reason may pass as well.
+ * The notice of an empty set offers «Повторить»: the pick was lost (always), or it failed and the same request may pass while the AI is
+ * on. Then it is the one way on, and a second button that does nearly the same does not stand under it.
  */
-export function planRetryHelps(planError: string): boolean {
-  return !HOPELESS_CODES.has(planErrorCodeOf(planError));
+export function planRetryOffered(state: Pick<PlanState, 'stale'>, planError: string | null, aiAvailable: boolean): boolean {
+  return state.stale || (planError !== null && aiAvailable && planRetryHelps(planError));
 }
 
 /** What tells one answer of the AI from another. */

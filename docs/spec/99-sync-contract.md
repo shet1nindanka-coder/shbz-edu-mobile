@@ -242,7 +242,7 @@ A student's gallery (`StudentHomeworkGalleryDto`) gets neither field: he does no
 | 1 | handout (`fileDown`) — CORRECTION (test people, round 3): «Задания (PDF)», beside «Ответы (PDF)» and «PDF доски» the site's «Скачать PDF» did not say which one | the words of the homework menu, `dict.students.review.pdfTasks` | no `hasNumbers` · cooling down | `lessonBoard.pdfNoNumbers` · `useWaitText` — under the label |
 | 2 | answers (`fileDown`) | `planner.lessonBoard.answersPdf` | the same | the same |
 | 3 | board PDF (`fileDown`) → `board.pdf` | `whiteboard.pdf` | no `boardPdfUntil` | `schedule.card.boardPdfNone` when `FINISHED`, else `boardPdfLater` — in place of the label |
-| 4 | «Отказаться» (`logout`) — a TEACHER and an open lesson only (`leave !== null`) | `schedule.card.release` | `leave: "late"` | `schedule.card.releaseStarted` — in place |
+| 4 | «Отказаться» (`logout`) — a TEACHER and an open lesson only (`leave !== null`) | `schedule.card.release`. CORRECTION (test people, round 4): «Отказаться вести», `m.planner.lessonMenu.stopLeading` — right above «Удалить занятие» the bare word did not say from what | `leave: "late"` | `schedule.card.releaseStarted` — in place |
 | | hairline | | | |
 | 5 | delete (`trash`, `danger`) | `planner.lessonDelete.label` | no `canDelete` | `lessonBoard.manage.deleteOnlyPrimary` / `deleteOnlyPrimaryNoName` — in place |
 
@@ -252,14 +252,14 @@ A student's gallery (`StudentHomeworkGalleryDto`) gets neither field: he does no
 | sheet of the schedule (phone, tablet) | first row `schedule.card.openBoard` (`presentation`), then 1–5 |
 | «⋯» of the lesson board | rows 1–5 in the same order; between 3 and 4 the board's own: homework from the results, «Перенести», «Ведущие». Row 1 is left out while «Задания (PDF)» is the button of the page |
 
-Questions: deletion — `planner.lessonDelete.{title, description}` in the two lists, the board keeps its own fuller text, both as now; «Отказаться» — R10, neutral, names the full title. After a deletion or a refusal the
+Questions: deletion — `planner.lessonDelete.{title, description}` in the two lists, the board keeps its own fuller text, both as now (CORRECTION (test people, round 4): **one question for the lists, the schedule and the board**, `deleteQuestion` of `lesson-menu.ts` — which lesson and when, who gets the notice, what goes with it; each sentence only when it is true of this lesson); «Отказаться» — R10, neutral, names the full title. After a deletion or a refusal the
 list is read again in place (`invalidateAroundLesson`); the board goes back to «Занятия», as now. Errors stand above the list, not in the sheet.
 
 ### 6.4 «⋯» of one action → a button
 
 | Where | Was | Becomes |
 |---|---|---|
-| `teacher/card/lesson-detail.tsx` | «⋯» with «Скачать PDF» | `IconButton icon="fileDown"` at the right edge, name «Скачать PDF: {title}» (`students.lessons.downloadPdf`), `loading`-free, disabled while the bucket cools down (the wait line under the set says it) |
+| `teacher/card/lesson-detail.tsx` | «⋯» with «Скачать PDF» | `IconButton icon="fileDown"` at the right edge, name «Скачать PDF: {title}» (`students.lessons.downloadPdf`), `loading`-free, disabled while the bucket cools down (the wait line under the set says it). CORRECTION (test people, round 4): the row «Открыть · Выдать ДЗ · + · PDF» stands first, under the head; «Выдать ДЗ» is grey until the lesson begins (`homeworkTooEarly`, «ДЗ по итогам — после занятия»), the PDF while the set is empty |
 | `PlannerScheduleScreen`, somebody else's lesson | a sheet of one row | ★ `schedule/schedule-lead-sheet.tsx`: title, «когда · 60 мин», leaders and seats (`staffLessonMeta`), one `Button` `fullWidth` in the footer — `schedule.card.lead` (`userCheck`) or `join` (`userPlus`); spinner while it runs, a refusal is said in the sheet, success closes it |
 | `PlannerLessonsScreen`, a co-leader | «⋯» with «Скачать PDF» | the whole menu §6.3 |
 | `ContentNumberScreen` (developer) | 0–3 rows by what is saved, no «⋯» with none | always «⋯»: «Редактирование темы» (left out only when the editor is the screen below) · «Удалить условие» · «Удалить ответ»; the last two grey with `topics.answerManager.deleteConditionNone` / `deleteAnswerNone` in place of the label |
@@ -302,7 +302,7 @@ Now: phone — three cards; tablet — the lesson card over two panels, «Бли
 |---|---|---|
 | Page | scrolls | ✎ scrolls too: `Screen` without `scroll={false}`, `maxWidth="full"`, no `Panels`; pull to refresh |
 | 1. Lesson | as now (icon, name, «Идёт» / when, button 52); the lesson and «Идёт» by `pickNextLesson` | as now: one row, the button at the right |
-| — later | under a hairline, inside the card, rows of 44, `inset 0`: **one** row — `teacherHome.next.then` «Дальше: Даша Белова · 17:40–18:25» (CORRECTION (test people, round 3): till when, too; another day: `formatLessonWhen`, «завтра, 15:00»); **two to four** — caption of a part `next.laterToday` «Дальше сегодня», rows «17:40–18:25  Даша Белова»; **more** — the last row `next.moreToday` «Ещё сегодня: 1» → `planner.schedule`. Who: the only student of an individual lesson, else `nameNearTime`. A row opens the board | the same, full width |
+| — later | under a hairline, inside the card, rows of 44, `inset 0`: **one** row — `teacherHome.next.then` «Дальше: Даша Белова · 17:40–18:25» (CORRECTION (test people, round 3): till when, too; another day: `formatLessonWhen`, «завтра, 15:00»); **two to four** — caption of a part `next.laterToday` «Дальше сегодня», rows «17:40–18:25  Даша Белова»; **more** — the last row `next.moreToday` «Ещё сегодня: 1» → `planner.schedule` (CORRECTION (test people, round 4): one lesson over the four is the fifth row; «Ещё сегодня: N» only from two, and it opens today, `?day=`). Who: the only student of an individual lesson, else `nameNearTime`. A row opens the board | the same, full width |
 | — which | the rest of today in the device zone; nothing more today and a lesson is on → the nearest one, any day; nothing more today and none is on → no rows | |
 | 2. «Требует внимания» | = | `ListCard` with the title inside, chips at the right always (`CHIP_BESIDE_MIN_WINDOW` goes) |
 | 3. «Ученики» | rows = | two columns in the order of reading (left, right, next line), 24 between them, a hairline under every line but the last; an odd last one leaves the right half empty |

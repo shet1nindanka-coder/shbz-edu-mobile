@@ -8,10 +8,10 @@ import { useI18n } from '@/i18n';
 import { navigateTo, useAppNavigation, type AppLink } from '@/navigation';
 import { useRole } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, EmptyState, FactLine, LoadingState, PressableScale, Text, TextButton } from '@/ui';
+import { BottomSheet, EmptyState, FactLine, LoadingState, PressableScale, Text, TextButton, accessibilityLabelOf } from '@/ui';
 
-import { bodyFacts, heldTitle, newsKey, studentRowTarget, studentRowText } from './notification-row';
-import { useBellHomeworks, useCachedSchedule, useMarkNotificationsRead, useNotifications } from './use-shell-data';
+import { bodyFacts, heldTitle, newsKey, studentRowTarget, studentRowText, unreadOfSameLesson } from './notification-row';
+import { useBellHomeworks, useBellLessons, useMarkNotificationsRead, useNotifications } from './use-shell-data';
 
 /**
  * `shell.notifications` (docs/spec/01-shell-auth.md §1.4): the bell panel as a bottom sheet. Opening it
@@ -19,8 +19,9 @@ import { useBellHomeworks, useCachedSchedule, useMarkNotificationsRead, useNotif
  * ignored, as on the site) and opens its target. A row whose target the current role cannot open, or
  * that has none (a broadcast), is only marked read.
  *
- * A student's row names the homework and what came of it, and leads to that result or to the lesson in the schedule
- * (`studentRowText`, `studentRowTarget`).
+ * A student's row names the homework and what came of it, or the lesson, when it is and who leads it, and leads to that result or to
+ * the window of that lesson (`studentRowText`, `studentRowTarget`); the other unread rows about the same lesson are read with it. What
+ * has been read is grey: bold beside semibold was told apart only by the dot.
  *
  * The list is the newest 20 and every older unread row (97-sync-student-shell §2.12), 120 at most: plain rows of the sheet's
  * scroll. Without a connection a tap still opens the target, which shows what is saved or says that there is no connection; the
@@ -73,11 +74,13 @@ export function NotificationsScreen() {
   const student = role === 'STUDENT';
   const homeworks = useBellHomeworks(student ? (items ?? []) : []);
 
-  const lessons = useCachedSchedule();
+  const lessons = useBellLessons();
+  const texts = { ...m.shell.notifications, individual: m.student.schedule.individual, topicMore: dict.planner.lessonBoard.topicMore, topicAlso: m.student.schedule.topicAlso, topicsAlso: m.student.schedule.topicsAlso };
 
   const openRow = (item: NotificationItem) => {
-    if (item.readAt === null) markRead.mutate(item.id);
-    const target = student ? studentRowTarget(item, zone, lessons) : item.target;
+    const rows = items ?? [];
+    for (const row of [item, ...(student ? unreadOfSameLesson(item, rows, lessons) : [])]) if (row.readAt === null) markRead.mutate(row.id);
+    const target = student ? studentRowTarget(item, rows, lessons, zone) : item.target;
     pendingTarget.current = navigation.canOpen(target) ? target : null;
     setVisible(false);
   };
@@ -121,12 +124,14 @@ export function NotificationsScreen() {
       ) : (
         items.map((item, index) => {
           const unread = item.readAt === null;
-          const { title, body } = student ? studentRowText(item, { rows: items, homeworks, texts: m.shell.notifications, locale, zone }) : item;
+          const { title, body } = student ? studentRowText(item, { rows: items, homeworks, ...lessons, texts, locale, zone }) : item;
+          // «Новое: ДЗ 1 …» says it by itself.
+          const isNew = unread && !title.startsWith(texts.unread) ? texts.unread : null;
           return (
             <PressableScale
               key={item.id}
               accessibilityRole="button"
-              accessibilityLabel={body ? `${title}. ${body}` : title}
+              accessibilityLabel={accessibilityLabelOf([isNew, title, body], '. ')}
               accessibilityState={{ selected: unread }}
               onPress={() => openRow(item)}
               scaleTo={1}
@@ -143,7 +148,9 @@ export function NotificationsScreen() {
                 {/* As on the site's bell: the title, the whole text and, under it, when. A broadcast opens
                     nothing, and a cancelled lesson's target no longer shows it: the row is the only place
                     where the message can be read. */}
-                <Text variant={unread ? 'bodyBold' : 'bodyStrong'}>{heldTitle(title, !theme.tablet)}</Text>
+                <Text variant={unread ? 'bodyBold' : 'bodyMedium'} color={unread ? 'textStrong' : 'textMuted'}>
+                  {heldTitle(title, !theme.tablet)}
+                </Text>
                 {body ? <FactLine facts={bodyFacts(body)} /> : null}
                 <Text variant="statLabel" color="textMuted" style={styles.time}>
                   {formatNotificationTime(item.createdAt, t, locale)}

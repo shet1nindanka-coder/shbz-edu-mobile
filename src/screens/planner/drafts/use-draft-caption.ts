@@ -25,7 +25,6 @@ export type CaptionText = {
 export function useDraftCaptionText(): (participant: HomeworkPlanParticipant, plan: PlanState, deadlineAt: string | null, closed: boolean) => CaptionText {
   const { dict, m, locale } = useI18n();
   const t = dict.planner.homeworkPlans.board;
-  const common = dict.planner.common;
   const errorTextOf = usePlanErrorText();
 
   return (participant, plan, deadlineAt, closed) => {
@@ -38,7 +37,7 @@ export function useDraftCaptionText(): (participant: HomeworkPlanParticipant, pl
       return { text: plan.pending ? t.aiSelecting : size, attention: false, row: null };
     }
     // Why the pick failed is the red notice of the student's sheet.
-    if (failed) return { text: planError === null ? common.planLost : errorTextOf(planError), attention: true, row: m.planner.planState.pickFailed };
+    if (failed) return { text: planError === null ? m.planner.planState.pickFailed : errorTextOf(planError), attention: true, row: m.planner.planState.pickFailed };
     if (plan.pending) return { text: t.aiSelecting, attention: false, row: null };
     const { noNumbers } = dict.planner.lessonBoard.overview;
     return { text: noNumbers, attention: false, row: noNumbers };

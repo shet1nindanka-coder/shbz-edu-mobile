@@ -40,6 +40,24 @@ export function planErrorText(raw: string, messages: Dictionary["planner"]["plan
   return code && Object.prototype.hasOwnProperty.call(messages, code) ? messages[code as PlanErrorCode] : raw;
 }
 
+// [MOBILE] Failures the very same request would end in again: something else has to change first — the request, the set, the deadline.
+const HOPELESS_CODES: ReadonlySet<string | null> = new Set([
+  "noCandidates",
+  "homeworkNoCandidates",
+  "editNoChanges",
+  "setFull",
+  "studentMissing",
+  "homeworkParams"
+]);
+
+/**
+ * [MOBILE] Whether «Повторить» can help: the model did not answer, the queue was full, the day's limit was used up, the planner
+ * was off. An unknown reason may pass as well.
+ */
+export function planRetryHelps(planError: string): boolean {
+  return !HOPELESS_CODES.has(planErrorCodeOf(planError));
+}
+
 /**
  * Сводка подбора по участникам для списков уроков и черновиков ДЗ: готово, с ошибкой и «подбор
  * идёт». Участник с ошибкой подбора не ждёт — иначе карточка писала одновременно «ошибок: 1» и

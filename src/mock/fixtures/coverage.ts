@@ -2171,7 +2171,7 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
       return (
         live.teacherId === USER.igor &&
         deriveLessonStatus(live, now) === "ACTIVE" &&
-        // Four rows and «Ещё сегодня: 1»: all five after the running one, within five hours — today, unless the seed is a late evening.
+        // Five rows of «Дальше сегодня»: all five after the running one, within five hours — today, unless the seed is a late evening.
         later.every((row) => row.teacherId === USER.igor && row.autoTitle && !row.isOpen && ms(row.startsAt) > liveEnds && ms(row.startsAt) < now + 5 * 60 * 60_000) &&
         // One student each, his set empty: the menu has nothing to print.
         later.every((row) => {

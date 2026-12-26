@@ -12,16 +12,18 @@ export type DayHomeworksProps = {
   /** The server-corrected clock, for «просрочено». */
   now: number;
   onOpenHomework: (item: DeadlineItem) => void;
+  /** Something stands under the last row. */
+  divided?: boolean;
   /** Horizontal padding of the rows; 0 inside an already padded sheet. */
   inset?: number;
 };
 
 /**
  * The homework deadlines of one calendar day as rows (the day panel of the schedule), after its lessons and without a
- * caption over them: the title, «до 23:59» — or «просрочено …» in red — and «1/3» on the right, red only when the homework is
- * overdue. The day itself is the title above the rows. A row opens its homework.
+ * caption over them: the title, «до 23:59» — or «просрочено …» in red, «выполнено» — and «1/3» on the right, grey as in «дз»: what is
+ * wrong is said by the caption. The day itself is the title above the rows. A row opens its homework.
  */
-export function DayHomeworks({ items, now, onOpenHomework, inset }: DayHomeworksProps) {
+export function DayHomeworks({ items, now, onOpenHomework, divided = false, inset }: DayHomeworksProps) {
   const { m, locale, zone } = useI18n();
   return (
     <>
@@ -37,16 +39,16 @@ export function DayHomeworks({ items, now, onOpenHomework, inset }: DayHomeworks
             key={item.id}
             title={keepLead(item.label)}
             titleLines={3}
-            // «3/3» says that it is done; the word stays in the accessible name.
-            subtitle={tone === 'done' ? undefined : caption}
+            // Here no «Выполненные» stands over a done one, as in «дз»: without the word its row was one more thing to do.
+            subtitle={caption}
             subtitleTone={tone === 'late' ? 'attention' : 'muted'}
             right={
-              <Text variant="small" color={tone === 'late' ? 'redText' : 'textMuted'} tabular numberOfLines={1}>
+              <Text variant="small" color="textMuted" tabular numberOfLines={1}>
                 {done}
               </Text>
             }
             inset={inset}
-            divider={index < items.length - 1}
+            divider={divided || index < items.length - 1}
             onPress={() => onOpenHomework(item)}
             accessibilityLabel={format(m.studentWork.list.rowA11y, { title: item.label, caption, done })}
             testID={`schedule-deadline-${item.id}`}

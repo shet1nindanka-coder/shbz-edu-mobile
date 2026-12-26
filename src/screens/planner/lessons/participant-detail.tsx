@@ -9,7 +9,7 @@ import { makeStyles } from '@/theme';
 import { EmptyState, NumberTile, Text, accessibilityLabelOf } from '@/ui';
 
 import { PlanEditAnswer } from '../shared/plan-edit-answer';
-import type { PlanState } from '../shared/plan-state';
+import { planRetryOffered, type PlanState } from '../shared/plan-state';
 import { PlanStatusBlock } from '../shared/plan-status-block';
 import { RevealTile, type TileReveal } from '../shared/reveal-tile';
 import { SetActions } from '../shared/set-actions';
@@ -52,8 +52,8 @@ export type ParticipantDetailProps = {
   /** The number that is being added: its tile is brought into sight. */
   reveal?: TileReveal | null;
   /**
-   * «Подобрать ИИ» (empty set, the main button of the card) / «Изменить с ИИ» (a set with numbers); absent while
-   * a plan is built, on a finished lesson or with the planner off.
+   * «Подобрать ИИ» (empty set, the main button of the card; not under a «Повторить») / «Изменить с ИИ» (a set with
+   * numbers); absent while a plan is built, on a finished lesson or with the planner off.
    */
   aiPick?: { label: string; prominent: boolean; onPress: () => void };
   /** «+ Добавить номер»: not on a finished lesson's empty set (`canAddToParticipant`). */
@@ -127,6 +127,8 @@ export function ParticipantDetail({
     </RevealTile>
   );
 
+  // «Повторить» of the notice is the way on: under it neither «Подобрать ИИ» nor «Задач пока нет…».
+  const retryOffered = empty && planRetryOffered(planState, participant.planError, aiAvailable);
   const retrying = busy === 'regenerate';
   const retryDisabled = busy !== undefined || planBlocked;
 
@@ -188,7 +190,7 @@ export function ParticipantDetail({
           {main.length > 0 ? <TileGrid>{main.map(tile)}</TileGrid> : null}
           {extra.length > 0 ? <TileGrid>{extra.map(tile)}</TileGrid> : null}
         </View>
-      ) : !split && !planState.pending ? (
+      ) : !split && !planState.pending && !retryOffered ? (
         <EmptyState variant="plain" title={lessonStatus === 'FINISHED' ? common.noTasksFinished : common.noTasksYet} testID={`lesson-participant-empty-${participant.id}`} />
       ) : null}
 
@@ -198,7 +200,7 @@ export function ParticipantDetail({
 
       <SetActions
         ai={
-          aiPick
+          aiPick && !retryOffered
             ? {
                 label: aiPick.label,
                 prominent: aiPick.prominent,

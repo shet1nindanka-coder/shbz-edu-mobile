@@ -2,10 +2,11 @@
 // sections have no captions, they are one list and the fold under it. What a row shows is shared: `@/components/lesson-row`. No
 // React, no RN imports — unit-tested in tests/planner-lessons.test.ts.
 import type { DerivedLessonStatus, LessonListItem, LessonListQuery } from '@/api/types';
-import { isUntimedLesson } from '@/components/lesson-row/logic';
+import { isUntimedLesson, lessonRunning } from '@/components/lesson-row/logic';
 import { LESSON_LIST_STEP } from '@/domain/lesson-list';
 import { deriveLessonStatus } from '@/domain/lesson-status';
 import { toEpochMs } from '@/domain/moscow-time';
+import { todayOrder } from '@/domain/schedule-days';
 import { DEVICE_ZONE, zonedDayKey, type DisplayZone } from '@/domain/time-zone';
 
 export type LessonSectionKey = 'untimed' | 'today' | 'upcoming' | 'past';
@@ -20,10 +21,12 @@ export function lessonDateOf(lesson: Pick<LessonListItem, 'startsAt' | 'createdA
 /**
  * The site's sections, empty ones dropped (93-sync-lessons §2.4): «Без времени» (no start, not finished,
  * newest first) → «Сегодня» (the rest whose day in the device zone — the start, else the creation — is
- * today, ascending) → «Ближайшие» (not today, not finished, ascending: a lesson that runs over midnight heads it) →
+ * today) → «Ближайшие» (not today, not finished, ascending: a lesson that runs over midnight heads it) →
  * «Прошедшие» (not today, finished, descending). A finished lesson without a time is placed by its creation day. The
  * server reads past lessons only when they are asked for (95-sync-lessons §2.1), so «Прошедшие» holds just the portion
- * on the screen.
+ * on the screen. [MOBILE] Today begins with what is on and what is still ahead (`todayOrder`), what is over stands after it, the last one
+ * first: the site has them by time, and in the evening the running lesson was the fourth row of a phone. Today's is told by the clock: a
+ * phone taken out hours later shows the old answer first, and the places given out by it would stay (`useStableGroups`).
  */
 export function groupLessons(lessons: readonly LessonListItem[], now: number, zone: DisplayZone = DEVICE_ZONE): LessonSection[] {
   const todayKey = zonedDayKey(now, zone);
@@ -43,17 +46,40 @@ export function groupLessons(lessons: readonly LessonListItem[], now: number, zo
     toEpochMs(lessonDateOf(left)) - toEpochMs(lessonDateOf(right)) || left.id.localeCompare(right.id);
 
   untimed.sort((left, right) => toEpochMs(right.createdAt) - toEpochMs(left.createdAt) || left.id.localeCompare(right.id));
-  today.sort(ascending);
+  const { ahead, over } = todayOrder(today.sort(ascending).map((lesson) => ({ lesson, startsAt: lesson.startsAt, status: statusNow(lesson, now) })));
   upcoming.sort(ascending);
   past.sort((left, right) => ascending(right, left));
 
   const sections: LessonSection[] = [
     { key: 'untimed', lessons: untimed },
-    { key: 'today', lessons: today },
+    { key: 'today', lessons: [...ahead.map((entry) => entry.lesson), ...over.map((entry) => entry.lesson).sort((left, right) => ascending(right, left))] },
     { key: 'upcoming', lessons: upcoming },
     { key: 'past', lessons: past },
   ];
   return sections.filter((section) => section.lessons.length > 0);
+}
+
+/** The status of a lesson at this moment: the answer it came with may be hours old. One the teacher has finished early stays finished. */
+function statusNow(lesson: Pick<LessonListItem, 'startsAt' | 'durationMinutes' | 'status'>, now: number): DerivedLessonStatus {
+  return lesson.status === 'FINISHED' ? 'FINISHED' : deriveLessonStatus(lesson, now);
+}
+
+/** The two halves of today in the list: a lesson keeps the one it was first seen in for the whole visit (`useStableGroups`, `useVisit`). */
+export function todayHalf(lesson: Pick<LessonListItem, 'startsAt' | 'durationMinutes' | 'status'>, now: number): 'ahead' | 'over' {
+  return statusNow(lesson, now) === 'FINISHED' ? 'over' : 'ahead';
+}
+
+/**
+ * The lesson the panel of a tablet opens on: the one that runs, else the next that has a time, else the first row. An untimed lesson
+ * heads the list, and the panel showed it while another one was on.
+ */
+export function openedLesson<T extends Pick<LessonListItem, 'status' | 'startsAt' | 'durationMinutes'>>(ordered: readonly T[], now: number): T | null {
+  return (
+    ordered.find((lesson) => lessonRunning(lesson, now)) ??
+    ordered.find((lesson) => lesson.startsAt !== null && lesson.status !== 'FINISHED') ??
+    ordered[0] ??
+    null
+  );
 }
 
 /** Portions of the list on the screen; `past: 0` — the past lessons are folded and are not read at all (owner 23.12.2026). */

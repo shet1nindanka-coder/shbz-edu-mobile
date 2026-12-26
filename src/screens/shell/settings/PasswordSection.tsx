@@ -1,17 +1,28 @@
 import { useMutation } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { isApiError, isRateLimited, useApi } from '@/api';
 import { useDurationLock, useWaitText } from '@/components/retry-wait';
 import { validatePasswordChangeInput } from '@/domain/account-validation';
-import { MAX_PASSWORD_LENGTH, passwordProblemText } from '@/domain/password-policy';
+import { keepEnd } from '@/domain/keep-together';
+import { MAX_PASSWORD_LENGTH, isPasswordFromName, passwordProblemText } from '@/domain/password-policy';
 import { useI18n } from '@/i18n';
 import { Hint, useCurrentUser, useSession } from '@/providers';
 import { makeStyles } from '@/theme';
-import { Button, Notice, Text, TextField } from '@/ui';
+import { Button, Notice, PasswordField, Text, type PasswordFieldProps } from '@/ui';
 
 type Result = { tone: 'success' | 'error'; text: string } | null;
+
+export type PasswordSectionProps = {
+  /**
+   * The person has just signed in with a password made from his name or login: the block starts with the request to change it
+   * (95-sync-shell §2.3).
+   */
+  weak?: boolean;
+  /** An answer has come over the button: the owner of the scroller brings the end of the form into sight. */
+  onAnswer?: () => void;
+};
 
 /**
  * "Change password" (docs/spec/01-shell-auth.md §1.5 item 5, §3.4; 90-addendum-6 §7.2). The three fields
@@ -20,10 +31,11 @@ type Result = { tone: 'success' | 'error'; text: string } | null;
  * continues on the rotated token. A rate-limit refusal keeps the fields and disables the button for
  * `retryAfterSeconds`.
  *
- * `weak` — the person has just signed in with a password made from his name or login: the block starts with the request
- * to change it (95-sync-shell §2.3).
+ * The rules stand under the new password from the start, and every field has an eye. The answer stands over the button, not over
+ * the three fields: there it pushed the button off a small phone (Тимур); it goes as soon as he types again. Its place stays: the sheet is
+ * scrolled to its end by then, and a form that got shorter pulled the field down from under his finger.
  */
-export function PasswordSection({ weak = false }: { weak?: boolean }) {
+export function PasswordSection({ weak = false, onAnswer }: PasswordSectionProps) {
   const styles = useStyles();
   const api = useApi();
   const { dict, m } = useI18n();
@@ -34,11 +46,26 @@ export function PasswordSection({ weak = false }: { weak?: boolean }) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [result, setResult] = useState<Result>(() => (weak ? { tone: 'error', text: t.notices.passwordWeak } : null));
+  const [result, setResult] = useState<Result>(null);
+  // How high the last answer stood: once it is gone, its place is kept.
+  const [answerHeight, setAnswerHeight] = useState(0);
+  // The request to change a weak password is met once: the answer that said so goes with the next letter, the request does not come back.
+  const [changed, setChanged] = useState(false);
   // A duration, not a deadline on the device clock: setting the clock back must not lengthen the lock.
   const lock = useDurationLock();
   const waitSeconds = lock.seconds;
   const locked = lock.locked;
+
+  // After the commit that has drawn it, or the end of the form is still where it was.
+  const answered = useRef(onAnswer);
+  useEffect(() => {
+    answered.current = onAnswer;
+  });
+  useEffect(() => {
+    if (result === null) return;
+    const frame = requestAnimationFrame(() => answered.current?.());
+    return () => cancelAnimationFrame(frame);
+  }, [result]);
 
   // Set before the request and cleared when it settles: `isPending` read in a handler is the last render's
   // value, so a second submit (return key + button) in the same frame would pass it.
@@ -51,6 +78,7 @@ export function PasswordSection({ weak = false }: { weak?: boolean }) {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
+      setChanged(true);
       setResult({ tone: 'success', text: t.notices.passwordUpdated });
     },
     onError: (error) => {
@@ -73,7 +101,9 @@ export function PasswordSection({ weak = false }: { weak?: boolean }) {
           ? t.notices.passwordMismatch
           : // The specific problem when the new password itself is the reason, else the site's combined text.
             checked.passwordProblem && currentPassword
-            ? passwordProblemText(checked.passwordProblem, dict.passwordPolicy)
+            ? checked.passwordProblem === 'common' && isPasswordFromName(newPassword, { name: user.name, login: user.email })
+              ? m.shell.settings.passwordFromName
+              : passwordProblemText(checked.passwordProblem, dict.passwordPolicy)
             : t.notices.passwordInvalid;
       setResult({ tone: 'error', text });
       return;
@@ -83,13 +113,54 @@ export function PasswordSection({ weak = false }: { weak?: boolean }) {
     change.mutate(input);
   };
 
+  // What he types answers the last refusal. A wait goes on, whatever he types: without its line the button would be grey for nothing.
+  const typed = (change: (value: string) => void) => (value: string) => {
+    change(value);
+    if (!locked) setResult(null);
+  };
+  const field = (label: string): PasswordFieldProps => ({
+    label,
+    showLabel: dict.login.showPassword,
+    hideLabel: dict.login.hidePassword,
+    // Three eyes one under another: each says whose it is.
+    showAccessibilityLabel: `${dict.login.showPassword}: ${label}`,
+    hideAccessibilityLabel: `${dict.login.hidePassword}: ${label}`,
+    spellCheck: false,
+    maxLength: MAX_PASSWORD_LENGTH,
+  });
+
   return (
     // A plain block without a caption: «Текущий пароль» and «Обновить пароль» say what it is.
     <View accessibilityLabel={t.changePassword} style={styles.form}>
+      {weak && !changed ? (
+        <Notice tone="error" text={t.notices.passwordWeak} announcement={t.notices.passwordWeak} testID="settings-password-weak" />
+      ) : null}
+      <PasswordField {...field(t.currentPassword)} value={currentPassword} onChangeText={typed(setCurrentPassword)} testID="settings-current-password" />
+      <PasswordField
+        {...field(t.newPassword)}
+        value={newPassword}
+        onChangeText={typed(setNewPassword)}
+        autoComplete="new-password"
+        textContentType="newPassword"
+        // «слов» does not go down alone on a small phone.
+        helper={keepEnd(m.shell.settings.passwordRules)}
+        accessibilityHint={m.shell.settings.passwordRules}
+        testID="settings-new-password"
+      />
+      <PasswordField
+        {...field(t.repeatPassword)}
+        value={confirmPassword}
+        onChangeText={typed(setConfirmPassword)}
+        autoComplete="new-password"
+        textContentType="newPassword"
+        returnKeyType="done"
+        onSubmitEditing={submit}
+        testID="settings-repeat-password"
+      />
       {result ? (
         // The notice announces itself (also the success, which a VoiceOver user must hear: iOS has no live
         // regions); the countdown under it must not be spoken at every tick.
-        <View>
+        <View onLayout={(event) => setAnswerHeight(event.nativeEvent.layout.height)}>
           <Notice tone={result.tone} text={result.text} announcement={result.text} testID="settings-password-notice" />
           {locked ? (
             <Text variant="caption" color="textMuted" style={styles.wait} testID="settings-password-wait">
@@ -97,48 +168,9 @@ export function PasswordSection({ weak = false }: { weak?: boolean }) {
             </Text>
           ) : null}
         </View>
+      ) : answerHeight > 0 ? (
+        <View style={{ height: answerHeight }} testID="settings-password-notice-place" />
       ) : null}
-      <TextField
-        label={t.currentPassword}
-        value={currentPassword}
-        onChangeText={setCurrentPassword}
-        secureTextEntry
-        autoCapitalize="none"
-        autoCorrect={false}
-        spellCheck={false}
-        autoComplete="current-password"
-        textContentType="password"
-        maxLength={MAX_PASSWORD_LENGTH}
-        testID="settings-current-password"
-      />
-      <TextField
-        label={t.newPassword}
-        value={newPassword}
-        onChangeText={setNewPassword}
-        secureTextEntry
-        autoCapitalize="none"
-        autoCorrect={false}
-        spellCheck={false}
-        autoComplete="new-password"
-        textContentType="newPassword"
-        maxLength={MAX_PASSWORD_LENGTH}
-        testID="settings-new-password"
-      />
-      <TextField
-        label={t.repeatPassword}
-        value={confirmPassword}
-        onChangeText={setConfirmPassword}
-        secureTextEntry
-        autoCapitalize="none"
-        autoCorrect={false}
-        spellCheck={false}
-        autoComplete="new-password"
-        textContentType="newPassword"
-        maxLength={MAX_PASSWORD_LENGTH}
-        returnKeyType="done"
-        onSubmitEditing={submit}
-        testID="settings-repeat-password"
-      />
       <View style={styles.actions}>
         <Button
           label={change.isPending ? m.common.states.saving : t.updatePassword}

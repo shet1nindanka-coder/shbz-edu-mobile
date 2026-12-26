@@ -147,9 +147,8 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     // The teacher cancelled it (a server-side change): a list read already on its way is kept.
     void refreshQueries(queryClient, { queryKey: qk('studentWork', 'listHomeworks') });
     void refreshQueries(queryClient, { queryKey: qk('studentStudy', 'getHomeworkDeadlines') });
-    // `open`, not `replace`: the tab's stack always holds the list under a detail (its layout anchors
-    // it), so replacing the detail with the list would leave two lists and "back" would show the same
-    // screen again. Opening a tab root returns the stack to that one list and puts `?gone=1` on it.
+    // `open`, not `replace`: this page lies over the tabs, whatever page it was opened from. Opening a tab root takes it
+    // away, selects «дз» and puts `?gone=1` on the one list there.
     navigation.open({ screen: 'student.homeworks', gone: true });
   }, [assignmentId, gone, live, navigation, queryClient]);
 

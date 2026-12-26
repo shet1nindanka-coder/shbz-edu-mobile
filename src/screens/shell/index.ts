@@ -12,6 +12,7 @@
 //   <ShellActions />, useStudentStreak(), useNotifications()
 //   useHomeworkNews(), useHomeworkChange(id), useReadHomeworkNews(id, looking)   the bell for the pages of a homework: «новое»
 //                                            and «изменено» of the rows, what has been changed, its rows read (they ask nothing)
+//   useReminders()                           the local reminders and their permission: a switch of them outside the profile
 //   (the countdown helpers moved to `@/components/retry-wait`)
 //   export { RouteErrorBoundary as ErrorBoundary }   already done by every route file
 export { DemoDataScreen } from './DemoDataScreen';
@@ -34,5 +35,6 @@ export { ShellAppBar, type ShellAppBarProps } from './ShellAppBar';
 export { ShellActions } from './ShellActions';
 export { screenTitle } from './screen-titles';
 export { useBackTitle } from './use-back-title';
+export { useReminders, type Reminders } from './use-reminders';
 export type { HomeworkChange, HomeworkNews } from './notification-row';
 export { useHomeworkChange, useHomeworkNews, useNotifications, useReadHomeworkNews, useStreakToday, useStudentStreak } from './use-shell-data';

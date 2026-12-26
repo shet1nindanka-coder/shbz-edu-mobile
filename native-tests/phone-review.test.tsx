@@ -42,8 +42,8 @@ describe('no connection', () => {
 
   // The link and the title used to say one and the same («‹ Домашние задания / Домашние задания», «‹ К занятию / К занятию»).
   it.each<[PersonaLogin, string, string, string]>([
-    [ILYA, '/student/homeworks/hw_ilya_multi', 'Домашние задания', 'Домашнее задание'],
-    // Opened by a link, with nothing of his under it: back is the overview, so «‹ Ученики» would not be true.
+    // Opened by a link, with nothing of his under it: back is the overview, so «‹ Домашние задания», «‹ Ученики» would not be true.
+    [ILYA, '/student/homeworks/hw_ilya_multi', 'Назад', 'Домашнее задание'],
     [ANNA, '/teacher/students/usr_ilya', 'Назад', 'Ученик'],
     [ANNA, '/board/les_live', 'К занятию', 'Доска'],
   ])('%s %s: the header names the page, and the link the place it leads to', async (as, url, back, name) => {

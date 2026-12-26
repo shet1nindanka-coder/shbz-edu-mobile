@@ -80,6 +80,7 @@ export { StatusBadge, type StatusBadgeProps } from './status-badge';
 export { StatusBar, type StatusBarProps, type StatusCounts } from './status-bar';
 export { StatusOptionGroup, type StatusOption, type StatusOptionGroupProps } from './status-option-group';
 export { Switch, type SwitchProps } from './switch';
+export { announceTabAgain, useTabAgain } from './tab-again';
 export { Tabs, type TabOption, type TabsProps } from './tabs';
 export { MAX_FONT_SCALE, Text, defaultTextColor, type TextProps } from './text';
 export { TextArea, type TextAreaProps } from './text-area';

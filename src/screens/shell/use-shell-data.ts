@@ -4,13 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef } from 'react';
 
 import { qk, useApi } from '@/api';
-import type { NotificationItem, NotificationsResponse, ScheduleLessonDto } from '@/api/types';
+import type { NotificationItem, NotificationsResponse } from '@/api/types';
 import { checkedHomeworkIds } from '@/domain/check-record';
-import { homeworkAssignmentLabel } from '@/domain/homework-label';
+import { homeworkAssignmentLabelWithTopics } from '@/domain/homework-label';
 import { correctedNow } from '@/domain/server-clock';
 import { mskToday } from '@/domain/moscow-time';
 import { useI18n } from '@/i18n';
-import { useBellRows, useKeptCheckRecords, useRole, useSession } from '@/providers';
+import { useBellRows, useKeptCheckRecords, useLessonMoves, useRole, useSession } from '@/providers';
 import { useNowTick } from '@/services/clock';
 
 import {
@@ -21,6 +21,7 @@ import {
   unreadOfHomework,
   unreadOfLesson,
   type BellHomework,
+  type BellLessons,
   type HomeworkChange,
   type HomeworkNews,
 } from './notification-row';
@@ -83,7 +84,8 @@ export function useBellHomeworks(rows: readonly NotificationItem[]): ReadonlyMap
   return new Map(
     names.map((item) => [
       item.id,
-      { label: homeworkAssignmentLabel(item, locale), named: Boolean(item.title?.trim()), checks: records.get(item.id)?.map((record) => toldCheck(record, m.studentWork.check)) },
+      // With its topics, as on «Обзор» and in «дз»: under a teacher's name alone the row did not say which homework it was.
+      { label: homeworkAssignmentLabelWithTopics(item, locale), named: Boolean(item.title?.trim()), checks: records.get(item.id)?.map((record) => toldCheck(record, m.studentWork.check)) },
     ]),
   );
 }
@@ -157,10 +159,13 @@ export function useReadLessonNews(looking: boolean): void {
   useReadRows(useMemo(() => (startsAt === undefined ? null : (rows) => unreadOfLesson(rows, startsAt)), [startsAt]));
 }
 
-/** The student's schedule as the app has it, for the rows of the bell: this observer never fetches. */
-export function useCachedSchedule(): readonly ScheduleLessonDto[] | undefined {
+/** The student's schedule as the app has it and the moves it has seen, for the rows of the bell: this observer never fetches. */
+export function useBellLessons(): BellLessons {
   const api = useApi();
-  return useQuery({ queryKey: qk('studentStudy', 'getSchedule'), queryFn: ({ signal }) => api.studentStudy.getSchedule({ signal }), enabled: false }).data?.lessons;
+  const schedule = useQuery({ queryKey: qk('studentStudy', 'getSchedule'), queryFn: ({ signal }) => api.studentStudy.getSchedule({ signal }), enabled: false });
+  const moves = useLessonMoves();
+  const now = useShellNow();
+  return { lessons: schedule.data?.lessons, asOf: schedule.data && Date.parse(schedule.data.serverNow), moves, now };
 }
 
 /** The student's streak (`GET /student/streak`); disabled for the other roles, which never request it. */

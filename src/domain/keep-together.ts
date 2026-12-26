@@ -41,7 +41,10 @@ const NAME_LINE = 28;
 export function nameLines(name: string, { fits = NAME_LINE, lines = 3 }: { fits?: number; lines?: number } = {}): string {
   const broken = breakAtDot(name, fits);
   const whole = lines < 3 && broken.split("\n").some((line) => line.length > fits);
-  return keepTimes(whole ? name : broken);
+  if (whole) return keepTimes(name);
+  // «Индивидуальное · Ручная сборка · Текстовые задачи»: what is left has a dot of its own, and it would hang at the end of its line.
+  const [first = "", rest] = broken.split("\n");
+  return keepTimes(rest === undefined || lines < 3 ? broken : `${first}\n${breakAtDot(rest, fits)}`);
 }
 
 /** A dot between two facts of one line; the space before it may be a no-break one. */
@@ -58,11 +61,16 @@ const THIN_LETTER = 0.3;
 /** Of a run that cannot break the guess has to be surer: “Homework 3 · Квадратные” is wider than its letters are on average, and was torn. */
 const SURE = 0.95;
 
-/** Whether `text` stands in one line of `width`, on the careful side: what «fits» here is never torn on a phone. */
-function fitsLine(text: string, width: number, fontSize: number): boolean {
+/** How wide `text` is in one line, on the careful side: a little more than it takes. `fontSize` — as it is drawn. */
+export function lineWidth(text: string, fontSize: number): number {
   let letters = 0;
   for (const letter of text) letters += /[\s·.,:;!|()«»'"-]/.test(letter) ? THIN_LETTER : LETTER;
-  return letters * fontSize <= width;
+  return letters * fontSize;
+}
+
+/** Whether `text` stands in one line of `width`: what «fits» here is never torn on a phone. */
+function fitsLine(text: string, width: number, fontSize: number): boolean {
+  return lineWidth(text, fontSize) <= width;
 }
 
 /** A first part shorter than this is no line of its own: «ДЗ 1», «№ 204»; nor is the longer “Homework 12”. */

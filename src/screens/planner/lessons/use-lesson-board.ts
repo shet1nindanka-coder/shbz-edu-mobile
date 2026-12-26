@@ -4,14 +4,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText, isNotFoundError, qk, useApi } from '@/api';
 import type { AttendanceStatus, JoinDecision, LessonBoardItem, LessonBoardModel, LessonBoardParticipant, LessonItemResult, ParticipantPlanRequest } from '@/api/types';
 import { POLLING } from '@/api/types/limits';
-import { notePlanRequested, planRequestedAtOf } from '@/components/lessons';
+import { lastPlanRequest, notePlanRequested } from '@/components/lessons';
 import { useRetryWait } from '@/components/retry-wait';
 import type { PendingMark, PendingMarks } from '@/domain/lesson-pending-marks';
 import { serverClockOffset } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 
 import { noteEditWish } from '../shared/edit-answer';
-import { invalidateAroundLesson, refreshAroundLesson } from '../shared/invalidate';
+import { dropLesson, invalidateAroundLesson, refreshAroundLesson, untilReadAgain } from '../shared/invalidate';
 import { countReady, planSignature, planStateOf, statusRowsOnBoard } from '../shared/plan-state';
 import { usePlanProgressObservers } from '../shared/use-plan-progress-observers';
 import { useAppNavigation, useRefetchOnFocus, useScreenLive, useStillHere } from '@/navigation';
@@ -49,8 +49,6 @@ const BOARD_TICK_MS = 15_000;
 
 /** A fresh board was asked for and has not come: the same signature is asked for again not sooner than this. */
 const STALE_REFRESH_RETRY_MS = 40_000;
-/** «Завершаем…» waits for the finished board no longer than this. */
-const FINISHED_READ_MS = 4_000;
 
 /** Every number of a set, as `saveLessonItems` takes what the board has seen (`known`). */
 const allIdsOf = (ids: SetIds): string[] => [...ids.mainIds, ...ids.extraIds];
@@ -66,7 +64,7 @@ export function useLessonBoard(lessonId: string) {
   const queryClient = useQueryClient();
   const navigation = useAppNavigation();
   const stillHere = useStillHere();
-  const { dict, m } = useI18n();
+  const { dict, m, zone } = useI18n();
   const t = dict.planner.lessonBoard;
   const sb = dict.schedule.board;
   const boardKey = qk('planner', 'getLessonBoard', lessonId);
@@ -182,7 +180,7 @@ export function useLessonBoard(lessonId: string) {
   // ───────────────────────────── plan generation poll ─────────────────────────────
 
   const participants = data?.participants;
-  const pendingCount = participants ? participants.filter((participant) => planStateOf(participant, now, planRequestedAtOf(participant.id)).pending).length : 0;
+  const pendingCount = participants ? participants.filter((participant) => planStateOf(participant, now, lastPlanRequest(participant)).pending).length : 0;
   const polling = pendingCount > 0;
 
   const status = useQuery({
@@ -487,9 +485,12 @@ export function useLessonBoard(lessonId: string) {
   const schedule = useMutation({
     mutationFn: (startsAtIso: string) => api.planner.scheduleLesson(lessonId, startsAtIso),
     onMutate: () => setNotice(null),
-    onSuccess: () => {
-      void refetchBoard();
+    // As «Завершить занятие» below: «Перенести» slides away from a header with the new day. It left the old one standing for a second.
+    onSuccess: async (_result, startsAtIso) => {
+      const before = queryClient.getQueryData<LessonBoardModel>(boardKey)?.startsAt;
       invalidateAround();
+      await untilReadAgain(refetchBoard);
+      patchBoard((current) => (current.startsAt === before ? { ...current, startsAt: startsAtIso } : current));
     },
     onError: (error) => {
       lessonWait.note(error);
@@ -502,11 +503,10 @@ export function useLessonBoard(lessonId: string) {
     mutationFn: () => api.planner.finishLesson(lessonId),
     onMutate: () => setNotice(null),
     // Over only when the finished board is here: for a second the old page with the same button was back, as if nothing had happened.
-    // Not for ever, though: with the connection lost that read stands still until it is back, and the dialog of a running request
-    // cannot be closed. The lesson is over by then all the same, so the page says so; its figures come with the read.
+    // Without a connection the lesson is over all the same, so the page says so; its figures come with the read.
     onSuccess: async () => {
       invalidateAround();
-      await Promise.race([refetchBoard(), new Promise((resolve) => setTimeout(resolve, FINISHED_READ_MS))]);
+      await untilReadAgain(refetchBoard);
       patchBoard((current) => (current.status === 'FINISHED' ? current : { ...current, status: 'FINISHED', joinRequests: [] }));
     },
     onError: (error) => {
@@ -516,7 +516,7 @@ export function useLessonBoard(lessonId: string) {
     },
   });
 
-  // «Отказаться» before the start (99 R9: whoever leads an open lesson, the primary leader too): this teacher no longer
+  // «Отказаться вести» before the start (99 R9: whoever leads an open lesson, the primary leader too): this teacher no longer
   // sees its board — he is taken to the schedule.
   const leave = useMutation({
     mutationFn: () => api.planner.releaseLessonLead(lessonId),
@@ -537,7 +537,8 @@ export function useLessonBoard(lessonId: string) {
     onMutate: () => setNotice(null),
     onSuccess: () => {
       // The cached board is left alone: dropping it now would make this still-mounted screen read the
-      // deleted lesson once more and flash "not found" during the transition.
+      // deleted lesson once more and flash "not found" during the transition. The page it leads to never shows it, though.
+      dropLesson(queryClient, lessonId, zone);
       invalidateAround();
       // Only from the board itself: a teacher who has left it meanwhile is not moved.
       if (stillHere()) navigation.open({ screen: 'planner.lessons' });

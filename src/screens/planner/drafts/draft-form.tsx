@@ -57,7 +57,7 @@ const ROOMY_MIN_WINDOW = 1000;
  * it is for, until when, and the tasks: the AI selects them by a wish and the minutes a day, or the teacher ticks them in
  * the number grid, where a counted number is locked with its reason. The main button is pinned under the form: without a
  * deadline ahead it is «Поставить срок» and opens the date — a grey button did not say what it waited for — then it stays off
- * until there is a student and, by hand, a number. After a lesson every name says the one thing that decides whether he is given
+ * until there is a student; by hand without a number it says over itself what is missing. After a lesson every name says the one thing that decides whether he is given
  * homework — he has it already, he was not there, how much he has solved — and who has it already is not checked at first: two
  * teachers gave the same homework twice. It creates a draft and opens it in place of
  * the form for EVERY `plan` outcome: the draft exists even when the AI pick was refused. The student sees nothing yet.
@@ -130,6 +130,10 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
   const state = { mode, deadlineAt, studentIds, dailyMinutes, teacherNote, numberIds };
 
   const submit = () => {
+    if (mode === 'manual' && numberIds.length === 0) {
+      setError(m.planner.draftNew.pickNumbers);
+      return;
+    }
     if (!draftFormReady(state)) return;
     setError(null);
     create.mutate(buildDraftInput(state, form, zone));
@@ -299,7 +303,7 @@ export function DraftForm({ form, start, header, top, onChangeStudent }: DraftFo
           fullWidth
           size={theme.tablet ? 'md' : 'lg'}
           loading={busy}
-          disabled={!draftFormReady(state, new Date(now)) || wait.waiting}
+          disabled={studentIds.length === 0 || wait.waiting}
           onPress={submit}
           testID="draft-new-submit"
         />

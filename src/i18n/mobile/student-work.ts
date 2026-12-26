@@ -106,9 +106,11 @@ const ru = {
     startsIn: "через {time}",
     startsSoon: "Занятие начинается…",
     // How the lesson begins, on the tab that waits for it: what will be here, and nothing has to be pressed. `entryCall` — the
-    // lesson has a video call. Not the whiteboard: it opens earlier and has its button over the card.
-    entry: "В {time} здесь сами откроются номера",
-    entryCall: "В {time} здесь сами откроются номера и видеозвонок",
+    // lesson has a video call. Not the whiteboard: it opens earlier and has its button over the card. {when} — one of `entryWhen`:
+    // with the clock alone «В 16:55» of tomorrow was read at 16:30 as «in 25 minutes».
+    entry: "{when} здесь сами откроются номера",
+    entryCall: "{when} здесь сами откроются номера и видеозвонок",
+    entryWhen: { today: "В {time}", tomorrow: "Завтра в {time}", date: "{date} в {time}" },
     // Under the requests to join in place of the site's sentence with the title of the lesson: the rows name them.
     pendingNext: "Как только пустят, занятие откроется здесь",
     // Five minutes before the start (the site's «Начинать можно уже сейчас» did not say what); `starts` — the set is still empty.
@@ -224,8 +226,9 @@ const en: typeof ru = {
   lesson: {
     startsIn: "in {time}",
     startsSoon: "The lesson is starting…",
-    entry: "At {time} the problems open here by themselves",
-    entryCall: "At {time} the problems and the video call open here by themselves",
+    entry: "{when} the problems open here by themselves",
+    entryCall: "{when} the problems and the video call open here by themselves",
+    entryWhen: { today: "At {time}", tomorrow: "Tomorrow at {time}", date: "On {date} at {time}" },
     pendingNext: "As soon as you are let in, the lesson opens here",
     opensEarly: "Starts at {time}; you can already work on the problems",
     starts: "Starts at {time}",

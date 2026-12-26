@@ -35,13 +35,15 @@ type LessonCounts = Pick<LessonListItem, 'failedCount' | 'readyCount' | 'partici
 /**
  * A failed pick and a failed edit of a set are one `planError` to the server. With one student it is known which: his set has
  * numbers — nothing is missing, and what became of the edit is said on the lesson's page. With several the list does not know
- * whose set is empty, and the chip stays.
+ * whose set is empty, and the chip stays. `lost` — of the picks on their way so many were lost (`useLostPicks`): they have failed too, and
+ * a spinner would turn over them for ever.
  */
-export function lessonChips(lesson: LessonCounts): LessonChips {
+export function lessonChips(lesson: LessonCounts, lost = 0): LessonChips {
   const ready = lesson.participantsCount === 1 && lesson.manage.hasNumbers;
+  const failed = lesson.failedCount + lost;
   return {
-    errors: lesson.failedCount > 0 && !ready ? lesson.failedCount : null,
-    selecting: lesson.pendingCount > 0 ? { ready: lesson.readyCount, total: lesson.participantsCount } : null,
+    errors: failed > 0 && !ready ? failed : null,
+    selecting: lesson.pendingCount > lost ? { ready: lesson.readyCount, total: lesson.participantsCount } : null,
   };
 }
 
@@ -66,9 +68,10 @@ export function lessonRowMark(
   lesson: Pick<LessonListItem, 'status' | 'startsAt' | 'durationMinutes'> & LessonCounts,
   now: number,
   past: boolean,
+  lost = 0,
 ): LessonRowMark {
   if (lessonRunning(lesson, now)) return { kind: 'status', status: 'ACTIVE' };
-  const { selecting } = lessonChips(lesson);
+  const { selecting } = lessonChips(lesson, lost);
   if (selecting) return { kind: 'selecting', ...selecting };
   return lesson.status === 'FINISHED' && !past ? { kind: 'status', status: 'FINISHED' } : null;
 }
@@ -97,12 +100,14 @@ export type LessonRowOptions = {
   now: number;
   /** The row stands under «Прошедшие занятия»: that it is over needs no word on the screen. */
   past?: boolean;
+  /** So many of its picks were lost (`useLostPicks`). */
+  lost?: number;
   locale: Locale;
   t: Dictionary['planner'];
   zone?: DisplayZone;
 };
 
-export function lessonRowView(lesson: LessonListItem, { now, past = false, locale, t, zone = DEVICE_ZONE }: LessonRowOptions): LessonRowView {
+export function lessonRowView(lesson: LessonListItem, { now, past = false, lost = 0, locale, t, zone = DEVICE_ZONE }: LessonRowOptions): LessonRowView {
   const { common, lessonsList, lessonStatus } = t;
   const { name, student } = lessonRowName(lesson, lesson.soloStudentName);
   // Any lesson without a start says «время не назначено» (the site's caption, 93-sync-lessons §2.4); only one that still
@@ -114,9 +119,9 @@ export function lessonRowView(lesson: LessonListItem, { now, past = false, local
   const nobody = lesson.isOpen && lesson.participantsCount === 0 ? (lesson.status === 'FINISHED' ? lessonsList.nobodyCame : lessonsList.nobodyEnrolled) : null;
   const students = (count: number) => plural(locale, count, common.studentForms);
   const audience = lessonAudience({ ...lesson, soloStudentName: student }, students);
-  const mark = lessonRowMark(lesson, now, past);
+  const mark = lessonRowMark(lesson, now, past, lost);
   const finished = mark?.kind === 'status' && mark.status === 'FINISHED';
-  const failed = lessonChips(lesson).errors;
+  const failed = lessonChips(lesson, lost).errors;
   const errors = failed === null ? null : format(common.errorsCount, { n: failed });
   // The place on the right is taken: with whom the lesson is goes behind its time. Without it exactly the lesson that runs
   // now lost its student.

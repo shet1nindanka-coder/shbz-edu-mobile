@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useRef, useState } from 'react';
+import { View, type ScrollViewInstance } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
-import { plural, useI18n } from '@/i18n';
+import { format, plural, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { IS_MOCK_BUILD, useCurrentUser, usePendingWritesCount, useSession } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
@@ -26,8 +27,9 @@ import { ProfileSection } from './settings/ProfileSection';
  * sheet is open from the first frame, with the request above the password form (the second one, under the line). Closing it leads on as usual, and the
  * request is not repeated.
  *
- * Logout has no confirmation, as on the site — except when changes typed offline are still waiting to be
- * sent (mobile-only): signing out deletes them, so the user is told how many and may cancel.
+ * Logout asks first (mobile-only; test people, round 4: the row is under the thumb, and the sign-in page does not know the login any
+ * more). The question names the login: a phone may be shared, so nothing of it is kept. Changes typed offline that are still
+ * waiting to be sent are deleted by a sign-out: then it says how many.
  */
 export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolean }) {
   const styles = useStyles();
@@ -39,6 +41,8 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
   const [signingOut, setSigningOut] = useState(false);
   const [accountOpen, setAccountOpen] = useState(passwordWeak);
   const [askPassword, setAskPassword] = useState(passwordWeak);
+  const accountScroll = useRef<ScrollViewInstance>(null);
+  const reducedMotion = useReducedMotion();
   const closeAccount = () => {
     setAccountOpen(false);
     setAskPassword(false);
@@ -56,11 +60,8 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
     void signOut({ discardUnsentWrites: true });
   };
 
-  // Nothing typed offline is lost silently: unsent changes are named before they are deleted.
   const requestLogout = () => {
-    if (signingOut) return;
-    if (pendingCount > 0) setConfirmOpen(true);
-    else logout();
+    if (!signingOut) setConfirmOpen(true);
   };
 
   const rowIcon = (name: Parameters<typeof Icon>[0]['name']) => <Icon name={name} size={theme.sizes.icon.md} color="label" />;
@@ -145,22 +146,29 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
         onClose={closeAccount}
         closeLabel={m.common.actions.close}
         title={m.shell.settings.account}
+        scrollRef={accountScroll}
         testID="settings-account-sheet"
       >
         <View style={styles.forms}>
           <ProfileSection />
           {/* The colour of a line on the sheet's glass; the default one is not seen there. */}
           <Divider color="rowBorder" />
-          <PasswordSection weak={askPassword} />
+          {/* The last block of the sheet: its answer and its button are the end of the page. */}
+          <PasswordSection weak={askPassword} onAnswer={() => accountScroll.current?.scrollToEnd({ animated: !reducedMotion })} />
         </View>
       </BottomSheet>
 
       <Dialog
         visible={confirmOpen}
-        title={m.shell.settings.signOutPendingTitle}
-        description={plural(locale, pendingCount, m.shell.settings.signOutPendingBodyForms)}
+        // Nothing typed offline is lost silently: unsent changes are named before they are deleted.
+        title={pendingCount > 0 ? m.shell.settings.signOutPendingTitle : m.shell.settings.signOutTitle}
+        description={[pendingCount > 0 ? plural(locale, pendingCount, m.shell.settings.signOutPendingBodyForms) : null, format(m.shell.settings.signOutBody, { login: user.email })]
+          .filter(Boolean)
+          .join('\n')}
         confirmLabel={dict.nav.logout}
         cancelLabel={m.common.actions.cancel}
+        // Nothing is deleted by it, unless something has not been sent.
+        tone={pendingCount > 0 ? 'danger' : 'neutral'}
         onConfirm={logout}
         onCancel={() => setConfirmOpen(false)}
         testID="settings-logout-confirm"

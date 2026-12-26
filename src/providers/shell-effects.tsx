@@ -23,6 +23,7 @@ import type { ReminderCategory } from '@/services/preferences';
 import { useRealtimeBridge } from '@/services/realtime';
 
 import { HomeworkCheckFollower } from './homework-check-follower';
+import { useKeepLessonMoves } from './lesson-moves';
 import { usePreferences } from './preferences-provider';
 import { useSession } from './session-provider';
 
@@ -37,7 +38,7 @@ const DUE_CALLS = { scope: 'all', show: STUDENT_LIST_MAX } as const;
 
 /**
  * Background work of the shell while a user is signed in (00 §3.2 "Background calls"): the realtime
- * bridge, the local reminders, the check of a student's homework and what opens after a sign-in. Renders nothing.
+ * bridge, the local reminders, the check of a student's homework, his moved lessons and what opens after a sign-in. Renders nothing.
  */
 export function ShellEffects() {
   const { status, user, restored } = useSession();
@@ -48,9 +49,16 @@ export function ShellEffects() {
     <>
       <ReminderSync />
       {role === 'STUDENT' ? <HomeworkCheckFollower /> : null}
+      {role === 'STUDENT' ? <LessonMoveKeeper /> : null}
       {restored ? null : <SignInLanding role={role} />}
     </>
   );
+}
+
+/** Remembers from what time a lesson was moved, for as long as the student is signed in. */
+function LessonMoveKeeper() {
+  useKeepLessonMoves();
+  return null;
 }
 
 /**
@@ -102,6 +110,13 @@ function ReminderSync() {
     enabled: wantLesson,
     refetchInterval: REMINDER_REPLAN_MS,
   });
+  // The same read as the pages of the schedule: what the teacher moves or cancels re-plans the reminders by itself.
+  const schedule = useQuery({
+    queryKey: qk('studentStudy', 'getSchedule'),
+    queryFn: ({ signal }) => api.studentStudy.getSchedule({ signal }),
+    enabled: wantLesson,
+    refetchInterval: REMINDER_REPLAN_MS,
+  });
   const calls = useQuery({
     queryKey: qk('calls', 'getParentCallsOverview', DUE_CALLS),
     queryFn: () => api.calls.getParentCallsOverview(DUE_CALLS),
@@ -115,6 +130,7 @@ function ReminderSync() {
       homeworkBody: m.shell.reminders.homeworkBody,
       lessonSoonTitle: m.shell.reminders.lessonSoonTitle,
       lessonStartTitle: m.shell.reminders.lessonStartTitle,
+      lessonSoonBody: m.common.reminders.lessonSoonBody,
       lessonBody: m.shell.reminders.lessonBody,
       parentCallTitleForms: dict.notifications.parentCall.summaryTitleForms,
       parentCallBody: dict.notifications.parentCall.summaryDue,
@@ -125,9 +141,10 @@ function ReminderSync() {
   const channelName = m.shell.reminders.channelName;
   const deadlinesData = wantHomework ? deadlines.data : undefined;
   const lessonData = wantLesson ? lesson.data : undefined;
+  const scheduleData = wantLesson ? schedule.data : undefined;
   const callsData = wantCalls ? calls.data : undefined;
   // `dataUpdatedAt` moves on every refetch, which also re-reads the clock below.
-  const stamp = Math.max(deadlines.dataUpdatedAt, lesson.dataUpdatedAt, calls.dataUpdatedAt);
+  const stamp = Math.max(deadlines.dataUpdatedAt, lesson.dataUpdatedAt, schedule.dataUpdatedAt, calls.dataUpdatedAt);
 
   useEffect(() => {
     if (!supported) return;
@@ -146,14 +163,17 @@ function ReminderSync() {
           homeworkLabel: (homework) => homeworkAssignmentLabel({ title: homework.title, orderInTopic: homework.orderInTopic }, locale),
           dateTime: (iso) => formatInZone(iso, 'dayMonthTime', locale, zone) ?? '',
         }),
-        ...planLessonReminders(lessonData, now, texts),
+        ...planLessonReminders({ schedule: scheduleData, live: lessonData }, now, texts, {
+          time: (at) => formatInZone(at, 'time', locale, zone) ?? '',
+        }),
         ...planParentCallReminders(callsData, now, texts, locale),
       ];
       // A category that is wanted but whose query has not answered yet (cold start without a connection,
       // a failed first load) keeps what is already scheduled: "no data yet" is not "nothing to remind of".
       const unknown: ReminderCategory[] = [];
       if (wantHomework && deadlinesData === undefined) unknown.push('homeworkDeadlines');
-      if (wantLesson && lessonData === undefined) unknown.push('lessonStart');
+      // The live lesson alone adds the next one; the others that are set already stay until the schedule says what has become of them.
+      if (wantLesson && scheduleData === undefined) unknown.push('lessonStart');
       if (wantCalls && callsData === undefined) unknown.push('parentCalls');
       await localNotifications.ensureChannel(channelName);
       if (active) await localNotifications.sync(selectReminders(planned, reminders), unknown);
@@ -161,7 +181,7 @@ function ReminderSync() {
     return () => {
       active = false;
     };
-  }, [supported, wantHomework, wantLesson, wantCalls, deadlinesData, lessonData, callsData, stamp, texts, channelName, reminders, locale, zone, dict]);
+  }, [supported, wantHomework, wantLesson, wantCalls, deadlinesData, lessonData, scheduleData, callsData, stamp, texts, channelName, reminders, locale, zone, dict]);
 
   return null;
 }

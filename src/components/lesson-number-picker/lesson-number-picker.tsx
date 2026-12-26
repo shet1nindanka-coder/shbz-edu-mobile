@@ -1,6 +1,6 @@
-import { FlashList } from '@shopify/flash-list';
+import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode, type Ref } from 'react';
 import { View, useWindowDimensions } from 'react-native';
 
 import { qk, useApi } from '@/api';
@@ -42,6 +42,8 @@ export type LessonNumberPickerProps = {
    * scroll view (a `BottomSheet`), no inset of its own.
    */
   layout?: 'list' | 'inline';
+  /** The list of `layout="list"`: a form that is its header scrolls a part of itself into view through it. */
+  listRef?: Ref<FlashListRef<PickerRow>>;
   /** Cards cannot be toggled now (a request is in flight). */
   disabled?: boolean;
   /**
@@ -63,7 +65,7 @@ export type LessonNumberPickerProps = {
  * stay selectable without them. For a homework the numbers that already count as done come last, folded (`pickerRows`).
  * Used by the lesson composer, the lesson board's «+ Добавить номер» and the student card's «Занятия».
  */
-export function LessonNumberPicker({ topics, initialTopicId, selectedIds, onToggle, header, layout = 'list', disabled = false, remaining, testID }: LessonNumberPickerProps) {
+export function LessonNumberPicker({ topics, initialTopicId, selectedIds, onToggle, header, layout = 'list', listRef, disabled = false, remaining, testID }: LessonNumberPickerProps) {
   const styles = useStyles();
   const theme = useTheme();
   const window = useWindowDimensions();
@@ -180,6 +182,7 @@ export function LessonNumberPicker({ topics, initialTopicId, selectedIds, onTogg
   const columns = theme.tablet ? 2 : 1;
   return (
     <FlashList
+      ref={listRef}
       // A new column count is a new layout: remount instead of reflowing the recycled cells.
       key={columns}
       data={rows}

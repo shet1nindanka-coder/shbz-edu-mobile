@@ -8,6 +8,7 @@ import { setPinnedFooterInset } from './dock-inset';
 import { useNavigationFocused } from './internal/close-on-blur';
 import { useKeyboardShown } from './internal/keyboard';
 import { useHiddenEdges } from './internal/use-hidden-edges';
+import { useScrollViewTop } from './tab-again';
 
 export type PanelsProps = {
   children?: ReactNode;
@@ -88,6 +89,7 @@ export function Panel({
   const theme = useTheme();
   const styles = useStyles();
   const { above, below, handlers } = useHiddenEdges();
+  const scroller = useScrollViewTop(scrollRef);
   // The footer of a tablet panel stands on the dock as a page's own one does (`Screen`): the window of a call lay on the teacher's marks.
   const fixed = theme.tablet && Boolean(footer);
   const inFront = useNavigationFocused();
@@ -124,7 +126,7 @@ export function Panel({
       ) : null}
       <ScrollView
         {...handlers}
-        ref={scrollRef}
+        ref={scroller}
         style={styles.scroll}
         refreshControl={
           onRefresh ? (

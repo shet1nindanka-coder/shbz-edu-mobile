@@ -23,8 +23,9 @@ export type ParticipantRowProps = {
 
 /**
  * One student of the lesson (docs/design/glass-over-paper.md §7 «The class on the lesson board»; owner 22.12.2026): four
- * lines, a deliberate exception to «a row is a title and one caption» — the name with «3/7» on the right, his OWN topic,
- * the scale of his numbers, and one signal only when the teacher is needed. The whole row opens the student's numbers.
+ * lines, a deliberate exception to «a row is a title and one caption» — the name with «3/7» on the right, his OWN topic where
+ * the lesson is not called by it, the scale of his numbers, and one signal only when the teacher is needed. Before the lesson
+ * there is neither scale nor «3/7»: «Логарифмы · 7 номеров» under the name. The whole row opens the student's numbers.
  *
  * After the lesson the figure counts what is solved and has the check of «решено» before it: a minute earlier the same «7/9» counted
  * what was marked, and «4/9» in its place read as lost marks.
@@ -67,8 +68,8 @@ export function ParticipantRow({ row, view, lessonStatus, planPending, selected 
             </View>
           ) : null}
         </View>
-        {view.topic?.note ? (
-          <FactLine facts={[view.topic.note, [view.topic.topic, view.topic.more].filter(Boolean).join(' ')]} />
+        {view.facts.length > 0 ? (
+          <FactLine facts={view.facts} testID={`lesson-participant-facts-${row.id}`} />
         ) : view.topic ? (
           <View style={styles.topic}>
             <Text variant="small" color="textMuted" numberOfLines={1} style={styles.topicName}>

@@ -210,7 +210,7 @@ describe('a list with the spinner of an AI pick', () => {
     expect(textAt(app, 'draft-card-hp_solo')).not.toMatch(/\d$/);
     const list = jest.spyOn(app.runtime.api.planner, 'listHomeworkPlans');
     await wait(app, 12_000);
-    expect(textAt(app, 'draft-card-hp_solo')).toMatch(/Линейные уравнения · .+\d$/);
+    expect(textAt(app, 'draft-card-hp_solo')).toMatch(/Линейные уравнения.+\d$/);
     // A pick that never ends (`hp_generating`) stops being asked about.
     await wait(app, 240_000);
     const asked = list.mock.calls.length;

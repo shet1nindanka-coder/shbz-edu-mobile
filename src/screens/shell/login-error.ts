@@ -11,7 +11,7 @@ import type { Locale } from '@/api/types';
 import { format, plural } from '@/lib/i18n/format';
 
 export type LoginFailure = {
-  /** `ApiError.code`, or `empty` (client-side check) / `unknown` (not an API error). */
+  /** `ApiError.code`, or `empty` / `emptyLogin` / `emptyPassword` (client-side check) / `unknown` (not an API error). */
   code: string;
   /** `params.minutes` of a rate-limit refusal (1..60), when the server named it. */
   minutes?: number;
@@ -25,6 +25,8 @@ export type LoginErrorTexts = {
     minuteForms: readonly string[];
     errors: { empty: string; invalid: string; rateLimited: string };
   };
+  /** `m.shell.login`: one field alone is empty (the site says «Введите логин и пароль» of either). */
+  field: { emptyLogin: string; emptyPassword: string };
   /** `dict.connection.offlineAny` */
   network: string;
   /** `dict.connection.serverFailed` */
@@ -37,6 +39,12 @@ const MAX_WAIT_MINUTES = 60;
 /** Whole minutes of a wait as the notice says them, 1..60. */
 export function loginWaitMinutes(seconds: number): number {
   return Math.min(MAX_WAIT_MINUTES, Math.max(1, Math.ceil(seconds / 60)));
+}
+
+/** Which field was left empty; `empty` — both, or one that is too long for the server. */
+export function emptyFieldOf(login: string, password: string): 'emptyLogin' | 'emptyPassword' | 'empty' {
+  if (login !== '' && password === '') return 'emptyPassword';
+  return login === '' && password !== '' ? 'emptyLogin' : 'empty';
 }
 
 /** What to remember about a rejected sign-in. */
@@ -60,6 +68,9 @@ export function loginFailureText(failure: LoginFailure, locale: Locale, texts: L
   switch (failure.code) {
     case 'empty':
       return texts.login.errors.empty;
+    case 'emptyLogin':
+    case 'emptyPassword':
+      return texts.field[failure.code];
     case 'invalidCredentials':
       return texts.login.errors.invalid;
     case 'rateLimited':

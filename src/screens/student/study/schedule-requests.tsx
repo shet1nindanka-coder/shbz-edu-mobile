@@ -12,21 +12,24 @@ export type ScheduleRequestsProps = {
   lessons: readonly ScheduleLessonDto[];
   now: number;
   onOpenLesson: (lesson: ScheduleLessonDto) => void;
+  /** Of a row, with the id of its lesson after it; the card is in the plural. */
+  testID?: string;
 };
 
 /**
  * The lessons the student has asked to be let into, on top of «Обзор»: the page told of his own lessons only, and whether the
  * request had gone at all was seen nowhere but in the schedule. A row is the name, «Ждём ответа учителя» and when the lesson is; it
- * opens the window of the lesson, with «Отозвать просьбу». Nothing is waited for — no card.
+ * opens the window of the lesson, with «Отозвать просьбу». Nothing is waited for — no card. «Занятие» has the same card over a lesson
+ * of his own that is on (`LessonRequests`).
  */
-export function ScheduleRequests({ lessons, now, onOpenLesson }: ScheduleRequestsProps) {
+export function ScheduleRequests({ lessons, now, onOpenLesson, testID = 'home-request' }: ScheduleRequestsProps) {
   const { dict, locale, zone } = useI18n();
   const inset = useRowInset();
   const state = dict.schedule.card.requestedBadge;
   const requests = waitingRequests(lessons);
   if (requests.length === 0) return null;
   return (
-    <ListCard accessibilityLabel={state} testID="home-requests">
+    <ListCard accessibilityLabel={state} testID={`${testID}s`}>
       {requests.map((lesson) => {
         const when = lessonWhen(lesson, now, locale, zone, dict.schedule.nextUp);
         return (
@@ -48,7 +51,7 @@ export function ScheduleRequests({ lessons, now, onOpenLesson }: ScheduleRequest
             inset={inset}
             onPress={() => onOpenLesson(lesson)}
             accessibilityLabel={accessibilityLabelOf([lesson.nameNearTime, state, when], '. ')}
-            testID={`home-request-${lesson.id}`}
+            testID={`${testID}-${lesson.id}`}
           />
         );
       })}

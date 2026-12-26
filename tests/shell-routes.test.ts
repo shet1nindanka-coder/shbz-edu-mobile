@@ -34,6 +34,7 @@ import {
   positionOf,
   requiredParam,
   routeFor,
+  signUpParam,
   stringParam,
   tabLandingHref,
   tabSegmentPatterns,
@@ -418,11 +419,10 @@ describe("links", () => {
 });
 
 describe("navigation plans (00 §3.1)", () => {
-  it("opens a homework over the homework list, whatever the entry point", () => {
+  it("opens a homework over the page it was opened from, as a number and every page of the staff (round 4)", () => {
     assert.deepEqual(planNavigation({ screen: "student.homework", assignmentId: "hw_1" }, "STUDENT"), {
-      kind: "tab",
-      root: { pathname: "/student/homeworks" },
-      detail: { pathname: "/student/homeworks/[assignmentId]", params: { assignmentId: "hw_1" } },
+      kind: "stack",
+      href: { pathname: "/student/homeworks/[assignmentId]", params: { assignmentId: "hw_1" } },
     });
   });
 
@@ -512,7 +512,8 @@ describe("navigation plans (00 §3.1)", () => {
   });
 
   it("tells a tab position from a screen above the tabs", () => {
-    assert.equal(positionOf(["(student)", "student", "(tabs)", "homeworks", "[assignmentId]"]), "tabs");
+    assert.equal(positionOf(["(student)", "student", "(tabs)", "homeworks"]), "tabs");
+    assert.equal(positionOf(["(student)", "student", "homeworks", "[assignmentId]"]), "above");
     assert.equal(positionOf(["(teacher)", "teacher", "(tabs)", "(students)", "calls"]), "tabs");
     assert.equal(positionOf(["(student)", "student", "numbers", "[number]"]), "above");
     assert.equal(positionOf(["settings"]), "above");
@@ -582,6 +583,29 @@ describe("route params", () => {
     assert.equal(/\bview\b|studentId/.test(route.replace(/^\/\/.*$/gm, "")), false);
     const students = readFileSync(`${panel}/statistics/students.tsx`, "utf8");
     assert.ok(students.includes("topic={stringParam(topic)}") && students.includes("q={statsSearchParam(q)}"));
+  });
+
+  it("names a day of the schedule, and the open lessons of the student's one (round 4)", () => {
+    const path = (link: AppLink, role: UserRole) => hrefToPath(hrefFor(link, role)!);
+    assert.equal(path({ screen: "planner.schedule", day: "2026-12-26" }, "TEACHER"), "/teacher/schedule?day=2026-12-26");
+    assert.equal(path({ screen: "planner.schedule", day: "2026-12-26" }, "DEVELOPER"), "/developer/schedule?day=2026-12-26");
+    // What is no day is no param; a plain open sends none.
+    for (const day of ["2026-13-40", "завтра", ""]) assert.deepEqual(hrefFor({ screen: "planner.schedule", day }, "TEACHER"), { pathname: "/teacher/schedule" });
+    assert.deepEqual(hrefFor({ screen: "planner.schedule" }, "TEACHER"), { pathname: "/teacher/schedule" });
+    assert.deepEqual(parseAppLink({ screen: "planner.schedule", day: "2026-12-26" }), { screen: "planner.schedule", day: "2026-12-26" });
+    assert.deepEqual(parseAppLink({ screen: "planner.schedule", day: 26 }), { screen: "planner.schedule" });
+
+    assert.equal(path({ screen: "student.deadlines", signUp: true }, "STUDENT"), "/student/deadlines?signUp=1");
+    assert.equal(path({ screen: "student.deadlines", day: "2026-12-26", lesson: "les_1" }, "STUDENT"), "/student/deadlines?day=2026-12-26&lesson=les_1");
+    assert.deepEqual(hrefFor({ screen: "student.deadlines", day: "26 декабря" }, "STUDENT"), { pathname: "/student/deadlines" });
+    assert.equal(signUpParam("1"), true);
+    for (const raw of [undefined, "", "abc", "0", "true"]) assert.equal(signUpParam(raw), undefined);
+    assert.deepEqual(parseAppLink({ screen: "student.deadlines", signUp: true }), { screen: "student.deadlines", signUp: true });
+    assert.deepEqual(parseAppLink({ screen: "student.deadlines", signUp: "abc" }), { screen: "student.deadlines" });
+
+    const read = (file: string) => readFileSync(`src/app/${file}`, "utf8");
+    for (const role of ["(teacher)/teacher", "(developer)/developer"]) assert.ok(read(`${role}/(tabs)/schedule.tsx`).includes("day={dayParam(day)}"), role);
+    assert.ok(read("(student)/student/(tabs)/deadlines.tsx").includes("signUp={signUpParam(signUp)}"));
   });
 
   it("reads the new params in the route files (94 WP-5)", () => {

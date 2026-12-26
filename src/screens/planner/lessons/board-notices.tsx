@@ -49,6 +49,8 @@ export function BoardAnswers({ controller, handout }: BoardAnswersProps) {
 
 export type BoardStandingProps = {
   lesson: LessonBoardModel;
+  /** Who hears of a change of the time (`toldLine`). */
+  told: string | null;
   controller: LessonBoardController;
 };
 
@@ -57,14 +59,20 @@ export type BoardStandingProps = {
  * and for a screen reader how many sets are ready. Under the requests of late students, which are always the first block of a running
  * lesson. Each line appears only while it has something to say, so a quiet board starts with its class.
  */
-export function BoardStanding({ lesson, controller }: BoardStandingProps) {
+export function BoardStanding({ lesson, told, controller }: BoardStandingProps) {
   const styles = useStyles();
   const { dict } = useI18n();
 
   return (
     <>
       {needsSchedule(lesson) ? (
-        <ScheduleBanner pending={controller.schedule.isPending} disabled={controller.waits.lesson.waiting} onSchedule={(iso) => controller.schedule.mutate(iso)} />
+        <ScheduleBanner
+          pending={controller.schedule.isPending}
+          disabled={controller.waits.lesson.waiting}
+          // An open lesson that gets its first time: nobody could sign up before, and nobody is written to.
+          told={lesson.isOpen ? null : told}
+          onSchedule={(iso) => controller.schedule.mutate(iso)}
+        />
       ) : null}
 
       {/* The short site wording; what to do instead («добавляйте номера…») is the board itself. */}

@@ -126,6 +126,26 @@ const ru = {
     overdue: "просрочено {days}",
     dayForms: ["{n} день", "{n} дня", "{n} дней"] as string[]
   },
+  // «Расписание» of every role (`@/domain/schedule-days`, `@/components/schedule-day-elsewhere`).
+  schedule: {
+    // The day a list leaves out, because it is open beside it.
+    dayAbove: "{day} — выше, под календарём",
+    dayBeside: "{day} — слева",
+    // Over the open lessons of a student who has none of his own ahead.
+    noneOwn: "Твоих занятий впереди нет",
+    // Spoken with a day of the month: the diamond of a homework.
+    homeworks: "ДЗ: {n}"
+  },
+  // What the student is told about a lesson that was moved (`useLessonMove`).
+  lessonMove: {
+    was: "Перенесено: было {when}",
+    // Moved, but the phone did not see the old time.
+    byTeacher: "Перенесено учителем"
+  },
+  // Local reminders whose words are shared by the shell and the schedule.
+  reminders: {
+    lessonSoonBody: "{title}. Вход откроется в {time}"
+  },
   a11y: {
     goBack: "Вернуться назад",
     loading: "Идёт загрузка"
@@ -242,6 +262,19 @@ const en: typeof ru = {
     overdueToday: "overdue today",
     overdue: "{days} overdue",
     dayForms: ["{n} day", "{n} days"]
+  },
+  schedule: {
+    dayAbove: "{day} — above, under the calendar",
+    dayBeside: "{day} — on the left",
+    noneOwn: "You have no lessons ahead",
+    homeworks: "homework: {n}"
+  },
+  lessonMove: {
+    was: "Moved: it was {when}",
+    byTeacher: "Moved by the teacher"
+  },
+  reminders: {
+    lessonSoonBody: "{title}. You can enter from {time}"
   },
   a11y: {
     goBack: "Go back",

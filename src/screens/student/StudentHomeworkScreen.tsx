@@ -2,9 +2,8 @@ import { useRef } from 'react';
 import { useWindowDimensions, type ScrollViewInstance } from 'react-native';
 
 import { titleLines } from '@/domain/keep-together';
-import { useI18n } from '@/i18n';
 import type { ScreenParams } from '@/navigation';
-import { DetailAppBar } from '@/screens/shell';
+import { DetailAppBar, useBackTitle } from '@/screens/shell';
 import { useTheme } from '@/theme';
 import { Screen, Text, useTextScale } from '@/ui';
 
@@ -24,7 +23,8 @@ export function StudentHomeworkScreen(props: StudentHomeworkScreenProps) {
 }
 
 function HomeworkPage({ assignmentId, checked, number }: StudentHomeworkScreenProps) {
-  const { m } = useI18n();
+  // Asked by the page, not by its body: the body comes after the data, and by then something may lie over the page.
+  const backTitle = useBackTitle();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const theme = useTheme();
   const { scale } = useTextScale();
@@ -54,7 +54,7 @@ function HomeworkPage({ assignmentId, checked, number }: StudentHomeworkScreenPr
                 ) : undefined
               }
               subtitle={subtitle}
-              backTitle={m.shell.tabs.homeworks}
+              backTitle={backTitle}
               right={action}
             />
           }

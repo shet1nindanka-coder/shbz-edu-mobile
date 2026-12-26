@@ -1,17 +1,20 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useRef } from 'react';
 import { View } from 'react-native';
 
-import { errorText, useApi } from '@/api';
+import { errorText, qk, useApi } from '@/api';
 import type { ScheduleLessonDto } from '@/api/types';
 import { RetryWaitLine, type RetryWait } from '@/components/retry-wait';
 import { factsOf, keepNames } from '@/domain/keep-together';
 import { capitalized } from '@/domain/text';
+import { toLocalDateTimeInput } from '@/domain/time-zone';
 import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button, FactLine, Notice } from '@/ui';
 
+import { BusyNotice } from '../lessons/busy-notice';
 import { useLessonWhen } from '../lessons/use-lesson-when';
-import { invalidateAroundLesson } from '../shared/invalidate';
+import { invalidateAroundLesson, untilReadAgain } from '../shared/invalidate';
 import { staffLessonMeta, staffRowAction } from './schedule-logic';
 
 export type ScheduleLeadSheetProps = {
@@ -22,28 +25,35 @@ export type ScheduleLeadSheetProps = {
   gone: boolean;
   /** The server-corrected clock: «завтра, 18:30». */
   now: number;
-  /** `api:open-lesson-lead`, shared with «Отказаться»: the owner keeps it, a reopened sheet is still locked. */
+  /** `api:open-lesson-lead`, shared with «Отказаться вести»: the owner keeps it, a reopened sheet is still locked. */
   wait: RetryWait;
   onClose: () => void;
+  /** The lesson is his now: told once the sheet has left. */
+  onTaken: (lesson: ScheduleLessonDto) => void;
 };
 
 /**
  * Somebody else's lesson in a teacher's schedule (99 §6.4): one thing can be done with it, so its sheet is no menu — when it is, who
- * leads it, how many have signed up, and the one button «Вести занятие» / «Вести тоже». The answer comes here: a refusal is told over the
- * button, and the button goes when the re-read schedule says that the lesson can no longer be taken; a taken lesson closes the sheet.
+ * leads it, how many have signed up, what he already has at that hour, and the one button «Вести занятие» / «Вести тоже». The answer comes
+ * here: a refusal is told over the button, and the button goes when the re-read schedule says that the lesson can no longer be taken; a
+ * taken one closes the sheet once the page under it shows the lesson as his own.
  */
-export function ScheduleLeadSheet({ visible, lesson, gone, now, wait, onClose }: ScheduleLeadSheetProps) {
+export function ScheduleLeadSheet({ visible, lesson, gone, now, wait, onClose, onTaken }: ScheduleLeadSheetProps) {
   const styles = useStyles();
   const api = useApi();
   const queryClient = useQueryClient();
-  const { dict, m } = useI18n();
+  const { dict, m, zone } = useI18n();
   const t = dict.schedule.card;
   const whenOf = useLessonWhen(now);
+  const taken = useRef<ScheduleLessonDto | null>(null);
 
   const lead = useMutation({
-    mutationFn: (lessonId: string) => api.planner.takeLessonLead(lessonId),
-    onSuccess: () => {
+    mutationFn: (subject: ScheduleLessonDto) => api.planner.takeLessonLead(subject.id),
+    onSuccess: async (_result, subject) => {
+      taken.current = subject;
       invalidateAroundLesson(queryClient);
+      // The spinner stays until the row has changed: the sheet left the old «Ведущий пока не назначен» standing, as if nothing was done.
+      await untilReadAgain(() => queryClient.refetchQueries({ queryKey: qk('planner', 'getSchedule'), type: 'active' }, { cancelRefetch: false }));
       onClose();
     },
     onError: (error) => {
@@ -55,7 +65,7 @@ export function ScheduleLeadSheet({ visible, lesson, gone, now, wait, onClose }:
   });
 
   const action = lesson && !gone ? staffRowAction(lesson, 'TEACHER') : null;
-  const facts = lesson ? staffLessonMeta(lesson, 'TEACHER', t).full : '';
+  const facts = lesson ? staffLessonMeta(lesson, 'TEACHER', { ...t, leaderAssigned: m.planner.schedule.leaderAssigned }).full : '';
   const when = capitalized((lesson ? whenOf(lesson) : null) ?? '');
 
   return (
@@ -65,8 +75,13 @@ export function ScheduleLeadSheet({ visible, lesson, gone, now, wait, onClose }:
       onClose={() => {
         if (!lead.isPending) onClose();
       }}
-      // The next lesson opens without this one's refusal.
-      onClosed={() => lead.reset()}
+      onClosed={() => {
+        const his = taken.current;
+        taken.current = null;
+        if (his) onTaken(his);
+        // The next lesson opens without this one's refusal.
+        lead.reset();
+      }}
       closeLabel={m.common.actions.close}
       dismissible={!lead.isPending}
       // «Когда» is the line under it: an auto-title leaves out its own day and time there.
@@ -79,7 +94,7 @@ export function ScheduleLeadSheet({ visible, lesson, gone, now, wait, onClose }:
             fullWidth
             loading={lead.isPending}
             disabled={wait.waiting}
-            onPress={() => lead.mutate(lesson.id)}
+            onPress={() => lead.mutate(lesson)}
             testID="schedule-lead-submit"
           />
         ) : undefined
@@ -94,6 +109,10 @@ export function ScheduleLeadSheet({ visible, lesson, gone, now, wait, onClose }:
               <FactLine facts={factsOf(facts).map((fact) => keepNames(fact, lesson.otherTeacherNames))} tabular accessibilityLabel={facts} testID="schedule-lead-meta" />
             ) : null}
           </View>
+          {/* Two lessons at one time may be meant: he is told, nothing is forbidden, and no other time is offered — this one is not his to set. */}
+          {action !== null ? (
+            <BusyNotice startsAt={toLocalDateTimeInput(lesson.startsAt, zone)} durationMinutes={lesson.durationMinutes} exceptId={lesson.id} testID="schedule-lead-busy" />
+          ) : null}
           {lead.isError ? <Notice tone="error" text={errorText(lead.error, t.actionFailed)} testID="schedule-lead-error" /> : null}
           <RetryWaitLine wait={wait} testID="schedule-lead-wait" />
         </View>

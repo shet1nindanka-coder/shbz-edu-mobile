@@ -85,6 +85,7 @@ export function ReviewAssignmentCard({ studentId, assignment, expanded, folded, 
         assignment={assignment}
         label={summary.title}
         stats={summary.stats}
+        unmarkedSaid={summary.aside?.kind === 'unmarked'}
         bar={
           <>
             <ProgressBar value={assignment.solvedPercent} size="sm" accessibilityLabel={summary.done} />

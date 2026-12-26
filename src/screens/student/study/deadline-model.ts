@@ -4,6 +4,7 @@
 import type { HomeworkDeadlineSummary } from "@/api/types";
 import { isHomeworkOverdue } from "@/domain/statuses";
 import { mapStudentHomeworksToDeadlineItems } from "@/domain/student-deadline-groups";
+import { zonedDayKey, type DisplayZone } from "@/domain/time-zone";
 import type { Locale } from "@/lib/i18n";
 
 /** One homework with a deadline: `{ id, label, assignmentId, deadlineAt, totalNumbers, solvedNumbers, status }`. */
@@ -15,6 +16,19 @@ export type DeadlineItem = ReturnType<typeof mapStudentHomeworksToDeadlineItems>
  */
 export function toDeadlineItems(items: readonly HomeworkDeadlineSummary[], locale: Locale): DeadlineItem[] {
   return mapStudentHomeworksToDeadlineItems([...items].reverse(), locale);
+}
+
+/**
+ * How many unfinished homeworks stand behind the one the top of «Расписание» shows: of an overdue one every other overdue one, else
+ * those that are due on its very day (Артём had two for Tuesday, and saw one).
+ */
+export function alsoPending(items: readonly DeadlineItem[], shown: DeadlineItem, overdue: boolean, now: number, zone: DisplayZone): number {
+  const day = zonedDayKey(shown.deadlineAt, zone);
+  return items.filter((item) => {
+    if (item.id === shown.id || item.status === "DONE") return false;
+    const late = isHomeworkOverdue(item.deadlineAt, false, now);
+    return overdue ? late : !late && zonedDayKey(item.deadlineAt, zone) === day;
+  }).length;
 }
 
 // ───────────────────────────── a day of the calendar ─────────────────────────────

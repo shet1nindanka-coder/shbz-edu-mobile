@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { View, useWindowDimensions } from 'react-native';
 
+import { lineWidth } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, Button, Icon, IconButton, PressableScale, Text, TextField, chipColors, useStatusAnnouncement, widthForText } from '@/ui';
+import { BottomSheet, Button, Icon, IconButton, PressableScale, Text, TextField, chipColors, useStatusAnnouncement, useTextScale, widthForText } from '@/ui';
 
 import { TOOLBAR_SEARCH_DEBOUNCE_MS, choiceChanges, isOptionActive, type ToolbarChip, type ToolbarGroup } from './logic';
 
-/** Narrower than this, «Имя или логин» and «★ Избранные 10» are both cut in one row. */
-const SIDE_BY_SIDE_MIN_WIDTH = 375;
 /** A tablet's list is three fifths of the window: in a narrower one it has no room for a trailing action beside the two. */
 const ASIDE_IN_ROW_MIN_WINDOW = 1000;
 
@@ -84,28 +83,27 @@ export function ListToolbar({
   const theme = useTheme();
   const { m } = useI18n();
   const window = useWindowDimensions();
+  const { scale } = useTextScale();
   const [open, setOpen] = useState(false);
   useStatusAnnouncement(foundLabel);
-  // A phone has no room for the search, the button with its count and a trailing action in one row, a narrow one not
-  // even for the first two: the search shrank until its placeholder was cut mid-letter. It takes a row of its own, as
-  // the site's search pill does on a phone; the button and the action share the next one. The list panel of an upright
+  // A phone has no room for the search, the button with its count and a trailing action in one row: the search takes a row of its
+  // own, as the site's search pill does on a phone; the button and the action share the next one. The list panel of an upright
   // iPad is as narrow as a phone.
-  const crowded = theme.tablet
-    ? Boolean(aside) && window.width < widthForText(ASIDE_IN_ROW_MIN_WINDOW, window.fontScale)
-    : Boolean(aside) || window.width < SIDE_BY_SIDE_MIN_WIDTH;
-  const stacked = Boolean(search) && crowded;
+  const crowded = theme.tablet ? window.width < widthForText(ASIDE_IN_ROW_MIN_WINDOW, window.fontScale) : true;
+  const stacked = Boolean(search) && Boolean(aside) && crowded;
 
   return (
     <View style={styles.root} testID={testID}>
-      <View style={[styles.row, stacked ? styles.rowStacked : null]}>
+      <View style={styles.row}>
         {search ? <DebouncedSearch search={search} wide={stacked} testID={`${testID}-search`} /> : null}
-        {/* The site's `.shbz-list-trigger`: only the label gives way to an ellipsis — the icon and the count
-            stay («★ Избранные и… 10»), and beside the search it takes at most half the row. */}
+        {/* The button is as wide as its words, and the search keeps the room of its placeholder: where the two do not fit side by
+            side — a narrow phone, a large font, a long label — the row wraps by itself, and the search has the first line. On a line
+            of its own only a label longer than the phone gives way to an ellipsis; the icon and the count stay. */}
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel={`${panelTitle}: ${triggerLabel}${count === null ? '' : `, ${count}`}`}
           onPress={() => setOpen(true)}
-          style={[styles.triggerButton, search && !stacked ? styles.triggerBeside : styles.trigger]}
+          style={styles.trigger}
           pressedStyle={styles.triggerPressed}
           testID={`${testID}-open`}
         >
@@ -113,7 +111,10 @@ export function ListToolbar({
           <Text variant="button" numberOfLines={1} style={styles.triggerLabel}>
             {triggerShort ?? triggerLabel}
           </Text>
-          {count === null ? null : (
+          {count === null ? (
+            // The room of its two figures from the start: come with the rows, the count would move the search to a line of its own.
+            <View style={{ width: lineWidth('00', theme.typography.button.fontSize * scale) }} />
+          ) : (
             <Text variant="button" color="kicker" tabular style={styles.triggerCount}>
               {count}
             </Text>
@@ -191,6 +192,7 @@ export function ListToolbar({
 export function DebouncedSearch({ search, wide, testID }: { search: ListToolbarSearch; wide: boolean; testID: string }) {
   const styles = useStyles();
   const theme = useTheme();
+  const { scale } = useTextScale();
   const [text, setText] = useState(search.value);
   const [seen, setSeen] = useState(search.value);
   // A value set from outside (a reset, a chip) replaces what is typed.
@@ -208,8 +210,11 @@ export function DebouncedSearch({ search, wide, testID }: { search: ListToolbarS
     return () => clearTimeout(timer);
   }, [text, seen]);
 
+  // The room the field asks for beside the button: its icon and the whole placeholder. What is typed does not change it.
+  const { space, sizes, borders, typography } = theme;
+  const room = 2 * borders.interactive + space.md + sizes.icon.md + space.sm + lineWidth(search.placeholder, typography.input.fontSize * scale) + space.xxs;
   return (
-    <View style={[styles.search, wide ? styles.searchWide : null]}>
+    <View style={[styles.search, { flexBasis: wide ? '100%' : Math.ceil(room) }]}>
       <TextField
         value={text}
         onChangeText={setText}
@@ -219,6 +224,7 @@ export function DebouncedSearch({ search, wide, testID }: { search: ListToolbarS
         autoCorrect={false}
         spellCheck={false}
         autoComplete="off"
+        inputStyle={styles.searchInput}
         returnKeyType="search"
         enterKeyHint="search"
         onSubmitEditing={() => search.onChange(text)}
@@ -315,15 +321,17 @@ function RemovableChip({
 
 const useStyles = makeStyles((t) => ({
   root: { gap: t.space.sm },
-  row: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
-  rowStacked: { flexWrap: 'wrap' },
-  search: { flex: 1, minWidth: 0 },
-  searchWide: { flexBasis: '100%' },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm },
+  search: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
+  // An empty field ends at its placeholder: the button beside it needs the rest («★ Избранные 10» on a phone of 375).
+  searchInput: { paddingRight: t.space.xxs },
   // The outline button's own look (`Button variant="outline"`), drawn here so that the label alone shrinks.
-  triggerButton: {
+  trigger: {
+    flexShrink: 1,
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: t.space.xs,
+    gap: t.space.xxs,
     minHeight: t.sizes.button,
     paddingHorizontal: t.space.md,
     borderRadius: t.radii.md,
@@ -334,10 +342,6 @@ const useStyles = makeStyles((t) => ({
   triggerPressed: { borderColor: t.colors.outlineHover },
   triggerLabel: { flexShrink: 1, minWidth: 0 },
   triggerCount: { flexShrink: 0 },
-  // Next to the search the button takes at most half the row, as on the site; alone it sits at the start
-  // of the row.
-  triggerBeside: { flexShrink: 1, maxWidth: '50%' },
-  trigger: { flexShrink: 1 },
   aside: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   // Stacked under the search, the action keeps to the right edge of the row.
   asideEnd: { marginLeft: 'auto' },

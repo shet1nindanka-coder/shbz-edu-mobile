@@ -183,9 +183,8 @@ describe('staff schedule: taking, joining and giving up an open lesson', () => {
     await app.settle();
     expect(app.path()).toBe('/teacher/lessons/new?kind=open');
     expect(hasTestId(app, 'lesson-new-open')).toBe(true);
-    // No date yet: the form says what is missing and sends nothing.
-    await tap(app, '#open-lesson-submit');
-    expect(create).not.toHaveBeenCalled();
+    // No date yet: the main button is the way to it, and nothing can be sent.
+    expect([hasTestId(app, 'open-lesson-set-time'), hasTestId(app, 'open-lesson-submit')]).toEqual([true, false]);
     // A teacher leads his own lesson: there is no teacher picker.
     expect(hasTestId(app, 'open-lesson-teacher')).toBe(false);
     await tap(app, '#open-lesson-title');

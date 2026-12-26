@@ -81,6 +81,19 @@ test("lessonRowMark: the first of «Идёт», the pick, «Завершено»
   assert.equal(lessonRowMark({ ...facts, status: "FINISHED" }, now, true), null);
 });
 
+// Анна, round 4: the spinner of a pick that had died days ago, in the list and in the student card.
+test("a lost pick is an error, not a spinner; what is still picked goes on", () => {
+  const facts = lesson({ readyCount: 0, pendingCount: 1, manage: { ...lesson().manage, hasNumbers: false } });
+  assert.deepEqual(lessonChips(facts, 1), { errors: 1, selecting: null });
+  assert.equal(lessonRowMark(facts, now, false, 1), null);
+  const row = lessonRowView(facts, { now, lost: 1, locale: "ru", t: getDictionary("ru").planner, zone });
+  assert.deepEqual([row.mark, row.errors], [null, "ошибка подбора: 1"]);
+  // Of three one was lost, one goes on; over a ready set of one student nothing is missing.
+  const three = lesson({ participantsCount: 3, readyCount: 1, pendingCount: 2, soloStudentName: null });
+  assert.deepEqual(lessonChips(three, 1), { errors: 1, selecting: { ready: 1, total: 3 } });
+  assert.deepEqual(lessonChips({ ...facts, manage: lesson().manage }, 1), { errors: null, selecting: null });
+});
+
 test("«Идёт» only between the start and the end of the timetable", () => {
   const running = (start: string, clock: string, status: LessonListItem["status"] = "ACTIVE") =>
     lessonRunning({ startsAt: start, durationMinutes: 60, status }, Date.parse(clock));

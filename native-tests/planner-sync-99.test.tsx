@@ -44,7 +44,7 @@ const OPEN_LESSON = [
   'handout: [Задания (PDF)Пока в наборе нет номеров]',
   'answers: [Ответы (PDF)Пока в наборе нет номеров]',
   'board-pdf: [PDF доски появится после занятия]',
-  'leave: Отказаться',
+  'leave: Отказаться вести',
 ];
 
 describe('the one lesson menu (99 §6.3)', () => {
@@ -82,7 +82,7 @@ describe('the one lesson menu (99 §6.3)', () => {
     expect(byTestId(app, 'lesson-detail-actions-board-pdf')?.props.accessibilityLabel).toBe('PDF доски. PDF доски появится после занятия');
   });
 
-  it('the running and the held lesson keep every row; the developer has no «Отказаться»', async () => {
+  it('the running and the held lesson keep every row; the developer has no «Отказаться вести»', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/schedule' });
     await tap(app, '#staff-schedule-lesson-les_live');
     expect(rowsOf(app, 'schedule-lesson-actions')).toEqual([
@@ -151,7 +151,7 @@ describe('the one lesson menu (99 §6.3)', () => {
     await tap(app, '#lesson-detail-menu');
     await slide(app);
     expect(isDisabled(byTestId(app, 'lesson-detail-actions-leave'))).toBe(true);
-    expect(textAt(app, 'lesson-detail-actions-leave')).toMatch(/^ОтказатьсяПовторить можно через \d+ секунд/);
+    expect(textAt(app, 'lesson-detail-actions-leave')).toMatch(/^Отказаться вестиПовторить можно через \d+ секунд/);
     expect(isDisabled(byTestId(app, 'lesson-detail-actions-delete'))).toBe(false);
   });
 

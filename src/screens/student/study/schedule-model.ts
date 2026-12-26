@@ -5,12 +5,18 @@
 import type { ScheduleLessonDto } from "@/api/types";
 import { formatInZone } from "@/domain/dates";
 import { keepNames, keepTimes } from "@/domain/keep-together";
+import { lessonOpensAt } from "@/domain/lesson-status";
 import { scheduleListParts, type ScheduleListParts } from "@/domain/open-lesson";
-import { buildMonthWeeks, dayKeyOf, dayOffset, lessonPhase, nearestDayKey } from "@/domain/schedule-view";
+import { withDayFolded, type DayFoldedRow } from "@/domain/schedule-days";
+import { buildMonthWeeks, dayKeyOf, dayOffset, lessonPhase } from "@/domain/schedule-view";
+import { topicFact, type TopicFactTexts } from "@/domain/student-lesson-name";
 import { capitalized } from "@/domain/text";
 import { nextZonedMidnight, zonedDayKey, zonedParts, type DisplayZone } from "@/domain/time-zone";
 import { WHITEBOARD_KEEP_AFTER_MS, whiteboardPdfExpiresAt } from "@/domain/whiteboard";
 import { format, type Locale } from "@/lib/i18n";
+
+// What a lesson is called and what it is about: shared with the bell.
+export { oneToOne, studentLessonName, topicFact } from "@/domain/student-lesson-name";
 
 // ───────────────────────────── lists ─────────────────────────────
 
@@ -55,7 +61,7 @@ function isWaitedFor(lesson: Pick<ScheduleLessonDto, "enrolled" | "signup" | "st
 }
 
 /** A row of the list: a lesson, or the day that is left out because it is open beside the list. */
-export type ScheduleListRow = { kind: "lesson"; lesson: ScheduleLessonDto } | { kind: "day"; dayKey: string; startsAt: string };
+export type ScheduleListRow = DayFoldedRow<ScheduleLessonDto>;
 
 export type StudentScheduleLayout = {
   /**
@@ -71,28 +77,20 @@ export type StudentScheduleLayout = {
   past: ScheduleListRow[];
   /** Nothing ahead and no card on top that says so: the page says it itself, once. */
   empty: boolean;
+  /** Only lessons to sign up for are ahead, and no card on top says that none of them is his: the list says it first (Тимур). */
+  noneOwn: boolean;
 };
-
-/** The lessons of a part with those of the chosen day folded into ONE row at the place of the first of them. */
-function withDayFolded(lessons: readonly ScheduleLessonDto[], selectedKey: string | null, zone: DisplayZone): ScheduleListRow[] {
-  let named = false;
-  return lessons.flatMap((lesson): ScheduleListRow[] => {
-    if (selectedKey === null || zonedDayKey(lesson.startsAt, zone) !== selectedKey) return [{ kind: "lesson", lesson }];
-    if (named) return [];
-    named = true;
-    return [{ kind: "day", dayKey: selectedKey, startsAt: lesson.startsAt }];
-  });
-}
 
 /**
  * The page's one list (site `app/(dashboard)/student/deadlines/page.tsx`, `DeadlinesCalendar`; 97-sync-student-shell §2.6). Under
  * the month it leaves out the chosen day: that one is inline there already (owner 09.12.2026: not twice). [MOBILE] The gap is
  * named, «Вт, 29 дек. — выше, под календарём»: left out without a word, the lessons were taken for cancelled. The titles are
- * counted on everything ahead, not on what is left, or a part would change its name with the picked day.
+ * counted on everything ahead, not on what is left, or a part would change its name with the picked day. No day is open under the
+ * month (`selectedKey` null: another month is shown) — nothing is left out.
  */
 export function studentScheduleLayout(
   sections: StudentScheduleSections,
-  selectedKey: string,
+  selectedKey: string | null,
   zone: DisplayZone,
   options: {
     /** A card on top is shown: with nothing ahead it already says «Занятий впереди нет». */
@@ -115,6 +113,7 @@ export function studentScheduleLayout(
     list: ahead.length > 0 ? list : null,
     past: withDayFolded(sections.past, selectedKey, zone),
     empty: ahead.length === 0 && !options.nextUpShown,
+    noneOwn: opensFirst(sections) && !options.nextUpShown,
   };
 }
 
@@ -205,11 +204,6 @@ export function boardPdfNote(
   return now < whiteboardPdfExpiresAt(closesAt).getTime() ? "empty" : "expired";
 }
 
-/** «Индивидуальное» of a lesson set up for the student alone, unless its name says so. */
-export function oneToOne(lesson: Pick<ScheduleLessonDto, "isOpen" | "enrolled" | "nameNearTime">, word: string): string | null {
-  return lesson.enrolled && !lesson.isOpen && !/индивидуальн|one-to-one|individual/i.test(lesson.nameNearTime) ? word : null;
-}
-
 /**
  * Why «Отменить запись» of an own lesson that is not over is grey (99 §7.3) — a key of `dict.schedule.card`: an open lesson
  * has begun, or the teacher set the lesson up himself. Null: it can be cancelled, or there is nothing to cancel (not his
@@ -282,23 +276,15 @@ export function isGreenBadge(key: LessonBadgeKey, lesson: Pick<ScheduleLessonDto
   return lesson.enrolled && lesson.status !== "FINISHED" && (key === "statusActive" || key === "enrolledBadge" || key === "assignedBadge");
 }
 
-/**
- * Seats left, shown instead of «Занято N из M» when few remain for a student who is not in yet. A lesson that is over
- * has no seats to offer (95-sync-student §2.6 item 4).
- */
-export function fewSeatsLeft(lesson: Pick<ScheduleLessonDto, "capacity" | "taken" | "enrolled" | "status">): number | null {
-  if (lesson.enrolled || lesson.capacity === null || lesson.status === "FINISHED") return null;
-  const left = Math.max(0, lesson.capacity - lesson.taken);
-  return left > 0 && left <= 3 ? left : null;
-}
-
 export type LessonMetaTexts = {
   teacher: string;
   teachers: string;
   noTeacher: string;
   seats: string;
-  seatsUnlimited: string;
-  seatsLeft: string;
+  /** Of a lesson without a limit: «Записано: 2, мест хватит всем». */
+  seatsFree: string;
+  /** … nobody has signed up for: «Мест хватит всем». */
+  seatsFreeNone: string;
 };
 
 /** Who leads it: «Ведёт …», «Ведут: …», «Ведущий пока не назначен», or nothing. A lesson that is over does not wait for one. */
@@ -311,17 +297,19 @@ export function teachersLine(
   return lesson.hasTeacher || lesson.status === "FINISHED" ? null : texts.noTeacher;
 }
 
-/** Everything about a lesson: the leaders and, of an open one that is not over, the seats (few left → «Осталось мест: N»). */
+/** Everything about a lesson: the leaders and, of an open one that is not over, the seats. */
 export function lessonMeta(lesson: ScheduleLessonDto, texts: LessonMetaTexts): string[] {
-  const left = fewSeatsLeft(lesson);
-  const seats = !lesson.isOpen || lesson.status === "FINISHED"
-    ? null
-    : left !== null
-      ? format(texts.seatsLeft, { n: left })
-      : lesson.capacity === null
-        ? format(texts.seatsUnlimited, { taken: lesson.taken })
-        : format(texts.seats, { taken: lesson.taken, capacity: lesson.capacity });
-  return known([heldLeaders(lesson, texts), seats]);
+  return known([heldLeaders(lesson, texts), seatsLine(lesson, texts)]);
+}
+
+/**
+ * The seats of an open lesson, always in one way: how many of how many are taken (test people, round 4: «3/10», «Осталось мест: 1» and
+ * «Записано: 2» stood in neighbouring rows, and the last two mean the opposite). Of a lesson that is over nobody counts the places.
+ */
+function seatsLine(lesson: Pick<ScheduleLessonDto, "isOpen" | "status" | "capacity" | "taken">, texts: Pick<LessonMetaTexts, "seats" | "seatsFree" | "seatsFreeNone">): string | null {
+  if (!lesson.isOpen || lesson.status === "FINISHED") return null;
+  if (lesson.capacity === null) return format(lesson.taken > 0 ? texts.seatsFree : texts.seatsFreeNone, { taken: lesson.taken });
+  return format(texts.seats, { taken: lesson.taken, capacity: lesson.capacity });
 }
 
 /** Facts in one text that is spoken, or known to stay in its line: the dot stays with the fact before it. What may wrap is a `FactLine`. */
@@ -345,53 +333,62 @@ export function topicsLine(lesson: Pick<ScheduleLessonDto, "nameNearTime" | "top
   return topics.length === 0 ? null : format(topics.length === 1 ? texts.topicOne : texts.topicsMany, { topics: topics.join(", ") });
 }
 
+/** Words of a row besides those of the lesson's card. */
+export type LessonRowTexts = TopicFactTexts & {
+  /** «перенесено», and of a lesson the teacher has set «Перенесено учителем». */
+  moved: string;
+  movedByTeacher: string;
+};
+
 export type LessonRowFacts = {
-  /**
-   * The line over the caption, in bold: the state («Идёт сейчас», with the student's own one beside it), else the student's own
-   * state, else «Осталось мест: 2» while a seat can still be taken.
-   */
+  /** The line over the caption, in bold: the state («Идёт сейчас», with the student's own one beside it), else the student's own state. */
   lead: { facts: string[]; green: boolean } | null;
-  /** «Индивидуальное», who leads it, of a lesson without a limit of seats how many signed up. */
+  /** What it is about and who leads it. */
   facts: string[];
-  /** The figure on the right: the seats of an open lesson. Null when the words say it («Мест нет», «Осталось мест»). */
+  /** The figure on the right: the seats of an open lesson with a limit. Null when the words say it («Мест нет»). */
   seats: { taken: number; capacity: number } | null;
 };
 
 /**
- * What a lesson row shows; every fact once, drawn by `FactLine`: the line breaks between them. The whole of it (`lessonMeta`) is in
- * its accessible name. A lesson set up for the student alone says «Индивидуальное»: by its name, «Математика», it was taken for
- * one more open lesson.
+ * What a lesson row shows under its name (`studentLessonName`); every fact once, drawn by `FactLine`: the line breaks between them.
+ * The whole of it (`lessonMeta`) is in its accessible name. A lesson without a limit of seats has no figure (98 §3.4): that there is
+ * room for everybody is in its window.
  *
  * `ownSaid` — the row stands under «Мои занятия». Everywhere else (the panel of the picked day, a list without titles) an own
- * lesson says so itself: testers took a lesson of others for theirs (97-sync-student-shell §2.6).
+ * lesson says so itself: testers took a lesson of others for theirs (97-sync-student-shell §2.6). `moved` — the teacher has moved it
+ * (`useLessonMove`): the first thing under the name, and one line with the student's own state.
  */
 export function lessonRowFacts(
   lesson: ScheduleLessonDto,
-  texts: LessonMetaTexts & Record<LessonBadgeKey | "past", string> & { individual: string },
-  { ownSaid = false }: { ownSaid?: boolean } = {},
+  texts: LessonMetaTexts & Record<LessonBadgeKey | "past", string> & LessonRowTexts,
+  { ownSaid = false, moved = false }: { ownSaid?: boolean; moved?: boolean } = {},
 ): LessonRowFacts {
   const badge = rowBadge(lesson);
   const own = ownSaid ? null : ownStateOf(lesson);
-  const left = badge === null && lesson.isOpen ? fewSeatsLeft(lesson) : null;
   const lead = badge
     ? { facts: known([texts[badge], own ? texts[own] : null]), green: isGreenBadge(badge, lesson) }
     : own
       ? // Of a lesson that is over the row is muted, and a green word in it would be its brightest one.
         { facts: [texts[own]], green: own !== "past" && isGreenBadge(own, lesson) }
-      : left !== null
-        ? { facts: [format(texts.seatsLeft, { n: left })], green: false }
-        : null;
-  // Of a lesson that is over nobody counts the places.
-  const counted = lesson.isOpen && lesson.status !== "FINISHED";
-  const unlimited = counted && lesson.capacity === null ? format(texts.seatsUnlimited, { taken: lesson.taken }) : null;
+      : null;
   return {
-    lead,
-    facts: known([oneToOne(lesson, texts.individual), heldLeaders(lesson, texts), unlimited]),
+    lead: moved ? movedLead(lead, own, texts) : lead,
+    facts: known([lesson.status === "FINISHED" ? null : topicFact(lesson, texts), heldLeaders(lesson, texts)]),
     seats:
-      counted && lesson.capacity !== null && badge !== "fullBadge" && left === null
+      // Of a lesson that is over nobody counts the places.
+      lesson.isOpen && lesson.status !== "FINISHED" && lesson.capacity !== null && badge !== "fullBadge"
         ? { taken: lesson.taken, capacity: lesson.capacity }
         : null,
   };
+}
+
+/**
+ * «Перенесено учителем» of a lesson the teacher has set: that he set it goes without saying then, and a line of its own for each made a
+ * column of six (Илья). «Перенесено · Ты в списке» of an open one. Not green: it is news, not a state.
+ */
+function movedLead(lead: LessonRowFacts["lead"], own: ReturnType<typeof ownStateOf>, texts: LessonRowTexts): LessonRowFacts["lead"] {
+  if (own === "assignedBadge") return { facts: [texts.movedByTeacher], green: false };
+  return { facts: [capitalized(texts.moved), ...(lead?.facts ?? [])], green: false };
 }
 
 /**
@@ -421,6 +418,26 @@ export function lessonWhen(
   if (offset === 0) return format(texts.whenToday, { time });
   if (offset === 1) return format(texts.whenTomorrow, { time });
   return capitalized(format(texts.whenDate, { date: formatInZone(lesson.startsAt, "weekdayDayMonth", locale, zone) ?? "", time }));
+}
+
+/**
+ * From when an own lesson that is ahead can be entered: «с 16:55» today, «завтра с 16:55», «29 декабря с 11:55» — of a lesson that is
+ * not today «с 16:55» was read as in half an hour. `texts` — the three forms: «Занятие» begins its sentence with
+ * them and has its own.
+ */
+export function entryWhen(
+  startsAt: string,
+  now: number,
+  locale: Locale,
+  zone: DisplayZone,
+  texts: { today: string; tomorrow: string; date: string },
+): string {
+  const opensAt = lessonOpensAt(startsAt);
+  const time = formatInZone(opensAt, "time", locale, zone) ?? "";
+  const offset = dayOffset(opensAt, new Date(now), zone);
+  if (offset <= 0) return format(texts.today, { time });
+  if (offset === 1) return format(texts.tomorrow, { time });
+  return format(texts.date, { date: formatInZone(opensAt, "dayMonth", locale, zone) ?? "", time });
 }
 
 /** End of a lesson by the schedule. */
@@ -481,6 +498,8 @@ export type ScheduleDayCell = {
   deadlines: number;
   /** A homework due that day is not done (red diamond; all done → the calm one). */
   incomplete: boolean;
+  /** The day is over: a lesson of it can be looked at, not signed up for (Вера took them for ones she had missed). */
+  past: boolean;
 };
 
 /**
@@ -507,16 +526,8 @@ export function buildScheduleWeeks(
         ownLesson: lessons.some((lesson) => lesson.enrolled),
         deadlines: deadlines.length,
         incomplete: deadlines.some((item) => item.status !== "DONE"),
+        past: key < todayKey,
       };
     }),
   );
-}
-
-/** The nearest day with a lesson or a deadline, not before today — the «Ближайшее — …» jump of an empty day. */
-export function nearestEventDay(
-  lessonsByDay: ReadonlyMap<string, unknown>,
-  deadlinesByDay: ReadonlyMap<string, unknown>,
-  todayKey: string,
-): string | null {
-  return nearestDayKey([...lessonsByDay.keys(), ...deadlinesByDay.keys()], todayKey);
 }

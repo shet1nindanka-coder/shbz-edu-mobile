@@ -22,11 +22,16 @@ export type SignalView = {
 
 export type ClassRowView = {
   /**
-   * «Логарифмы» and «и ещё 1» apart: the topic is cut, the rest never is. `note` — «входа не было» of one who never came to a lesson
-   * that is over; with it nothing is cut, the topic goes to a line of its own.
+   * «Логарифмы» and «и ещё 1» apart: the topic is cut, the rest never is. Null — no numbers, the lesson's name above has said it, or
+   * it stands among the `facts`.
    */
-  topic: { note: string | null; topic: string; more: string | null } | null;
-  /** The figure on the right: marked / solved of all, the number of problems before the lesson; null — no numbers. */
+  topic: { topic: string; more: string | null } | null;
+  /**
+   * The topic beside another fact, each in a line of its own where they do not fit one: «входа не было» of one who never came to a
+   * lesson that is over, «7 номеров» before the lesson — on the right a bare «7» said nothing.
+   */
+  facts: string[];
+  /** The figure on the right: marked / solved of all; null — no numbers, or the lesson is still ahead. */
   figure: string | null;
   /** The figure counts solved numbers (a finished lesson): the check of «решено» stands before it. */
   solved: boolean;
@@ -34,6 +39,12 @@ export type ClassRowView = {
   /** Everything the row shows and does not show, in words. */
   label: string[];
 };
+
+/** The student has one topic, and the lesson is called by it: «Открытое занятие · Логарифмы», «Логарифмы». */
+export function topicIsLessons(topics: readonly string[], lessonName: string): boolean {
+  const [only] = topics;
+  return topics.length === 1 && only !== undefined && only !== '' && lessonName.toLowerCase().includes(only.toLowerCase());
+}
 
 /**
  * Words of the class on the lesson board (95-sync-lessons §2.4.2; the site's `signalView`). One signal per student and
@@ -103,26 +114,26 @@ export function useBoardSignals() {
     return format(line.kind === 'inClass' ? t.inClassSince : overview.joinedFinished, { time: formatClockTime(line.at, locale, zone) });
   };
 
-  const rowView = (row: ClassOverviewRow, signal: BoardSignal, status: DerivedLessonStatus): ClassRowView => {
-    const live = status === 'ACTIVE';
-    const finished = status === 'FINISHED';
+  const rowView = (row: ClassOverviewRow, signal: BoardSignal, lesson: { status: DerivedLessonStatus; nameNearTime: string }): ClassRowView => {
+    const live = lesson.status === 'ACTIVE';
+    const finished = lesson.status === 'FINISHED';
     const view = signalView(signal, row);
-    const topics = formatLessonTopics(row.topics, t.topicMore);
+    // «Открытое занятие · Логарифмические уравнения» in the header, and the same topic under every name of the class.
+    const topics = topicIsLessons(row.topics, lesson.nameNearTime) ? null : formatLessonTopics(row.topics, t.topicMore);
     // Who never came: «входа не было» stands before the topic.
     const absentNote = finished && !row.present ? overview.notOpenedFinished : null;
-    const topic = topics || absentNote ? { note: absentNote, topic: topics?.topic ?? '', more: topics?.more ?? null } : null;
+    const size = row.total > 0 ? plural(locale, row.total, dict.planner.homeworkPlans.list.numberForms) : null;
+    const beside = live || finished ? [absentNote, topics] : [topics, size];
+    const facts = beside.flatMap((fact) => (fact === null ? [] : [typeof fact === 'string' ? fact : [fact.topic, fact.more].filter(Boolean).join(' ')]));
+    // The topic alone is a line that is cut; with something beside it nothing is.
+    const alone = topics !== null && facts.length === 1;
 
     const solved = [...row.main, ...row.extra].filter((segment) => segment === 'SOLVED' || segment === 'PARTIAL').length;
     const done = live ? row.marked : solved;
-    const figure = row.total === 0 ? null : live || finished ? `${done}/${row.total}` : String(row.total);
+    const figure = row.total > 0 && (live || finished) ? `${done}/${row.total}` : null;
     const count = format(overview.count, { done, total: row.total });
     // In words: the «3/7» the eye reads would be spoken as a fraction.
-    const figureText =
-      row.total === 0
-        ? null
-        : live || finished
-          ? format(live ? overview.marked : overview.solved, { count })
-          : plural(locale, row.total, dict.planner.homeworkPlans.list.numberForms);
+    const figureText = row.total > 0 && (live || finished) ? format(live ? overview.marked : overview.solved, { count }) : size;
     const presence = live
       ? row.joinedAt
         ? format(t.inClassSince, { time: formatClockTime(row.joinedAt, locale, zone) })
@@ -134,7 +145,8 @@ export function useBoardSignals() {
         : null;
 
     return {
-      topic,
+      topic: alone ? topics : null,
+      facts: alone ? [] : facts,
       figure,
       solved: finished && figure !== null,
       signal: view,

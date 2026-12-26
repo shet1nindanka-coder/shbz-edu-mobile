@@ -9,10 +9,13 @@ import { Hint, useCurrentUser, useHintsEnabled, usePendingWritesSummary, usePref
 import { authenticateWithBiometrics, getBiometricAvailability, type BiometricAvailability } from '@/services/biometrics';
 import { clearFileCache } from '@/services/files';
 import { useIsOnline } from '@/services/network';
-import { localNotifications, type ExactTimingState, type ReminderPermissionState } from '@/services/notifications';
+import { localNotifications, type ExactTimingState } from '@/services/notifications';
 import type { ReminderCategory } from '@/services/preferences';
-import { makeStyles } from '@/theme';
-import { Button, Card, Dialog, Icon, Notice, Switch, Text, TextButton } from '@/ui';
+import { clearServerAnswers } from '@/services/query';
+import { makeStyles, useTheme } from '@/theme';
+import { Button, Card, Dialog, Icon, Notice, Switch, Text, TextButton, useEventAnnouncement } from '@/ui';
+
+import { useReminders } from '../use-reminders';
 
 type ReminderRow = { category: ReminderCategory; label: string; when: string };
 
@@ -23,36 +26,32 @@ type ReminderRow = { category: ReminderCategory; label: string; when: string };
  */
 export function AppSection() {
   const styles = useStyles();
+  const theme = useTheme();
   const { locale, dict, m } = useI18n();
   const t = m.shell.settings;
   const hints = useHintsEnabled();
   const user = useCurrentUser();
   const queryClient = useQueryClient();
-  const { preferences, setBiometricLock, setReminder } = usePreferences();
+  const { preferences, setBiometricLock } = usePreferences();
+  const reminders = useReminders();
+  const announce = useEventAnnouncement();
   const online = useIsOnline();
   // Refused writes are not «waiting»: the queue never sends them by itself (the student retries in the editor).
   const pending = usePendingWritesSummary();
 
   const [biometrics, setBiometrics] = useState<BiometricAvailability | null>(null);
   const [biometricError, setBiometricError] = useState<string | null>(null);
-  const [permission, setPermission] = useState<ReminderPermissionState | null>(null);
   const [exactTiming, setExactTiming] = useState<ExactTimingState | null>(null);
   const [cacheCleared, setCacheCleared] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
 
-  // Bumped by every read: an older read that resolves after a newer one must not overwrite it.
-  const permissionSeq = useRef(0);
   const mounted = useRef(true);
 
-  // The notification permission, the biometric enrolment and the exact-alarm access can all change in the
-  // system settings — the screen's own notices send the user there — while this screen stays mounted.
+  // The biometric enrolment and the exact-alarm access can change in the system settings — the screen's own notices send the
+  // user there — while this screen stays mounted. So can the permission of the reminders (`useReminders`).
   const readDeviceState = useCallback(() => {
     void getBiometricAvailability().then((value) => {
       if (mounted.current) setBiometrics(value);
-    });
-    const seq = ++permissionSeq.current;
-    void localNotifications.getPermission().then((value) => {
-      if (mounted.current && seq === permissionSeq.current) setPermission(value);
     });
     void localNotifications.getExactTiming().then((value) => {
       if (mounted.current) setExactTiming(value);
@@ -95,18 +94,6 @@ export function AppSection() {
     }
   };
 
-  const toggleReminder = async (category: ReminderCategory, enabled: boolean) => {
-    if (!enabled) {
-      setReminder(category, false);
-      return;
-    }
-    // The OS prompt appears the first time a category is switched on, never at start-up. Its answer is the
-    // newest state (a re-read on the return from the prompt reads the same).
-    const state = permission?.status === 'granted' ? permission : await localNotifications.requestPermission();
-    setPermission(state);
-    if (state.status === 'granted') setReminder(category, true);
-  };
-
   // Offline the saved data is the only thing the app can show: clearing it asks first.
   const requestClearCache = () => {
     if (online) clearCache();
@@ -115,13 +102,14 @@ export function AppSection() {
 
   const clearCache = () => {
     setClearConfirmOpen(false);
-    queryClient.clear();
+    clearServerAnswers(queryClient);
     try {
       clearFileCache();
     } catch {
       // Nothing cached yet.
     }
     setCacheCleared(true);
+    announce(t.cacheCleared);
   };
 
   const reminderRows: ReminderRow[] =
@@ -148,17 +136,11 @@ export function AppSection() {
           : undefined;
   // A device without a sensor has nothing to offer here (unless a stored lock must be switched off).
   const lockShown = biometrics?.status !== 'unavailable' || preferences.biometricLock;
-  const remindersSupported = localNotifications.supported && permission?.status !== 'unavailable';
-  // Refused for good: only the device settings can allow it. Not asked yet (Android 13+ reports that as
-  // "denied" too, see `permissionStateOf`) is not a refusal: a tap on a switch shows the OS prompt.
-  const remindersDenied = permission?.status === 'denied';
-  // A switch is on only while reminders can actually be delivered (the stored wish may outlive a revoke).
-  const remindersAllowed = permission === null || permission.status === 'granted';
   // Android 12+ without the "alarms & reminders" access: the OS may deliver a reminder late.
   const remindersInexact =
     exactTiming?.status === 'denied' &&
-    remindersSupported &&
-    !remindersDenied &&
+    reminders.supported &&
+    !reminders.denied &&
     reminderRows.some((row) => preferences.reminders[row.category]);
   const version = Constants.expoConfig?.version ?? '';
 
@@ -194,18 +176,18 @@ export function AppSection() {
               label={row.label}
               // Not a hint: when a reminder comes is what the switch switches.
               description={row.when}
-              value={preferences.reminders[row.category] && remindersSupported && remindersAllowed}
-              disabled={!remindersSupported}
-              onValueChange={(value) => void toggleReminder(row.category, value)}
+              value={reminders.isOn(row.category)}
+              disabled={!reminders.supported}
+              onValueChange={(value) => void reminders.toggle(row.category, value)}
               testID={`settings-reminder-${row.category}`}
             />
           ))}
-          {!remindersSupported ? (
+          {!reminders.supported ? (
             <Text variant="hint" testID="settings-reminders-unavailable">
               {t.remindersUnavailable}
             </Text>
           ) : null}
-          {remindersDenied ? (
+          {reminders.denied ? (
             <Notice
               tone="warning"
               text={t.remindersDenied}
@@ -249,15 +231,24 @@ export function AppSection() {
         <Hint>
           <Text variant="hint">{t.dataHint}</Text>
         </Hint>
-        {cacheCleared ? <Notice tone="success" text={t.cacheCleared} testID="settings-cache-cleared" /> : null}
-        <Button
-          label={t.clearCache}
-          variant="outline"
-          size="sm"
-          onPress={requestClearCache}
-          style={styles.button}
-          testID="settings-clear-cache"
-        />
+        {cacheCleared ? (
+          // In the place of the button and as high: a notice over it pushed «Выйти» under the dock (Тимур). Back at the next visit.
+          <View style={styles.cleared} testID="settings-cache-cleared">
+            <Icon name="check" size={theme.sizes.icon.sm} color="greenText" />
+            <Text variant="small" color="label" style={styles.rowText}>
+              {t.cacheCleared}
+            </Text>
+          </View>
+        ) : (
+          <Button
+            label={t.clearCache}
+            variant="outline"
+            size="sm"
+            onPress={requestClearCache}
+            style={styles.button}
+            testID="settings-clear-cache"
+          />
+        )}
       </Card>
 
       {version ? (
@@ -285,4 +276,5 @@ const useStyles = makeStyles((t) => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   rowText: { flex: 1 },
   button: { alignSelf: 'flex-start' },
+  cleared: { minHeight: t.sizes.buttonSm, flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
 }));

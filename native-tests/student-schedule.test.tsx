@@ -87,7 +87,7 @@ describe('the student schedule', () => {
     expect(byTestId(app, 'schedule-sheet-error')).not.toBeNull();
   });
 
-  it('«Отменить запись» asks first; «Не отменять» brings the lesson\'s sheet back, the confirm frees the seat', async () => {
+  it('«Отменить запись» asks first; whatever the answer, the lesson\'s sheet comes back; the confirm frees the seat and is told', async () => {
     const app = await visit({ as: ILYA, url: '/student/deadlines' });
     const row = inside(app, 'schedule-list', 'schedule-lesson-les_open_mine');
     expect(row).not.toBeNull();
@@ -106,7 +106,7 @@ describe('the student schedule', () => {
     // Nothing was sent: the student is still on the list.
     let rows = await call(app, () => app.mock.studentStudy.getSchedule());
     expect(rows.lessons.find((lesson) => lesson.id === 'les_open_mine')?.enrolled).toBe(true);
-    // This time the confirm: the dialog closes and the sheet does not come back.
+    // This time the confirm: the sheet comes back and says it (round 4: seven people took its silence for a fault).
     expect(await tap(app, '#schedule-sheet-cancel')).toBe(true);
     await wait(app, 1000, 'the dialog again');
     const confirm = byTestId(app, 'schedule-cancel-dialog');
@@ -114,12 +114,25 @@ describe('the student schedule', () => {
     // The confirm button, not the dialog's title «Отменить запись?».
     const confirmButton = pressables(confirm as HostNode).find((node) => keyOf(node) === 'button:Отменить запись');
     expect(confirmButton).toBeDefined();
+    const enrolled = () => app.mock.backend.store.participants.filter((row) => row.lessonId === 'les_open_mine' && row.studentId === 'usr_ilya').length;
     await app.rntl.fireEvent.press(confirmButton as never);
-    await wait(app, 3000, 'cancel the sign-up');
+    for (let step = 0; step < 100 && byTestId(app, 'schedule-sheet-signup') === null; step += 1) await app.advance(50);
     expect(byTestId(app, 'schedule-cancel-dialog')).toBeNull();
-    expect(byTestId(app, 'schedule-lesson-sheet')).toBeNull();
+    expect(textOf(byTestId(app, 'schedule-sheet-note') as HostNode)).toBe('Запись отменена');
+    expect(enrolled()).toBe(0);
+    // «Записаться» has come under the finger that has just pressed: a second tap of a hurried one signs up for nothing.
+    await app.rntl.fireEvent.press(byTestId(app, 'schedule-sheet-signup') as never);
+    await wait(app, 3000, 'nothing has been sent');
+    expect(enrolled()).toBe(0);
+    expect(byTestId(app, 'schedule-sheet-signup')).not.toBeNull();
     rows = await call(app, () => app.mock.studentStudy.getSchedule());
     expect(rows.lessons.find((lesson) => lesson.id === 'les_open_mine')?.enrolled).toBe(false);
+    // Of this visit only: the window opened again says what the press will come to.
+    await tap(app, 'button:Закрыть');
+    await wait(app, 1000, 'closed');
+    await app.rntl.fireEvent.press(inside(app, 'schedule-list', 'schedule-lesson-les_open_mine') as never);
+    await wait(app, 1000, 'opened again');
+    expect(textOf(byTestId(app, 'schedule-sheet-note') as HostNode)).toBe('Запись можно отменить до начала');
   });
 
   it('«Отменить запись» stands at every own lesson that is not over: grey with one line why where it cannot be cancelled', async () => {

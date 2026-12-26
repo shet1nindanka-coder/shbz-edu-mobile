@@ -54,17 +54,15 @@ export const EMPTY_LESSON_WHEN: LessonWhen = { startsAt: '', durationMinutes: DU
 /** Why the start cannot be sent yet: nothing picked, a day without a time, or a time that has passed. */
 export type LessonWhenProblem = 'empty' | 'timeMissing' | 'past';
 
-/** The start of a lesson is complete and not in the past (owner 09.12.2026); `now` is the device clock. */
+/**
+ * Null — the start of a lesson is complete and not in the past (owner 09.12.2026); `now` is the device clock. Until then the main button
+ * of every kind is «Поставить время».
+ */
 export function lessonWhenProblem(when: Pick<LessonWhen, 'startsAt'>, now: Date = new Date()): LessonWhenProblem | null {
   const value = when.startsAt.trim();
   if (!value) return 'empty';
   if (pickerTimeMissing(value)) return 'timeMissing';
   return pickerValueInPast(value, now) ? 'past' : null;
-}
-
-/** The submit of every kind is off until this holds. */
-export function lessonWhenReady(when: Pick<LessonWhen, 'startsAt'>, now: Date = new Date()): boolean {
-  return lessonWhenProblem(when, now) === null;
 }
 
 /**
@@ -94,9 +92,19 @@ export function lessonSlot(when: Pick<LessonWhen, 'startsAt' | 'durationMinutes'
   return from === undefined ? null : { from, to: from + clampDuration(when.durationMinutes) * 60_000 };
 }
 
-/** When a lesson of the schedule ends by its duration. */
+const MINUTE_MS = 60_000;
+
+/**
+ * A start as it is shown: to the minute. The seconds a lesson may carry are seen nowhere, but counted with them «21:00–21:45» ended at
+ * 21:45:30, and the teacher was offered 21:50.
+ */
+export function startMinute(lesson: Pick<ScheduleLessonDto, 'startsAt'>): number {
+  return Math.floor(Date.parse(lesson.startsAt) / MINUTE_MS) * MINUTE_MS;
+}
+
+/** When a lesson of the schedule ends by its duration, to the minute. */
 export function lessonEndsAt(lesson: Pick<ScheduleLessonDto, 'startsAt' | 'durationMinutes'>): number {
-  return Date.parse(lesson.startsAt) + lesson.durationMinutes * 60_000;
+  return startMinute(lesson) + lesson.durationMinutes * MINUTE_MS;
 }
 
 /**
@@ -112,9 +120,45 @@ export function overlappingLessons<T extends Pick<ScheduleLessonDto, 'id' | 'sta
   return lessons
     .filter(
       (lesson) =>
-        lesson.canOpenBoard && lesson.status !== 'FINISHED' && lesson.id !== exceptId && Date.parse(lesson.startsAt) < slot.to && slot.from < lessonEndsAt(lesson),
+        lesson.canOpenBoard && lesson.status !== 'FINISHED' && lesson.id !== exceptId && startMinute(lesson) < slot.to && slot.from < lessonEndsAt(lesson),
     )
     .sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt));
+}
+
+/** The student's lesson with another teacher near the picked time. `running` — it begins before that time and may not be over by then. */
+export type StudentBusy = { at: string; running: boolean };
+
+/** What is known of the student beside the picked time: his nearest lesson, and the start of the one that is being moved. */
+export type BusyStudent = { name: string; nextLessonAt: string | null; movedFrom?: string | null };
+
+/** How long a lesson is taken to go when nobody says: the length a new one gets. */
+const USUAL_LESSON_MS = DURATION.default * MINUTE_MS;
+
+/**
+ * The student's nearest lesson falls into the picked time, or has begun less than an hour before it: he is busy then, with whichever
+ * teacher. The server gives its start alone, so of one that has begun nobody can say when it is over — only that it began (test people,
+ * round 4: a lesson of 17:40 was warned about at 17:35 and not at 17:50). Null — he is free, or it is said already: it is the very
+ * lesson that is being moved, or one of the teacher's `own`, whose times he sees himself. An open lesson comes without names, so one of
+ * his own that begins at that very minute is taken for the same.
+ * The server tells a teacher the NEAREST lesson of a student within 14 days and nothing of the later ones, so a clash further on is not
+ * seen here.
+ */
+export function studentBusyAt<T extends Pick<ScheduleLessonDto, 'startsAt' | 'isOpen' | 'studentNames'>>(
+  slot: LessonSlot | null,
+  { name, nextLessonAt, movedFrom = null }: BusyStudent,
+  own: readonly T[],
+): StudentBusy | null {
+  if (!slot || nextLessonAt === null) return null;
+  const at = startMinute({ startsAt: nextLessonAt });
+  if (!(slot.from < at + USUAL_LESSON_MS && at < slot.to)) return null;
+  if (movedFrom !== null && startMinute({ startsAt: movedFrom }) === at) return null;
+  const said = own.some((lesson) => startMinute(lesson) === at && (lesson.isOpen || lesson.studentNames.includes(name)));
+  return said ? null : { at: nextLessonAt, running: at < slot.from };
+}
+
+/** The lessons the teacher leads: of the others' he sees the time in the schedule, but not who comes to them. */
+export function ownLessons<T extends Pick<ScheduleLessonDto, 'canOpenBoard'>>(lessons: readonly T[]): T[] {
+  return lessons.filter((lesson) => lesson.canOpenBoard);
 }
 
 /** The hands of the picker's clock go by five minutes. */
@@ -122,24 +166,28 @@ const FREE_STEP_MS = 5 * 60_000;
 
 /**
  * The first start on the same day, not earlier than the picked one, from which the whole lesson fits between the teacher's others:
- * «Свободно с 21:45». Null — the picked time is free itself, or nothing is left of that day.
+ * «Свободно с 21:45». Null — the picked time is free itself, or nothing is left of that day. The present place of a lesson that is being
+ * moved is not free either: it is where he does not want it to be. Nor is a time at which the `student` himself is busy: «Свободно с
+ * 17:35» under «у ученика в это время уже занятие: 17:40» was an offer the same notice refused at once. When that lesson is over nobody
+ * knows, so nothing is offered then.
  */
-export function nextFreeStart<T extends Pick<ScheduleLessonDto, 'id' | 'startsAt' | 'durationMinutes' | 'status' | 'canOpenBoard'>>(
+export function nextFreeStart<T extends Pick<ScheduleLessonDto, 'id' | 'startsAt' | 'durationMinutes' | 'status' | 'canOpenBoard' | 'isOpen' | 'studentNames'>>(
   slot: LessonSlot | null,
   lessons: readonly T[],
-  exceptId?: string,
   zone: DisplayZone = DEVICE_ZONE,
+  student: BusyStudent | null = null,
 ): number | null {
   if (!slot) return null;
   const length = slot.to - slot.from;
   let from = slot.from;
   for (;;) {
-    const inTheWay = overlappingLessons({ from, to: from + length }, lessons, exceptId);
+    const inTheWay = overlappingLessons({ from, to: from + length }, lessons);
     if (inTheWay.length === 0) break;
     // Every round goes past the end of at least one lesson.
     from = Math.ceil(Math.max(...inTheWay.map(lessonEndsAt)) / FREE_STEP_MS) * FREE_STEP_MS;
   }
-  return from === slot.from || zonedDayKey(from, zone) !== zonedDayKey(slot.from, zone) ? null : from;
+  if (from === slot.from || zonedDayKey(from, zone) !== zonedDayKey(slot.from, zone)) return null;
+  return student !== null && studentBusyAt({ from, to: from + length }, student, ownLessons(lessons)) !== null ? null : from;
 }
 
 // ───────────────────────────── solo: the tasks ─────────────────────────────

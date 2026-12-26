@@ -24,8 +24,8 @@ export type StudentDraftsProps = {
 
 /**
  * The student's homework drafts over «Выдать» and «Проверка» (the site's `StudentHomeworkDrafts`, owner 23.12.2026: an
- * unissued draft is visible at the student, or a second homework is prepared next to it). A row says what the draft is and
- * that the student does not see it, on the right the size of the set, or a spinner while the AI selects it (98 §3.5); it
+ * unissued draft is visible at the student, or a second homework is prepared next to it). A row says what it is, «Черновик» — that
+ * the student does not see it is spoken here and written on its own page —, on the right the size of the set, or a spinner while the AI selects it (98 §3.5); it
  * opens the draft. On «Выдать» several of them are folded, or the numbers to choose began a screen lower. The deadline is spoken. No drafts — nothing; a read that failed says so, or the teacher would believe
  * that nothing is prepared.
  */
@@ -61,8 +61,7 @@ export function StudentDrafts({ drafts, panel = false, folded = false }: Student
             title={draft.title}
             titleLines={2}
             {...(panel ? panelRow(false, true) : null)}
-            subtitle={t.studentDrafts.title}
-            subtitleLines={2}
+            subtitle={m.teacher.review.draft}
             right={draft.selecting ? <Spinner size={theme.sizes.icon.sm} color="accentSolid" /> : undefined}
             // An empty set has no figure: «0» would only say that something went wrong, and that is on the draft's page.
             meta={draft.numbersCount > 0 ? String(draft.numbersCount) : undefined}

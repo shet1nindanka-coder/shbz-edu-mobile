@@ -1,6 +1,6 @@
 // Pure rules of the "Lessons" segment of the student card (docs/spec/04-teacher-students.md S6, §3.11 –
 // §3.13, §5.2; 95-sync-teacher-students §2.9). No React, no RN imports — unit-tested in tests/teacher-card.test.ts.
-import type { LessonBankTopic, LessonBoardItem, LessonItemResult, LessonPlanStatus, TeacherStudentLesson } from '@/api/types';
+import type { LessonBankTopic, LessonBoardItem, LessonItemResult, LessonPlanStatus, ScheduleLessonDto, TeacherStudentLesson } from '@/api/types';
 import { LIMITS } from '@/api/types/limits';
 import type { PickerTopic } from '@/components/lesson-number-picker/logic';
 import { lessonRunning } from '@/components/lesson-row/logic';
@@ -8,7 +8,7 @@ import { deriveScheduledLessonStatus } from '@/domain/lesson-status';
 import { formatLessonWhen } from '@/domain/lesson-when';
 import { capitalized } from '@/domain/text';
 import type { DisplayZone } from '@/domain/time-zone';
-import { format, type Dictionary, type Locale } from '@/lib/i18n';
+import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 
 export type LessonItem = TeacherStudentLesson['items'][number];
 
@@ -24,6 +24,8 @@ export function lessonGroup(lesson: Pick<TeacherStudentLesson, 'status'>): Lesso
 export type LessonRow =
   /** `folded`: it stands under «Прошедшие занятия», which already says that it is over. */
   | { kind: 'lesson'; key: string; lesson: TeacherStudentLesson; folded: boolean }
+  /** His nearest lesson is with another teacher (`otherTeacherLessonAt`): it is not in the list. */
+  | { kind: 'other'; key: 'other' }
   | { kind: 'pastToggle'; key: 'past'; count: number; open: boolean };
 
 /**
@@ -39,23 +41,49 @@ export function lessonsByStart<T extends Pick<TeacherStudentLesson, 'startsAt'>>
 }
 
 /**
- * The rows of the segment: what is planned, going or has no time, then the fold, then — once it is opened — what is over.
+ * The rows of the segment: what is planned, going or has no time, then the line about another teacher's lesson (`other`), the
+ * fold and — once it is opened — what is over.
  * The groups are those each lesson was first seen in (`useStableGroups`): one that ends while the teacher looks at it
  * stays where it is.
  */
-export function buildLessonRows(groups: ReadonlyMap<LessonGroup, readonly TeacherStudentLesson[]>, pastOpen: boolean): LessonRow[] {
+export function buildLessonRows(groups: ReadonlyMap<LessonGroup, readonly TeacherStudentLesson[]>, pastOpen: boolean, other = false): LessonRow[] {
   const row = (folded: boolean) => (lesson: TeacherStudentLesson): LessonRow => ({ kind: 'lesson', key: lesson.id, lesson, folded });
   const past = lessonsByStart(groups.get('past') ?? [], true);
   const rows = lessonsByStart(groups.get('current') ?? []).map(row(false));
+  // A list without lessons says it in its own empty state.
+  if (other && rows.length + past.length > 0) rows.push({ kind: 'other', key: 'other' });
   if (past.length > 0) rows.push({ kind: 'pastToggle', key: 'past', count: past.length, open: pastOpen });
   return pastOpen ? [...rows, ...past.map(row(true))] : rows;
+}
+
+type OtherLesson = Pick<ScheduleLessonDto, 'startsAt' | 'isOpen' | 'hasTeacher'>;
+
+/**
+ * The student's nearest lesson when it is not among the shown ones: the list of students says «занятие сегодня в 17:40» of a
+ * lesson with any teacher (99 R7), the card shows a teacher only his own, and one page seemed to deny the other. `null` — they
+ * agree, it has begun, or an open lesson of that hour has nobody to lead it: then «с другим учителем» may be untrue.
+ */
+export function otherTeacherLessonAt(
+  nextLessonAt: string | null,
+  lessons: readonly Pick<TeacherStudentLesson, 'startsAt'>[],
+  schedule: readonly OtherLesson[],
+  now: number,
+): string | null {
+  if (nextLessonAt === null) return null;
+  const at = Date.parse(nextLessonAt);
+  const then = (lesson: { startsAt: string | null }) => lesson.startsAt !== null && Date.parse(lesson.startsAt) === at;
+  if (!(at > now) || lessons.some(then)) return null;
+  return schedule.some((lesson) => then(lesson) && lesson.isOpen && !lesson.hasTeacher) ? null : nextLessonAt;
 }
 
 // ───────────────────────────── how a lesson is named ─────────────────────────────
 
 export type LessonCardTexts = {
   title: string;
-  /** One fact, the first that applies: «Идёт» · «Завершено» (not under the fold) · the time · «время не назначено» · «60 мин». */
+  /**
+   * One fact, the first that applies: «Идёт» · «Завершено» (not under the fold) · the time · «время не назначено» · «60 мин». The
+   * last three of a lesson with several students also say how many: «60 мин · 5 учеников».
+   */
   caption: string;
   /** `live` — the lesson runs; `attention` — it has no time yet, as in the «занятия» list. */
   tone: 'live' | 'attention' | 'muted';
@@ -68,6 +96,7 @@ export type LessonCardTexts = {
  * title of its own is named by its day and time («Пт, 18 декабря, 18:30»), one the teacher has named says when it is
  * under its name. «Идёт» and «Завершено» go by the timetable, as in the schedule: the server opens a lesson to the student five
  * minutes before its start and takes solutions twenty minutes after its end (`status`), and at 16:36 the card of 16:40 said «Идёт».
+ * `students` — how many the lesson has, once the schedule is read: a class and an hour with him alone looked the same.
  */
 export function lessonCardTexts(
   lesson: Pick<TeacherStudentLesson, 'autoTitle' | 'nameNearTime' | 'startsAt' | 'status' | 'durationMinutes'>,
@@ -76,6 +105,7 @@ export function lessonCardTexts(
   locale: Locale,
   dict: Dictionary,
   zone: DisplayZone,
+  students: number | null = null,
 ): LessonCardTexts {
   const t = dict.students.lessons;
   const { days, noTimeShort } = dict.planner.common;
@@ -86,12 +116,14 @@ export function lessonCardTexts(
   const running = lessonRunning(lesson, now);
   const over = lesson.status === 'FINISHED' || (!running && lesson.status === 'ACTIVE' && deriveScheduledLessonStatus(lesson, now) === 'FINISHED');
   const state = running ? t.status.ACTIVE : over ? t.status.FINISHED : null;
-  const caption = state !== null && !(over && folded) ? state : byTime ? minutes : (when ?? noTimeShort);
+  const many = state === null && students !== null && students > 1 ? plural(locale, students, dict.planner.common.studentForms) : null;
+  const facts = (...parts: (string | null)[]) => parts.filter(Boolean).join(' · ');
+  const caption = state !== null && !(over && folded) ? state : facts(byTime ? minutes : (when ?? noTimeShort), many);
   return {
     title: byTime ? capitalized(when) : lesson.nameNearTime,
     caption,
     tone: running ? 'live' : untimed ? 'attention' : 'muted',
-    spoken: [when ?? noTimeShort, minutes, state].filter(Boolean).join(' · '),
+    spoken: facts(when ?? noTimeShort, minutes, many, state),
   };
 }
 

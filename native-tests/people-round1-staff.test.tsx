@@ -191,7 +191,7 @@ describe('the overview', () => {
     const app = await visit({ as: IGOR, url: '/teacher' });
     expect(textAt(app, 'teacher-home-lesson-when')).toMatch(/^Идёт до \d\d:\d\d3 ученика$/);
     expect(textAt(app, 'teacher-home-open-board')).toBe('Перейти к занятию');
-    expect(textAt(app, 'teacher-home-live')).toMatch(/^ИдётОткрытое занятие/);
+    expect(textAt(app, 'teacher-home-live')).toMatch(/^Идёт до \d\d:\d\dОткрытое занятие/);
     await tap(app, '#teacher-home-live-les_live');
     await app.settle();
     expect(app.path()).toBe('/teacher/lessons/les_live');

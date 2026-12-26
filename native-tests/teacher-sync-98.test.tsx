@@ -22,11 +22,12 @@ async function navigateFromOutside(app: AppHandle, target: Record<string, unknow
 }
 
 describe('the drafts of a student over «Проверка» and «Выдать» (98 R19)', () => {
-  it('says what is prepared and that the student does not see it; the row opens the draft', async () => {
+  it('says that it is a draft, and to a screen reader that the student does not see it; the row opens the draft', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     expect(idsOf(app, /^student-draft-hp_/)).toEqual(['student-draft-hp_solo', 'student-draft-hp_ready', 'student-draft-hp_past']);
     const ready = byTestId(app, 'student-draft-hp_ready')!;
-    expect(textOf(ready)).toContain('Черновик, ученик его не видит');
+    // Three rows with one sentence in a column (test people, round 4): it is spoken, and written on the draft's own page.
+    expect(textOf(ready)).toMatch(/Черновик\d$/);
     // The deadline and the unit of the figure are for the ear.
     expect(String(ready.props.accessibilityLabel)).toMatch(/^Логарифмы к пятнице\. Черновик, ученик его не видит\. 4 номера\. срок /);
     expect(textOf(ready)).not.toContain('срок');

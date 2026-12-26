@@ -122,7 +122,7 @@ describe('the figures of a homework on a tablet', () => {
 describe('the overview', () => {
   it('says who of the calls is overdue and whom it is time to call', async () => {
     const app = await visit({ as: ANNA, url: '/teacher' });
-    expect(textAt(app, 'teacher-home-attention-calls')).toContain('просрочено: Кирилл; пора: Софья, Артём, Мария');
+    expect(textAt(app, 'teacher-home-attention-calls')).toBe('Звонки родителямпросрочено: Кириллпора: Софья, Артём, Мария');
     expect(labelOf(app, 'teacher-home-attention-calls')).toBe('Звонки родителям. просрочено · 1. просрочено: Кирилл; пора: Софья, Артём, Мария');
   });
 

@@ -8,7 +8,7 @@ import { lessonRunning } from '@/components/lesson-row/logic';
 import { formatInZone } from '@/domain/dates';
 import { keepTogether, nameLines } from '@/domain/keep-together';
 import { formatLessonWhen, type NearDayTexts } from '@/domain/lesson-when';
-import { laterLessonRows, type NextLessonPick } from '@/domain/teacher-home';
+import { laterLessonRows, type NextLessonPick, type TimedLessonOf } from '@/domain/teacher-home';
 import { calendarDaysAgo, describePulseMeta, PULSE_EXPANDED_LIMIT } from '@/domain/teacher-pulse';
 import type { DisplayZone } from '@/domain/time-zone';
 import type { MobileDictionary } from '@/i18n';
@@ -46,11 +46,18 @@ export function lessonHeadLines(name: string, tablet: boolean, width: number): s
  * (an individual one and an open one with a colleague); `pickNextLesson`, a port of the site, shows the first and keeps for later
  * only what is still ahead, so the second one was nowhere on the overview.
  */
-export function alsoLive(lessons: readonly LessonListItem[], pick: Pick<NextLessonPick<LessonListItem>, 'lesson' | 'live'> | null, now: number): LessonListItem[] {
+export function alsoLive(
+  lessons: readonly LessonListItem[],
+  pick: Pick<NextLessonPick<LessonListItem>, 'lesson' | 'live'> | null,
+  now: number,
+): TimedLessonOf<LessonListItem>[] {
   if (!pick?.live) return [];
   const startOf = (lesson: LessonListItem) => (lesson.startsAt ? Date.parse(lesson.startsAt) : Number.NaN);
   return lessons
-    .filter((lesson) => lesson.id !== pick.lesson.id && lesson.participantsCount > 0 && Number.isFinite(startOf(lesson)) && lessonRunning(lesson, now))
+    .filter(
+      (lesson): lesson is TimedLessonOf<LessonListItem> =>
+        lesson.id !== pick.lesson.id && lesson.participantsCount > 0 && Number.isFinite(startOf(lesson)) && lessonRunning(lesson, now),
+    )
     .sort((left, right) => startOf(left) - startOf(right));
 }
 
@@ -65,18 +72,24 @@ export type LaterLessonRow = { id: string; time: string; timeSpoken: string; who
 /** What stands under the nearest lesson: «Дальше: Даша Белова · 17:40–18:25», or the rest of today row by row. */
 export type LaterLessons =
   | { kind: 'then'; id: string; who: string; when: string; whenSpoken: string }
-  /** `hidden` — how many more there are today: «Ещё сегодня: 1» leads to the schedule. */
+  /** `hidden` — how many more there are today: «Ещё сегодня: 2» leads to today in the schedule. */
   | { kind: 'today'; rows: LaterLessonRow[]; hidden: number };
 
 /**
  * The lessons after the shown one (99 §7.2): the rest of today in the zone of the device; nothing more today and a lesson is
- * on — the nearest one, any day («завтра, 15:00»). `null` — nothing to show.
+ * on — the nearest one, any day («завтра, 15:00»). `null` — nothing to show. [MOBILE] One lesson over the limit is a row too:
+ * «Ещё сегодня: 1» was as high as the lesson it hid.
  */
 export function laterLessonsView(
   pick: Pick<NextLessonPick<LessonListItem>, 'later' | 'live'>,
   { now, locale, days, spanSpoken, zone }: { now: number; locale: Locale; days: NearDayTexts; spanSpoken: string; zone: DisplayZone },
 ): LaterLessons | null {
-  const { rows, today, hidden } = laterLessonRows(pick.later, { live: pick.live, now, zone });
+  const found = laterLessonRows(pick.later, { live: pick.live, now, zone });
+  const { today } = found;
+  const lone = found.hidden === 1;
+  // `later` goes by the start: the lessons of today come first.
+  const rows = lone ? pick.later.slice(0, found.rows.length + 1) : found.rows;
+  const hidden = lone ? 0 : found.hidden;
   const span = (lesson: { startsAt: string; durationMinutes: number }) => {
     const start = formatInZone(lesson.startsAt, 'time', locale, zone) ?? '';
     const end = lessonEndClock(lesson, locale, zone);
@@ -118,19 +131,35 @@ export function shownAttentionTexts(t: HomeTexts, m: MobileDictionary['teacher']
 /** Names in one part of the calls row; the rest are a number. */
 const CALL_NAMES_MAX = 3;
 
+function callNames(names: readonly string[], andMore: string): string {
+  const shown = names.slice(0, CALL_NAMES_MAX).map(keepTogether).join(', ');
+  return names.length > CALL_NAMES_MAX ? keepTail(format(andMore, { names: shown, n: names.length - CALL_NAMES_MAX }), 2) : shown;
+}
+
+type CallsRow = Pick<CallsAttentionItem, 'overdue' | 'due' | 'names'>;
+
+/** The names come with the overdue ones first (`summarizeCalls`). */
+const callsOf = ({ names, overdue }: CallsRow) => ({ late: names.slice(0, overdue), due: names.slice(overdue) });
+
 /**
  * Whom to call: «просрочено: Кирилл; пора: Софья, Артём, Мария» — four names under «просрочено · 1» did not say which one it is.
- * The names come with the overdue ones first (`summarizeCalls`). Of one kind they stand alone: the chip says which.
+ * Of one kind they stand alone: the chip says which. The whole line, as it is spoken; what is seen — `callsShown`.
  */
-export function callsDetails(item: Pick<CallsAttentionItem, 'overdue' | 'due' | 'names'>, andMore: string, m: MobileDictionary['teacher']['home']): string {
-  const list = (names: readonly string[]) => {
-    const shown = names.slice(0, CALL_NAMES_MAX).map(keepTogether).join(', ');
-    return names.length > CALL_NAMES_MAX ? keepTail(format(andMore, { names: shown, n: names.length - CALL_NAMES_MAX }), 2) : shown;
-  };
-  const late = item.names.slice(0, item.overdue);
-  const due = item.names.slice(item.overdue);
-  if (late.length === 0 || due.length === 0) return list(item.names);
-  return `${format(m.callsOverdue, { names: list(late) })}; ${format(m.callsDue, { names: list(due) })}`;
+export function callsDetails(item: CallsRow, andMore: string, m: MobileDictionary['teacher']['home']): string {
+  const { late, due } = callsOf(item);
+  if (late.length === 0 || due.length === 0) return callNames(item.names, andMore);
+  return `${format(m.callsOverdue, { names: callNames(late, andMore) })}; ${format(m.callsDue, { names: callNames(due, andMore) })}`;
+}
+
+/**
+ * The same for the eye. One overdue call and somebody it is time to call: the chip names that one, «просрочено: Кирилл», and the
+ * line under it has only the others — «просрочено · 1» over «просрочено: Кирилл; …» said one thing twice. `chip: null` — the chip
+ * of `describeAttentionItem` stays.
+ */
+export function callsShown(item: CallsRow, andMore: string, m: MobileDictionary['teacher']['home']): { chip: string | null; details: string } {
+  const { late, due } = callsOf(item);
+  if (item.overdue !== 1 || late.length === 0 || due.length === 0) return { chip: null, details: callsDetails(item, andMore, m) };
+  return { chip: format(m.callsOverdue, { names: callNames(late, andMore) }), details: format(m.callsDue, { names: callNames(due, andMore) }) };
 }
 
 export type PulseRowView = {

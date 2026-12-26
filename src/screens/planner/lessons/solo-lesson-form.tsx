@@ -1,16 +1,18 @@
-import { useMemo, useState, type ReactNode } from 'react';
-import { View, useWindowDimensions } from 'react-native';
+import type { FlashListRef } from '@shopify/flash-list';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 
 import { errorText } from '@/api';
 import type { LessonNewFormModel } from '@/api/types';
 import { LIMITS, META_LIMITS } from '@/api/types/limits';
-import { LessonNumberPicker, countSelectedTopics } from '@/components/lesson-number-picker';
+import { LessonNumberPicker, countSelectedTopics, type PickerRow } from '@/components/lesson-number-picker';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { keepDashes } from '@/domain/keep-together';
 import { speedScale } from '@/domain/speed-scale';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { Hint } from '@/providers';
+import { useNowTick } from '@/services/clock';
 import { makeStyles, useTheme } from '@/theme';
 import { Avatar, Button, Card, ListRow, Notice, Panel, Panels, Screen, Segmented, Select, Text, TextArea, type SelectOption } from '@/ui';
 
@@ -22,12 +24,13 @@ import {
   buildManualLessonInput,
   composeModeOf,
   currentSpeed,
-  lessonWhenReady,
+  lessonWhenProblem,
   toggleId,
   type ComposeMode,
   type LessonWhen,
 } from './new-lesson-logic';
 import { useCreateLesson } from './use-create-lesson';
+import { useNoticeReveal } from './use-notice-reveal';
 
 export type SoloLessonFormProps = {
   form: LessonNewFormModel;
@@ -36,7 +39,7 @@ export type SoloLessonFormProps = {
   top?: ReactNode;
 };
 
-/** Narrower, two fifths of the window do not hold a field with its example title («Иначе: Математика, суббота 18:00»). */
+/** Narrower, two fifths of the window do not hold a field with the name the lesson gets by itself («Математика, понедельник 18:00»). */
 const ROOMY_MIN_WINDOW = 1000;
 
 /** "Not set" in the speed picker (the wire value is `null`). */
@@ -46,14 +49,17 @@ const NO_SPEED = 0;
  * The individual lesson (the site's `SoloLessonComposeForm`, 93-sync-lessons §2.5.3) — one form for the AI
  * pick and the manual choice, in the site's order: **who** (the student — a row that goes back to the chooser
  * — and, for the AI, his speed), **when** (start, duration, title; kept across the AI ↔ manual switch),
- * **tasks** (the switch, then the AI wishes or the number grid). The main button is pinned under the form and
- * stays off until the start is complete and in the future (and, by hand, a number is picked). Success opens
- * the new lesson's board in place of the form.
+ * **tasks** (the switch, then the AI wishes or the number grid). The main button is pinned under the form: until
+ * the start is complete and in the future it is «Поставить время» and opens the date, and by hand without a number
+ * it says over itself what is missing — a grey button said nothing. The student hears of the lesson at once, and
+ * his row says so before it is made. Success opens the new lesson's board in place of the form.
  */
 export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   const styles = useStyles();
   const theme = useTheme();
   const roomy = useWindowDimensions().width >= ROOMY_MIN_WINDOW;
+  // A time that was ahead when it was picked passes while the form stands open.
+  const now = useNowTick(30_000);
   const navigation = useAppNavigation();
   const { dict, m, zone } = useI18n();
   const t = dict.planner.lessonCreateForm;
@@ -62,6 +68,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   const member = form.member;
   const topics = form.composeTopics;
   const [when, setWhen] = useState<LessonWhen>(EMPTY_LESSON_WHEN);
+  const [dateOpen, setDateOpen] = useState(false);
   const [chosenMode, setChosenMode] = useState<ComposeMode | null>(null);
   // `undefined` until the teacher picks: the speed follows the profile, re-read after the form opened.
   const [pickedSpeed, setPickedSpeed] = useState<number | null | undefined>(undefined);
@@ -77,7 +84,12 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   const selectedTopics = useMemo(() => countSelectedTopics(topics, selectedIds), [topics, selectedIds]);
   // At most 40 numbers in a set: from there on the picker locks the unpicked cards and the footer says why.
   const roomLeft = LIMITS.maxItemsPerPart - selectedIds.length;
-  const ready = lessonWhenReady(when) && (mode === 'ai' || selectedIds.length > 0);
+  const timeSet = lessonWhenProblem(when, new Date(now)) === null;
+
+  // The page, the panel of a tablet, or the list whose header the form is.
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const listRef = useRef<FlashListRef<PickerRow>>(null);
+  const reveal = useNoticeReveal(() => scrollRef.current ?? (listRef.current?.getNativeScrollRef() as ScrollViewInstance | null | undefined) ?? null);
 
   const speedOptions: SelectOption<number>[] = [
     { value: NO_SPEED, label: t.speedNotSet },
@@ -104,20 +116,22 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
     });
   };
 
+  // Only for a namesake the login: two students of one full name are told apart by it.
+  const about = [member.login, m.planner.told.self].filter(Boolean).join(', ');
   const who = (
     <View style={styles.group}>
       <ListRow
         left={<Avatar name={member.name} tone="neutral" />}
         title={member.name}
-        // Only for a namesake: two students of one full name are told apart by the login.
-        subtitle={member.login ?? undefined}
+        subtitle={about}
+        subtitleLines={2}
         chevron
         divider={false}
         inset={0}
         style={styles.member}
         // The site's read-only field with «Сменить»: the whole row goes back to the chooser.
         onPress={() => navigation.replace({ screen: 'planner.lessonNew' })}
-        accessibilityLabel={`${t.studentLabel}: ${[member.name, member.login].filter(Boolean).join(', ')}. ${t.changeStudent}`}
+        accessibilityLabel={`${t.studentLabel}: ${member.name}, ${about}. ${t.changeStudent}`}
         disabled={busy}
         testID="lesson-new-student"
       />
@@ -144,7 +158,18 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
     </View>
   );
 
-  const whenFields = <LessonWhenFields value={when} onChange={(patch) => setWhen((current) => ({ ...current, ...patch }))} disabled={busy} testID="lesson-new" />;
+  const whenFields = (
+    <LessonWhenFields
+      value={when}
+      onChange={(patch) => setWhen((current) => ({ ...current, ...patch }))}
+      dateOpen={dateOpen}
+      onDateOpenChange={setDateOpen}
+      student={member}
+      reveal={reveal}
+      disabled={busy}
+      testID="lesson-new"
+    />
+  );
 
   const tasks = (
     <View style={styles.group}>
@@ -201,16 +226,27 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
     <View style={styles.actions}>
       {error ? <Notice tone="error" text={error} onDismiss={() => setError(null)} dismissLabel={m.common.actions.close} testID="lesson-new-error" /> : null}
       {summary}
-      <Button
-        label={mode === 'ai' ? (busy ? t.creating : tc.compose) : busy ? tc.composing : tc.compose}
-        leftIcon={mode === 'ai' ? 'sparkles' : undefined}
-        fullWidth
-        size={theme.tablet ? 'md' : 'lg'}
-        loading={busy}
-        disabled={!ready || wait.waiting}
-        onPress={submit}
-        testID="lesson-new-submit"
-      />
+      {!busy && !timeSet ? (
+        <Button
+          label={m.planner.lessonNew.setTime}
+          leftIcon="calendar"
+          fullWidth
+          size={theme.tablet ? 'md' : 'lg'}
+          onPress={() => setDateOpen(true)}
+          testID="lesson-new-set-time"
+        />
+      ) : (
+        <Button
+          label={mode === 'ai' ? (busy ? t.creating : tc.compose) : busy ? tc.composing : tc.compose}
+          leftIcon={mode === 'ai' ? 'sparkles' : undefined}
+          fullWidth
+          size={theme.tablet ? 'md' : 'lg'}
+          loading={busy}
+          disabled={wait.waiting}
+          onPress={submit}
+          testID="lesson-new-submit"
+        />
+      )}
       <RetryWaitLine seconds={wait.seconds} testID="lesson-new-wait" />
     </View>
   );
@@ -223,6 +259,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
       remaining={roomLeft}
       header={above}
       layout={layout}
+      listRef={listRef}
       disabled={busy}
       testID="lesson-new-numbers"
     />
@@ -233,7 +270,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
       <Screen testID="lesson-new-solo" header={header} scroll={false} maxWidth="full">
         {top}
         <Panels>
-          <Panel weight={roomy ? 2 : 1} contentStyle={styles.fields}>
+          <Panel weight={roomy ? 2 : 1} contentStyle={styles.fields} scrollRef={scrollRef}>
             {who}
             {whenFields}
           </Panel>
@@ -270,7 +307,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   }
 
   return (
-    <Screen testID="lesson-new-solo" header={header} footer={actions}>
+    <Screen testID="lesson-new-solo" header={header} footer={actions} scrollRef={scrollRef}>
       {top}
       {formCard}
     </Screen>

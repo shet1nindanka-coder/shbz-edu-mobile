@@ -14,6 +14,8 @@ export type ScheduleBannerProps = {
   pending: boolean;
   /** The schedule limit is cooling down. */
   disabled: boolean;
+  /** «Кирилл Зайцев получит уведомление» (`toldLine`); null — nobody hears of the time. */
+  told: string | null;
   /** `startsAt` as an ISO instant (read from the device wall clock of the picker). */
   onSchedule: (startsAtIso: string) => void;
 };
@@ -22,14 +24,17 @@ export type ScheduleBannerProps = {
  * "The lesson has no time" (docs/spec/05-teacher-lessons-plans.md §1.3 banners; 93-sync-lessons §2.7.3): an
  * unscheduled lesson never starts and never reaches the students' "Lesson" tab, so the board offers to set
  * its time — a date field named «Дата и время занятия» (the device's own zone; the time must be picked, a
- * past one is refused) and its button. Why it matters is a hint (off by default).
+ * past one is refused) and its button. Until the time is complete the button is «Поставить время» and opens that field, as in a new
+ * lesson: a grey «Назначить время» said nothing. Whom the server writes to is said, as under «Перенести»; why the time matters is a
+ * hint (off by default).
  */
-export function ScheduleBanner({ pending, disabled, onSchedule }: ScheduleBannerProps) {
+export function ScheduleBanner({ pending, disabled, told, onSchedule }: ScheduleBannerProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.lessonBoard;
   const labels = useDateTimeLabels();
   const [value, setValue] = useState('');
+  const [dateOpen, setDateOpen] = useState(false);
   const instant = moveReady(value, null, undefined, zone) ? parseLocalDateTimeInput(value, zone) : null;
   // The one name of the field: the time is the device's own, so no zone is said.
   const name = t.dateTimeAria;
@@ -45,21 +50,39 @@ export function ScheduleBanner({ pending, disabled, onSchedule }: ScheduleBanner
         labels={labels}
         locale={locale}
         requireTime
+        open={dateOpen}
+        onOpenChange={setDateOpen}
         disabled={pending}
         testID="lesson-schedule-value"
       />
-      <Button
-        label={pending ? t.scheduling : t.schedule}
-        variant="outline"
-        leftIcon="calendarCheck"
-        loading={pending}
-        disabled={instant === null || disabled}
-        onPress={() => {
-          if (instant) onSchedule(instant.toISOString());
-        }}
-        testID="lesson-schedule-submit"
-        style={styles.submit}
-      />
+      {told ? (
+        <Text variant="small" color="textMuted" testID="lesson-schedule-told">
+          {told}
+        </Text>
+      ) : null}
+      {instant === null && !pending ? (
+        <Button
+          label={m.planner.lessonNew.setTime}
+          variant="outline"
+          leftIcon="calendar"
+          onPress={() => setDateOpen(true)}
+          testID="lesson-schedule-set-time"
+          style={styles.submit}
+        />
+      ) : (
+        <Button
+          label={pending ? t.scheduling : t.schedule}
+          variant="outline"
+          leftIcon="calendarCheck"
+          loading={pending}
+          disabled={disabled}
+          onPress={() => {
+            if (instant) onSchedule(instant.toISOString());
+          }}
+          testID="lesson-schedule-submit"
+          style={styles.submit}
+        />
+      )}
       <Hint>
         <Text variant="small" color="textMuted">
           {m.planner.lessonBoard.noTime}

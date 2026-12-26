@@ -4,7 +4,6 @@ import { View } from 'react-native';
 import { useDateTimeLabels } from '@/components/date-time';
 import { parseLocalDateTimeInput, toLocalDateTimeInput, zonedDayKey } from '@/domain/time-zone';
 import { useI18n } from '@/i18n';
-import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button, DateTimeField, Text } from '@/ui';
 
@@ -18,6 +17,10 @@ export type MoveSheetProps = {
   durationMinutes: number;
   /** The current start: picking the same instant again changes nothing, so it cannot be sent. */
   currentStartsAt: string | null;
+  /** «Кирилл Зайцев получит уведомление» (`toldLine`); null — nobody is in the lesson. */
+  told: string | null;
+  /** The only student: he may have a lesson with another teacher at the new time. */
+  student: { id: string; name: string } | null;
   pending: boolean;
   /** The lesson's limit is cooling down. */
   disabled: boolean;
@@ -29,10 +32,10 @@ export type MoveSheetProps = {
 /**
  * «Перенести» of a timed lesson that has not begun (93-sync-lessons §2.7.3): the date-time field, opened on
  * the current start (the time must be picked; a past one, or the current start, cannot be sent) and
- * «Сохранить время». The sheet's close is the cancel. The students are told about the move by the server;
- * that is said only in a hint.
+ * «Сохранить время». The sheet's close is the cancel. The server tells the students about the move, and that stands here from the
+ * opening on: a consequence is no hint (98 O10). While the new time is being saved the sheet stays; it leaves a header with the new day.
  */
-export function MoveSheet({ visible, lessonId, durationMinutes, currentStartsAt, pending, disabled, onClose, onSubmit }: MoveSheetProps) {
+export function MoveSheet({ visible, lessonId, durationMinutes, currentStartsAt, told, student, pending, disabled, onClose, onSubmit }: MoveSheetProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.lessonBoard;
@@ -52,6 +55,7 @@ export function MoveSheet({ visible, lessonId, durationMinutes, currentStartsAt,
     <BottomSheet
       visible={visible}
       onClose={onClose}
+      dismissible={!pending}
       closeLabel={m.common.actions.close}
       title={t.move}
       footer={
@@ -83,12 +87,20 @@ export function MoveSheet({ visible, lessonId, durationMinutes, currentStartsAt,
           disabled={pending}
           testID="lesson-move-value"
         />
-        <BusyNotice startsAt={value} durationMinutes={durationMinutes} exceptId={lessonId} onPick={setValue} testID="lesson-move-busy" />
-        <Hint>
-          <Text variant="small" color="textMuted">
-            {t.moveHint}
+        <BusyNotice
+          startsAt={value}
+          durationMinutes={durationMinutes}
+          exceptId={lessonId}
+          movedFrom={currentStartsAt}
+          student={student}
+          onPick={setValue}
+          testID="lesson-move-busy"
+        />
+        {told ? (
+          <Text variant="small" color="textMuted" testID="lesson-move-told">
+            {told}
           </Text>
-        </Hint>
+        ) : null}
       </View>
     </BottomSheet>
   );

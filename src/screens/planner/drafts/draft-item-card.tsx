@@ -9,7 +9,7 @@ import { isCountedAsSolved } from '@/domain/homework-solved';
 import { keepTogether } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Card, Chip, IconButton, Text, accessibilityLabelOf } from '@/ui';
+import { Card, Chip, FactLine, IconButton, Text, accessibilityLabelOf } from '@/ui';
 
 export type DraftItemCardProps = {
   item: HomeworkPlanItem;
@@ -42,7 +42,7 @@ export function DraftItemCard({ item, inHomeworkUntil, issued, busy, removed, on
   const reason = !status && item.reason !== 'NEW' ? (reasons[item.reason] ?? null) : null;
   const until =
     !issued && inHomeworkUntil ? keepTogether(format(dict.planner.lessonBoard.row.inHomeworkUntil, { date: shortDay(inHomeworkUntil, locale, zone) })) : null;
-  const caption = [statusText ?? reason, until].filter((part): part is string => part !== null).join(' · ');
+  const facts = [statusText ?? reason, until].filter((part): part is string => part !== null);
   const counted = !issued && isCountedAsSolved(status);
   const blocked = dict.planner.homeworkPlans.board.solvedChip;
 
@@ -53,12 +53,10 @@ export function DraftItemCard({ item, inHomeworkUntil, issued, busy, removed, on
           <Text variant="bodyBold" tabular numberOfLines={1}>
             {numberSign}
           </Text>
-          {caption ? (
+          {facts.length > 0 ? (
             <View style={styles.caption}>
               {status ? <View style={[styles.dot, { backgroundColor: theme.status[status].solid }]} /> : null}
-              <Text variant="small" color="textMuted" style={styles.captionText}>
-                {caption}
-              </Text>
+              <FactLine facts={facts} style={styles.captionText} />
             </View>
           ) : null}
         </View>

@@ -20,12 +20,13 @@ import {
   currentSpeed,
   defaultComposeMode,
   lessonKindOf,
+  lessonEndsAt,
   lessonSlot,
   lessonWhenPayload,
   lessonWhenProblem,
-  lessonWhenReady,
   nextFreeStart,
   overlappingLessons,
+  studentBusyAt,
   stepDuration,
   targetQuery,
   toggleId,
@@ -47,7 +48,7 @@ test("EMPTY_LESSON_WHEN: no start, 60 minutes, no title", () => {
   assert.deepEqual(EMPTY_LESSON_WHEN, { startsAt: "", durationMinutes: 60, title: "" });
 });
 
-test("lessonWhenReady: empty, a day without a time and a passed time are not ready", () => {
+test("lessonWhenProblem: empty, a day without a time and a passed time are not ready", () => {
   assert.equal(lessonWhenProblem(when({}), NOW), "empty");
   assert.equal(lessonWhenProblem(when({ startsAt: "   " }), NOW), "empty");
   assert.equal(lessonWhenProblem(when({ startsAt: "2026-11-17" }), NOW), "timeMissing");
@@ -55,9 +56,7 @@ test("lessonWhenReady: empty, a day without a time and a passed time are not rea
   // The very minute of now is over as well (the site: `<=`).
   assert.equal(lessonWhenProblem(when({ startsAt: "2026-11-16T12:00" }), NOW), "past");
   assert.equal(lessonWhenProblem(when({ startsAt: "2026-11-16T12:05" }), NOW), null);
-  assert.equal(lessonWhenReady(when({ startsAt: "2026-11-18T18:00" }), NOW), true);
-  assert.equal(lessonWhenReady(when({ startsAt: "2026-11-18" }), NOW), false);
-  assert.equal(lessonWhenReady(when({}), NOW), false);
+  assert.equal(lessonWhenProblem(when({ startsAt: "2026-11-18T18:00" }), NOW), null);
 });
 
 test("lessonWhenPayload: device wall clock → ISO, the title trimmed or left out, the duration clamped with 60 by default", () => {
@@ -234,22 +233,72 @@ test("nextFreeStart: «Свободно с 21:45» — the whole lesson fits bet
     durationMinutes,
     status: "PLANNED" as const,
     canOpenBoard: true,
+    isOpen: false,
+    studentNames: [] as string[],
     ...patch,
   });
   // At UTC+3: 19:20 – 20:05, 20:10 – 20:55 and 21:05 – 21:43.
   const evening = [lesson("lev", "2026-12-27T16:20:00.000Z", 45), lesson("egor", "2026-12-27T17:10:00.000Z", 45), lesson("last", "2026-12-27T18:05:00.000Z", 38)];
-  const free = (startsAt: string, durationMinutes: number, lessons = evening, except?: string) => {
-    const from = nextFreeStart(lessonSlot({ startsAt, durationMinutes }, msk), lessons, except, msk);
+  const free = (startsAt: string, durationMinutes: number, lessons = evening) => {
+    const from = nextFreeStart(lessonSlot({ startsAt, durationMinutes }, msk), lessons, msk);
     return from === null ? null : toLocalDateTimeInput(new Date(from).toISOString(), msk);
   };
   // The ten minutes between two lessons do not hold an hour; the end is rounded up to the picker's five minutes.
   assert.equal(free("2026-12-27T20:00", 60), "2026-12-27T21:45");
-  // The moved lesson is not in its own way.
-  assert.equal(free("2026-12-27T21:10", 30, evening, "last"), null);
-  assert.equal(free("2026-12-27T19:30", 45, evening, "egor"), "2026-12-27T20:05");
+  // The present place of the lesson that is being moved is not offered: Egor's 20:10 stands among the others.
+  assert.equal(free("2026-12-27T19:30", 45), "2026-12-27T21:45");
   // The picked time is free itself, or nothing is chosen yet.
   assert.equal(free("2026-12-27T18:00", 60), null);
   assert.equal(free("", 60), null);
   // Nothing is left of the day.
   assert.equal(free("2026-12-27T22:30", 60, [lesson("night", "2026-12-27T19:00:00.000Z", 130)]), null);
+});
+
+test("nextFreeStart: a time at which the student is busy is not offered", () => {
+  const msk = fixedOffsetZone(180);
+  // The teacher's own 16:40 – 17:35 at UTC+3; Софья is with another teacher from 17:40.
+  const dasha = { id: "dasha", startsAt: "2026-12-26T13:40:00.000Z", durationMinutes: 55, status: "PLANNED" as const, canOpenBoard: true, isOpen: false, studentNames: ["Даша Белова"] };
+  const sofia = { name: "Софья Орлова", nextLessonAt: "2026-12-26T14:40:00.000Z" };
+  const free = (startsAt: string, durationMinutes: number, student: typeof sofia | null) => {
+    const from = nextFreeStart(lessonSlot({ startsAt, durationMinutes }, msk), [dasha], msk, student);
+    return from === null ? null : toLocalDateTimeInput(new Date(from).toISOString(), msk);
+  };
+  assert.equal(free("2026-12-26T17:00", 60, null), "2026-12-26T17:35");
+  assert.equal(free("2026-12-26T17:00", 60, sofia), null, "17:35 – 18:35 holds her 17:40");
+  // Her lesson is late in the evening, or is this very lesson of the teacher's own: nothing stands in the way.
+  assert.equal(free("2026-12-26T17:00", 60, { ...sofia, nextLessonAt: "2026-12-26T16:00:00.000Z" }), "2026-12-26T17:35");
+  assert.equal(free("2026-12-26T17:00", 60, { name: "Даша Белова", nextLessonAt: dasha.startsAt }), "2026-12-26T17:35");
+});
+
+test("a lesson is counted to the minute: the seconds nobody sees do not make «Свободно с 21:50» of 21:45", () => {
+  const msk = fixedOffsetZone(180);
+  // 21:00:30 – 21:45:30 at UTC+3.
+  const lev = { id: "lev", startsAt: "2026-12-26T18:00:30.000Z", durationMinutes: 45, status: "PLANNED" as const, canOpenBoard: true, isOpen: false, studentNames: [] };
+  const slot = lessonSlot({ startsAt: "2026-12-26T20:30", durationMinutes: 60 }, msk);
+  assert.equal(toLocalDateTimeInput(new Date(lessonEndsAt(lev)).toISOString(), msk), "2026-12-26T21:45");
+  assert.equal(new Date(nextFreeStart(slot, [lev], msk) ?? 0).toISOString(), "2026-12-26T18:45:00.000Z");
+  // One that begins the minute the other ends is no clash, whatever its seconds are.
+  assert.deepEqual(overlappingLessons(lessonSlot({ startsAt: "2026-12-26T21:45", durationMinutes: 30 }, msk), [lev]), []);
+  assert.deepEqual(overlappingLessons(lessonSlot({ startsAt: "2026-12-26T20:00", durationMinutes: 60 }, msk), [lev]), []);
+});
+
+test("studentBusyAt: his nearest lesson with another teacher, once and never the lesson itself", () => {
+  const msk = fixedOffsetZone(180);
+  const slot = lessonSlot({ startsAt: "2026-12-28T18:00", durationMinutes: 60 }, msk);
+  const at = (nextLessonAt: string | null) => ({ name: "Вера Гришина", nextLessonAt });
+  const six = "2026-12-28T15:00:00.000Z";
+  assert.deepEqual(studentBusyAt(slot, at(six), []), { at: six, running: false });
+  assert.deepEqual(studentBusyAt(slot, at("2026-12-28T15:59:59.000Z"), []), { at: "2026-12-28T15:59:59.000Z", running: false }, "it begins inside the picked time");
+  assert.equal(studentBusyAt(slot, at("2026-12-28T16:00:00.000Z"), []), null, "it begins when this one ends");
+  // How long that one is nobody knows: begun less than an hour before, it may not be over (Софья at 17:40, asked for at 17:50).
+  assert.deepEqual(studentBusyAt(slot, at("2026-12-28T14:30:00.000Z"), []), { at: "2026-12-28T14:30:00.000Z", running: true });
+  assert.equal(studentBusyAt(slot, at("2026-12-28T14:00:00.000Z"), []), null, "an hour before");
+  assert.equal(studentBusyAt(slot, at(null), []), null);
+  assert.equal(studentBusyAt(null, at(six), []), null);
+  // The teacher's own lesson with this student is named already; an open one has no names, and at that very minute it is taken for it.
+  assert.equal(studentBusyAt(slot, at(six), [{ startsAt: six, isOpen: false, studentNames: ["Вера Гришина"] }]), null);
+  assert.equal(studentBusyAt(slot, at(six), [{ startsAt: six, isOpen: true, studentNames: [] }]), null);
+  assert.equal(studentBusyAt(slot, at(six), [{ startsAt: six, isOpen: false, studentNames: ["Кирилл Зайцев"] }])?.at, six);
+  // Moved by half an hour, the lesson does not warn about itself.
+  assert.equal(studentBusyAt(slot, { ...at("2026-12-28T15:30:20.000Z"), movedFrom: "2026-12-28T15:30:00.000Z" }, []), null);
 });

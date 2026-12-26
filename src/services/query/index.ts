@@ -1,6 +1,7 @@
 // Query infrastructure: the QueryClient with its offline rules, the persistence policy, the
 // pending-writes queue (read the header of `pending-writes.ts` before using it), and `mergeQueryData` for
 // patching a cached response without moving its fetch time.
+export { clearServerAnswers, isServerAnswer } from './clear-answers';
 export { mergeQueryData } from './merge-query-data';
 export {
   PENDING_WRITES_STORAGE_KEY,

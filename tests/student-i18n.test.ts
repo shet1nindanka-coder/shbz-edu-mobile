@@ -48,9 +48,15 @@ function escapeRegExp(text: string): string {
 
 /**
  * A key is used when a screen file names it in full (`m.student.note.queued`), or takes its section into a
- * local (`const t = m.studentWork.lesson;`) and reads the key from that local (`t.closedOf`).
+ * local (`const t = m.studentWork.lesson;`) and reads the key from that local (`t.closedOf`). A group inside a section may be
+ * handed whole to a helper that picks one of its texts (`entryWhen(…, copy.entryWhen)`).
  */
 function isUsed(leafPath: string): boolean {
+  const group = leafPath.slice(0, leafPath.lastIndexOf("."));
+  return isNamed(leafPath) || (group.split(".").length > 3 && isNamed(group));
+}
+
+function isNamed(leafPath: string): boolean {
   const full = new RegExp(`\\b${escapeRegExp(leafPath)}\\b`);
   const dot = leafPath.lastIndexOf(".");
   const section = leafPath.slice(0, dot);
@@ -75,8 +81,9 @@ describe("student mobile strings", () => {
   });
 
   // The same words for another thing: the site's «За 7 дней» is a period of the staff's report, the student's week says its
-  // figures in a sentence. The name of the key is fixed by 98 R9. The site's «Removing…» is of a person in a call.
-  const OWN_WORDS = new Set(["m.student.home.weekTitle", "m.studentWork.photos.removing"]);
+  // figures in a sentence. The name of the key is fixed by 98 R9. The site's «Removing…» is of a person in a call,
+  // its “Sign-up cancelled” a row of the journal.
+  const OWN_WORDS = new Set(["m.student.home.weekTitle", "m.studentWork.photos.removing", "m.student.schedule.cancelled"]);
 
   it("does not repeat a text of the site dictionary", () => {
     for (const [locale, site] of [["ru", ru], ["en", en]] as const) {

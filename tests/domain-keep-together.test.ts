@@ -34,6 +34,8 @@ test("nameLines: a lesson is named the same way in every list, and no dot hangs"
   assert.equal(nameLines(long), "Открытое занятие\nПроизводная и исследование функций");
   assert.equal(nameLines(long, { lines: 2 }), "Открытое занятие\u00a0· Производная и исследование функций");
   assert.equal(nameLines(long, { fits: 60 }), "Открытое занятие\u00a0· Производная и исследование функций");
+  // What is left after the first dot has one of its own (round 4: the kind of a lesson stands before the teacher's name of it).
+  assert.equal(nameLines("Индивидуальное · Ручная сборка · Текстовые задачи"), "Индивидуальное\nРучная сборка\nТекстовые задачи");
 });
 
 /** What the title of a pushed screen has beside its buttons: a phone with «⋯» (24), an iPad with four of them (34). */

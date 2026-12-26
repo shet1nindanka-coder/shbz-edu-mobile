@@ -5,6 +5,7 @@ import { errorText, isNotFoundError, qk, useApi } from '@/api';
 import type { LessonBoardModel, LessonItemResult, TeacherStudentLesson } from '@/api/types';
 import { POLLING } from '@/api/types/limits';
 import { notePlanRequested, planRequestedAtOf } from '@/components/lessons';
+import { useLostPicks } from '@/components/lost-picks';
 import { useRetryWait } from '@/components/retry-wait';
 import { serverClockOffset } from '@/domain/server-clock';
 import { useI18n } from '@/i18n';
@@ -92,6 +93,8 @@ export function useStudentLessons(studentId: string) {
   // ───────────────────────────── plan generation poll ─────────────────────────────
 
   const pendingLessons = useMemo(() => data?.lessons.filter((lesson) => lesson.planPending) ?? [], [data]);
+  // A pick lost before this card was opened: the page of the lesson knows since when it «runs», the card does not.
+  const lost = useLostPicks(pendingLessons);
   const statuses = useQueries({
     queries: pendingLessons.map((lesson) => ({
       queryKey: qk('planner', 'getLessonStatus', lesson.id),
@@ -238,13 +241,15 @@ export function useStudentLessons(studentId: string) {
   );
   const planStateOf = useCallback(
     (lesson: TeacherStudentLesson): LessonPlanState =>
-      lessonPlanState(
-        lesson,
-        now,
-        pendingSince.current.get(lesson.id),
-        cardPlanRequestMs(lesson.participantId, planRequestedAtOf(lesson.participantId), boardOffsetOf(lesson.id), now),
-      ),
-    [now, boardOffsetOf],
+      lesson.planPending && lost.has(lesson.id, lesson.participantId)
+        ? 'stale'
+        : lessonPlanState(
+            lesson,
+            now,
+            pendingSince.current.get(lesson.id),
+            cardPlanRequestMs(lesson.participantId, planRequestedAtOf(lesson.participantId), boardOffsetOf(lesson.id), now),
+          ),
+    [now, boardOffsetOf, lost],
   );
 
   return {

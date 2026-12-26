@@ -3,6 +3,6 @@
 // of the student (`useResultNames()`).
 export { handoutFileId, handoutFileName, handoutMimeType, type HandoutFileInfo, type HandoutVariant } from './handout-file';
 export { HandoutNotice } from './handout-notice';
-export { notePlanRequested, planRequestedAtOf } from './plan-anchors';
+export { lastPlanRequest, notePlanRequested, planRequestedAtOf } from './plan-anchors';
 export { useResultNames, type LessonResultNames } from './use-result-names';
 export { useHandout, type Handout, type HandoutFailure, type HandoutRequest } from './use-handout';

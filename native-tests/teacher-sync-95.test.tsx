@@ -103,6 +103,7 @@ describe('deleting a student (95 §2.11)', () => {
 describe('«Занятия» of a student without lessons (95 §2.9 item 2)', () => {
   it('says why it is empty: a teacher sees only his own', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_vera/lessons' });
-    expect(visibleText(app)).toContain('Занятия с другими учителями здесь не показаны.');
+    // Round 4: not that other teachers' lessons are not shown, but the nearest of them itself.
+    expect(visibleText(app).replace(/\u00a0/g, ' ')).toMatch(/Ваших занятий с учеником пока нет .*, \d\d:\d\d — занятие с другим учителем/);
   });
 });

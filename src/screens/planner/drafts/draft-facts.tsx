@@ -2,7 +2,7 @@ import type { HomeworkPlanListItem } from '@/api/types';
 import type { DeadlineCaption } from '@/domain/deadline-caption';
 import { keepTogether } from '@/domain/keep-together';
 import { plural, useI18n } from '@/i18n';
-import { Text } from '@/ui';
+import { FactLine, Text } from '@/ui';
 
 import { draftDeadlineCaption, draftRowName } from './drafts-logic';
 
@@ -23,14 +23,20 @@ export function useDraftFacts(plan: HomeworkPlanListItem, now: number): DraftFac
   };
 }
 
-/** «Логарифмы · до пятницы»: the deadline goes to the next line as one, and only it is red once it has passed. */
+/**
+ * «Логарифмы · до пятницы»: where the two do not fit one line the deadline goes to the next as a whole, and no dot is left hanging behind
+ * a long topic; only the deadline is red once it has passed.
+ */
 export function DraftCaption({ facts }: { facts: DraftFacts }) {
   return (
-    <Text variant="small" color="textMuted" numberOfLines={2}>
-      {facts.fact ? `${facts.fact}\u00a0· ` : ''}
-      <Text variant="small" color={facts.deadline.attention ? 'redText' : 'textMuted'}>
-        {keepTogether(facts.deadline.text)}
-      </Text>
-    </Text>
+    <FactLine
+      facts={[
+        facts.fact,
+        <Text key="deadline" variant="small" color={facts.deadline.attention ? 'redText' : 'textMuted'}>
+          {keepTogether(facts.deadline.text)}
+        </Text>,
+      ]}
+      factLines={2}
+    />
   );
 }

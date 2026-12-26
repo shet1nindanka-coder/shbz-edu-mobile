@@ -26,7 +26,6 @@ import {
   rangeCaption,
   rangesFromDto,
   reasonTexts,
-  splitRangeCaption,
   statsJournalTarget,
   statsLink,
   stepWhen,
@@ -124,11 +123,6 @@ describe("statistics: links and the period", () => {
     assert.match(plain(rangeCaption(statsRanges({ preset: "month" }, NOW), NOW, en, "en")), /1 – 21 Dec/);
     const january = new Date("2027-01-11T09:00:00.000Z");
     assert.match(plain(rangeCaption(statsRanges({ preset: "prev-month" }, january), january, ru, "ru")), /1–31 дек\. 2026 г\. · сравнение с 1–30 нояб\. 2026 г/);
-  });
-
-  it("the caption breaks between its two parts, never inside a date", () => {
-    assert.deepEqual(splitRangeCaption("1–21 дек. · сравнение с 1–21 нояб."), ["1–21 дек. ·", "сравнение с 1–21 нояб."]);
-    assert.deepEqual(splitRangeCaption("1–21 дек."), ["1–21 дек."]);
   });
 
   it("the ranges come back from the wire as they were sent", () => {

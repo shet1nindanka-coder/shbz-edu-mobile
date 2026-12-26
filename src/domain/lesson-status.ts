@@ -80,6 +80,15 @@ export function canRescheduleLesson(lesson: LessonTimingInput, now: number = Dat
   return lesson.startsAt ? status === "PLANNED" : status !== "FINISHED";
 }
 
+/**
+ * [MOBILE] The homework «по итогам» is given from the start of the lesson on: before it there are no results, and without a time
+ * there is no start (test people, rounds 3 and 4). For the page of a lesson and for the lesson in the student card.
+ */
+export function homeworkTooEarly(lesson: { status: string; startsAt: string | null }, now: number): boolean {
+  if (lesson.status === "FINISHED") return false;
+  return lesson.startsAt === null || now < Date.parse(lesson.startsAt);
+}
+
 /** Когда урок открывается ученику: за LESSON_OPEN_BEFORE_MS до начала по расписанию. */
 export function lessonOpensAt(startsAt: Date | string): Date {
   return new Date(new Date(startsAt).getTime() - LESSON_OPEN_BEFORE_MS);

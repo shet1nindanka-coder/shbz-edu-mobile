@@ -18,6 +18,7 @@ import { useNavigationFocused } from './internal/close-on-blur';
 import { useKeyboardCoversHomeIndicator, useKeyboardShown } from './internal/keyboard';
 import { WholeEntrance, cascadeBlocks, contentGapOf } from './internal/screen-entrance';
 import { PageGlow, StatusStrip } from './page-glow';
+import { useScrollViewTop } from './tab-again';
 import { useWindowContentTop } from './window-insets';
 
 export type ScreenProps = {
@@ -62,7 +63,8 @@ export type ScreenProps = {
 
 /**
  * Screen scaffold: grey page with the glow at the top, safe areas, scrolling, pull-to-refresh, keyboard
- * avoidance and the room for the floating dock. Every screen renders inside one.
+ * avoidance and the room for the floating dock. Every screen renders inside one. A second press on the lit item of the dock brings
+ * a scrolling one to its top (`tab-again`).
  */
 export function Screen({
   children,
@@ -88,6 +90,7 @@ export function Screen({
   const contentTop = useWindowContentTop();
   const dockInset = useDockInset();
   const windowInset = useFloatingInset();
+  const scroller = useScrollViewTop(scrollRef);
   // Tablet panels run down to the dock and scroll inside: the window lies over them and is dragged aside. Its height
   // taken from them would leave half of the screen empty (glass-over-paper §1.7).
   const floatingInset = theme.tablet && !scroll ? 0 : windowInset;
@@ -123,7 +126,7 @@ export function Screen({
 
   const content = scroll ? (
     <ScrollView
-      ref={scrollRef}
+      ref={scroller}
       style={styles.flex}
       contentContainerStyle={styles.scrollContent}
       keyboardShouldPersistTaps="handled"

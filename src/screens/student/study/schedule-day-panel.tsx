@@ -1,88 +1,97 @@
 import { useEffect, useRef } from 'react';
-import { View } from 'react-native';
+import { View, type ViewInstance } from 'react-native';
 
 import type { ScheduleLessonDto } from '@/api/types';
 import { ScheduleDayHead, useScheduleDayNames } from '@/components/schedule-day-head';
-import { formatDayKey } from '@/domain/dates';
+import { ScheduleDayJump } from '@/components/schedule-day-jump';
+import { todayOrder } from '@/domain/schedule-days';
+import { zonedDayKey } from '@/domain/time-zone';
 import { format, useI18n } from '@/i18n';
+import { useLessonMove } from '@/providers';
 import { makeStyles } from '@/theme';
-import { Button, Text, useEventAnnouncement } from '@/ui';
+import { Text, useEventAnnouncement } from '@/ui';
 
 import { DayHomeworks } from './day-homeworks';
 import type { DeadlineItem } from './deadline-model';
+import { OverToday, ScheduleLessonRow } from './schedule-lessons';
 import { relativeDay } from './schedule-model';
-import { ScheduleLessonRow } from './schedule-lessons';
 
 export type ScheduleDayPanelProps = {
   dayKey: string;
   lessons: readonly ScheduleLessonDto[];
   deadlines: readonly DeadlineItem[];
-  /** The nearest day with something on it, offered on an empty day; null = nothing ahead. */
-  nearestKey: string | null;
+  /** The day offered on an empty one (`jumpDay`); null = nothing ahead. */
+  jumpKey: string | null;
   now: number;
   onJump: (dayKey: string) => void;
   onOpenLesson: (lesson: ScheduleLessonDto) => void;
   onOpenHomework: (item: DeadlineItem) => void;
+  /** «Прошедшие занятия» of today has been unfolded: the owner of the scroller brings the rows into sight. */
+  onUnfoldOver: (rows: ViewInstance | null, toggle: ViewInstance | null) => void;
 };
 
 /**
  * The picked day under the month (site: the second part of the calendar card): «Сегодня» or the weekday
  * over the date («21 декабря, понедельник» under «Сегодня» / «Завтра», the order from the dictionary), then
  * the day's lessons and its homework deadlines as rows, without captions: a lesson starts with its time, a homework says «до
- * 23:59» and «0/3». An own lesson says so in its row — here nothing else does. An empty day says so and offers the nearest day
- * that has something. A screen reader hears one line when another day is chosen («Выбрано: …»), not the panel.
+ * 23:59» and «0/3». An own lesson says so in its row — here nothing else does.
+ *
+ * Today begins with what is on, one's own first, then what is ahead and the homeworks; what is over is last (`todayOrder`): by time
+ * alone two finished lessons of others pushed the running one under the dock (Артём). Any other day is whole and by time. An empty
+ * day says so and leads to the nearest one that has something.
  */
-export function ScheduleDayPanel({ dayKey, lessons, deadlines, nearestKey, now, onJump, onOpenLesson, onOpenHomework }: ScheduleDayPanelProps) {
+export function ScheduleDayPanel({ dayKey, lessons, deadlines, jumpKey, now, onJump, onOpenLesson, onOpenHomework, onUnfoldOver }: ScheduleDayPanelProps) {
   const styles = useStyles();
-  const { dict, locale, zone } = useI18n();
-  const t = dict.schedule.calendar;
-  const relative = relativeDay(dayKey, now, zone, t);
-  const { kicker, title } = useScheduleDayNames(dayKey, relative);
-  const empty = lessons.length === 0 && deadlines.length === 0;
+  const { dict, m, zone } = useI18n();
+  const moveOf = useLessonMove();
+  const order = dayKey === zonedDayKey(now, zone) ? todayOrder(lessons, (lesson) => lesson.enrolled) : null;
+  // Nothing on and nothing ahead: today is a day like the others.
+  const split = order !== null && order.ahead.length > 0 ? order : { ahead: lessons, over: [], folds: false };
 
-  const announce = useEventAnnouncement();
-  const shownKey = useRef(dayKey);
-  const spoken = format(t.selectedAnnounce, { day: `${kicker}, ${title}` });
-  useEffect(() => {
-    if (shownKey.current === dayKey) return;
-    shownKey.current = dayKey;
-    announce(spoken);
-  }, [dayKey, spoken, announce]);
+  const rows = (part: readonly ScheduleLessonDto[], followed: boolean) =>
+    part.map((lesson, index) => (
+      <ScheduleLessonRow key={lesson.id} lesson={lesson} moved={moveOf(lesson) !== null} onPress={onOpenLesson} divider={followed || index < part.length - 1} />
+    ));
 
   return (
     <View testID="schedule-day-panel">
-      <ScheduleDayHead dayKey={dayKey} relative={relative} testID="schedule-day" />
+      <ScheduleDayHead dayKey={dayKey} relative={relativeDay(dayKey, now, zone, dict.schedule.calendar)} testID="schedule-day" />
 
-      {empty ? (
+      {lessons.length === 0 && deadlines.length === 0 ? (
         <View style={styles.empty}>
           <Text variant="body" color="textMuted" testID="schedule-day-empty">
-            {t.dayEmpty}
+            {m.student.schedule.dayEmpty}
           </Text>
-          {nearestKey && nearestKey !== dayKey ? (
-            <Button
-              label={format(t.jumpNearest, { date: formatDayKey(nearestKey, 'dayMonth', locale) ?? nearestKey })}
-              variant="outline"
-              size="sm"
-              rightIcon="forward"
-              onPress={() => onJump(nearestKey)}
-              style={styles.jump}
-              testID="schedule-day-jump"
-            />
-          ) : null}
+          {jumpKey ? <ScheduleDayJump dayKey={jumpKey} pickedKey={dayKey} now={now} onJump={onJump} testID="schedule-day-jump" /> : null}
         </View>
       ) : (
         <>
-          {lessons.map((lesson, index) => (
-            <ScheduleLessonRow key={lesson.id} lesson={lesson} onPress={onOpenLesson} divider={deadlines.length > 0 || index < lessons.length - 1} />
-          ))}
-          <DayHomeworks items={deadlines} now={now} onOpenHomework={onOpenHomework} />
+          {rows(split.ahead, deadlines.length > 0 || split.over.length > 0)}
+          <DayHomeworks items={deadlines} now={now} onOpenHomework={onOpenHomework} divided={split.over.length > 0} />
+          {split.folds ? <OverToday lessons={split.over} onOpenLesson={onOpenLesson} onUnfold={onUnfoldOver} /> : rows(split.over, false)}
         </>
       )}
     </View>
   );
 }
 
+/**
+ * A screen reader hears one line when another day is opened («Выбрано: …»), not the panel. Asked by the page, not by the panel: under
+ * a month that has not the picked day there is no panel, and the next tap brings it anew. `dayKey` — null while there is none.
+ */
+export function useDaySpoken(dayKey: string | null, now: number): void {
+  const { dict, zone } = useI18n();
+  const last = useRef(dayKey);
+  const names = useScheduleDayNames(dayKey ?? '', dayKey === null ? null : relativeDay(dayKey, now, zone, dict.schedule.calendar));
+  const announce = useEventAnnouncement();
+  const spoken = format(dict.schedule.calendar.selectedAnnounce, { day: `${names.kicker}, ${names.title}` });
+  useEffect(() => {
+    if (dayKey === null || last.current === dayKey) return;
+    last.current = dayKey;
+    announce(spoken);
+  }, [dayKey, spoken, announce]);
+}
+
 const useStyles = makeStyles((t) => ({
   empty: { paddingHorizontal: t.space.card, gap: t.space.md },
-  jump: { alignSelf: 'flex-start' },
 }));

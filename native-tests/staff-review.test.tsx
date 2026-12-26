@@ -51,6 +51,7 @@ describe('sign-out', () => {
     cached.create({ intermediates: true });
     expect(new File(journal).exists).toBe(true);
     await tap(app, '#settings-logout');
+    await tap(app, 'button:Выйти');
     await app.settle();
     expect(app.path()).toMatch(/^\/login/);
     expect(new File(journal).exists).toBe(false);

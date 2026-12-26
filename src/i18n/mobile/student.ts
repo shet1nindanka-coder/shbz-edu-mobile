@@ -74,16 +74,46 @@ const ru = {
     threshold: "В рамке — порог: {primary} первичных, {secondary} тестовых"
   },
   schedule: {
-    // The sheet of an own lesson that is ahead: where and when one goes in.
-    entry: "Вход — во вкладке «Занятие», с {time}",
+    // The sheet of an own lesson that is ahead: where and when one goes in. {when} is one of the three below it.
+    entry: "Вход — во вкладке «Занятие», {when}",
     // The same sheet over that very tab.
-    entryHere: "Вход — на этой странице, с {time}",
+    entryHere: "Вход — на этой странице, {when}",
+    entryToday: "с {time}",
+    entryTomorrow: "завтра с {time}",
+    entryDate: "{date} с {time}",
     individual: "Индивидуальное",
+    // The teacher has moved the lesson: the first fact of its time, like «изменено» of a homework.
+    moved: "перенесено",
+    // What a lesson is about beside a name that says one of its topics («Открытое занятие · Системы уравнений»): one other, several.
+    topicAlso: "Ещё тема: {topics}",
+    topicsAlso: "Ещё темы: {topics}",
+    // An open lesson without a limit of places, in its window.
+    seatsFree: "Записано: {taken}, мест хватит всем",
+    seatsFreeNone: "Мест хватит всем",
+    // Over «Записаться»: a consequence, said before the press.
+    canCancel: "Запись можно отменить до начала",
+    // In the place of the button while there are no seats; {action} — the button that comes back.
+    fullWait: "Освободится место — здесь появится «{action}»",
+    // The question «Отменить запись?», after the name of the lesson and when it is: of a lesson with a limit of places
+    cancelSeat: "Место может занять другой ученик.",
+    // … and with the sign-up goes the set the teacher has made for him.
+    cancelNumbers: "Номера, которые подобрал тебе учитель, пропадут.",
+    // Takes the place of `canCancel` in the window that comes back.
+    cancelled: "Запись отменена",
+    // The label of an own lesson that is over, in its window.
+    pastOwn: "Твоё занятие · прошло",
+    // Under the way in: the local reminder of lessons is on; the button that switches it on.
+    reminderOn: "Напомним за 10 минут",
+    reminderAsk: "Напоминать о занятиях за 10 минут",
     // Two own lessons at one hour: said before one signs up, forbids nothing.
     busy: "В это время у тебя уже: {title}, {time}",
     // The other one is a lesson he has asked to be let into.
     busyAsked: "Ты уже ждёшь ответа: {title}, {time}",
     busyMore: "{busy} и ещё {n}",
+    // Goes on from either of them before a sign-up or a request.
+    busyOpens: "На странице «Занятие» откроется то, что началось раньше.",
+    // His own request is sent already, and another one waits for the same hour.
+    askedToo: "В это же время у тебя есть ещё просьба: {title}, {time}",
     // «Потом: …» of the overview when a second lesson goes at the same time.
     followingMore: "и ещё {n} в это время",
     requestJoin: "Попроситься на занятие",
@@ -93,9 +123,14 @@ const ru = {
     // Why there is no «PDF доски» at a lesson that is over: the site's «PDF доски нет» was taken for a fault.
     pdfEmpty: "PDF доски нет: на ней ничего не осталось",
     pdfExpired: "PDF доски хранится 7 дней, срок прошёл",
-    // The day the list leaves out, because it is open beside it.
-    dayAbove: "{day} — выше, под календарём",
-    dayBeside: "{day} — слева"
+    // The picked day has neither a lesson nor a homework; the site's line speaks of «дедлайны».
+    dayEmpty: "В этот день ничего нет",
+    // The nearest homework on top of the page: spoken before its deadline; how many more are due that day or are overdue.
+    nextDeadline: "Ближайший срок",
+    deadlineMore: "и ещё {n} ДЗ",
+    overdueTotal: "всего просрочено: {n}",
+    // The fold at the end of the page: the month has lessons of others that are over too.
+    pastMine: "Мои прошедшие занятия ({n})"
   }
 };
 
@@ -144,20 +179,41 @@ const en: typeof ru = {
     threshold: "Framed: the pass mark, {primary} raw, {secondary} scaled"
   },
   schedule: {
-    entry: "Enter in the “Lesson” tab from {time}",
-    entryHere: "Enter on this page from {time}",
+    entry: "Enter in the “Lesson” tab {when}",
+    entryHere: "Enter on this page {when}",
+    entryToday: "from {time}",
+    entryTomorrow: "tomorrow from {time}",
+    entryDate: "on {date} from {time}",
     individual: "One-to-one lesson",
+    moved: "moved",
+    topicAlso: "One more topic: {topics}",
+    topicsAlso: "More topics: {topics}",
+    seatsFree: "{taken} signed up, there is room for everyone",
+    seatsFreeNone: "There is room for everyone",
+    canCancel: "You can cancel until the lesson starts",
+    fullWait: "If a place becomes free, “{action}” appears here",
+    cancelSeat: "Another student may take your place.",
+    cancelNumbers: "The problems your teacher has chosen for you will be lost.",
+    cancelled: "Sign-up cancelled",
+    pastOwn: "Your lesson · over",
+    reminderOn: "We will remind you 10 minutes before",
+    reminderAsk: "Remind me 10 minutes before lessons",
     busy: "You already have at this time: {title}, {time}",
     busyAsked: "You are already waiting for an answer: {title}, {time}",
     busyMore: "{busy} and {n} more",
+    busyOpens: "The Lesson page opens the one that began first.",
+    askedToo: "At the same time you have also asked to join: {title}, {time}",
     followingMore: "and {n} more at this time",
     requestJoin: "Ask to join the lesson",
     requestDecides: "The teacher decides whether to let you in",
     withdrawn: "Request withdrawn",
     pdfEmpty: "No whiteboard PDF: the board was empty",
     pdfExpired: "The whiteboard PDF is kept for 7 days; that time is over",
-    dayAbove: "{day} — above, under the calendar",
-    dayBeside: "{day} — on the left"
+    dayEmpty: "Nothing on this day",
+    nextDeadline: "Next deadline",
+    deadlineMore: "and {n} more",
+    overdueTotal: "overdue in total: {n}",
+    pastMine: "My past lessons ({n})"
   }
 };
 

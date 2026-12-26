@@ -5,7 +5,7 @@ import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Notice, Spinner, Text } from '@/ui';
 
-import { planRetryHelps, type PlanState } from './plan-state';
+import { planRetryOffered, type PlanState } from './plan-state';
 import { usePlanErrorText } from './use-plan-error-text';
 
 export type PlanStatusBlockProps = {
@@ -28,14 +28,15 @@ export type PlanStatusBlockProps = {
 
 /**
  * AI-plan state of one participant on a board (docs/spec/05-teacher-lessons-plans.md §1.3 items 2–4):
- * the spinner while the plan is being built, "the job was lost" after 15 minutes, or the stored plan
+ * the spinner while the plan is being built, «ИИ не подобрал номера» of a pick lost for 15 minutes, or the stored plan
  * error — the last two with «Повторить», where the same request can end in another answer (`planRetryHelps`). Renders nothing
- * for a ready participant.
+ * for a ready participant. The site's `planLost` («задача потерялась при перезапуске сервера») is about the server, and «задача» is a
+ * maths problem to a teacher.
  */
 export function PlanStatusBlock({ state, planError, selectingLabel, aiAvailable, retrying, retryDisabled = false, onRetry, more, testID }: PlanStatusBlockProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict } = useI18n();
+  const { dict, m } = useI18n();
   const common = dict.planner.common;
   const errorTextOf = usePlanErrorText();
 
@@ -63,7 +64,7 @@ export function PlanStatusBlock({ state, planError, selectingLabel, aiAvailable,
   }
 
   if (state.stale) {
-    return <Notice tone="error" text={common.planLost} action={retry} testID={testID ? `${testID}-stale` : undefined} />;
+    return <Notice tone="error" text={m.planner.planState.pickFailed} action={retry} testID={testID ? `${testID}-stale` : undefined} />;
   }
 
   if (planError !== null) {
@@ -71,7 +72,7 @@ export function PlanStatusBlock({ state, planError, selectingLabel, aiAvailable,
       <Notice
         tone="error"
         text={errorTextOf(planError)}
-        action={aiAvailable && planRetryHelps(planError) ? retry : undefined}
+        action={planRetryOffered(state, planError, aiAvailable) ? retry : undefined}
         testID={testID ? `${testID}-error` : undefined}
       >
         {more}

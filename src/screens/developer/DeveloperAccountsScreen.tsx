@@ -5,7 +5,7 @@ import { Platform, RefreshControl, View, type TextInputInstance } from 'react-na
 
 import { errorText, qk, useApi } from '@/api';
 import type { AccountStudentRow, AccountTeacherRow } from '@/api/types';
-import { LIST_PAGE, ListPageHeader, useListPageStyle } from '@/components/list-page';
+import { LIST_PAGE, ListPageHeader, useListPageStyle, useListTop } from '@/components/list-page';
 import { ListToolbar } from '@/components/list-toolbar';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { UndoToast } from '@/components/undo-toast';
@@ -98,7 +98,8 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
   const d = dict.students.directory;
   const bar = dict.students.toolbar;
   const navigation = useAppNavigation();
-  const listRef = useRef<FlashListRef<Row>>(null);
+  // A second press on «аккаунты» in the dock brings the list to its top.
+  const listRef = useListTop<FlashListRef<Row>>();
   // The first field of the tablet's «Новый аккаунт»: the focus comes back to it after the credentials.
   const nameRef = useRef<TextInputInstance>(null);
   // «занимался вчера» of the rows; a minute is as fine as they show.

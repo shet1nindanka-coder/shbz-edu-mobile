@@ -428,7 +428,8 @@ describe('the schedule and the form of a lesson', () => {
     expect(app.mock.backend.store.lessons.get(closed[0])?.status).not.toBe('FINISHED');
     await tap(app, '#staff-schedule-day-past');
     expect(rows()).toHaveLength(closed.length + over);
-    expect(rows().slice(over)).toEqual(closed);
+    // The fold is the last thing of the day (round 4): what is on and ahead does not move when it opens.
+    expect(rows().slice(0, closed.length)).toEqual(closed);
   });
 
   it('the menu of a lesson says when it is and with whom', async () => {

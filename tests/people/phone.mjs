@@ -13,6 +13,10 @@
 //   node tests/people/phone.mjs drag <id> 100,300 220,340 …    one finger, slowly, through the points
 //   node tests/people/phone.mjs back <id>                      the way back of the phone
 //   node tests/people/phone.mjs wait <id> 5                    seconds
+//   node tests/people/phone.mjs quick <id> "Записаться" "Записаться"   several presses in a row, faster than the app answers
+//   node tests/people/phone.mjs net <id> off|on|slow            no connection · it is back · every answer takes seconds
+//   node tests/people/phone.mjs pocket <id> [minutes]           the app goes to the background (a call, a message) and comes back
+//   node tests/people/phone.mjs restart <id>                    the app is thrown out of the memory and opened from its icon
 //   node tests/people/phone.mjs save <id> <file>               the school as this phone knows it: another phone starts --from it
 //   node tests/people/phone.mjs stop <id>
 import { spawn } from 'node:child_process';
@@ -119,12 +123,25 @@ async function daemon() {
       const Real = Date;
       Date = class extends Real {
         constructor(...given) {
-          if (given.length === 0) super(Real.now() + by);
+          if (given.length === 0) super(Date.now());
           else super(...given);
         }
         static now() {
-          return Real.now() + by;
+          return Real.now() + by + Number(sessionStorage.getItem('people-later') ?? 0);
         }
+      };
+      // `net`: the app asks the browser whether there is a connection; the page itself keeps its server.
+      const line = () => sessionStorage.getItem('people-net') ?? 'on';
+      Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get: () => line() !== 'off' });
+      // An answer of the demo server is a bare promise on a timer of 200–600 ms; no animation of the app waits like that.
+      const later = window.setTimeout;
+      window.setTimeout = (act, ms, ...given) =>
+        later(act, line() === 'slow' && ms >= 200 && ms <= 600 && typeof act === 'function' && String(act).includes('[native code]') ? ms * 10 : ms, ...given);
+      // `pocket`: the state React Native for web reads as «in the background».
+      window.peoplePocket = (hidden) => {
+        Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+        Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: () => hidden });
+        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
       };
     }, shift);
     const page = await context.newPage();
@@ -146,6 +163,8 @@ async function daemon() {
       await page
         .waitForFunction(() => !document.querySelector('[data-testid="launch-curtain"], [data-testid="launch"], [data-testid="skeleton"]:not([inert] *)'), null, { timeout: 6000 })
         .catch(() => undefined);
+      // A page opened for the first time loads its code from the server here, a phone has it inside: nobody should judge that emptiness.
+      await page.waitForFunction(pageIsDrawn, null, { timeout: 4000 }).catch(() => undefined);
       await page.waitForTimeout(150);
     };
     await page.goto(url);
@@ -240,10 +259,47 @@ async function daemon() {
         await page.waitForTimeout(Math.min(60, Number(seconds) || 1) * 1000);
         return look();
       },
+      quick: async (names) => {
+        const missed = [];
+        for (const what of names) {
+          const point = place(what) ?? (await page.evaluate(findByWords, what)).slice(0, 1).map(({ x, y }) => [x, y])[0];
+          if (point) await page.touchscreen.tap(...point);
+          else missed.push(`«${what}» в этот миг на экране не было`);
+        }
+        await settle();
+        return [...missed, await look()].join('\n');
+      },
+      net: async ([line]) => {
+        if (!['on', 'off', 'slow'].includes(line)) return 'net <id> off|on|slow';
+        await page.evaluate((next) => {
+          sessionStorage.setItem('people-net', next);
+          window.dispatchEvent(new Event(next === 'off' ? 'offline' : 'online'));
+        }, line);
+        await settle();
+        return look();
+      },
+      pocket: async ([minutes]) => {
+        await page.evaluate(() => window.peoplePocket(true));
+        await page.waitForTimeout(1500);
+        await page.evaluate((by) => {
+          sessionStorage.setItem('people-later', String(Number(sessionStorage.getItem('people-later') ?? 0) + by));
+          window.peoplePocket(false);
+        }, Math.min(600, Number(minutes) || 0) * 60_000);
+        await settle(900);
+        return look();
+      },
+      restart: async () => {
+        // The store writes itself down a moment after a change; the page the icon opens is the first one, not the last.
+        await page.waitForTimeout(1200);
+        await page.goto(url);
+        await page.waitForFunction(() => document.body.innerText.trim() !== '', null, { timeout: 30000 });
+        await settle(900);
+        return look();
+      },
       save: async ([file]) => {
         // The store writes itself down a moment after a change.
         await page.waitForTimeout(1200);
-        writeFileSync(file, JSON.stringify({ ...(await context.storageState()), peopleNow: Date.now() + shift }));
+        writeFileSync(file, JSON.stringify({ ...(await context.storageState()), peopleNow: await page.evaluate(() => Date.now()) }));
         return `сохранено: ${file}`;
       },
       stop: async () => 'выключен',
@@ -284,6 +340,16 @@ async function daemon() {
 }
 
 // ── inside the page ──────────────────────────────────────────────────────────────────────────────────────────
+
+/** There is something in front besides the dock. */
+function pageIsDrawn() {
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const el = node.parentElement;
+    if (el && node.textContent.trim() && !el.closest('script, style, [inert], [data-testid="dock"]') && el.getClientRects().length > 0) return true;
+  }
+  return document.querySelector('[data-testid="skeleton"]:not([inert] *), video, canvas') !== null;
+}
 
 /** What a person sees now, from top to bottom: the texts, and what can be pressed with the place to press. */
 function readScreen() {

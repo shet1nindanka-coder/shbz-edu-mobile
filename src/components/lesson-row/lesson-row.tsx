@@ -78,6 +78,8 @@ export type LessonRowProps = {
   now: number;
   /** The row stands under «Прошедшие занятия»: that it is over needs no word. */
   past?: boolean;
+  /** So many of its picks were lost (`useLostPicks`): an error, not a spinner. */
+  lost?: number;
   /** The lesson the panel next to the list shows (tablet). */
   selected?: boolean;
   inset?: number;
@@ -91,9 +93,9 @@ export type LessonRowProps = {
  * read «Математика» — else the title without its own day and time. Whatever is left out is the row's accessible name, with
  * the full title. The whole row is pressed; the lesson's actions live on its board.
  */
-export function LessonRow({ lesson, now, past, selected, inset, divider, onPress, testID }: LessonRowProps) {
+export function LessonRow({ lesson, now, past, lost, selected, inset, divider, onPress, testID }: LessonRowProps) {
   const { dict, m, locale, zone } = useI18n();
-  const view = lessonRowView(lesson, { now, past, locale, t: dict.planner, zone });
+  const view = lessonRowView(lesson, { now, past, lost, locale, t: dict.planner, zone });
   return (
     <LessonRowBase
       title={view.title}

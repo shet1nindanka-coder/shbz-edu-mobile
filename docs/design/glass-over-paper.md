@@ -392,6 +392,8 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   - **A lesson has one menu everywhere** («бар в расписании и бар в занятиях — разные вещи, так не должно быть»): the panel of «Занятия», the
     sheet of the schedule and the lesson board show the same rows in the same order — «Задания (PDF)», answers, PDF of the board, «Отказаться», delete
     (`src/screens/planner/shared/lesson-menu.ts`). A new action goes there, not into one screen.
+- **The lit item of the dock pressed again brings its page to the top** (test people, round 4), every panel of a tablet too; a calendar goes back to
+  today as well. No hint says it.
 - **What is over is folded:** past lessons, finished homeworks and drafts issued to everybody stand behind one `DisclosureRow` with the
   number («Прошедшие занятия (14)», «Выданные (3)»), closed at first; the rest comes in portions of 30 by «Показать ещё» (owner 23.12.2026). On
   a tablet without a single current lesson the section opens by itself, or the second panel would be empty. In the staff's «Расписание»
@@ -407,6 +409,8 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   eight at first, «Показать ещё 1» unfolds them in place, «Список учеников» leads to the section. «Занятие сегодня в 17:40» under a
   student is only the teacher's own lesson.
 
+  CORRECTION (test people, round 4): a lone lesson of today beyond the four is the fifth row; «Ещё сегодня: N» begins with two, and opens
+  today in the schedule, not the day that was picked there last.
 - **«Занятие» of a student before it begins**: one card, pressed as a whole — «Следующее занятие» / «Сегодня, 16:40» (two lines on a phone, always), and the line
   «В 16:35 здесь сами откроются номера и видеозвонок». Nothing of it is rewritten while it is read: the topics with their theory stand there from the
   first frame. The whiteboard is not promised in the line: it opens earlier, and its button is over the card then.
@@ -429,6 +433,14 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   (the owner removed it 24.12.2026; it does not come back): «Новое занятие» is in «Занятия».
   There is no «Календарь | Занятия» switch and no legend (the marks are named in the accessibility labels).
   A tablet puts the month on the left and the lists on the right, in two equal panels for every role.
+  CORRECTION (test people, round 4), for every role unless it says otherwise:
+  **today is always read «идёт → впереди → закончилось»**, in the panel of the day and in «Занятия» (`todayOrder`); two and more
+  finished ones are folded, and the fold stands last. A **student's past is pale**: a day that is over has no fill, its figure and its marks are muted —
+  as bright as the days ahead, lessons he had not signed up for looked missed; the red diamond of a homework still to be done stays
+  red. The diamond of a **done** homework is grey, never yellow (§2: yellow is a number's status). While **another month** is shown than the
+  picked day's, there is no panel of a day under it. An **empty day** leads on, not back to today: «Ближайшее — 1 января →», or «← Ближайшее — сегодня»
+  when nothing is later (`jumpDay`). A **homework** of a day is a row like every other: its name, its deadline, «0/3». The staff's list says
+  the same of the day that is open beside it («Вт, 29 дек. — выше, под календарём») as the student's.
 - **A homework draft** (`planner.draftNew`, `planner.draftBoard`; owner 23.12.2026: «из частей занятия») is built like a lesson: the
   form of «Новое занятие» (who — when — tasks by the AI or by hand on the number grid), then a page with the state in the
   subtitle («Черновик · ученик его не видит»), **one** main button («Выдать ДЗ»), the deadline as an `outline` button that opens a sheet («Срок:

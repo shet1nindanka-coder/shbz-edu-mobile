@@ -9,7 +9,7 @@ import { makeStyles } from '@/theme';
 import { EmptyState, NumberTile } from '@/ui';
 
 import { PlanEditAnswer } from '../shared/plan-edit-answer';
-import { isNoCandidates, planRetryHelps, type PlanState } from '../shared/plan-state';
+import { isNoCandidates, planRetryOffered, type PlanState } from '../shared/plan-state';
 import { PlanStatusBlock } from '../shared/plan-status-block';
 import { RevealTile, type TileReveal } from '../shared/reveal-tile';
 import { SetActions } from '../shared/set-actions';
@@ -95,7 +95,7 @@ export function DraftParticipantDetail({
   const planError = shownPlanError(participant, deadlineAt);
   const failed = planState.stale || planError !== null;
   const wishKnown = useWishKnown(participant.id, planId);
-  const retryOffered = planState.stale || (planError !== null && aiAvailable && planRetryHelps(planError));
+  const retryOffered = planRetryOffered(planState, planError, aiAvailable);
   const pick = {
     state: planState,
     planError,

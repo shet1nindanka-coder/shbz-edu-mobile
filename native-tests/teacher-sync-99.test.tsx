@@ -36,19 +36,14 @@ const submit = async (app: AppHandle, typed: string) => {
 };
 
 describe('«Обзор» is one feed (§7.2)', () => {
-  it('shows the rest of the day under the nearest lesson: four rows and how many more', async () => {
+  it('shows the rest of the day under the nearest lesson, row by row', async () => {
     const app = await visit({ as: IGOR, url: '/teacher' });
     expect(textOf(byTestId(app, 'teacher-home-later')!)).toMatch(/^Дальше сегодня/);
-    expect(idsOf(app, /^teacher-home-later-les_/)).toEqual(['teacher-home-later-les_igor_day_1', 'teacher-home-later-les_igor_day_2', 'teacher-home-later-les_igor_day_3', 'teacher-home-later-les_igor_day_4']);
+    expect(idsOf(app, /^teacher-home-later-les_/)).toEqual([1, 2, 3, 4, 5].map((n) => `teacher-home-later-les_igor_day_${n}`));
     // (The time is of the machine's zone.)
     expect(label(app, 'teacher-home-later-les_igor_day_1')).toMatch(/^\d\d:10, до \d\d:55, Софья Орлова$/);
     await tap(app, '#teacher-home-later-les_igor_day_1');
     expect(app.path()).toBe('/teacher/lessons/les_igor_day_1');
-
-    await app.open('/teacher');
-    expect(text(app, 'teacher-home-later-more')).toBe('Ещё сегодня: 1');
-    await tap(app, '#teacher-home-later-more');
-    expect(app.path()).toBe('/teacher/schedule');
   });
 
   it('one more lesson is a line; with nothing ahead there are no rows', async () => {
@@ -211,9 +206,9 @@ describe('one list, one behaviour (§6, §7.5)', () => {
   });
 
   it('the PDF of a student’s lesson is a button, not a menu of one row', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/lessons' });
-    const [toggle] = idsOf(app, /^student-lesson-toggle-/);
-    await tap(app, `#${toggle}`);
+    const app = await visit({ as: ANNA, url: '/teacher/students/usr_sofia/lessons' });
+    // A set with numbers: an empty one has nothing to print, and its button is grey.
+    await tap(app, '#student-lesson-toggle-les_anna_sofia');
     const [pdf] = idsOf(app, /^student-lesson-pdf-les/);
     expect(label(app, pdf!)).toMatch(/^Задания \(PDF\): .+/);
     expect(idsOf(app, /^student-lesson-more-/)).toEqual([]);

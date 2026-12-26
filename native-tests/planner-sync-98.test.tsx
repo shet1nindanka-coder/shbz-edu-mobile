@@ -56,9 +56,13 @@ describe('«Новое ДЗ» by hand, and the draft it makes (97-sync-staff §2
     expect(isDisabled(app, 'draft-new-submit')).toBe(false);
     await tap(app, 'radio:Выбрать вручную');
     expect(hasTestId(app, 'draft-new-daily-minutes')).toBe(false);
-    expect(isDisabled(app, 'draft-new-submit')).toBe(true);
+    // Pressed without one, the button says so over itself (round 4 of the test people: grey, it said nothing).
+    expect(isDisabled(app, 'draft-new-submit')).toBe(false);
+    await tap(app, '#draft-new-submit');
+    expect(textAt(app, 'draft-new-error')).toBe('Выберите номера для ДЗ.');
     for (const number of ['113', '112']) await tap(app, `#draft-new-numbers-number-${number}`);
     expect(textAt(app, 'draft-new-selected')).toBe('Выбрано: 2');
+    expect(hasTestId(app, 'draft-new-error')).toBe(false);
 
     const create = jest.spyOn(app.runtime.api.planner, 'createHomeworkPlan');
     await tap(app, '#draft-new-submit');
@@ -168,8 +172,8 @@ describe('«Черновики ДЗ» (98 §3.5, R18)', () => {
   it('names the only student, folds what is issued to everybody and reads it when opened', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/homework-plans' });
     const list = jest.spyOn(app.runtime.api.planner, 'listHomeworkPlans');
-    expect(plain(textOf(byTestId(app, 'draft-card-hp_solo')!))).toMatch(/^Илья СмирновЛогарифмические уравнения · .+4$/);
-    expect(plain(textOf(byTestId(app, 'draft-card-hp_issued')!))).toMatch(/^Закрепление занятия2 ученика · .+1\/2$/);
+    expect(plain(textOf(byTestId(app, 'draft-card-hp_solo')!))).toMatch(/^Илья СмирновЛогарифмические уравнения.+4$/);
+    expect(plain(textOf(byTestId(app, 'draft-card-hp_issued')!))).toMatch(/^Закрепление занятия2 ученика.+1\/2$/);
     expect(plain(textOf(byTestId(app, 'draft-card-hp_past')!))).toContain('просрочено');
     expect(hasTestId(app, 'draft-card-hp_full')).toBe(false);
     expect(textAt(app, 'drafts-issued-toggle')).toBe('Выданные (1)');

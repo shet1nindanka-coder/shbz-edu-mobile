@@ -1278,6 +1278,8 @@ section order is the site order. Tab icons are a mobile proposal (`01` §1.3).
 Cross-tab screens in the student RootStack: `student.number` (reached only from `shell.numberSearch`). A
 homework opened from Home, Deadlines or a notification switches to tab 3 and pushes `student.homework` over
 the list, so "back" always returns to `student.homeworks`.
+CORRECTION (test people, round 4): `student.homework` is one of the cross-tab screens, like `student.number`: it is pushed over the page it was
+opened from and "back" returns there, with its day and its scroll; tab 3 holds the list alone. The dock lights «дз» by the path.
 
 **TEACHER** — 4 tabs + "ещё / more":
 

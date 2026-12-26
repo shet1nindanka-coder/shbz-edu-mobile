@@ -16,6 +16,15 @@ export function getDemoBackend(): MockApiClient | null {
   return IS_MOCK_BUILD ? getAppRuntime().mock : null;
 }
 
+/**
+ * When the data behind the answers began; 0 with a server. The mock puts a whole new set in the place of a day-old one, with the
+ * same ids at other hours: an answer kept from before that says nothing about what has changed since.
+ */
+export function dataBeganAt(): number {
+  const began = getDemoBackend()?.controls.datasetInfo().t0;
+  return began === undefined ? 0 : Date.parse(began);
+}
+
 /** Demo accounts: which login shows which state. Empty outside mock builds. */
 export function getDemoPersonas(): readonly DemoPersona[] {
   return IS_MOCK_BUILD ? DEMO_PERSONAS : [];

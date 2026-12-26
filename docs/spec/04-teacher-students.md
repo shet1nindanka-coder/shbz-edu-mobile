@@ -1063,7 +1063,7 @@ A check that finishes with only `UNCERTAIN` / blocked verdicts, a check that sta
 ### 5.2 Polling on the lessons tab
 
 - While at least one listed lesson has `planPending`, the client polls `GET /api/teacher/lessons/{lessonId}/status` for each pending lesson every **2500 ms** (`POLL_INTERVAL_MS`). When this student's participant has `planGeneratedAt` or `planError`, the lesson leaves the pending set and the list is refetched. Network errors are ignored until the next tick.
-- Staleness: the client remembers when it first saw a lesson pending; a 30 s ticker re-evaluates; after **15 min** (`STALE_PLAN_MS`) the spinner is replaced by the "plan was lost" notice with Retry (the server does not expose the queue time).
+- Staleness: the client remembers when it first saw a lesson pending; a 30 s ticker re-evaluates; after **15 min** (`STALE_PLAN_MS`) the spinner is replaced by the "plan was lost" notice with Retry (the server does not expose the queue time). CORRECTION (test people, round 4): a pick lost before the card was opened is shown as lost at once — the page of that lesson knows since when it runs, and is read for it (`useLostPicks`); the lists of lessons do the same.
 - After a successful `regenerate` the lesson is put (back) into the pending set locally.
 
 ### 5.3 Progress history

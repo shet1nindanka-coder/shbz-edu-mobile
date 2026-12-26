@@ -13,7 +13,8 @@ const OPEN_KEY = ['openHomework'] as const;
 export function useOpenHomework(linkedId: string | null, inFront: boolean): [pickedId: string | null, pick: (id: string) => void] {
   const queryClient = useQueryClient();
   const { data: lastId = null } = useQuery<string>({ queryKey: OPEN_KEY, queryFn: skipToken, staleTime: Infinity, gcTime: Infinity });
-  const [pickedId, setPickedId] = useState(linkedId);
+  // A copy that is drawn for the first time begins with it too: the list is there already, and the page would have chosen its first row.
+  const [pickedId, setPickedId] = useState(linkedId ?? lastId);
   const [follows, setFollows] = useState(linkedId === null);
   const [wasInFront, setWasInFront] = useState(false);
   if (wasInFront !== inFront) {

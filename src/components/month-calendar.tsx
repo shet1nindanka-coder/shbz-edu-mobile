@@ -22,6 +22,11 @@ export type CalendarDayCell = {
   deadlines?: number;
   /** A homework due that day is not done: the diamond is red. */
   incomplete?: boolean;
+  /**
+   * The day is over and nothing of it can be done any more (the student's month): it steps back, but for the red of a homework
+   * that is still to be done. The staff go back to past days, so their month does not say it.
+   */
+  past?: boolean;
 };
 
 export type MonthCalendarProps = {
@@ -53,8 +58,9 @@ export type MonthCalendarProps = {
  * The month of a schedule — the student's and the staff's (site `components/deadlines-calendar.tsx`, after
  * Calendly / Cal.com): Monday first, no days of the neighbouring months. A day with something on it is filled,
  * the picked day is dark, today has a ring. Under the number: a dot for a lesson (solid — an own one, a ring —
- * any other) and a diamond for a homework deadline (red while something due that day is not done). The marks
- * have no legend under the grid: a screen reader hears them with the day. The picked day's panel follows in
+ * any other) and a diamond for a homework deadline (red while something due that day is not done, grey when all is). The marks
+ * have no legend under the grid: a screen reader hears them with the day. A day of the student's month that is over is pale: as
+ * bright as the days ahead, a lesson he had not signed up for looked like one he had missed. The picked day's panel follows in
  * the same card — there is no day popup.
  */
 export function MonthCalendar({
@@ -72,7 +78,7 @@ export function MonthCalendar({
   testID,
 }: MonthCalendarProps) {
   const styles = useStyles();
-  const { dict, locale } = useI18n();
+  const { dict, m, locale } = useI18n();
   const t = dict.schedule.calendar;
   const monthLabel = formatDayKey(dayKeyOf(month.year, month.monthIndex, 1), 'monthYear', locale) ?? '';
   const monthTitle = monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1);
@@ -83,8 +89,8 @@ export function MonthCalendar({
       cell.isToday ? t.today : null,
       cell.lessons > 0 ? format(t.dayAriaLessons, { n: cell.lessons }) : null,
       cell.ownLesson ? ownLessonLabel : null,
-      cell.deadlines ? format(t.dayAriaDeadlines, { n: cell.deadlines }) : null,
-      cell.incomplete ? t.legendIncomplete : null,
+      cell.deadlines ? format(m.common.schedule.homeworks, { n: cell.deadlines }) : null,
+      cell.deadlines ? (cell.incomplete ? t.legendIncomplete : m.common.deadline.done) : null,
     ]
       .filter(Boolean)
       .join(', ');
@@ -150,7 +156,11 @@ function DayCell({ cell, selected, label, onPress }: { cell: CalendarDayCell; se
   const theme = useTheme();
   const deadlines = cell.deadlines ?? 0;
   const hasEvents = cell.lessons > 0 || deadlines > 0;
-  const ink = selected ? theme.colors.tabActiveText : theme.colors.textStrong;
+  // Over, and not picked: the figure and the marks alone, no fill.
+  const pale = Boolean(cell.past) && !selected;
+  const strong = !pale && (hasEvents || cell.isToday || selected);
+  const ink = selected ? theme.colors.tabActiveText : pale ? theme.colors.textMuted : theme.colors.textStrong;
+  const calm = selected ? theme.colors.tabActiveText : theme.colors.textMuted;
   return (
     <View style={styles.cellSlot}>
       <PressableScale
@@ -161,13 +171,9 @@ function DayCell({ cell, selected, label, onPress }: { cell: CalendarDayCell; se
         scaleTo={1}
         pressedStyle={styles.pressed}
         testID={`calendar-day-${cell.key}`}
-        style={[styles.cell, hasEvents ? styles.filled : null, cell.isToday && !selected ? styles.today : null, selected ? styles.selected : null]}
+        style={[styles.cell, hasEvents && !pale ? styles.filled : null, cell.isToday && !selected ? styles.today : null, selected ? styles.selected : null]}
       >
-        <Text
-          variant={hasEvents || cell.isToday || selected ? 'bodyBold' : 'bodyMedium'}
-          tabular
-          color={selected ? 'tabActiveText' : hasEvents || cell.isToday ? 'textStrong' : 'textMuted'}
-        >
+        <Text variant={strong ? 'bodyBold' : 'bodyMedium'} tabular color={selected ? 'tabActiveText' : strong ? 'textStrong' : 'textMuted'}>
           {cell.day}
         </Text>
         {/* The marks' row keeps its height on an empty day: every number stands on one line. */}
@@ -181,7 +187,7 @@ function DayCell({ cell, selected, label, onPress }: { cell: CalendarDayCell; se
           {deadlines > 0 ? (
             <View
               testID={cell.incomplete ? 'calendar-mark-late' : 'calendar-mark-ok'}
-              style={[styles.diamond, { backgroundColor: cell.incomplete ? theme.colors.calLateMark : theme.colors.calOkMark }]}
+              style={[styles.diamond, { backgroundColor: cell.incomplete ? theme.colors.calLateMark : calm }]}
             />
           ) : null}
         </View>

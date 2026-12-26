@@ -2,7 +2,8 @@
  * Navigation by link — the React / expo-router half of `routes.ts`.
  *
  *   const nav = useAppNavigation();
- *   nav.open({ screen: "student.homework", assignmentId });   // smart: switches tab, pushes over the list
+ *   nav.open({ screen: "content.topic", topicId });           // smart: switches tab, pushes over the list
+ *   nav.open({ screen: "student.homework", assignmentId });   // over the page in front: back returns to it
  *   nav.push({ screen: "content.topic", topicId });           // plain push in the current stack
  *   nav.replace({ screen: "planner.drafts" });                // segment switch, "after delete" redirects
  *   nav.back();                                               // back, or the role home when there is no history
@@ -18,6 +19,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import type { NavTarget, ScreenId, UserRole } from '@/api/types';
 import { useRole } from '@/providers/session-provider';
+import { announceTabAgain } from '@/ui';
 
 import {
   EXTRA_ROUTES,
@@ -251,6 +253,14 @@ function showOnTopScreen(href: AppHref): boolean {
   return true;
 }
 
+/** The page `href` asks for is the one in front, with the same params: there is nowhere to go. */
+function standsOn(href: AppHref): boolean {
+  const stack = currentRootStack();
+  const top = topScreenOf(stack?.routes[stack.index]);
+  const change = paramsForSameScreen(top, href);
+  return top !== null && change !== null && Object.entries(change).every(([name, value]) => (top.params[name] === undefined ? value === undefined : String(top.params[name]) === value));
+}
+
 /** Closes the bell or the number search before a card is pushed: the card would land under it (96 R28). */
 function closeSheet(): void {
   if (SHEET_SEGMENTS.includes(currentSegments[0] ?? '') && router.canGoBack()) router.back();
@@ -325,6 +335,11 @@ export function navigateTo(link: AppLink, role: UserRole): boolean {
 
   switch (plan.kind) {
     case 'tab': {
+      // The section that is lit was pressed again: its page answers by coming to its top (`tab-again`).
+      if (position === 'tabs' && !plan.detail && !plan.replaceRoot && standsOn(plan.root)) {
+        announceTabAgain();
+        break;
+      }
       // The root the tab's stack has now (a segmented tab may start with either segment).
       const landing = tabLanding(plan.root, role);
       // Whether the root that stays at the bottom of the tab is known to carry `landing`'s params: only when

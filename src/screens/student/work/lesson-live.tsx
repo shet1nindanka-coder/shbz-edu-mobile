@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { qk, useApi } from '@/api';
-import type { ActiveLessonDto, GetLessonResponse, LessonItemDto } from '@/api/types';
+import type { ActiveLessonDto, GetLessonResponse, LessonItemDto, ScheduleLessonDto } from '@/api/types';
 import { PhotoSourceSheet } from '@/components/files';
 import { formatInZone } from '@/domain/dates';
 import { format, plural, useI18n } from '@/i18n';
@@ -14,6 +14,7 @@ import { Card, Icon, Notice, Panel, Panels, PressableScale, Text, TextButton, us
 import { NO_DRAFTS, addShots, draftOf, openDrafts, removeShot, withoutDraft, type LessonDrafts } from './lesson-drafts';
 import { LessonItemCard } from './lesson-item-card';
 import { LessonPhoneNumbers, LessonPlan } from './lesson-numbers';
+import { LessonRequests } from './lesson-requests';
 import { LessonSubmitSheet } from './lesson-submit-sheet';
 import { LessonSummaryBar } from './lesson-summary-bar';
 import { latestHandIn, lessonParts, pickLessonItemId, solvedInHomeworks, visibleLessonItems, waitsForTeacher } from './logic';
@@ -27,6 +28,8 @@ const LOCK_LINE_MS = 6000;
 export type LessonLiveProps = {
   data: GetLessonResponse;
   lesson: ActiveLessonDto;
+  /** The student's whole schedule, as far as it is known: his requests to join other lessons. */
+  lessons: readonly ScheduleLessonDto[] | undefined;
   /** `serverClockOffset` of the response that carried the lesson. */
   serverOffsetMs: number;
   /** The tab is focused and the app is in the foreground. */
@@ -44,8 +47,9 @@ export type LessonLiveProps = {
  * and the main action «Сдать фото» (camera first, then a look at the shots before they go to the check).
  * The tiles are coloured by the outcome; a student only chooses which number to look at. The extra part
  * that is still closed is a lock tile with its count at the end of the strip; a press on it says for a moment when it opens.
+ * Over everything stand the student's requests to join other lessons (`LessonRequests`), if he has any.
  */
-export function LessonLive({ data, lesson, serverOffsetMs, live, asked, refreshError }: LessonLiveProps) {
+export function LessonLive({ data, lesson, lessons, serverOffsetMs, live, asked, refreshError }: LessonLiveProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -165,6 +169,7 @@ export function LessonLive({ data, lesson, serverOffsetMs, live, asked, refreshE
 
   const notices = (
     <>
+      <LessonRequests lessons={lessons} currentId={lesson.lessonId} nowMs={nowMs} />
       {phaseLine ? (
         <Text variant="smallStrong" color={overtime ? 'yellowText' : 'greenText'} accessibilityLiveRegion="polite" testID="lesson-phase-line">
           {phaseLine}

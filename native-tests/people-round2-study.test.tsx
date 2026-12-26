@@ -157,15 +157,16 @@ describe('the bell (Кирилл, Даша, Вера, Саша, Софья)', ()
     const app = await visit({ as: 'ilya@example.com', url: '/student' });
     expect(textIn(app, 'home-upcoming')).toContain('изменено');
     await tap(app, '#app-bar-bell');
-    expect(rowOf(app, /^Изменено: ДЗ/)).toMatch(/^Изменено: ДЗ 3 · Квадратные функции\. Добавлены № 308, 310 · убран № 211$/);
+    expect(rowOf(app, /Изменено: ДЗ/)).toMatch(/^(Новое\. )?Изменено: ДЗ 3 · Квадратные функции, Производная и исследование функций\. Добавлены № 308, 310 · убран № 211$/);
   });
 });
 
 describe('the deadline in the schedule (Полина, Артём)', () => {
   it.each<PersonaLogin>(['polina@example.com', 'ilya@example.com'])('%s: the words of the page of the homework', async (login) => {
     const app = await visit({ as: login, url: '/student/deadlines' });
-    const left = hasTestId(app, 'schedule-next-deadline-left') ? textIn(app, 'schedule-next-deadline-left') : '';
-    const due = textIn(app, 'schedule-next-deadline-due').replace(left, '');
+    const said = textIn(app, 'schedule-next-deadline-due');
+    const left = /осталось.*$/.exec(said)?.[0] ?? '';
+    const due = said.replace(left, '');
     // «осталось …» only when the caption has not said it: not beside «завтра» and «сегодня».
     expect(left === '').toBe(/^(сегодня|завтра)/.test(due));
     if (left !== '') expect(left).toMatch(/^осталось \d+ д/);

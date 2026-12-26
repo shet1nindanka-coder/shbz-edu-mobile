@@ -1,0 +1,38 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { qk, useApi } from '@/api';
+import type { StudentListQuery, TeacherStudentsPage } from '@/api/types';
+import { useRole } from '@/providers';
+
+/** As much of a query as the server reads (`parseStudentListParams`). */
+const QUERY_MAX = 80;
+
+const hasRow = (page: TeacherStudentsPage | undefined, id: string) => page?.students.some((row) => row.id === id) === true;
+
+/**
+ * When the student's nearest lesson with ANY teacher begins, within the two weeks the list of students looks ahead: «занятие 28 дек.
+ * в 18:00» of his row there, for the pages that would otherwise let a teacher put a second lesson beside it — the form of a lesson,
+ * the lessons of his card. It is that very row, found by his name: no request of its own and no new data. What a list has read
+ * already is shown at once. Null: none, not known yet, the request has failed, or only a namesake was found — then nothing is said.
+ *
+ * TEACHER only: the list is a teacher's, so a DEVELOPER asks nothing and gets null.
+ */
+export function useStudentNextLesson(student: { id: string; name: string } | null, enabled = true): string | null {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const teacher = useRole() === 'TEACHER';
+  const id = student?.id ?? '';
+  const query: StudentListQuery = { q: (student?.name ?? '').trim().slice(0, QUERY_MAX) };
+  const found = useQuery({
+    queryKey: qk('teacherStudents', 'listStudents', query),
+    queryFn: () => api.teacherStudents.listStudents(query),
+    enabled: enabled && teacher && id !== '' && query.q !== '',
+    placeholderData: () =>
+      queryClient
+        .getQueriesData<TeacherStudentsPage>({ queryKey: qk('teacherStudents', 'listStudents') })
+        .map(([, page]) => page)
+        .find((page) => hasRow(page, id)),
+  });
+  if (!enabled || !teacher) return null;
+  return found.data?.students.find((row) => row.id === id)?.nextLessonAt ?? null;
+}

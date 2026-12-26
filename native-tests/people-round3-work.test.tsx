@@ -38,14 +38,14 @@ describe('«Занятие» before the lesson (Илья, Вера)', () => {
 
   it('the next lesson opens its window, says what will be here, and leads to the theory of its topic', async () => {
     const app = await visit({ as: 'vera.g@example.com', url: '/student/lesson' });
-    expect(textIn(app, 'lesson-entry-line')).toMatch(/^В \d\d:55 здесь сами откроются номера и видеозвонок$/);
+    expect(textIn(app, 'lesson-entry-line')).toMatch(/^19 ноября в \d\d:55 здесь сами откроются номера и видеозвонок$/);
     expect(hasTestId(app, 'lesson-open-schedule')).toBe(false);
     // In two lines, and no dash at the end of the first one.
     expect(textIn(app, 'lesson-waiting-text')).toMatch(/^Следующее занятие\n[А-Я]/);
     await tap(app, '#lesson-upcoming');
     expect(visibleText(app)).toContain('Назначено учителем');
     // She stands in the tab «Занятие» already (Даша, round 3).
-    expect(textIn(app, 'schedule-sheet-entry')).toMatch(/^Вход — на этой странице, с \d\d:\d\d$/);
+    expect(textIn(app, 'schedule-sheet-entry')).toMatch(/^Вход — на этой странице, 19 ноября с \d\d:\d\d$/);
     expect(app.path()).toBe('/student/lesson');
   });
 });

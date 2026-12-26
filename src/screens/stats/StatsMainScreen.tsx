@@ -6,7 +6,7 @@ import { errorText, qk, useApi } from '@/api';
 import type { PlatformStatisticsQuery, StatsPeriodQuery, StatsSelection, TeacherSort } from '@/api/types';
 import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
-import { keepEnd } from '@/domain/keep-together';
+import { factsOf, keepEnd } from '@/domain/keep-together';
 import { mskDate, mskParts } from '@/domain/moscow-time';
 import { dayKeyOf, defaultCustomDays } from '@/domain/stats-period';
 import { XLSX_CONTENT_TYPE } from '@/domain/xlsx';
@@ -16,7 +16,7 @@ import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
 import { downloadedFileUri, shareFile } from '@/services/files';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Card, Chip, EmptyState, IconButton, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, Text, TextButton, widthForText } from '@/ui';
+import { Button, Card, Chip, EmptyState, FactLine, IconButton, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, Text, TextButton, widthForText } from '@/ui';
 
 import {
   TOPICS_PREVIEW,
@@ -30,7 +30,6 @@ import {
   progressCards,
   rangeCaption,
   rangesFromDto,
-  splitRangeCaption,
   statsJournalTarget,
   statsLink,
   teacherFigure,
@@ -236,13 +235,8 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
   const attentionTotal = data.progress.attention.total;
 
   const range = (
-    <View accessible accessibilityLabel={view.range} style={[styles.range, styles.line, periodInHeader ? null : styles.rangeText]} testID="stats-range">
-      {splitRangeCaption(view.range).map((part) => (
-        <Text key={part} variant="small" color="textMuted">
-          {part}
-        </Text>
-      ))}
-    </View>
+    // On a narrow screen it breaks between the two stretches, never inside a date, and the dot goes.
+    <FactLine facts={factsOf(view.range)} accessibilityLabel={view.range} style={[styles.line, periodInHeader ? null : styles.rangeText]} testID="stats-range" />
   );
   const intro = (
     <>
@@ -497,7 +491,6 @@ const useStyles = makeStyles((t) => ({
   notes: { gap: t.space.xs },
   // The line of information above the cards (98 §3.2).
   line: { paddingHorizontal: t.tablet ? 0 : t.space.xxs },
-  range: { flexDirection: 'row', flexWrap: 'wrap', columnGap: t.space.xxs },
   rangeRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.lg },
   rangeText: { flex: 1, minWidth: 0 },
   // On the line of the caption at the other end of the row (`SectionCaption` stands a little under its top).

@@ -62,6 +62,7 @@ export function ReviewAssignmentPanel({ studentId, assignment, folded, now, aiEd
         assignment={assignment}
         label={summary.title}
         stats={summary.stats}
+        unmarkedSaid={summary.aside?.kind === 'unmarked'}
         bar={
           <>
             <ProgressBar value={assignment.solvedPercent} size="sm" accessibilityLabel={summary.done} />

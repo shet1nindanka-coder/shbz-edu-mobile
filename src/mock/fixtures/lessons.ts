@@ -1068,9 +1068,10 @@ function addDecemberSyncLessons(b: FixtureBuilder): void {
 }
 
 /**
- * The rest of Игорь's day (99 F1): five lessons after the one he holds now, so his overview says «Дальше сегодня» with four rows and
- * «Ещё сегодня: 1». The students are his already (his nine stay nine); the sets are empty — the lesson menu says «Пока в наборе
- * нет номеров». Offsets from the seed: after a late evening seed the last ones fall on tomorrow and the block is shorter.
+ * The rest of Игорь's day (99 F1): five lessons after the one he holds now, so his overview says «Дальше сегодня» with five rows —
+ * with six it would be four and «Ещё сегодня: 2». The students are his already (his nine stay nine); the sets are empty — the
+ * lesson menu says «Пока в наборе нет номеров». Offsets from the seed: after a late evening seed the last ones fall on tomorrow and
+ * the block is shorter.
  */
 function addIgorDay(b: FixtureBuilder): void {
   const day: [minutes: number, studentId: string][] = [

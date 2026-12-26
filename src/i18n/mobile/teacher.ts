@@ -83,6 +83,9 @@ const ru = {
     // A status group has no visible caption on a phone; this is its accessible name.
     statusAria: "Статус номера {n}",
     noAnswer: "Ответ для этого номера не добавлен.",
+    // The caption of a homework draft over «Выдать» and «ДЗ»: the site's «Черновик, ученик его не видит» stood three times in a
+    // column. It is spoken, and it stands on the draft's own page.
+    draft: "Черновик",
     // Accessible names of the per-number buttons: in a list of numbers each one names its number.
     openNumberOf: "Решение и ответ № {n}",
     historyOf: "История статуса № {n}",
@@ -190,6 +193,13 @@ const ru = {
     bankLoading: "Загружаем номера…",
     bankFailed: "Не удалось загрузить номера. Попробуйте ещё раз.",
     emptySet: "Набор пуст",
+    // The button beside «Открыть» (the site's `students.detail.tabAssign`): the English “Assign homework” left “Op…” of that one.
+    giveHomework: "Выдать ДЗ",
+    // Under the lessons ahead when the nearest one of the student is not among them (`otherTeacherLessonAt`): «Сегодня, 17:40 — …»
+    otherTeacher: "{when} — занятие с другим учителем",
+    // Over that line in an empty segment: the second sentence of the site's text, «Занятия с другими учителями здесь не показаны»,
+    // would deny it.
+    noneYet: "Ваших занятий с учеником пока нет",
     // The icon button of the printed sheet, spoken: the words of the lesson's «⋯».
     pdfOf: "Задания (PDF): {title}"
   }
@@ -244,6 +254,7 @@ const en: typeof ru = {
     lessonWaits: "Lesson problems to mark",
     statusAria: "Status of problem {n}",
     noAnswer: "No answer has been added for this problem.",
+    draft: "Draft",
     openNumberOf: "Solution and answer of problem {n}",
     historyOf: "Status history of problem {n}",
     noDiagnostics: "No staff diagnostics here"
@@ -330,6 +341,9 @@ const en: typeof ru = {
     bankLoading: "Loading problems…",
     bankFailed: "Could not load the problems. Please try again.",
     emptySet: "The set is empty",
+    giveHomework: "Homework",
+    otherTeacher: "{when}, with another teacher",
+    noneYet: "You have no lessons with this student yet",
     pdfOf: "Problems (PDF): {title}"
   }
 };

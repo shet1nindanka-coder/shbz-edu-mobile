@@ -5,21 +5,24 @@
 // requests and the questions are in `use-lesson-menu.tsx`.
 import type { DerivedLessonStatus, IsoDateTime, LessonBoardModel, LessonListItem, LessonManageAccess, ScheduleLessonDto } from '@/api/types';
 import type { SheetAction } from '@/components/action-sheet';
-import type { Dictionary } from '@/lib/i18n';
+import type { Dictionary, MobileDictionary } from '@/i18n';
 import { format } from '@/lib/i18n/format';
+import type { Locale } from '@/lib/i18n/locale';
+
+import { namedStudents, toldLine } from './told';
 
 /** A lesson as its menu needs it, whichever of the three answers it came with. */
 export type LessonMenuLesson = {
   id: string;
   /** The full display title: the name of the printed file. */
   title: string;
-  /** Its name beside the day and the time (98 R13): the question of «Отказаться» says both. */
+  /** Its name beside the day and the time (98 R13): both questions say the three together. */
   nameNearTime: string;
   startsAt: IsoDateTime | null;
   /** The day on the printed sheet: when the lesson takes place, else when it was made. */
   date: IsoDateTime;
   status: DerivedLessonStatus;
-  /** Whose numbers are in the file: with one student it is named after him. */
+  /** Whose numbers are in the file: with one student it is named after him. Fewer than `taken` where the answer knows only their number. */
   studentNames: readonly string[];
   /** How many students have signed up. */
   taken: number;
@@ -45,8 +48,11 @@ export function menuLessonOfListItem(lesson: LessonListItem, viewerId: string): 
   };
 }
 
-/** Null for a lesson the viewer does not lead: it has no menu, its sheet is `schedule/schedule-lead-sheet`. */
-export function menuLessonOfSchedule(lesson: ScheduleLessonDto): LessonMenuLesson | null {
+/**
+ * Null for a lesson the viewer does not lead: it has no menu, its sheet is `schedule/schedule-lead-sheet`. `signedUp` — who has signed
+ * up for an open one, once its own page has been read: the schedule knows only how many they are.
+ */
+export function menuLessonOfSchedule(lesson: ScheduleLessonDto, signedUp: readonly string[] | null = null): LessonMenuLesson | null {
   if (lesson.manage === null) return null;
   return {
     id: lesson.id,
@@ -55,8 +61,8 @@ export function menuLessonOfSchedule(lesson: ScheduleLessonDto): LessonMenuLesso
     startsAt: lesson.startsAt,
     date: lesson.startsAt,
     status: lesson.status,
-    studentNames: lesson.studentNames,
-    taken: lesson.taken,
+    studentNames: signedUp ?? lesson.studentNames,
+    taken: signedUp?.length ?? lesson.taken,
     otherLeaders: lesson.otherTeacherNames.length > 0,
     boardPdfUntil: lesson.boardPdfUntil,
     manage: lesson.manage,
@@ -89,15 +95,22 @@ export type LessonMenuRow = Omit<SheetAction, 'key' | 'onPress'> & { key: Lesson
 export type LessonMenuWaits = { handout: string | null; leave: string | null; remove: string | null };
 
 export type LessonMenuTexts = Pick<Dictionary, 'planner' | 'schedule' | 'students' | 'whiteboard'>;
+/** What the site has no words for. */
+export type LessonMenuOwnTexts = Pick<MobileDictionary['planner'], 'lessonMenu' | 'lessonDelete' | 'told'>;
 
 const NO_WAITS: LessonMenuWaits = { handout: null, leave: null, remove: null };
 
 /**
- * Handout · answers · PDF of the whiteboard · «Отказаться» · delete. A cause that names its action stands in place of the label
- * (`disabledLabel`), one that does not — under it (`reason`; 99 R13). Only «Отказаться» may be missing: an individual lesson is
+ * Handout · answers · PDF of the whiteboard · «Отказаться вести» · delete. A cause that names its action stands in place of the label
+ * (`disabledLabel`), one that does not — under it (`reason`; 99 R13). Only «Отказаться вести» may be missing: an individual lesson is
  * deleted, not given up, and a developer leads none.
  */
-export function lessonMenuRows(lesson: Pick<LessonMenuLesson, 'status' | 'boardPdfUntil' | 'manage'>, texts: LessonMenuTexts, waits: LessonMenuWaits = NO_WAITS): LessonMenuRow[] {
+export function lessonMenuRows(
+  lesson: Pick<LessonMenuLesson, 'status' | 'boardPdfUntil' | 'manage'>,
+  texts: LessonMenuTexts,
+  own: Pick<LessonMenuOwnTexts, 'lessonMenu'>,
+  waits: LessonMenuWaits = NO_WAITS,
+): LessonMenuRow[] {
   const board = texts.planner.lessonBoard;
   const card = texts.schedule.card;
   const { canDelete, leave, primaryName, hasNumbers } = lesson.manage;
@@ -117,7 +130,7 @@ export function lessonMenuRows(lesson: Pick<LessonMenuLesson, 'status' | 'boardP
   if (leave !== null) {
     rows.push({
       key: 'leave',
-      label: card.release,
+      label: own.lessonMenu.stopLeading,
       icon: 'logout',
       ...(leave === 'late' ? { disabled: true, disabledLabel: card.releaseStarted } : blockedBy(waits.leave)),
     });
@@ -160,4 +173,34 @@ export function leaveQuestion(lesson: Pick<LessonMenuLesson, 'nameNearTime' | 't
   ]
     .filter((part): part is string => part !== null)
     .join(' ');
+}
+
+/** It has begun by the timetable, or is over: nobody waits for it any more, and marks may have been made. */
+function hasBegun(lesson: Pick<LessonMenuLesson, 'startsAt' | 'status'>, now: number): boolean {
+  return lesson.status === 'FINISHED' || (lesson.startsAt !== null && now >= Date.parse(lesson.startsAt));
+}
+
+/**
+ * The question «Удалить занятие?», one for the lists, the schedule and the board: which lesson and when, whom the school writes to about
+ * it — or, once the lesson has begun, whose it was — and what goes with it. A sentence that is not true of this lesson is not there: one
+ * fixed text spoke of sets and marks to a teacher whose lesson had none, and never said that three students would be told.
+ */
+export function deleteQuestion(
+  lesson: Pick<LessonMenuLesson, 'nameNearTime' | 'startsAt' | 'status' | 'studentNames' | 'taken' | 'manage'>,
+  when: string,
+  now: number,
+  { own, card, locale }: { own: Pick<LessonMenuOwnTexts, 'lessonDelete' | 'told'>; card: Pick<Dictionary['schedule']['card'], 'releaseConfirmSignups'>; locale: Locale },
+): string {
+  const t = own.lessonDelete;
+  const begun = hasBegun(lesson, now);
+  const names = namedStudents(lesson.studentNames, lesson.taken);
+  let who: string | null = null;
+  if (lesson.taken > 0) {
+    // The server writes to those who wait for the lesson (`lessonCancelled`): without a time, or once it has begun, to nobody.
+    if (lesson.startsAt !== null && !begun) who = `${toldLine({ names: lesson.studentNames, count: lesson.taken }, own.told, locale)}.`;
+    else if (names === null) who = format(card.releaseConfirmSignups, { n: lesson.taken });
+    else who = names.length === 1 ? format(t.one, { name: names[0]! }) : format(t.many, { names: names.join(', ') });
+  }
+  const sets = lesson.manage.hasNumbers ? (begun ? t.setsKeep : t.sets) : null;
+  return [format(t.what, { title: lesson.nameNearTime, when }), who, sets, t.final].filter((part): part is string => part !== null).join(' ');
 }

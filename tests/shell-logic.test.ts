@@ -11,12 +11,28 @@ import { isLoadFailed, isWaitingForNetwork, loadFailureOf } from "@/components/l
 import { formatWait, secondsLeft } from "@/components/retry-wait/use-countdown";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { getMobileDictionary } from "@/i18n/mobile";
-import { keepsPassword, loginFailureOf, loginFailureText, loginWaitMinutes, type LoginErrorTexts } from "@/screens/shell/login-error";
+import { emptyFieldOf, keepsPassword, loginFailureOf, loginFailureText, loginWaitMinutes, type LoginErrorTexts } from "@/screens/shell/login-error";
 import { SAME_CRASH_MS, crashedAgain, planRetry, rememberRetry } from "@/screens/shell/route-retry";
 import { fixedOffsetZone } from "@/domain/time-zone";
 import { shell as shellStrings } from "@/i18n/mobile/shell";
+import { student as studentStrings } from "@/i18n/mobile/student";
 import { checkedHomeworkIds } from "@/domain/check-record";
-import { bodyFacts, heldText, heldTitle, homeworkChange, homeworkNews, newsKey, studentRowTarget, studentRowText, unreadOfHomework, unreadOfLesson, type BellHomework } from "@/screens/shell/notification-row";
+import type { LessonMove } from "@/domain/lesson-move";
+import {
+  bodyFacts,
+  heldText,
+  heldTitle,
+  homeworkChange,
+  homeworkNews,
+  newsKey,
+  studentRowTarget,
+  studentRowText,
+  unreadOfHomework,
+  unreadOfLesson,
+  unreadOfSameLesson,
+  type BellHomework,
+  type BellLessons,
+} from "@/screens/shell/notification-row";
 import { diffReminders, reminderCategoryOf, reminderIdentifier, type LocalReminder } from "@/services/notifications/reminders";
 
 describe("wait countdown", () => {
@@ -54,6 +70,7 @@ describe("wait countdown", () => {
 describe("login error line", () => {
   const texts = (locale: "ru" | "en"): LoginErrorTexts => ({
     login: getDictionary(locale).login,
+    field: getMobileDictionary(locale).shell.login,
     network: getDictionary(locale).connection.offlineAny,
     serverFailed: getDictionary(locale).connection.serverFailed,
   });
@@ -77,6 +94,16 @@ describe("login error line", () => {
     assert.equal(loginFailureText(bare, "ru", texts("ru")), getDictionary("ru").login.errors.rateLimited);
     assert.equal(loginFailureText({ code: "empty" }, "en", texts("en")), getDictionary("en").login.errors.empty);
     assert.equal(loginFailureText(loginFailureOf(ApiError.network("нет сети")), "en", texts("en")), texts("en").network);
+  });
+
+  // Тимур, round 4: «Введите логин и пароль» with the login typed in.
+  it("names the one field that is empty", () => {
+    const said = (login: string, password: string, locale: "ru" | "en" = "ru") => loginFailureText({ code: emptyFieldOf(login, password) }, locale, texts(locale));
+    assert.equal(said("timur@example.com", ""), "Введите пароль");
+    assert.equal(said("", "student123"), "Введите логин");
+    assert.equal(said("timur@example.com", "", "en"), "Enter the password");
+    assert.equal(said("", "student123", "en"), "Enter the login");
+    assert.equal(said("", ""), getDictionary("ru").login.errors.empty);
   });
 
   it("keeps the server's own text for a code the login has no line for", () => {
@@ -236,8 +263,16 @@ describe("rows of a student's bell", () => {
     readAt,
     createdAt: at(minutes),
   });
-  const said = (item: Row, rows: Row[] = [item], locale: "ru" | "en" = "ru", known = homeworks) => {
-    const { title, body } = studentRowText(item, { rows, homeworks: known, texts: shellStrings[locale].notifications, locale, zone });
+  const nothing: BellLessons = { lessons: undefined, moves: [], now: NOON };
+  const textsOf = (locale: "ru" | "en") => ({
+    ...shellStrings[locale].notifications,
+    individual: studentStrings[locale].schedule.individual,
+    topicMore: getDictionary(locale).planner.lessonBoard.topicMore,
+    topicAlso: studentStrings[locale].schedule.topicAlso,
+    topicsAlso: studentStrings[locale].schedule.topicsAlso,
+  });
+  const said = (item: Row, rows: Row[] = [item], locale: "ru" | "en" = "ru", known = homeworks, lessons = nothing) => {
+    const { title, body } = studentRowText(item, { rows, homeworks: known, ...lessons, texts: textsOf(locale), locale, zone });
     return [title, body];
   };
 
@@ -279,7 +314,10 @@ describe("rows of a student's bell", () => {
       row("homework-assigned", { variant: "edited", addedNumbers: "121" }, "hw_gone"),
       row("homework-checked", { correct: 1 }, "hw_gone"),
       row("homework-checked", null),
-      row("lesson-scheduled", { startsAt: "2026-12-27T14:00:00.000Z" }, null),
+      // Nothing to build a row about a lesson from.
+      row("lesson-scheduled", null, null),
+      row("lesson-cancelled", { variant: "assigned" }, null),
+      row("lesson-join-decided", { decision: "decline", startsAt: "2026-12-27T14:00:00.000Z" }, null),
     ]) {
       assert.deepEqual(said(kept), ["Заголовок сервера", "Текст сервера"]);
     }
@@ -293,10 +331,27 @@ describe("rows of a student's bell", () => {
     assert.deepEqual(said(added, [added, set]), ["Изменено: ДЗ 1 · Квадратные функции", "Добавлен № 121"]);
     assert.deepEqual(said(added, [added, set], "en"), ["Changed: ДЗ 1 · Квадратные функции", "Added No. 121"]);
     const both = edit({ addedNumbers: "121", removedNumbers: "010205", deadlineAt: "2026-12-30T17:00:00.000Z" });
-    assert.equal(said(both, [both, set])[1], "Добавлен № 121 · убран № 010205 · срок 30 декабря в 20:00");
-    // The app does not know what was told before: nothing is kept back.
+    // Полина, round 4: «срок 30 декабря в 20:00» here, «до среды, 20:00» everywhere else.
+    assert.equal(said(both, [both, set])[1], "Добавлен № 121 · убран № 010205 · новый срок — до ср, 30 декабря, 20:00");
+    assert.equal(said(both, [both, set], "en")[1], "Added No. 121 · removed No. 010205 · new deadline: Wed 30 December, 20:00");
+    const deadline = edit({ deadlineAt: "2026-12-30T17:00:00.000Z" });
+    assert.equal(said(deadline, [deadline, set])[1], "Новый срок — до ср, 30 декабря, 20:00");
+    // The app does not know what was told before: nothing is kept back, and nothing is called new.
     const named = edit({ addedNumbers: "121" }, "hw_2");
-    assert.deepEqual(said(named, [named, set]), ["Изменено ДЗ: Логарифмы: повторить ошибки", "Добавлен № 121 · срок 28 декабря в 20:00"]);
+    assert.deepEqual(said(named, [named, set]), ["Изменено ДЗ: Логарифмы: повторить ошибки", "Добавлен № 121 · до пн, 28 декабря, 20:00"]);
+  });
+
+  it("the deadline of a homework and of the PDF of a whiteboard are written as in the lists", () => {
+    const params = { variant: "assigned", numbers: "204, 207", count: 2, deadlineAt: "2026-12-30T17:00:00.000Z" };
+    const set = row("homework-assigned", params);
+    assert.deepEqual(said(set), ["Новое: ДЗ 1 · Квадратные функции", "Номера 204, 207 · до ср, 30 декабря, 20:00"]);
+    assert.equal(said(set, [set], "en")[1], "Problems 204, 207 · due Wed 30 December, 20:00");
+    assert.equal(said(row("homework-assigned", { ...params, numbers: "204", count: 1, deadlineAt: null }))[1], "Номер 204");
+    // Its deadline has been set later: the title is the server's.
+    assert.deepEqual(said(row("homework-assigned", { ...params, variant: "deadline" })), ["Заголовок сервера", "Номера 204, 207 · до ср, 30 декабря, 20:00"]);
+    const pdf = row("whiteboard-pdf", { until: "2027-01-01T16:00:00.000Z" }, null);
+    assert.deepEqual(said(pdf), ["Заголовок сервера", "PDF доски можно скачать до пт, 1 января, 19:00"]);
+    assert.equal(said(pdf, [pdf], "en")[1], "You can download the whiteboard PDF until Fri 1 January, 19:00");
   });
 
   it("the page of a homework tells of its last change for a day, read or not", () => {
@@ -311,25 +366,161 @@ describe("rows of a student's bell", () => {
     assert.equal(change(rows, "hw_1", 24 * 60 + 1), null);
   });
 
-  it("leads to the result of the check and to the day of the lesson", () => {
-    assert.deepEqual(studentRowTarget(row("homework-checked", {}), zone), { screen: "student.homework", assignmentId: "hw_1", checked: true });
-    assert.deepEqual(studentRowTarget(row("homework-assigned", {}), zone), { screen: "student.homework", assignmentId: "hw_1" });
-    const lesson = { type: "lesson-scheduled", params: { startsAt: "2026-12-27T22:30:00.000Z" }, target: { screen: "student.deadlines" as const } };
-    assert.deepEqual(studentRowTarget(lesson, zone), { screen: "student.deadlines", day: "2026-12-28" });
-    assert.deepEqual(studentRowTarget({ ...lesson, params: null }, zone), { screen: "student.deadlines" });
+  it("leads to the result of the check", () => {
+    const target = (item: Row) => studentRowTarget(item, [item], nothing, zone);
+    assert.deepEqual(target(row("homework-checked", {})), { screen: "student.homework", assignmentId: "hw_1", checked: true });
+    assert.deepEqual(target(row("homework-assigned", {})), { screen: "student.homework", assignmentId: "hw_1" });
   });
 
-  // Вера, round 3: «Назначено занятие» opened a day with three rows; which one is it?
-  it("… and to that very lesson, when the schedule of the phone has one own lesson at that moment", () => {
-    const at = "2026-12-27T14:00:00.000Z";
-    const item = { type: "lesson-scheduled", params: { startsAt: at }, target: { screen: "student.deadlines" as const } };
-    const own = { id: "les_1", startsAt: "2026-12-27T17:00:00.000+03:00", enrolled: true };
-    const target = (...lessons: (typeof own)[]) => studentRowTarget(item, zone, lessons);
-    const day = { screen: "student.deadlines", day: "2026-12-27" };
-    assert.deepEqual(target(own, { ...own, id: "les_open", enrolled: false }, { ...own, id: "les_2", startsAt: "2026-12-27T15:00:00.000Z" }), { ...day, lesson: "les_1" });
-    assert.deepEqual(target(own, { ...own, id: "les_3" }), day);
-    assert.deepEqual(target({ ...own, startsAt: "2026-12-28T14:00:00.000Z" }), day);
-    assert.deepEqual(target(), day);
+  // Round 4: Кирилл pressed «Назначено занятие: Математика» about Friday 18:00, which had been moved to Saturday, and came to a bare
+  // Friday with a stranger's «Математика» to sign up for; the row of the move said the new time twice and the old one never.
+  describe("about a lesson", () => {
+    const FRIDAY = "2027-01-01T15:00:00.000Z";
+    const SATURDAY = "2027-01-02T09:00:00.000Z";
+    type Lesson = NonNullable<BellLessons["lessons"]>[number];
+    const lesson = (patch: Partial<Lesson> = {}): Lesson => ({
+      id: "les_1",
+      startsAt: SATURDAY,
+      durationMinutes: 60,
+      enrolled: true,
+      isOpen: false,
+      title: "Математика, суббота 12:00",
+      autoTitle: true,
+      nameNearTime: "Математика",
+      teacherNames: ["Анна Петрова"],
+      topicTitles: [],
+      ...patch,
+    });
+    const about = (type: string, params: Row["params"], minutes = 0, readAt: string | null = null): Row => ({
+      ...row(type, params && { title: "Математика, пятница 18:00", autoTitle: true, subject: "MATH", ...params }, null, readAt, minutes),
+      target: { screen: "student.deadlines" },
+    });
+    const set = about("lesson-scheduled", { startsAt: FRIDAY }, -60);
+    const moved = about("lesson-scheduled", { startsAt: SATURDAY, variant: "moved" });
+    const rows = [moved, set];
+    const seen: LessonMove = { lessonId: "les_1", from: FRIDAY, to: SATURDAY, at: at(0) };
+    /** The schedule was read after every row had come. */
+    const know = (lessons: Lesson[] | undefined, moves: LessonMove[] = []): BellLessons => ({ lessons, moves, now: NOON, asOf: lessons && NOON + 10 * 60_000 });
+    const told = (item: Row, known: BellLessons, all: Row[] = rows, locale: "ru" | "en" = "ru") => said(item, all, locale, homeworks, known).map((text) => text?.replaceAll("\u00a0", " "));
+    const leads = (item: Row, known: BellLessons, all: Row[] = rows) => studentRowTarget(item, all, known, zone);
+    const there = { screen: "student.deadlines", day: "2027-01-02", lesson: "les_1" };
+
+    it("a new one: when, who leads it, what about", () => {
+      const fresh = [set];
+      const known = know([lesson({ startsAt: FRIDAY, topicTitles: ["Квадратные функции", "Дроби"] })]);
+      assert.deepEqual(told(set, known, fresh), ["Назначено занятие: Индивидуальное · Математика", "Пт, 1 января, 18:00–19:00 · Анна Петрова · Квадратные функции и ещё 1"]);
+      assert.deepEqual(told(set, know([lesson({ startsAt: FRIDAY, nameNearTime: "Mathematics" })]), fresh, "en"), ["Lesson scheduled: One-to-one lesson · Mathematics", "Fri 1 January, 18:00–19:00 · Анна Петрова"]);
+      assert.deepEqual(leads(set, known, fresh), { screen: "student.deadlines", day: "2027-01-01", lesson: "les_1" });
+      // The name says one of the topics.
+      const partly = know([lesson({ startsAt: FRIDAY, nameNearTime: "Индивидуальное · Дроби", topicTitles: ["Дроби", "Логарифмы"] })]);
+      assert.equal(told(set, partly, fresh)[1], "Пт, 1 января, 18:00–19:00 · Анна Петрова · Ещё тема: Логарифмы");
+      // The server names nobody (the lesson is led by a developer): neither does the row.
+      assert.equal(told(set, know([lesson({ startsAt: FRIDAY, teacherNames: [] })]), fresh)[1], "Пт, 1 января, 18:00–19:00");
+      // The teacher's own name of it is not touched.
+      const named = { title: "Индивидуальное · Дроби", nameNearTime: "Индивидуальное · Дроби", autoTitle: false };
+      const own = about("lesson-scheduled", { startsAt: FRIDAY, title: named.title, autoTitle: false });
+      assert.equal(told(own, know([lesson({ startsAt: FRIDAY, ...named })]), [own])[0], "Назначено занятие: Индивидуальное · Дроби");
+    });
+
+    it("a moved one: where it stood and where it stands, by what the phone has seen or by the row before it", () => {
+      const both = ["Перенесено: Индивидуальное · Математика", "Было: пт, 1 января, 18:00 · Стало: сб, 2 января, 12:00–13:00 · Анна Петрова"];
+      assert.deepEqual(told(moved, know([lesson()], [seen]), [moved]), both);
+      assert.deepEqual(told(moved, know([lesson()])), both);
+      assert.deepEqual(told(moved, know([lesson({ nameNearTime: "Mathematics" })]), rows, "en"), ["Moved: One-to-one lesson · Mathematics", "Was: Fri 1 January, 18:00 · Now: Sat 2 January, 12:00–13:00 · Анна Петрова"]);
+      // An open lesson he signed up for: nobody told him of it, and this phone was off.
+      assert.deepEqual(told(moved, know([lesson({ isOpen: true })]), [moved]), ["Перенесено: Математика", "Новое время: сб, 2 января, 12:00–13:00 · Анна Петрова"]);
+      // Two lessons of one name have been moved: which of them stood there is not known, and it is not guessed.
+      const other = about("lesson-scheduled", { startsAt: "2027-01-03T09:00:00.000Z", variant: "moved" }, 5);
+      const two = know([lesson(), lesson({ id: "les_2", startsAt: "2027-01-03T09:00:00.000Z" })]);
+      assert.equal(told(moved, two, [other, moved, set])[1], "Новое время: сб, 2 января, 12:00–13:00 · Анна Петрова");
+      assert.deepEqual(leads(moved, know([lesson()])), there);
+    });
+
+    it("the old row about it says where it has gone, and leads to its window, not to a stranger's lesson", () => {
+      const stranger = lesson({ id: "les_open", startsAt: FRIDAY, enrolled: false, isOpen: true });
+      const known = know([stranger, lesson()], [seen]);
+      assert.deepEqual(told(set, known), ["Назначено занятие: Индивидуальное · Математика", "Перенесено на сб, 2 января, 12:00 · Анна Петрова"]);
+      assert.equal(told(set, known, rows, "en")[1], "Moved to Sat 2 January, 12:00 · Анна Петрова");
+      assert.deepEqual(leads(set, known), there);
+      // One press answers both.
+      assert.deepEqual(unreadOfSameLesson(set, rows, known), [moved]);
+      assert.deepEqual(unreadOfSameLesson(moved, [moved, { ...set, readAt: at(1) }], known), []);
+      assert.deepEqual(unreadOfSameLesson(row("homework-assigned", {}), rows, known), []);
+    });
+
+    it("one that is not in the schedule any more says so, and no day of others is opened", () => {
+      const stranger = lesson({ id: "les_open", startsAt: FRIDAY, enrolled: false, isOpen: true });
+      assert.deepEqual(told(set, know([stranger]), [set]), ["Назначено занятие: Индивидуальное · Математика", "Пт, 1 января, 18:00 · Сейчас его в расписании нет"]);
+      assert.equal(told(set, know([stranger]), [set], "en")[1], "Fri 1 January, 18:00 · It is not in the schedule now");
+      assert.deepEqual(leads(set, know([stranger]), [set]), { screen: "student.deadlines" });
+      // It has been held, or the schedule has not been read: its day.
+      const later = { ...know([stranger]), now: Date.parse(FRIDAY) + 1 };
+      for (const known of [later, know(undefined)]) {
+        assert.equal(told(set, known, [set])[1], "Пт, 1 января, 18:00");
+        assert.deepEqual(leads(set, known, [set]), { screen: "student.deadlines", day: "2027-01-01" });
+      }
+      assert.deepEqual(leads({ ...set, params: null }, know([stranger]), [set]), { screen: "student.deadlines" });
+    });
+
+    // Round 4 again: the bell is read by itself, and the schedule under it may be older than the row.
+    it("of a lesson set after the schedule was read nothing is said that is not known", () => {
+      const older: BellLessons = { ...know([]), asOf: Date.parse(set.createdAt) - 1 };
+      assert.deepEqual(told(set, older, [set]), ["Назначено занятие: Индивидуальное · Математика", "Пт, 1 января, 18:00"]);
+      assert.deepEqual(leads(set, older, [set]), { screen: "student.deadlines", day: "2027-01-01" });
+      assert.deepEqual(unreadOfSameLesson(set, rows, older), []);
+    });
+
+    // Артём, round 4 again: he had cancelled his own sign-up, and the bell said that there is no such lesson.
+    it("an open lesson he has given his place up at is there, without him; the row leads to its window", () => {
+      const open = lesson({ id: "les_open", enrolled: false, isOpen: true });
+      const gone = ["Перенесено: Математика", "Новое время: сб, 2 января, 12:00 · Сейчас тебя нет в списке"];
+      for (const known of [know([open]), know([open], [{ ...seen, lessonId: "les_open" }])]) {
+        assert.deepEqual(told(moved, known, [moved]), gone);
+        assert.deepEqual(leads(moved, known, [moved]), { screen: "student.deadlines", day: "2027-01-02", lesson: "les_open" });
+      }
+      assert.equal(told(moved, know([open]), [moved], "en")[1], "New time: Sat 2 January, 12:00 · You are not on the list now");
+      // The teacher has taken his lesson away, and a stranger's one of the same name stands at that hour.
+      const cancelled = about("lesson-cancelled", { startsAt: SATURDAY, variant: "assigned" }, 2);
+      assert.equal(told(moved, know([open]), [cancelled, moved, set])[1], "Новое время: сб, 2 января, 12:00 · Сейчас его в расписании нет");
+      assert.deepEqual(leads(moved, know([open]), [cancelled, moved, set]), { screen: "student.deadlines" });
+    });
+
+    // Кирилл, round 4 again: four rows about one lesson that is no more, with two names and four dots.
+    it("the rows of a lesson that is gone are called alike and go out with «Отменено»", () => {
+      const again = about("lesson-scheduled", { startsAt: "2027-01-03T09:00:00.000Z", variant: "moved" }, 5);
+      const cancelled = about("lesson-cancelled", { startsAt: "2027-01-03T09:00:00.000Z", variant: "assigned" }, 8);
+      const story = [cancelled, again, moved, set];
+      const known = know([lesson({ id: "les_other", title: "Разбор пробника", autoTitle: false, nameNearTime: "Разбор пробника", startsAt: "2027-01-04T09:00:00.000Z" })]);
+      assert.deepEqual(
+        story.map((item) => told(item, known, story)[0]),
+        ["Отменено: Индивидуальное · Математика", "Перенесено: Индивидуальное · Математика", "Перенесено: Индивидуальное · Математика", "Назначено занятие: Индивидуальное · Математика"],
+      );
+      assert.deepEqual(unreadOfSameLesson(cancelled, story, known), [again, moved, set]);
+      // The cancellation itself is news until it is pressed.
+      assert.deepEqual(unreadOfSameLesson(set, story, known), [again, moved]);
+      // Two lessons of one name are gone: only what is surely the same goes together — one hour, or a move this phone has seen.
+      const second = about("lesson-cancelled", { startsAt: FRIDAY, variant: "assigned" }, 9);
+      const both = [second, ...story];
+      assert.deepEqual(unreadOfSameLesson(cancelled, both, known), [again]);
+      assert.deepEqual(unreadOfSameLesson(second, both, known), [set]);
+      const seenAgain: LessonMove = { lessonId: "les_1", from: SATURDAY, to: "2027-01-03T09:00:00.000Z", at: at(5) };
+      assert.deepEqual(unreadOfSameLesson(cancelled, both, { ...known, moves: [seenAgain] }), [again, moved]);
+    });
+
+    // Артём, round 4: «Выбери другое занятие в расписании», and the press opened the page where it had been left.
+    it("a cancelled open lesson and a refused request lead to those one can sign up for", () => {
+      const open = about("lesson-cancelled", { startsAt: FRIDAY });
+      const signUp = { screen: "student.deadlines", signUp: true };
+      assert.deepEqual(told(open, know([])), ["Отменено: Математика", "Было: пт, 1 января, 18:00 · Выбери другое занятие"]);
+      assert.deepEqual(told(open, know([]), rows, "en"), ["Cancelled: Maths", "Was: Fri 1 January, 18:00 · Pick another lesson"]);
+      assert.deepEqual(leads(open, know([])), signUp);
+      const assigned = about("lesson-cancelled", { startsAt: FRIDAY, variant: "assigned" });
+      assert.deepEqual(told(assigned, know([])), ["Отменено: Индивидуальное · Математика", "Было: пт, 1 января, 18:00"]);
+      assert.deepEqual(leads(assigned, know([])), { screen: "student.deadlines", day: "2027-01-01" });
+      assert.deepEqual(leads(about("lesson-join-decided", { decision: "decline" }), know([])), signUp);
+      const letIn = { ...about("lesson-join-decided", { decision: "approve" }), target: { screen: "student.lesson" as const } };
+      assert.deepEqual(leads(letIn, know([])), { screen: "student.lesson" });
+    });
   });
 
   // Мария, round 3: she has been let in, she is at the lesson, and the bell still calls her there.

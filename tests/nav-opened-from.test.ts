@@ -52,8 +52,8 @@ describe("a link to the result of a check", () => {
 
 describe("the route files", () => {
   it("hand the params on", () => {
-    const read = (file: string) => readFileSync(`src/app/(student)/student/(tabs)/${file}`, "utf8");
-    assert.ok(read("deadlines.tsx").includes("day={dayParam(day)} lesson={stringParam(lesson)}"));
+    const read = (file: string) => readFileSync(`src/app/(student)/student/${file}`, "utf8");
+    assert.ok(read("(tabs)/deadlines.tsx").includes("day={dayParam(day)} lesson={stringParam(lesson)}"));
     assert.ok(read("homeworks/[assignmentId].tsx").includes("checked={checkedParam(checked)}"));
   });
 });

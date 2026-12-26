@@ -8,7 +8,7 @@ import { makeStyles, useTheme } from '@/theme';
 import { Button, Notice, Spinner, Text } from '@/ui';
 
 import { useEditWish } from './edit-answer';
-import { exampleNumbers, planRetryHelps, quotedWish, type PlanState } from './plan-state';
+import { exampleNumbers, planRetryOffered, quotedWish, type PlanState } from './plan-state';
 import { usePlanErrorText } from './use-plan-error-text';
 
 export type PlanEditAnswerProps = {
@@ -60,11 +60,12 @@ export function PlanEditAnswer({ participantId, items, state, planError, selecti
   const t = m.planner.planState;
   const text =
     planError === null
-      ? dict.planner.common.planLost
+      ? // Lost on the way: that nothing has changed is all there is to say.
+        undefined
       : wish && planErrorCodeOf(planError) === 'editNoChanges'
         ? format(t.editNoChanges, { wish: quotedWish(wish), numbers: exampleNumbers(items) })
         : errorTextOf(planError);
-  const retry = state.stale || (aiAvailable && planError !== null && planRetryHelps(planError));
+  const retry = planRetryOffered(state, planError, aiAvailable);
   return (
     <Notice
       tone="neutral"

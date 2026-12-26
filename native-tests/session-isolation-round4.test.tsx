@@ -42,6 +42,16 @@ async function now<T>(app: AppHandle, call: () => Promise<T>): Promise<T> {
   return pending;
 }
 
+/** «Выйти», then «Выйти» of the question. */
+async function pressLogout(app: AppHandle): Promise<void> {
+  await press(app, 'settings-logout');
+  const buttons = app.screen.getAllByRole('button', { name: 'Выйти' });
+  await app.rntl.act(async () => {
+    app.rntl.fireEvent.press(buttons[buttons.length - 1]!);
+  });
+  await app.advance(1500);
+}
+
 describe('session isolation, round 4', () => {
   it("a note dasha sent before signing out does not land in ilya's account (#303)", async () => {
     const app = await visit({ as: 'dasha@example.com', url: '/student/homeworks/hw_dasha_first' });
@@ -55,14 +65,7 @@ describe('session isolation, round 4', () => {
       app.router.push('/settings');
     });
     await app.advance(800);
-    await press(app, 'settings-logout');
-    if (byTestId(app, 'settings-logout-confirm')) {
-      const buttons = app.screen.getAllByText('Выйти');
-      await app.rntl.act(async () => {
-        app.rntl.fireEvent.press(buttons[buttons.length - 1]!);
-      });
-      await app.advance(1500);
-    }
+    await pressLogout(app);
     expect(app.path()).toMatch(/^\/login/);
     await signIn(app, 'ilya@example.com');
     expect(app.path()).toMatch(/^\/student/);
@@ -91,7 +94,7 @@ describe('session isolation, round 4', () => {
     });
     await app.advance(800);
     await press(app, 'app-bar-settings');
-    await press(app, 'settings-logout');
+    await pressLogout(app);
     await app.advance(800);
     expect(app.path()).toMatch(/^\/login/);
     await signIn(app, 'ilya@example.com');
@@ -118,7 +121,7 @@ describe('session isolation, round 4', () => {
     });
     await app.advance(800);
     await press(app, 'app-bar-settings');
-    await press(app, 'settings-logout');
+    await pressLogout(app);
     await app.advance(800);
     await signIn(app, 'ilya@example.com');
     expect(app.path()).toMatch(/^\/student/);
@@ -151,7 +154,7 @@ describe('session isolation, round 4', () => {
     });
     try {
       await press(app, 'app-bar-settings');
-      await press(app, 'settings-logout');
+      await pressLogout(app);
       await app.settle();
       expect(app.path()).toMatch(/^\/login/);
       expect(byTestId(app, 'login-token-notice')).not.toBeNull();
@@ -220,7 +223,7 @@ describe('session isolation, round 4', () => {
   it('no notice when the token was removed normally (#345)', async () => {
     const app = await visit({ as: 'ilya@example.com', url: '/student' });
     await press(app, 'app-bar-settings');
-    await press(app, 'settings-logout');
+    await pressLogout(app);
     await app.settle();
     expect(app.path()).toMatch(/^\/login/);
     expect(byTestId(app, 'login-token-notice')).toBeNull();
@@ -241,7 +244,7 @@ describe('session isolation, round 4', () => {
       for (const url of visits[who]!) await app.open(url);
       await app.advance(20000);
       await app.open('/settings');
-      await press(app, 'settings-logout');
+      await pressLogout(app);
       await app.advance(5000);
       expect(app.path()).toMatch(/^\/login/);
       timersAfterSignOut.push(jest.getTimerCount());

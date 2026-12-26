@@ -108,15 +108,6 @@ export function rangeCaption(ranges: StatsRanges, now: Date, texts: StatisticsTe
   return collapseFinalDot(format(texts.range, { range: span(ranges.current), previous: span(ranges.previous) }));
 }
 
-/**
- * The caption of the period in two parts, «1–21 дек. ·» and «сравнение с 1–21 нояб.»: on a narrow screen it breaks between
- * them, not inside a date.
- */
-export function splitRangeCaption(caption: string): string[] {
-  const at = caption.indexOf(' · ');
-  return at < 0 ? [caption] : [caption.slice(0, at + 2), caption.slice(at + 3)];
-}
-
 /** A caption with its count: «Требуют внимания · 5»; the count only when there is one. */
 export function countedCaption(title: string, count: number): string {
   return count > 0 ? `${title} · ${count}` : title;

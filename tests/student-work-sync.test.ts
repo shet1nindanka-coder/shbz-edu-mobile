@@ -7,6 +7,8 @@ import { ApiError } from "../src/api/errors";
 import type { ScheduleLessonDto } from "../src/api/types";
 import { SCHOOL_ZONE } from "../src/domain/time-zone";
 import { getDictionary } from "../src/i18n/get-dictionary";
+import { studentWork } from "../src/i18n/mobile/student-work";
+import { entryWhen } from "../src/screens/student/study/schedule-model";
 import {
   boardLessonId,
   canSendAgain,
@@ -22,10 +24,12 @@ import {
   homeworkTitles,
   leadersLabel,
   marksAreOld,
+  nameIsTopic,
   lessonHeaderLine,
   lessonTimeFact,
   nextLessonLine,
   numbersByTopic,
+  openRequests,
   theoryOfLesson,
   theoryTopics,
   topicCount,
@@ -170,6 +174,34 @@ describe("«Занятие» texts", () => {
     assert.equal(heldLessonLine("Next lesson — tomorrow, 16:00"), "Next lesson\nTomorrow,\u00a016:00");
     assert.equal(heldLessonLine("Следующее занятие — сегодня, 16:40", true), "Следующее занятие\u00a0— сегодня,\u00a016:40");
     assert.equal(heldLessonLine("Сейчас занятия нет"), "Сейчас занятия нет");
+  });
+
+  it("the entry has its day: at half past four «В 16:55» of tomorrow was read as in 25 minutes (Вера, round 4)", () => {
+    const line = (startsAt: string, locale: "ru" | "en" = "ru", now = NOW) => {
+      const texts = studentWork[locale].lesson;
+      return texts.entry.replace("{when}", entryWhen(startsAt, now, locale, zone, texts.entryWhen));
+    };
+    assert.equal(line("2026-11-16T14:00:00Z"), "В 16:55 здесь сами откроются номера");
+    assert.equal(line("2026-11-17T14:00:00Z"), "Завтра в 16:55 здесь сами откроются номера");
+    assert.equal(line("2026-11-21T09:00:00Z"), "21 ноября в 11:55 здесь сами откроются номера");
+    assert.equal(line("2026-11-17T14:00:00Z", "en"), "Tomorrow at 16:55 the problems open here by themselves");
+    assert.equal(line("2026-11-21T09:00:00Z", "en"), "On 21 November at 11:55 the problems open here by themselves");
+    // The days are those of the device: at one in the morning the lesson of the evening is today's.
+    assert.equal(line("2026-11-17T14:00:00Z", "ru", Date.parse("2026-11-16T22:00:00Z")), "В 16:55 здесь сами откроются номера");
+  });
+
+  it("a lesson named by its one topic: the row of the theory needs no name (Илья, round 4)", () => {
+    assert.equal(nameIsTopic("Индивидуальное · Квадратные функции", ["Квадратные функции"]), true);
+    assert.equal(nameIsTopic("Математика", ["Квадратные функции"]), false);
+    // Of two each has its name: «Теория» of which one?
+    assert.equal(nameIsTopic("Производная, Дроби", ["Производная", "Дроби"]), false);
+    assert.equal(nameIsTopic("Математика", []), false);
+  });
+
+  it("only the requests that can still be answered, the earliest first (Даша, round 4)", () => {
+    const row = (id: string, startsAt: string, signup: ScheduleLessonDto["signup"] = "requested") => ({ id, startsAt, durationMinutes: 90, signup, status: "ACTIVE" as const, enrolled: false });
+    const rows = [row("later", "2026-11-16T08:30:00Z"), row("first", "2026-11-16T08:00:00Z"), row("free", "2026-11-16T08:00:00Z", "request"), row("closed", "2026-11-16T06:00:00Z")];
+    assert.deepEqual(openRequests(rows, NOW).map((lesson) => lesson.id), ["first", "later"]);
   });
 
   it("every request that waits is a row, the earliest first; the newest alone until the schedule is there (Илья, round 3)", () => {

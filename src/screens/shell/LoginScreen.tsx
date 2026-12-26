@@ -5,7 +5,7 @@ import { View, type TextInputInstance } from 'react-native';
 import { isApiError, isRateLimited, qk, useApi } from '@/api';
 import { useDurationLock } from '@/components/retry-wait';
 import { MAX_PASSWORD_LENGTH } from '@/domain/password-policy';
-import { MAX_LOGIN_LENGTH } from '@/domain/text';
+import { MAX_LOGIN_LENGTH, normalizeLoginInput } from '@/domain/text';
 import { validateLoginInput } from '@/domain/account-validation';
 import { useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
@@ -18,22 +18,26 @@ import {
   usePreferences,
   useSession,
 } from '@/providers';
-import { makeStyles } from '@/theme';
+import { makeStyles, useTheme } from '@/theme';
 import {
   Button,
   Card,
+  Icon,
   ListRow,
   Logo,
   Notice,
   PasswordField,
+  PressableScale,
   Screen,
   Segmented,
   Text,
   TextButton,
   TextField,
+  useCopyFeedback,
+  useEventAnnouncement,
 } from '@/ui';
 
-import { keepsPassword, loginFailureOf, loginFailureText, loginWaitMinutes, type LoginFailure } from './login-error';
+import { emptyFieldOf, keepsPassword, loginFailureOf, loginFailureText, loginWaitMinutes, type LoginFailure } from './login-error';
 
 const LOCALE_OPTIONS = [
   { value: 'ru', label: 'RU' },
@@ -43,8 +47,8 @@ const LOCALE_OPTIONS = [
 /**
  * `auth.login` (docs/spec/01-shell-auth.md §1.2, §3.1; 90-addendum-6 §7.2): login + password, nothing
  * else — no registration, no password recovery. The error line is rendered from its code (`login-error.ts`),
- * so it follows the language switch. The form keeps the login, and the password only when the server did not
- * answer. A rate-limit refusal disables the button until the wait is over or the login is changed (the client
+ * so it follows the language switch. An empty field is named and takes the cursor; so does the password after a refusal, which has
+ * cleared it. The form keeps the login, and the password only when the server did not answer. A rate-limit refusal disables the button until the wait is over or the login is changed (the client
  * cannot tell which bucket refused).
  */
 export function LoginScreen() {
@@ -66,6 +70,7 @@ export function LoginScreen() {
   const lock = useDurationLock();
   const { start: startLock, clear: clearLock } = lock;
   const [demoOpen, setDemoOpen] = useState(false);
+  const loginRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
   const waitSeconds = lock.seconds;
   const locked = lock.locked;
@@ -98,7 +103,9 @@ export function LoginScreen() {
     if (inFlight.current || pending || locked) return;
     const input = validateLoginInput(login, password);
     if (!input.ok) {
-      setFailure({ code: 'empty' });
+      const code = emptyFieldOf(normalizeLoginInput(login), password);
+      setFailure({ code });
+      (code === 'emptyPassword' ? passwordRef : loginRef).current?.focus();
       return;
     }
     inFlight.current = true;
@@ -113,6 +120,8 @@ export function LoginScreen() {
       setFailure(refusal);
       if (!keepsPassword(refusal)) setPassword('');
       if (isRateLimited(error)) startLock(error.retryAfterSeconds);
+      // It is typed anew: the cursor is there already. Of a wait there is nothing to type yet.
+      else if (!keepsPassword(refusal)) passwordRef.current?.focus();
     } finally {
       inFlight.current = false;
       setPending(false);
@@ -120,7 +129,7 @@ export function LoginScreen() {
   };
 
   const personas = getDemoPersonas();
-  const texts = { login: dict.login, network: dict.connection.offlineAny, serverFailed: dict.connection.serverFailed };
+  const texts = { login: dict.login, field: m.shell.login, network: dict.connection.offlineAny, serverFailed: dict.connection.serverFailed };
   // A timed refusal says the wait once, in its own words, and counts down in them (the site's text, minutes
   // only); it goes away with the wait — or with the login it was about. Screen readers hear the text as it
   // came, not every minute of the countdown.
@@ -169,6 +178,7 @@ export function LoginScreen() {
         {/* The form sits on the page itself: the sign-in screen has one thing on it. */}
           <View style={styles.form}>
             <TextField
+              ref={loginRef}
               size="lg"
               label={dict.login.loginLabel}
               // The site's placeholder «Логин или почта» is not shown — a field has one name (design doc §1a) —
@@ -220,14 +230,7 @@ export function LoginScreen() {
             />
           </View>
 
-        {helpContact ? (
-          <Text variant="small" color="textMuted" align="center" style={styles.help}>
-            {dict.login.help}{' '}
-            <Text variant="smallStrong" color="textStrong">
-              {helpContact}
-            </Text>
-          </Text>
-        ) : null}
+        {helpContact ? <HelpContact contact={helpContact} /> : null}
 
         {IS_MOCK_BUILD ? (
           <Card variant="soft" padded={false} style={styles.demo} testID="login-demo">
@@ -282,13 +285,51 @@ export function LoginScreen() {
   );
 }
 
+/** Whom to write to when one cannot get in: a press copies the contact, which may be a nickname, a phone or an address. */
+function HelpContact({ contact }: { contact: string }) {
+  const theme = useTheme();
+  const styles = useStyles();
+  const { m } = useI18n();
+  const t = m.shell.login;
+  const announce = useEventAnnouncement();
+  const { copied, copy } = useCopyFeedback();
+  const done = copied !== null;
+  return (
+    <View style={styles.help}>
+      <Text variant="small" color="textMuted" align="center">
+        {t.help}
+      </Text>
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={done ? t.copied : contact}
+        accessibilityHint={t.copyHint}
+        onPress={async () => {
+          if (await copy('contact', contact)) announce(t.copied);
+        }}
+        scaleTo={1}
+        style={styles.contact}
+        pressedStyle={styles.pressed}
+        testID="login-help-contact"
+      >
+        <Text variant="smallStrong" color="textStrong" style={styles.contactText}>
+          {done ? t.copied : contact}
+        </Text>
+        <Icon name={done ? 'check' : 'copy'} size={theme.sizes.icon.sm} color="textMuted" />
+      </PressableScale>
+    </View>
+  );
+}
+
 const useStyles = makeStyles((t) => ({
   page: { paddingTop: t.space.xxl * 2, paddingHorizontal: t.space.xl },
   block: { width: '100%', maxWidth: 416, alignSelf: 'center', gap: t.space.lg },
   titles: { gap: t.space.xxs, marginTop: t.space.md },
   notice: {},
   form: { gap: t.space.lg },
-  help: {},
+  help: { alignItems: 'center' },
+  contact: { minHeight: t.sizes.minTouch, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.space.sm, paddingHorizontal: t.space.md, maxWidth: '100%' },
+  contactText: { flexShrink: 1 },
+  pressed: { opacity: 0.6 },
   demo: {},
   demoHeader: {
     flexDirection: 'row',

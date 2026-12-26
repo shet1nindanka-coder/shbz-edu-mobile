@@ -25,10 +25,10 @@
  * │ student.home              │ /student                                      │ tab 1 «обзор» (stack)    │
  * │ student.lesson            │ /student/lesson ?number=                      │ tab 2 «занятие»          │
  * │ student.homeworks         │ /student/homeworks ?gone=1                    │ tab 3 «дз» (stack)       │
- * │ student.homework          │ /student/homeworks/[assignmentId] ?checked=1  │ tab 3 stack              │
- * │ student.deadlines         │ /student/deadlines ?day ?lesson               │ tab 4 «расписание»       │
+ * │ student.deadlines         │ /student/deadlines ?day ?lesson ?signUp=1     │ tab 4 «расписание»       │
  * │ student.theory            │ /student/theory ?topic                        │ tab 5 «теория»           │
  * │ student.info              │ /student/info ?exam                           │ tab 6 «инфа» (tablet dock; a phone opens it from the profile) │
+ * │ student.homework          │ /student/homeworks/[assignmentId] ?checked=1 ?number │ student stack, over tabs │
  * │ student.number            │ /student/numbers/[number]                     │ student stack, over tabs │
  * ├───────────────────────────┼───────────────────────────────────────────────┼──────────────────────────┤
  * │ teacher.home              │ /teacher                                      │ tab 1 «обзор»            │
@@ -38,7 +38,7 @@
  * │ calls.list                │ /teacher/calls ?studentId ?scope=all          │ tab 3 «ученики» (seg. 2) │
  * │ planner.lessons           │ /teacher/lessons                              │ tab 4 «занятия» (seg. 1) │
  * │ planner.drafts            │ /teacher/homework-plans                       │ tab 4 «занятия» (seg. 2) │
- * │ planner.schedule          │ /teacher/schedule                             │ tab 5 «расписание»       │
+ * │ planner.schedule          │ /teacher/schedule ?day                        │ tab 5 «расписание»       │
  * │ teacher.student.about     │ /teacher/students/[studentId]                 │ teacher stack, over tabs │
  * │ teacher.student.review    │ /teacher/students/[studentId]/review ?assignmentId │ teacher stack       │
  * │ teacher.student.assign    │ /teacher/students/[studentId]/assign          │ teacher stack, over tabs │
@@ -55,7 +55,7 @@
  * │ calls.list                │ /developer/calls ?studentId ?scope=all        │ tab 2 «аккаунты» (seg. 2)│
  * │ planner.lessons           │ /developer/lessons                            │ tab 3 «занятия» (seg. 1) │
  * │ planner.drafts            │ /developer/homework-plans                     │ tab 3 «занятия» (seg. 2) │
- * │ planner.schedule          │ /developer/schedule                           │ tab 4 «расписание»       │
+ * │ planner.schedule          │ /developer/schedule ?day                      │ tab 4 «расписание»       │
  * │ developer.panel           │ /developer/panel ?tab                         │ tab 5 «дев-панель» (seg. 1)│
  * │ developer.journal         │ /developer/panel/journal ?outcome ?days ?section ?actor │ tab 5 (seg. 2) │
  * │ stats.main                │ /developer/panel/statistics ?period ?from ?to ?sort │ tab 5 (seg. 3)     │
@@ -75,14 +75,16 @@
  * `(developer)/developer/(tabs)/index.tsx` only redirects to the role home `/developer/topics`.
  *
  * HOW A LINK IS OPENED (`placement`):
- * - `tabRoot`    — everything above the tabs is dismissed, the tab is selected, its stack returns to the root.
+ * - `tabRoot`    — everything above the tabs is dismissed, the tab is selected, its stack returns to the root. Asked for
+ *                  while it stands there already, the page scrolls to its top (`announceTabAgain`).
  * - `tabDetail`  — the same for the tab root it belongs to, then the detail is pushed over it together
- *                  with the lists in between, so "back" always returns to the list (00 §3.1: a homework
- *                  opened from Home, Deadlines or a notification switches to the homework tab). With a `segment`
+ *                  with the lists in between, so "back" returns to that list (a topic). With a `segment`
  *                  the detail belongs to that page of the tab: the root is replaced by it first (96 R33).
  * - `tabSegment` — another root of the same tab (drafts, calls, journal, statistics): the tab is selected
  *                  and its root is REPLACED, never pushed over.
- * - `stack`      — pushed in the role's stack above the tabs; the originating tab stays selected.
+ * - `stack`      — pushed in the role's stack above the tabs; the originating tab stays selected, so "back" returns to the
+ *                  page the link was on, with its day and its scroll. A student's homework opens this way too (test
+ *                  people, round 4), as his number and every page of the staff do; the dock keeps «дз» lit by its path.
  * - `overlay`    — pushed in the root stack (settings, sheets, the lesson whiteboard, its PDF, the call); an open
  *                  bell or number-search sheet is closed first (96 R28).
  * - `auth`       — never opened by a link; the session state decides.
@@ -142,8 +144,11 @@ export type ScreenParams = {
   /** `checked` — opened from a finished check (`?checked=1`): the student came for its result, not for the list of numbers. */
   /** … `number` — the number whose card is open (`?number=215`), from the page of that number. */
   "student.homework": { assignmentId: string; checked?: true; number?: string };
-  /** `day` — the calendar day to show («2026-12-27»), `lesson` — the lesson of that day the student came for. */
-  "student.deadlines": { day?: string; lesson?: string } | undefined;
+  /**
+   * `day` — the calendar day to show («2026-12-27»), `lesson` — the lesson of that day the student came for, `signUp` — he
+   * came for «Можно записаться» (`?signUp=1`).
+   */
+  "student.deadlines": { day?: string; lesson?: string; signUp?: true } | undefined;
   /** `topicId` — the topic's card is scrolled into view and lit for a moment (`?topic=`). */
   "student.theory": { topicId?: string } | undefined;
   /** `oge` — the title «ОГЭ» is open; ЕГЭ, the default, has no param (98 §5.1). */
@@ -173,7 +178,8 @@ export type ScreenParams = {
   /** Without params — the chooser of the student (98 §5.1). */
   "planner.draftNew": { lessonId?: string; studentId?: string };
   "planner.draftBoard": { planId: string };
-  "planner.schedule": undefined;
+  /** `day` — the calendar day to show («2026-12-27»); without it the page stays on the day it has. */
+  "planner.schedule": { day?: string } | undefined;
   /**
    * `studentId` — the row is scrolled into view and flashed for 1500 ms; nothing is expanded. `scope: "all"` — the
    * list opens on «Все ученики» (the summary reminder); the default, the favourites, has no param.
@@ -228,7 +234,7 @@ const STUDENT_ROUTES: Partial<Record<ScreenId, RouteDefinition>> = {
   "student.info": { pattern: "/student/info", placement: "tabRoot" },
   "student.lesson": { pattern: "/student/lesson", placement: "tabRoot" },
   "student.homeworks": { pattern: "/student/homeworks", placement: "tabRoot" },
-  "student.homework": { pattern: "/student/homeworks/[assignmentId]", placement: "tabDetail", root: "/student/homeworks" },
+  "student.homework": { pattern: "/student/homeworks/[assignmentId]", placement: "stack" },
   "student.deadlines": { pattern: "/student/deadlines", placement: "tabRoot" },
   "student.theory": { pattern: "/student/theory", placement: "tabRoot" },
   "student.number": { pattern: "/student/numbers/[number]", placement: "stack" },
@@ -378,10 +384,19 @@ function paramsOf(link: AppLink): Record<string, string> {
       if (link.checked) params.checked = "1";
       if (link.number) params.number = link.number;
       break;
-    case "student.deadlines":
-      if (link.day) params.day = link.day;
+    case "student.deadlines": {
+      const day = dayParam(link.day);
+      if (day) params.day = day;
       if (link.lesson) params.lesson = link.lesson;
+      if (link.signUp) params.signUp = "1";
       break;
+    }
+    case "planner.schedule": {
+      // A link comes from the data of a screen or from outside: what is no day is no param.
+      const day = dayParam(link.day);
+      if (day) params.day = day;
+      break;
+    }
     case "student.number":
       params.number = link.number;
       break;
@@ -696,6 +711,11 @@ export function goneParam(value: RawParam): true | undefined {
   return stringParam(value) === "1" ? true : undefined;
 }
 
+/** `signUp` of the student's schedule: only "1" is true. */
+export function signUpParam(value: RawParam): true | undefined {
+  return stringParam(value) === "1" ? true : undefined;
+}
+
 /** `checked` of a homework: only "1" is true. */
 export function checkedParam(value: RawParam): true | undefined {
   return stringParam(value) === "1" ? true : undefined;
@@ -774,7 +794,6 @@ export function parseAppLink(raw: unknown): AppLink | null {
     case "content.topics":
     case "planner.lessons":
     case "planner.drafts":
-    case "planner.schedule":
     case "shell.settings":
     case "shell.notifications":
       return { screen: data.screen };
@@ -796,7 +815,11 @@ export function parseAppLink(raw: unknown): AppLink | null {
     case "student.deadlines": {
       const day = dayParam(text(data.day));
       const lesson = text(data.lesson);
-      return { screen: "student.deadlines", ...(day ? { day } : {}), ...(lesson ? { lesson } : {}) };
+      return { screen: "student.deadlines", ...(day ? { day } : {}), ...(lesson ? { lesson } : {}), ...(data.signUp === true ? { signUp: true } : {}) };
+    }
+    case "planner.schedule": {
+      const day = dayParam(text(data.day));
+      return day ? { screen: "planner.schedule", day } : { screen: "planner.schedule" };
     }
     case "student.number": {
       const number = text(data.number);

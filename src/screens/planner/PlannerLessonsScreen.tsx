@@ -9,11 +9,13 @@ import { DisclosureRow } from '@/components/disclosure-row';
 import { LessonRow } from '@/components/lesson-row';
 import { useListPage } from '@/components/list-portions';
 import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
+import { useLostPicks } from '@/components/lost-picks';
 import { useSelectingPoll } from '@/components/selecting-poll';
+import { useStableGroups } from '@/components/stable-list';
 import { LESSON_LIST_STEP, nextLessonShow } from '@/domain/lesson-list';
 import { correctedNow } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
-import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
+import { useAppNavigation, useRefetchOnFocus, useVisit } from '@/navigation';
 import { useCurrentUser } from '@/providers';
 import { SectionTitleSwitch, ShellAppBar } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
@@ -22,20 +24,24 @@ import { makeStyles, useTheme } from '@/theme';
 import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen } from '@/ui';
 
 import { LessonDetail } from './lessons/lesson-detail';
-import { groupLessons, hasScheduleAdvanced, lessonListQuery, nextOnlyPast, pastPortion } from './lessons/lessons-list-logic';
+import { groupLessons, hasScheduleAdvanced, lessonListQuery, nextOnlyPast, openedLesson, pastPortion, todayHalf } from './lessons/lessons-list-logic';
 import { menuLessonOfListItem } from './shared/lesson-menu';
 import { PartFailure } from './shared/part-failure';
 import { useLatched } from './shared/use-latched';
 import { useLessonListMenu } from './shared/use-lesson-list-menu';
+
+const NO_LESSONS: readonly LessonListItem[] = [];
+const idOf = (lesson: LessonListItem) => lesson.id;
 
 /** One question to the server, whatever portions it is asked with: `useListPage` keeps the last answer to it. */
 const LIST = 'lessons';
 
 /**
  * `planner.lessons` (docs/spec/05-teacher-lessons-plans.md §1.1, 95-sync-lessons §2.1; layout: mockup `T-lessons`): root of
- * the teacher's «занятия» section — the lesson plans as rows of one list, untimed first; the past ones
- * stand folded behind «Прошедшие занятия (14)» and are read only when it is opened (owner 23.12.2026). Upcoming and past
- * lessons come in portions of 30; a portion that did not come says so in its own place and takes nothing off the screen.
+ * the teacher's «занятия» section — the lesson plans as rows of one list, untimed first, then today from the lesson that is
+ * on now; one that ends while the page is in front keeps its row (owner 09.12.2026). The past ones stand folded behind
+ * «Прошедшие занятия (14)» and are read only when it is opened (owner 23.12.2026). Upcoming and past lessons come in portions
+ * of 30; a portion that did not come says so in its own place and takes nothing off the screen.
  * «Составить» is the button of the header. A phone opens the board on a tap; a tablet shows the tapped lesson in the
  * panel next to the list, with «Открыть доску» — «Назначить время» for one without it — and «⋯», the one lesson menu (99 §6.3).
  */
@@ -49,6 +55,10 @@ export function PlannerLessonsScreen() {
   const viewer = useCurrentUser();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The rows keep their places, and the panel its lesson, until the teacher leaves the page, or the app.
+  const visit = useVisit();
+  /** The lesson the panel of a tablet has opened on by itself. */
+  const [opened, setOpened] = useState<{ visit: number; id: string } | null>(null);
   const [upcomingShown, setUpcomingShown] = useState(LESSON_LIST_STEP);
   // `null` until the teacher presses «Прошедшие занятия»: folded, or open by itself on an otherwise empty tablet. The
   // screen of a tab stays mounted, so coming back from a board finds the section as it was left.
@@ -77,8 +87,10 @@ export function PlannerLessonsScreen() {
   // must not take today's lessons — and the way to fold the section back — off the screen.
   const portion = useListPage(lessons, LIST);
   const data = portion.page;
+  const selecting = (data?.lessons ?? []).filter((lesson) => lesson.pendingCount > 0);
+  const lost = useLostPicks(selecting);
   useSelectingPoll(
-    (data?.lessons ?? []).filter((lesson) => lesson.pendingCount > 0).map((lesson) => lesson.id),
+    selecting.filter((lesson) => lesson.pendingCount > lost.countOf(lesson.id)).map((lesson) => lesson.id),
     lessons.refetch,
   );
   /** The answer of this very request; the rows of a portion on its way, or lost, are the previous answer's. */
@@ -113,13 +125,21 @@ export function PlannerLessonsScreen() {
   const compose = () => navigation.open({ screen: 'planner.lessonNew' });
 
   const pastRows = pastShown > 0 ? (sections.find((section) => section.key === 'past')?.lessons ?? []) : [];
-  const listed = [...sections.filter((section) => section.key !== 'past'), ...(pastRows.length > 0 ? [{ key: 'past' as const, lessons: pastRows }] : [])];
-  // The tablet panel shows the tapped lesson, or the first of the list (today's first when there is one).
+  const today = useStableGroups(sections.find((section) => section.key === 'today')?.lessons ?? NO_LESSONS, idOf, (lesson) => todayHalf(lesson, now), String(visit));
+  const listed = [
+    ...sections
+      .filter((section) => section.key !== 'past')
+      .map((section) => (section.key === 'today' ? { ...section, lessons: [...(today.get('ahead') ?? []), ...(today.get('over') ?? [])] } : section)),
+    ...(pastRows.length > 0 ? [{ key: 'past' as const, lessons: pastRows }] : []),
+  ];
+  // The tablet panel shows the tapped lesson, or the one it opens on by itself.
   const ordered = listed.flatMap((section) => section.lessons);
-  const selected = theme.tablet ? (ordered.find((lesson) => lesson.id === selectedId) ?? ordered[0] ?? null) : null;
+  const byItself = ordered.find((lesson) => lesson.id === opened?.id && opened.visit === visit) ?? openedLesson(ordered, now);
+  if (theme.tablet && byItself && (byItself.id !== opened?.id || opened.visit !== visit)) setOpened({ visit, id: byItself.id });
+  const selected = theme.tablet ? (ordered.find((lesson) => lesson.id === selectedId) ?? byItself) : null;
   const pressRow = theme.tablet ? (lesson: LessonListItem) => setSelectedId(lesson.id) : open;
 
-  // One list without captions: the untimed first, then by the start — the row says when (98 O1). Its name is spoken.
+  // One list without captions: the untimed first, then from what is on now — the row says when (98 O1). Its name is spoken.
   const current = listed.filter((section) => section.key !== 'past').flatMap((section) => section.lessons);
   const isEmpty = data !== undefined && data.lessons.length === 0 && data.upcomingTotal === 0 && data.pastTotal === 0;
 
@@ -157,6 +177,7 @@ export function PlannerLessonsScreen() {
         lesson={lesson}
         now={now}
         past={past}
+        lost={lost.countOf(lesson.id)}
         selected={selected?.id === lesson.id}
         divider={index < list.length - 1}
         onPress={pressRow}

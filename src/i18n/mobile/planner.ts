@@ -42,6 +42,10 @@ const ru = {
     // «Доска» before its window opens, beside «Видеозвонок с 17:10»
     boardFrom: "Доска с {time}",
     startsByItself: "Занятие начнётся само в {time}",
+    // an open lesson before its start, in place of `dict.schedule.board.noParticipants`: its three sentences did not say that nothing
+    // has to be done for the sign-up. The second stands under those who have signed up already
+    openNobody: "Пока никто не записался. Ученики записываются сами из своего расписания.",
+    selfSignUp: "Записываются и отписываются сами",
     // the dialog «Завершить занятие сейчас?»: whose work waits, what is written to whom
     finish: {
       awaitingForms: [
@@ -99,10 +103,9 @@ const ru = {
     errors: "Ошибки"
   },
   lessonNew: {
-    // replaces `dict.planner.lessonCreateForm.titlePlaceholder` in a one-line field: the site's
-    // «Необязательно. Иначе: Математика, суббота 18:00» is cut on a phone before its example auto-title
-    titlePlaceholder: "Иначе: Математика, суббота 18:00",
     noStudents: "Учеников пока нет",
+    // the main button until the lesson has a time ahead: it opens the date (a grey «Составить занятие» did not say what it waits for)
+    setTime: "Поставить время",
     durationDecrease: "Уменьшить на 5 минут",
     durationIncrease: "Увеличить на 5 минут",
     // the teacher's own lessons at the time he is choosing: a warning, nothing is forbidden
@@ -111,9 +114,33 @@ const ru = {
     busyMore: "и\u00a0ещё\u00a0{n}",
     // the first start of that day from which the whole lesson fits; a press puts it into the field
     freeFrom: "Свободно с {time}",
+    // the student's nearest lesson, with whichever teacher, falls into the time that is being chosen
+    busyStudent: "У ученика в это время уже занятие: {time}",
+    // … of one that begins before the picked time: when it is over, the server does not say
+    busyStudentBefore: "У ученика в {time} начинается другое занятие",
     // the two ends of «Скорость решения» in the open list (between them the site's «{n} из 10»)
     speedSlow: "1 — медленно",
     speedFast: "10 — быстро"
+  },
+  // Who hears about it from the school: under «Перенести», at the student of a new lesson and in the question of the deletion
+  told: {
+    one: "{name} получит уведомление",
+    many: "{names} получат уведомление",
+    forms: ["{n} ученик получит уведомление", "{n} ученика получат уведомление", "{n} учеников получат уведомление"],
+    self: "получит уведомление"
+  },
+  // The question «Удалить занятие?», one for the lists and the lesson: each sentence only when it is true (`deleteQuestion`)
+  lessonDelete: {
+    what: "«{title}», {when}.",
+    one: "Ученик: {name}.",
+    many: "Ученики: {names}.",
+    sets: "Набор номеров удалится.",
+    setsKeep: "Набор номеров удалится, отметки останутся.",
+    final: "Вернуть нельзя."
+  },
+  lessonMenu: {
+    // the row right above «Удалить занятие»: the site's bare «Отказаться» (`schedule.card.release`) did not say from what
+    stopLeading: "Отказаться вести"
   },
   handout: {
     title: "Задания",
@@ -128,7 +155,9 @@ const ru = {
     // the homework is for — student name or login”) is cut in the middle of a word there and stays the spoken one
     forStudent: "Кому ДЗ — имя или логин",
     // the placeholder of the wish in «По итогам занятия», where an empty field is an answer too
-    lessonNote: "Можно не писать: ИИ возьмёт темы этого занятия"
+    lessonNote: "Можно не писать: ИИ возьмёт темы этого занятия",
+    // over the button of «Выбрать вручную» pressed without a number (the site's `apiPlanner` says it on the server only)
+    pickNumbers: "Выберите номера для ДЗ."
   },
   drafts: {
     openDraft: "Открыть черновик «{title}»"
@@ -150,7 +179,17 @@ const ru = {
     // places taken of the capacity, «3/10», on the clock line of an open lesson that is being entered
     seatsShort: "{taken}/{capacity}",
     // the second panel of a tablet when every lesson ahead is in the picked day beside it (98 R29)
-    nothingElse: "Других занятий впереди нет."
+    nothingElse: "Других занятий впереди нет.",
+    // a lesson led by a developer: the server tells that it has a leader and keeps his name (`schedule.card.noTeacher` is the opposite)
+    leaderAssigned: "Ведущий уже назначен",
+    // the answer to «Вести занятие», with «Открыть» beside it
+    leadTaken: "Теперь вы ведёте: {title}, {when}",
+    // two of the teacher's own lessons at one time: at both rows, on its own line or behind «Вы ведёте»
+    clash: "накладка по времени",
+    // beside «Вы ведёте»: the longer one took a line of its own there and read as a scrap
+    clashShort: "накладка",
+    // under the date of the picked day, from two own lessons on
+    ownHours: "Вы ведёте {time}"
   }
 };
 
@@ -180,6 +219,8 @@ const en: typeof ru = {
     homeworkLater: "Homework from results: after the lesson",
     boardFrom: "Board from {time}",
     startsByItself: "The lesson starts by itself at {time}",
+    openNobody: "Nobody has signed up yet. Students sign up themselves from their schedule.",
+    selfSignUp: "They sign up and cancel by themselves",
     finish: {
       awaitingForms: ["Waiting for a mark: {n} — {names}. Without it “{result}” is recorded.", "Waiting for a mark: {n} — {names}. Without it “{result}” is recorded."],
       allMarked: "All handed-in work is marked.",
@@ -219,16 +260,35 @@ const en: typeof ru = {
     errors: "Errors"
   },
   lessonNew: {
-    titlePlaceholder: "Otherwise: Maths, Saturday 18:00",
     noStudents: "No students yet",
+    setTime: "Set the time",
     durationDecrease: "Decrease by 5 minutes",
     durationIncrease: "Increase by 5 minutes",
     busy: "You already have at this time: {lessons}",
     busyLesson: "{title}, {time}",
     busyMore: "and\u00a0{n}\u00a0more",
     freeFrom: "Free from {time}",
+    busyStudent: "The student already has a lesson then: {time}",
+    busyStudentBefore: "The student has another lesson starting at {time}",
     speedSlow: "1 — slow",
     speedFast: "10 — fast"
+  },
+  told: {
+    one: "{name} will be notified",
+    many: "{names} will be notified",
+    forms: ["{n} student will be notified", "{n} students will be notified"],
+    self: "will be notified"
+  },
+  lessonDelete: {
+    what: "“{title}”, {when}.",
+    one: "Student: {name}.",
+    many: "Students: {names}.",
+    sets: "The set of problems will be deleted.",
+    setsKeep: "The set will be deleted, the marks stay.",
+    final: "This cannot be undone."
+  },
+  lessonMenu: {
+    stopLeading: "Stop teaching"
   },
   handout: {
     title: "Problems",
@@ -239,7 +299,8 @@ const en: typeof ru = {
   },
   draftNew: {
     forStudent: "Homework for — name or login",
-    lessonNote: "You can leave it empty: the AI takes this lesson’s topics"
+    lessonNote: "You can leave it empty: the AI takes this lesson’s topics",
+    pickNumbers: "Pick problems for the homework."
   },
   drafts: {
     openDraft: "Open draft “{title}”"
@@ -255,7 +316,12 @@ const en: typeof ru = {
     capacityDecrease: "Fewer places",
     capacityIncrease: "More places",
     seatsShort: "{taken}/{capacity}",
-    nothingElse: "No other lessons ahead."
+    nothingElse: "No other lessons ahead.",
+    leaderAssigned: "A teacher is already assigned",
+    leadTaken: "You now teach: {title}, {when}",
+    clash: "time clash",
+    clashShort: "clash",
+    ownHours: "You teach {time}"
   }
 };
 

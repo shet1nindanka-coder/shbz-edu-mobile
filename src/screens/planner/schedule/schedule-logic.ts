@@ -6,9 +6,12 @@ import type { ScheduleLessonDto } from '@/api/types';
 import { lessonRowName } from '@/domain/auto-title';
 import { keepTogether } from '@/domain/keep-together';
 import { isOwnScheduleLesson, scheduleListParts } from '@/domain/open-lesson';
-import { buildMonthWeeks, dayKeyOf, nearestDayKey, withoutSelectedDay } from '@/domain/schedule-view';
+import { todayOrder, withDayFolded, type DayFoldedRow } from '@/domain/schedule-days';
+import { buildMonthWeeks, dayKeyOf } from '@/domain/schedule-view';
 import { nextZonedMidnight, zonedDayKey, zonedParts, type DisplayZone } from '@/domain/time-zone';
 import { format } from '@/lib/i18n';
+
+import { lessonEndsAt, overlappingLessons, startMinute } from '../lessons/new-lesson-logic';
 
 export type StaffRole = 'TEACHER' | 'DEVELOPER';
 
@@ -89,14 +92,6 @@ export function monthKeyOf(month: ScheduleMonth): string {
   return dayKeyOf(month.year, month.monthIndex, 1).slice(0, 7);
 }
 
-/**
- * The nearest day with a lesson, not before today — the «Ближайшее — …» jump of an empty day. The developer's month holds
- * numbers of ONE month only, so the day of his first upcoming lesson counts too.
- */
-export function nearestLessonDay(days: Iterable<string>, todayKey: string, firstUpcoming: string | null = null): string | null {
-  return nearestDayKey([...days, ...(firstUpcoming ? [firstUpcoming] : [])], todayKey);
-}
-
 /** «Сегодня» / «Завтра» for the two nearest days, else null (the caller names the weekday). */
 export function relativeDay(dayKey: string, now: number, zone: DisplayZone, labels: { today: string; tomorrow: string }): string | null {
   if (dayKey === zonedDayKey(now, zone)) return labels.today;
@@ -105,38 +100,76 @@ export function relativeDay(dayKey: string, now: number, zone: DisplayZone, labe
 
 // ───────────────────────────── lists ─────────────────────────────
 
-export type UpcomingLessons<T> = {
-  lessons: T[];
-  /** Lessons of the selected day left out of the list: they are in the day panel already. */
-  hidden: number;
-};
-
-/**
- * «Ближайшие занятия»: every lesson that is not over (past ones stay in the calendar only), without the
- * selected day's lessons (`withoutSelectedDay`; 93-sync-lessons §2.8). `hidden > 0` with an empty list means
- * every lesson of the list is in the selected day.
- */
-export function upcomingLessons<T extends Pick<ScheduleLessonDto, 'status' | 'startsAt'>>(
-  lessons: readonly T[],
-  selectedKey: string,
-  zone: DisplayZone,
-): UpcomingLessons<T> {
-  const { rest, hidden } = withoutSelectedDay(
-    lessons.filter((lesson) => lesson.status !== 'FINISHED'),
-    selectedKey,
-    zone,
-  );
-  return { lessons: rest, hidden };
+/** «Ближайшие занятия» of a teacher: every lesson that is not over; what is over stays in the calendar only (93-sync-lessons §2.8). */
+export function lessonsAhead<T extends Pick<ScheduleLessonDto, 'status'>>(lessons: readonly T[]): T[] {
+  return lessons.filter((lesson) => lesson.status !== 'FINISHED');
 }
 
-/** The least number of finished lessons worth a fold: one row in its place says more than «Прошедшие занятия (1)». */
-const FOLDED_FROM = 2;
+/**
+ * The same for the developer, out of the two parts of his answer: `coming` comes without the lessons of the answered day, `ofDay` are
+ * all of them. They stand in it by time again — the list folds the day into one row (`staffListParts`), or shows it whole while another
+ * month is in front. `more` — the server holds back a next portion: a lesson of the day that begins after the last one shown belongs
+ * there, or the coming ones would have a hole nobody is told of.
+ */
+export function withAnsweredDay<T extends Pick<ScheduleLessonDto, 'status' | 'startsAt'>>(coming: readonly T[], ofDay: readonly T[], more: boolean): T[] {
+  const at = (lesson: T) => Date.parse(lesson.startsAt);
+  const last = coming.at(-1);
+  const back = lessonsAhead(ofDay).filter((lesson) => !more || (last !== undefined && at(lesson) <= at(last)));
+  return back.length === 0 ? [...coming] : [...coming, ...back].sort((left, right) => at(left) - at(right));
+}
 
-/** The finished lessons of a day are folded: it is today, and something is running or still ahead. */
-export function foldsPast(lessons: readonly Pick<ScheduleLessonDto, 'status'>[], dayKey: string, now: number, zone: DisplayZone): boolean {
-  if (dayKey !== zonedDayKey(now, zone)) return false;
-  const over = lessons.filter((lesson) => lesson.status === 'FINISHED').length;
-  return over >= FOLDED_FROM && over < lessons.length;
+/** How many lessons a list of many days has besides the picked one: with none left it is not drawn at all. */
+export function besidesDay(lessons: readonly Pick<ScheduleLessonDto, 'startsAt'>[], dayKey: string | null, zone: DisplayZone): number {
+  return dayKey === null ? lessons.length : lessons.filter((lesson) => zonedDayKey(lesson.startsAt, zone) !== dayKey).length;
+}
+
+/**
+ * The lessons of the picked day in the order of its panel. Today: what is on, what is ahead, what is over (`todayOrder`, the one rule of
+ * every list of today) — two and more that are over stand behind one fold, the last thing of the day. Any other day by time, whole: it is
+ * looked through from its beginning.
+ */
+export function dayPanelOrder<T extends Pick<ScheduleLessonDto, 'status' | 'startsAt' | 'enrolled' | 'canOpenBoard'>>(
+  lessons: readonly T[],
+  { today, role }: { today: boolean; role: StaffRole },
+): { shown: T[]; folded: T[] } {
+  if (!today) return { shown: [...lessons], folded: [] };
+  const { ahead, over, folds } = todayOrder(lessons, (lesson) => isOwnScheduleLesson(lesson, role));
+  return folds ? { shown: ahead, folded: over } : { shown: [...ahead, ...over], folded: [] };
+}
+
+/**
+ * The teacher's own lessons that go at the same time as another of his, each with those others: nobody sees two rows of one hour as a
+ * mistake until it is one. What is over does not count, and one that begins when the other ends is no clash. A developer leads none.
+ */
+export function ownClashes<T extends Pick<ScheduleLessonDto, 'id' | 'startsAt' | 'durationMinutes' | 'status' | 'enrolled' | 'canOpenBoard'>>(
+  lessons: readonly T[],
+  role: StaffRole,
+): ReadonlyMap<string, readonly T[]> {
+  const clashes = new Map<string, T[]>();
+  if (role === 'DEVELOPER') return clashes;
+  for (const lesson of lessons) {
+    if (!isOwnScheduleLesson(lesson, role) || lesson.status === 'FINISHED') continue;
+    const others = overlappingLessons({ from: startMinute(lesson), to: lessonEndsAt(lesson) }, lessons, lesson.id);
+    if (others.length > 0) clashes.set(lesson.id, others);
+  }
+  return clashes;
+}
+
+/**
+ * Minutes the teacher leads that day, what is over included: he added 60, 60 and 45 up himself. Two lessons that go at one time take that
+ * time once: he is free when the later one ends. Null — one lesson, whose row says it, or none.
+ */
+export function ownDayMinutes(lessons: readonly Pick<ScheduleLessonDto, 'startsAt' | 'durationMinutes' | 'enrolled' | 'canOpenBoard'>[], role: StaffRole): number | null {
+  const own = lessons.filter((lesson) => isOwnScheduleLesson(lesson, role)).sort((left, right) => startMinute(left) - startMinute(right));
+  if (own.length < 2) return null;
+  let taken = 0;
+  let until = -Infinity;
+  for (const lesson of own) {
+    const ends = lessonEndsAt(lesson);
+    taken += Math.max(0, ends - Math.max(until, startMinute(lesson)));
+    until = Math.max(until, ends);
+  }
+  return taken / 60_000;
 }
 
 /** The teacher's own lessons and others' in one list or one day. A developer has none of his own. */
@@ -145,22 +178,29 @@ export function hasMixedLessons(lessons: readonly Pick<ScheduleLessonDto, 'enrol
   return own > 0 && own < lessons.length;
 }
 
-export type StaffListPart<T> = { key: 'own' | 'other' | 'all'; /** Null — the list says by itself what it is. */ title: string | null; lessons: T[] };
+export type StaffListPart<T> = { key: 'own' | 'other' | 'all'; /** Null — the list says by itself what it is. */ title: string | null; rows: DayFoldedRow<T>[] };
 
 /**
  * The lessons ahead as they stand in their card: «Мои занятия» first and then the others', «Можно вести» — «Открытые занятия» once
- * none of them can be taken — when a teacher has both; one untitled list otherwise.
+ * none of them can be taken — when a teacher has both; one untitled list otherwise. The lessons of the picked day (`foldedKey`) are open
+ * beside the list already and are not said twice (owner 09.12.2026): in each part ONE row in the place of the first of them says where
+ * they are — left out without a word, they were taken for lost. The titles are counted on everything ahead, or a part would change its
+ * name with the picked day.
  */
-export function staffListParts<T extends Pick<ScheduleLessonDto, 'enrolled' | 'canOpenBoard' | 'signup' | 'lead'>>(
+export function staffListParts<T extends Pick<ScheduleLessonDto, 'startsAt' | 'enrolled' | 'canOpenBoard' | 'signup' | 'lead'>>(
   lessons: readonly T[],
   role: StaffRole,
   texts: { mine: string; open: string; canSignUp: string; canLead: string },
+  foldedKey: string | null,
+  zone: DisplayZone,
 ): StaffListPart<T>[] {
-  if (role === 'DEVELOPER' || !hasMixedLessons(lessons, role)) return lessons.length > 0 ? [{ key: 'all', title: null, lessons: [...lessons] }] : [];
+  if (lessons.length === 0) return [];
+  if (role === 'DEVELOPER' || !hasMixedLessons(lessons, role)) return [{ key: 'all', title: null, rows: withDayFolded(lessons, foldedKey, zone) }];
   const titles = scheduleListParts(lessons, role, texts);
+  const rowsOf = (own: boolean) => withDayFolded(lessons.filter((lesson) => isOwnScheduleLesson(lesson, role) === own), foldedKey, zone);
   return [
-    { key: 'own', title: titles.own, lessons: lessons.filter((lesson) => isOwnScheduleLesson(lesson, role)) },
-    { key: 'other', title: titles.other, lessons: lessons.filter((lesson) => !isOwnScheduleLesson(lesson, role)) },
+    { key: 'own', title: titles.own, rows: rowsOf(true) },
+    { key: 'other', title: titles.other, rows: rowsOf(false) },
   ];
 }
 
@@ -213,6 +253,8 @@ export type StaffMetaTexts = {
   teachers: string;
   coTeachers: string;
   noTeacher: string;
+  /** Somebody leads it whose name the server does not give (a developer): `m.planner.schedule.leaderAssigned`. */
+  leaderAssigned: string;
   seats: string;
   seatsUnlimited: string;
 };
@@ -230,7 +272,9 @@ type MetaLesson = Pick<ScheduleLessonDto, 'autoTitle' | 'nameNearTime' | 'otherT
  * What a row says about a lesson (93-sync-lessons §2.8): its students (a lesson that is not open), then who
  * leads it — a teacher on his own lesson hears only the others («Вместе с вами: …», nothing when he leads
  * alone), anyone else «Ведёт …» / «Ведут: …» / «Ведущий пока не назначен» — then the seats of an open lesson.
- * One caption per row (design §1a): the first of the students and the leaders; the rest is spoken.
+ * One caption per row (design §1a): the first of the students and the leaders; the rest is spoken. A lesson led by a developer comes
+ * without a name: a teacher reads «Ведущий уже назначен», so that a row without a caption is always his own. The developer sees the row
+ * as it was.
  */
 export function staffLessonMeta(lesson: MetaLesson, role: StaffRole, texts: StaffMetaTexts): StaffLessonMeta {
   const students = !lesson.isOpen && lesson.studentNames.length > 0 ? lesson.studentNames.join(', ') : null;
@@ -244,7 +288,9 @@ export function staffLessonMeta(lesson: MetaLesson, role: StaffRole, texts: Staf
       : others.length === 1
         ? format(texts.teacher, { name: others[0] ?? '' })
         : lesson.hasTeacher
-          ? null
+          ? role === 'TEACHER'
+            ? texts.leaderAssigned
+            : null
           : texts.noTeacher;
   const seats = staffSeats(lesson, texts);
   // A lesson for one student is named by him: the caption goes on to who leads it.
