@@ -114,7 +114,11 @@ async function daemon() {
   const shift = state?.peopleNow ? state.peopleNow - Date.now() : (((13.5 * 60 * 60 * 1000 - (Date.now() % DAY)) % DAY) + DAY) % DAY;
   // Only the tables of the school go over: the language, the hints, a begun form and the rest stay with their owner, so the phone of a
   // newcomer is really new.
-  for (const origin of state?.origins ?? []) origin.localStorage = origin.localStorage.filter(({ name }) => name.startsWith('shbz-mock'));
+  // The browser keeps it by address, and the app may be served on another port now: a school of 4900 on 5309 was silently an empty one.
+  for (const origin of state?.origins ?? []) {
+    origin.origin = new URL(url).origin;
+    origin.localStorage = origin.localStorage.filter(({ name }) => name.startsWith('shbz-mock'));
+  }
 
   try {
     const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
