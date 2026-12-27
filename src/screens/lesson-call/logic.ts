@@ -178,7 +178,34 @@ export const isAlone = ({ status, tiles }: Pick<CallSnapshot, "status" | "tiles"
 
 // ───────────────────────────── one message, one card ─────────────────────────────
 
+/** What a press has done, and what is on right after joining: a few seconds in the place of the other messages. */
+export type CallSaid = "unseen" | "micOn" | "micOff" | "cameraOn" | "cameraOff" | "rotated" | "enlarged";
+
+/** Right after joining: whatever is off is named, both together in one phrase; null — he is seen and heard. */
+export function saidOnJoin({ micOn, cameraOn, cameraBusy }: Pick<CallSnapshot, "micOn" | "cameraOn" | "cameraBusy">): CallSaid | null {
+  const camera = cameraOn || cameraBusy;
+  if (!micOn && !camera) return "unseen";
+  return micOn ? (camera ? null : "cameraOff") : "micOff";
+}
+
+/**
+ * A leader's shared screen that has come while another picture is pinned: a pin holds the large place (the site's rule), and she watched the
+ * wrong picture for a minute (Софья, round 8). `known` — the shared screens of the moment before; `asked` — the one that is being told of. It
+ * is told of until the pin is off or the sharing ends. One that was there already when he pinned another is his own choice.
+ */
+export function sharedBehindPin(input: { tiles: readonly CallTile[]; pinnedKey: string | null; known: readonly string[]; asked: string | null }): string | null {
+  const { tiles, pinnedKey, known, asked } = input;
+  const shared = leaderScreens(tiles).filter((key) => key !== pinnedKey);
+  if (pinnedKey === null) return null;
+  if (asked !== null && shared.includes(asked)) return asked;
+  return shared.find((key) => !known.includes(key)) ?? null;
+}
+
+export const leaderScreens = (tiles: readonly CallTile[]): string[] => tiles.filter((tile) => tile.screen && !tile.self && tile.role === "leader").map((tile) => tile.key);
+
 export type CallMessage =
+  | { kind: "said"; said: CallSaid }
+  | { kind: "sharing"; key: string; name: string }
   | { kind: "failed" | "connecting" | "reconnecting" | "alone" | "frozen" | "weakOwn" | "weakRemote" }
   | { kind: "link"; /** Null — copied; otherwise the address itself: the clipboard refused. */ address: string | null }
   | { kind: "notice"; notice: NonNullable<CallSnapshot["notice"]>["kind"] };
@@ -193,6 +220,9 @@ export function callMessage(input: {
   link: string | null | undefined;
   frozen: boolean;
   weak: "own" | "remote" | null;
+  /** `sharedBehindPin`, with the first name of the leader. */
+  sharing?: { key: string; name: string } | null;
+  said?: CallSaid | null;
 }): CallMessage | null {
   const { snapshot } = input;
   if (input.failed) return { kind: "failed" };
@@ -200,6 +230,9 @@ export function callMessage(input: {
   if (snapshot.notice) return { kind: "notice", notice: snapshot.notice.kind };
   if (snapshot.status === "reconnecting" && !input.online) return null;
   if (snapshot.status === "connecting" || snapshot.status === "reconnecting") return { kind: snapshot.status };
+  if (input.sharing) return { kind: "sharing", ...input.sharing };
+  // For a moment, and over a line that stands there for minutes: the answer to a press, or nothing would seem to have come of it.
+  if (input.said) return { kind: "said", said: input.said };
   if (isAlone(snapshot)) return { kind: "alone" };
   // A picture that stands still matters more than a weak link: it may be taken for a live notebook.
   if (input.frozen && snapshot.status === "connected") return { kind: "frozen" };

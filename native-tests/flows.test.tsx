@@ -5,7 +5,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { byTestId, fill, hasTestId, tap, visibleText, visit, wait } from './support/drive';
 import { device } from './support/fakes';
 import { pickLessonStartToday } from './support/planner';
-import { keepPickedPhotosWhole, showHomeworkNumber } from './support/student';
+import { keepPickedPhotosWhole, openQuestion, showHomeworkNumber } from './support/student';
 import { textOf } from './support/tree';
 
 // Without it every picked photo fails to re-encode, and there is nothing to hand in (`student-work.test.tsx`).
@@ -231,6 +231,7 @@ describe('teacher forms', () => {
 describe('student forms', () => {
   it('saves a note to a number of a homework and of the theory', async () => {
     const app = await visit({ as: ILYA, url: '/student/homeworks/hw_ilya_open' });
+    await openQuestion(app, '302');
     await fill(app, '#number-note-302', 'Не понял, как искать промежутки. Спросить на уроке.');
     await wait(app, 5_000, 'homework: after the note was saved');
     const number = await visit({ as: ILYA, url: '/student/numbers/118' });
@@ -244,6 +245,7 @@ describe('student forms', () => {
     const { setSimulatedOffline } = require('@/services/network') as typeof import('@/services/network'); // eslint-disable-line @typescript-eslint/no-require-imports
     await app.rntl.act(async () => setSimulatedOffline(true));
     await showHomeworkNumber(app, '305'); // the homework shows the card of one number
+    await openQuestion(app, '305');
     await fill(app, '#number-note-305', 'Заметка без сети.');
     await wait(app, 5_000, 'homework: note typed offline');
     await app.rntl.act(async () => setSimulatedOffline(false));

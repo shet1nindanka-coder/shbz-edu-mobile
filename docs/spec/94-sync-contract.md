@@ -735,7 +735,7 @@ developer — `platform-statistics.ts`, `server-health.ts`, `availability-check.
   `type: 'type'`, `undo: 'undo-2'`, `redo: 'redo-2'`, `unlock: 'lock-open'`, `maximize: 'maximize'`, `square: 'square'`,
   `circle: 'circle'`, `diamond: 'diamond'`, `triangle: 'triangle'`, `line: 'slash'`, `arrowUpRight: 'arrow-up-right'`,
   `shapes: 'shapes'`, `gridBoard: 'grid-3x3'`, `trendingDown: 'trending-down'`. Then regenerate
-  `src/ui/internal/generated/**` (R16).
+  `src/ui/internal/generated/**` (R16). CORRECTION (test people, round 8): `laser: 'laser'` — Lucide has the glyph, and the wand read as magic.
 - ★ `src/ui/char-counter.tsx` (`CharCounter({ length, max })`); `TextField` / `TextArea` render it automatically
   (R14).
 - `DateTimeField`: props `requireTime`, `disablePastDays`, `mode: "datetime" | "date"`, `minDay`, `maxDay` (shell

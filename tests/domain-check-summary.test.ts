@@ -109,6 +109,16 @@ describe("the line when a check has ended", () => {
     assert.equal(text, "Верно: 112 · На фото не нашли: 113, 120");
   });
 
+  // Алиса, round 8: the line said «Ещё сдать: 502», and the card under it stayed on 501.
+  it("a line of numbers that are his move knows the first of them, the others open nothing", () => {
+    const numbers = [mark("112", "GREEN"), mark("207", "RED"), mark("211", null), mark("113", null), mark("120", null)];
+    const summary = checkSummary([result("112", "CORRECT"), result("207", "INCORRECT"), result("211", "UNCERTAIN")], numbers, words);
+    assert.deepEqual(
+      summary?.lines.map((entry) => entry.opens ?? null),
+      [null, "id_207", null, "id_113"],
+    );
+  });
+
   it("a mistake in the statement is not in the red line, and in no colour of a mark", () => {
     const summary = checkSummary([{ ...result("220", "INCORRECT"), broken: true }], [mark("220", "RED")], words);
     assert.deepEqual([summary?.tone, summary?.lines], ["warning", [{ tone: "muted", text: "Ошибка в\u00a0условии:\u00a0220" }]]);

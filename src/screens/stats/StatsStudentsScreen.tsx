@@ -155,6 +155,8 @@ export function StatsStudentsScreen({ topic: topicParam, q: qParam, onBack }: St
           <EmptyState
             variant={theme.tablet ? 'plain' : 'panel'}
             title={page.mode === 'search' ? t.search.nothing : t.attention.empty}
+            // The panel of a tablet has no side padding: its rows bring it.
+            inset={theme.space.card}
             testID="stats-students-empty"
           />
         ) : (

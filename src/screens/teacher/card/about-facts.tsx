@@ -2,10 +2,12 @@ import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
 import type { StudentOverviewDto } from '@/api/types';
+import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 
 import { AboutDiscipline } from './about-discipline';
 import { AboutLevel } from './about-level';
+import { daysAtSchool } from './about-logic';
 import { AboutTopics } from './about-topics';
 import { AboutWeak } from './about-weak';
 import type { AboutReads } from './use-about-reads';
@@ -37,12 +39,14 @@ export type AboutFactsProps = {
  */
 export function AboutFacts({ studentId, studentName, overview, reads, now, columns, onUnsolvedTopic, tail }: AboutFactsProps) {
   const styles = useStyles();
+  const { zone } = useI18n();
   const { current, level, weak, discipline } = overview;
   const assignments = reads.assignments ?? undefined;
-  const first = <AboutDiscipline studentId={studentId} discipline={discipline} assignments={assignments} now={now} />;
-  const topics = <AboutTopics studentId={studentId} studentName={studentName} current={current} lessons={reads.lessons ?? undefined} assignments={assignments} now={now} />;
-  const mistakes = <AboutWeak weak={weak} assignments={reads.assignments} topics={reads.topics} now={now} onUnsolvedTopic={onUnsolvedTopic} />;
-  const pace = <AboutLevel level={level} topics={current.topics} />;
+  const createdAt = reads.student?.createdAt;
+  const first = <AboutDiscipline studentId={studentId} discipline={discipline} assignments={assignments} createdAt={createdAt} now={now} />;
+  const topics = <AboutTopics studentId={studentId} studentName={studentName} current={current} lessons={reads.lessons} assignments={assignments} now={now} />;
+  const mistakes = <AboutWeak weak={weak} isNew={daysAtSchool(createdAt, now, zone) !== null} assignments={reads.assignments} topics={reads.topics} now={now} onUnsolvedTopic={onUnsolvedTopic} />;
+  const pace = <AboutLevel level={level} topics={current.topics} createdAt={createdAt} />;
   if (!columns) {
     return (
       <View style={styles.stack} testID="about-facts">

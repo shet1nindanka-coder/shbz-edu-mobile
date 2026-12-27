@@ -99,6 +99,26 @@ export function otherTeacherLessonAt(
   return schedule.some((lesson) => then(lesson) && lesson.isOpen && !lesson.hasTeacher) ? null : nextLessonAt;
 }
 
+type ScheduledLesson = OtherLesson & Pick<ScheduleLessonDto, 'canOpenBoard' | 'studentNames'>;
+
+/**
+ * The same of a row in the list of students, where only his name and the hour of his nearest lesson are known: that lesson is not the
+ * teacher's own. Not said — the schedule is not read, or the lesson may be his: he leads an open one or one with this name at that very
+ * minute —, and not of an open lesson nobody leads. «Занятие завтра в 16:00» of a colleague's lesson was taken for one's own (Ольга).
+ */
+export function isOtherTeachersLesson(
+  { name, nextLessonAt }: { name: string; nextLessonAt: string | null },
+  schedule: readonly ScheduledLesson[] | undefined,
+  now: number,
+): boolean {
+  if (nextLessonAt === null || schedule === undefined) return false;
+  const at = Date.parse(nextLessonAt);
+  if (!(at > now)) return false;
+  return !schedule.some(
+    (lesson) => Date.parse(lesson.startsAt) === at && (lesson.canOpenBoard ? lesson.isOpen || lesson.studentNames.includes(name) : lesson.isOpen && !lesson.hasTeacher),
+  );
+}
+
 // ───────────────────────────── how a lesson is named ─────────────────────────────
 
 export type LessonCardTexts = {

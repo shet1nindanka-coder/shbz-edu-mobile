@@ -11,10 +11,10 @@ import { isLoadFailed, isWaitingForNetwork, loadFailureOf } from "@/components/l
 import { formatWait, secondsLeft } from "@/components/retry-wait/use-countdown";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { getMobileDictionary } from "@/i18n/mobile";
-import { emptyFieldOf, keepsPassword, loginFailureOf, loginFailureText, loginWaitMinutes, type LoginErrorTexts } from "@/screens/shell/login-error";
+import { emptyFieldOf, keepsPassword, loginCheckOf, loginFailureOf, loginFailureText, loginWaitMinutes, type LoginErrorTexts } from "@/screens/shell/login-error";
 import { roleWord } from "@/screens/shell/role-word";
 import { SAME_CRASH_MS, crashedAgain, planRetry, rememberRetry } from "@/screens/shell/route-retry";
-import { passwordFormProblem } from "@/screens/shell/settings/password-problem";
+import { passwordFormProblem, withoutFullStop } from "@/screens/shell/settings/password-problem";
 import { fixedOffsetZone } from "@/domain/time-zone";
 import { shell as shellStrings } from "@/i18n/mobile/shell";
 import { student as studentStrings } from "@/i18n/mobile/student";
@@ -96,7 +96,7 @@ describe("login error line", () => {
     // No minutes named: the site's generic rate-limit line.
     const bare = loginFailureOf(new ApiError({ code: "rateLimited", message: "x", status: 429 }));
     assert.equal(loginFailureText(bare, "ru", texts("ru")), getDictionary("ru").login.errors.rateLimited);
-    assert.equal(loginFailureText({ code: "empty" }, "en", texts("en")), getDictionary("en").login.errors.empty);
+    assert.equal(loginFailureText({ code: "empty" }, "en", texts("en")), "Enter the login and the password");
     assert.equal(loginFailureText(loginFailureOf(ApiError.network("нет сети")), "en", texts("en")), texts("en").network);
   });
 
@@ -107,7 +107,25 @@ describe("login error line", () => {
     assert.equal(said("", "student123"), "Введите логин");
     assert.equal(said("timur@example.com", "", "en"), "Enter the password");
     assert.equal(said("", "student123", "en"), "Enter the login");
-    assert.equal(said("", ""), getDictionary("ru").login.errors.empty);
+    // Without a full stop, as the two beside it.
+    assert.equal(said("", ""), "Введите логин и пароль");
+  });
+
+  // Алиса, Мария, Марк, round 8: a right password over a wrong login, a space at its end, Russian letters — and one sentence for all of it.
+  it("says under a refusal what to look at, the first that fits, and never the password", () => {
+    const refused = (login: string, password: string, refusals = 1) => ({ code: "invalidCredentials", check: loginCheckOf(login, password, refusals) });
+    const second = (login: string, password: string, refusals = 1, locale: "ru" | "en" = "ru") =>
+      loginFailureText(refused(login, password, refusals), locale, texts(locale)).split("\n")[1];
+    assert.equal(loginFailureText(refused("alica", "kotik555"), "ru", texts("ru")), "Неверный логин или пароль.\nЛогин был «alica».");
+    assert.equal(second(" Alica ", "kotik555", 1, "en"), "The login was “Alica”.");
+    assert.equal(second("maria", "student123 "), "В пароле был пробел в начале или в конце.");
+    assert.equal(second("mark", "синус2026"), "Пароль был набран русскими буквами.");
+    assert.equal(second("mark", "cинус 2026"), "Пароль был набран русскими буквами.");
+    // The lock comes with the ninth: said from the fifth on, unless there is something to see in the password.
+    assert.equal(second("maria", "zebra-77", 4), "Логин был «maria».");
+    assert.equal(second("maria", "zebra-77", 5), "Ещё несколько ошибок — и вход закроется на 10 минут.");
+    assert.equal(second("maria", "zebra-77 ", 7), "В пароле был пробел в начале или в конце.");
+    assert.equal(JSON.stringify(refused("mark", "синус2026")).includes("синус"), false);
   });
 
   it("keeps the server's own text for a code the login has no line for", () => {
@@ -236,6 +254,7 @@ describe("rows of the bell (97-sync-student-shell §2.12)", () => {
     // On a phone the name breaks at its dot, and «Открытое» does not part from «занятие» (Артём, round 3).
     assert.equal(title("Доска занятия «Открытое занятие · Производная» сохранена"), "Доска занятия «Открытое_занятие\nПроизводная» сохранена");
     assert.equal(title("Назначено занятие: Индивидуальное · Линейные уравнения"), "Назначено занятие: Индивидуальное_·_Линейные уравнения");
+    assert.equal(title("Доска сохранена: Открытое занятие · Производная"), "Доска сохранена: Открытое_занятие_·_Производная");
     assert.equal(title("Новое: ДЗ 2 · Логарифмы"), "Новое: ДЗ_2_·_Логарифмы");
     // A pair longer than a small phone's line would be torn inside a word.
     assert.equal(title("Индивидуальное · Тригонометрические уравнения"), "Индивидуальное_· Тригонометрические уравнения");
@@ -308,6 +327,18 @@ describe("the form of a new password", () => {
     assert.deepEqual(problem("x", "zebra-orbit-77", ""), { field: "repeat", reason: "repeatEmpty" });
     assert.deepEqual(problem("x", "zebra-orbit-77", "zebra-orbit-7"), { field: "repeat", reason: "mismatch" });
     assert.equal(problem("x", "zebra-orbit-77", "zebra-orbit-77"), null);
+  });
+  // Мария, round 8: «luna7kotik » was accepted, and the next sign-in was not. Полина: the current password again, «Пароль обновлён».
+  it("a space at an end and the current password again are no new password", () => {
+    assert.deepEqual(problem("x", "luna7kotik ", "luna7kotik "), { field: "new", reason: "edgeSpace" });
+    assert.deepEqual(problem("x", " luna7", ""), { field: "new", reason: "edgeSpace" });
+    assert.equal(problem("x", "luna 7 kotik", "luna 7 kotik"), null);
+    assert.deepEqual(problem("luna7kotik", "luna7kotik", ""), { field: "new", reason: "same" });
+    assert.deepEqual(problem("", "luna7kotik ", ""), { field: "current", reason: "currentEmpty" });
+  });
+  it("one sentence of the site has no full stop beside the app's own words", () => {
+    assert.equal(withoutFullStop("Новый пароль и подтверждение не совпадают."), "Новый пароль и подтверждение не совпадают");
+    assert.equal(withoutFullStop("Не удалось обновить пароль. Повторите попытку."), "Не удалось обновить пароль. Повторите попытку.");
   });
 });
 
@@ -519,6 +550,16 @@ describe("rows of a student's bell", () => {
       assert.deepEqual(unreadOfSameLesson(set, rows, known), [moved]);
       assert.deepEqual(unreadOfSameLesson(moved, [moved, { ...set, readAt: at(1) }], known), []);
       assert.deepEqual(unreadOfSameLesson(row("homework-assigned", {}), rows, known), []);
+    });
+
+    // Кирилл, Тимур, round 8: the same lesson had two names in two rows of one bell.
+    it("the board of a lesson the schedule knows is called by its name there, with the day it was on", () => {
+      const pdf: Row = { ...row("whiteboard-pdf", { until: "2027-01-08T16:00:00.000Z" }, null), target: { screen: "board.pdf", lessonId: "les_1" } };
+      const known = know([lesson({ startsAt: FRIDAY })]);
+      assert.deepEqual(told(pdf, known, [pdf]), ["Доска сохранена: Индивидуальное · Математика", "Пт, 1 января, 18:00 · PDF до пт, 8 января, 19:00"]);
+      assert.deepEqual(told(pdf, know([lesson({ startsAt: FRIDAY, nameNearTime: "Mathematics" })]), [pdf], "en"), ["Board saved: One-to-one lesson · Mathematics", "Fri 1 January, 18:00 · PDF until Fri 8 January, 19:00"]);
+      // Not in the schedule, or that is not read: as it was.
+      for (const unknown of [know([]), know(undefined)]) assert.deepEqual(told(pdf, unknown, [pdf]), ["Заголовок сервера", "PDF доски можно скачать до пт, 8 января, 19:00"]);
     });
 
     it("one that is not in the schedule any more says so, and no day of others is opened", () => {

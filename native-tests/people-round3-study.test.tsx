@@ -58,7 +58,7 @@ describe('the window of a lesson (Илья, Мария, Саша)', () => {
     const app = await visit({ as: 'maria@example.com', url: '/student' });
     expect(prop(app, 'home-requests', 'accessibilityLabel')).toBe('Ждём ответа учителя');
     const row = pressables(byTestId(app, 'home-requests') as HostNode)[0];
-    expect(plain(String(row?.props.accessibilityLabel))).toMatch(/\. Ждём ответа учителя\. Сегодня, \d\d:\d\d–\d\d:\d\d$/);
+    expect(plain(String(row?.props.accessibilityLabel))).toMatch(/^Ждём ответа учителя, .+, Сегодня, \d\d:\d\d–\d\d:\d\d$/);
     await tap(app, `#${String(row?.props.testID)}`);
     await wait(app, 500, 'the window');
     await tap(app, '#schedule-sheet-withdraw');
@@ -157,7 +157,7 @@ describe('the page of a number (Саша, Вера, Даша)', () => {
 
   it('a solved one that no homework has ever had is told so', async () => {
     const app = await visit({ as: 'sasha@example.com', url: '/student/numbers/022001' });
-    expect(textIn(app, 'number-nowhere')).toBe('Отмечен на занятии или учителем, не в ДЗ');
+    expect(textIn(app, 'number-nowhere')).toBe('Отметка — с занятия или от учителя');
   });
 });
 

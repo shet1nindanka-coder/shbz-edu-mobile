@@ -49,6 +49,7 @@ import { mergeAiProfileParams } from "@/domain/audit-text";
 import { homeworkLabelWithTopics } from "@/domain/auto-title";
 import { homeworkAttentionRank, sortHomeworksByAttention } from "@/domain/homework-attention";
 import { canRequestHomeworkEdit, planHomeworkEdit, toHomeworkAiEditView } from "@/domain/homework-edit";
+import { formatInZone } from "@/domain/dates";
 import { buildHomeworkPhotoGallery } from "@/domain/homework-photos";
 import { assignmentTopics, pickMainTopicId } from "@/domain/homework-topics";
 import { homeworkPdfFileNames } from "@/domain/homework-pdf-name";
@@ -82,7 +83,7 @@ import { computeStudentStreak } from "@/domain/student-streak";
 import { buildAttentionQueue, isLessonDoubtAwaitingTeacher, type AttentionHomeworkInput } from "@/domain/teacher-attention";
 import { teacherReviewOf } from "@/domain/teacher-marks";
 import { PULSE_EXPANDED_LIMIT, PULSE_LIMIT, calendarDaysAgo, pickLessonsToday, sortStudentsPulse } from "@/domain/teacher-pulse";
-import { DEVICE_ZONE, SCHOOL_ZONE } from "@/domain/time-zone";
+import { calendarDaysBetweenZoned, DEVICE_ZONE, SCHOOL_ZONE } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { getMobileDictionary } from "@/i18n/mobile";
 import type { Dictionary } from "@/lib/i18n/dictionary";
@@ -629,9 +630,15 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     // Met twice or more it is a habit; once it is a mistake.
     const often = named(overview.weak.mistakes.filter((entry) => entry.count > 1));
     const once = named(overview.weak.mistakes);
-    const second = often ? format(t.mistakes, { kinds: often }) : once ? format(t.mistakesOnce, { kinds: once }) : handedInLately(studentId) ? t.noMistakes : t.nothingSent;
+    // Here for less than a month: nothing is said of a month. Stored text, so the days are the school's.
+    const createdAt = student?.createdAt ?? null;
+    const isNew = createdAt !== null && calendarDaysBetweenZoned(createdAt, ctx.now(), SCHOOL_ZONE) + 1 < ACTIVITY_WINDOW_DAYS;
+    const none = isNew ? { sent: t.noMistakesYet, nothing: t.nothingSentYet } : { sent: t.noMistakes, nothing: t.nothingSent };
+    const second = often ? format(t.mistakes, { kinds: often }) : once ? format(t.mistakesOnce, { kinds: once }) : handedInLately(studentId) ? none.sent : none.nothing;
     const third = [
-      format(t.activeDays[gender], { n: overview.discipline.activeDays30 }),
+      isNew
+        ? format(t.since, { date: formatInZone(createdAt, "dayMonth", locale, SCHOOL_ZONE) ?? "", n: overview.discipline.activeDays30 })
+        : format(t.activeDays[gender], { n: overview.discipline.activeDays30 }),
       overview.discipline.homework.overdue > 0 ? plural(locale, overview.discipline.homework.overdue, t.overdueForms) : null,
     ];
     return [first, second, third.filter(Boolean).join(" ")].join("\n");

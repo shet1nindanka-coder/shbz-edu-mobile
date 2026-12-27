@@ -6,7 +6,7 @@ import { useLatched } from '@/screens/teacher/students/use-latched';
 import { makeStyles } from '@/theme';
 import { BottomSheet } from '@/ui';
 
-import { LoginLine } from '../list/login-line';
+import { ParentCallLine } from '../list/parent-call-line';
 import { CallHistory } from './call-history';
 import { RecordCallFields, RecordCallSave } from './record-call-form';
 import { useSummaryLink } from './summary-link';
@@ -31,7 +31,7 @@ export type RecordCallSheetProps = {
 /**
  * What a row of the list opens for a teacher (06 §1.4 "Call form", §3.10; 93-sync-teacher-students §2.12): the
  * record form — outcome, the day, the staff-only comment, Save in the sheet's footer — and the student's earlier
- * calls under it, without a caption. After Save the sheet stays with its spinner until the list has the new
+ * calls under it, without a caption. Under the name — whom the call is to (`ParentCallLine`). After Save the sheet stays with its spinner until the list has the new
  * state, then closes. Closed with something typed and not saved, it waits for the same student in the memory of the app, and his row
  * says «звонок не записан»; another student starts empty. «Сводка» beside the name leads to what a parent is told.
  */
@@ -69,7 +69,7 @@ export function RecordCallSheet({ target, form, student, login, settling, onClos
     >
       {form.shown ? (
         <View style={styles.content}>
-          {person ? <LoginLine login={shownLogin} style={styles.login} /> : null}
+          <ParentCallLine login={person ? shownLogin : null} style={styles.line} />
           <RecordCallFields form={form} />
           {history ? (
             <View style={styles.history}>
@@ -84,7 +84,7 @@ export function RecordCallSheet({ target, form, student, login, settling, onClos
 
 const useStyles = makeStyles((t) => ({
   // Under the name in the sheet's title row, whose button makes the row taller than the text.
-  login: { marginTop: -t.space.lg },
+  line: { marginTop: -t.space.lg },
   content: { gap: t.space.lg, paddingTop: t.space.xs },
   // No caption: the hairline is what parts the form from the earlier calls.
   history: { borderTopWidth: t.borders.hairline, borderTopColor: t.colors.rowBorder },

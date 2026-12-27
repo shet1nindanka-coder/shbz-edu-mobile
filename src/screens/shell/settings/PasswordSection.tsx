@@ -6,16 +6,16 @@ import { failedActionText, isRateLimited, useApi } from '@/api';
 import { useDurationLock, useWaitText } from '@/components/retry-wait';
 import { keepEnd } from '@/domain/keep-together';
 import { MAX_PASSWORD_LENGTH, passwordProblemText } from '@/domain/password-policy';
-import { useI18n } from '@/i18n';
+import { format, useI18n } from '@/i18n';
 import { Hint, useCurrentUser, useSession } from '@/providers';
 import { isOnline } from '@/services/network';
 import { makeStyles } from '@/theme';
 import { Button, Notice, PasswordField, Text, type PasswordFieldProps } from '@/ui';
 
-import { passwordFormProblem, type PasswordFormField, type PasswordFormProblem } from './password-problem';
+import { passwordFormProblem, withoutFullStop, type PasswordFormField, type PasswordFormProblem } from './password-problem';
 
-/** `field` — the one it is about, when nothing has been sent. */
-type Result = { tone: 'success' | 'error'; text: string; field?: PasswordFormField } | null;
+/** `field` — the one it is about, when nothing has been sent; `wait` — a refusal that ends with the lock. */
+type Result = { tone: 'success' | 'error'; text: string; field?: PasswordFormField; wait?: true } | null;
 
 export type PasswordSectionProps = {
   /**
@@ -34,8 +34,9 @@ export type PasswordSectionProps = {
  * "Change password" (docs/spec/01-shell-auth.md §1.5 item 5, §3.4; 90-addendum-6 §7.2). The three fields
  * are checked before the request, so a typo does not burn one of the five attempts per 15 minutes: the first thing that is wrong is
  * said, in the order of the fields (`passwordFormProblem`), and its field takes the cursor. On success every other device is signed out and this one
- * continues on the rotated token. A rate-limit refusal keeps the fields and disables the button for
- * `retryAfterSeconds`.
+ * continues on the rotated token. A rate-limit refusal keeps the fields and disables the button for `retryAfterSeconds`; it says the wait
+ * once and counts down in its own words, as on the sign-in: «Подождите 15 минут» stood over «через 9 минут» (Мария, round 8). A pupil and
+ * a teacher read this form, so its words address nobody.
  *
  * The rules stand under the new password from the start, and every field has an eye. The answer stands over the button, not over
  * the three fields: there it pushed the button off a small phone (Тимур); it goes as soon as he types again. Its place stays: the sheet is
@@ -49,6 +50,7 @@ export function PasswordSection({ weak = false, onAnswer }: PasswordSectionProps
   const api = useApi();
   const { dict, m } = useI18n();
   const waitText = useWaitText();
+  const waitLine = (seconds: number) => format(m.shell.settings.passwordWait, { time: waitText.time(seconds) });
   const t = dict.settings;
   const user = useCurrentUser();
   const { applyRotatedToken } = useSession();
@@ -94,12 +96,16 @@ export function PasswordSection({ weak = false, onAnswer }: PasswordSectionProps
       setNewPassword('');
       setConfirmPassword('');
       setChanged(true);
-      setResult({ tone: 'success', text: t.notices.passwordUpdated });
+      setResult({ tone: 'success', text: m.shell.settings.passwordUpdated });
     },
     onError: (error) => {
       // The fields are kept: the user corrects one of them instead of typing all three again.
+      if (isRateLimited(error)) {
+        lock.start(error.retryAfterSeconds);
+        setResult({ tone: 'error', text: waitLine(error.retryAfterSeconds), wait: true });
+        return;
+      }
       setResult({ tone: 'error', text: failedActionText(error, sent.current ? m.shell.settings.passwordUnknown : m.shell.settings.passwordNotChanged) });
-      if (isRateLimited(error)) lock.start(error.retryAfterSeconds);
     },
     onSettled: () => {
       inFlight.current = false;
@@ -110,8 +116,14 @@ export function PasswordSection({ weak = false, onAnswer }: PasswordSectionProps
     switch (reason) {
       case 'currentEmpty':
         return m.shell.settings.passwordCurrentEmpty;
+      case 'edgeSpace':
+        return m.shell.settings.passwordEdgeSpace;
+      case 'common':
+        return m.shell.settings.passwordCommon;
       case 'fromName':
         return m.shell.settings.passwordFromName;
+      case 'same':
+        return m.shell.settings.passwordSame;
       case 'repeatEmpty':
         return m.shell.settings.passwordRepeatEmpty;
       case 'mismatch':
@@ -141,6 +153,8 @@ export function PasswordSection({ weak = false, onAnswer }: PasswordSectionProps
     change(value);
     if (!locked) setResult(null);
   };
+  // The wait is over: nothing is refused any more.
+  const answer = result?.wait ? (locked ? { ...result, text: waitLine(waitSeconds) } : null) : result;
   const field = (label: string): PasswordFieldProps => ({
     label,
     showLabel: dict.login.showPassword,
@@ -179,7 +193,7 @@ export function PasswordSection({ weak = false, onAnswer }: PasswordSectionProps
       />
       <PasswordField
         ref={repeatRef}
-        {...field(t.repeatPassword)}
+        {...field(m.shell.settings.passwordRepeat)}
         value={confirmPassword}
         onChangeText={typed(setConfirmPassword)}
         autoComplete="new-password"
@@ -188,16 +202,11 @@ export function PasswordSection({ weak = false, onAnswer }: PasswordSectionProps
         onSubmitEditing={submit}
         testID="settings-repeat-password"
       />
-      {result ? (
+      {answer ? (
         // The notice announces itself (also the success, which a VoiceOver user must hear: iOS has no live
-        // regions); the countdown under it must not be spoken at every tick.
+        // regions); of a countdown the first figure alone is spoken, not every tick.
         <View onLayout={(event) => setAnswerHeight(event.nativeEvent.layout.height)}>
-          <Notice tone={result.tone} text={result.text} announcement={result.text} testID="settings-password-notice" />
-          {locked ? (
-            <Text variant="caption" color="textMuted" style={styles.wait} testID="settings-password-wait">
-              {waitText.retryIn(waitSeconds)}
-            </Text>
-          ) : null}
+          <Notice tone={answer.tone} text={withoutFullStop(answer.text)} announcement={result?.text} testID="settings-password-notice" />
         </View>
       ) : answerHeight > 0 ? (
         <View style={{ height: answerHeight }} testID="settings-password-notice-place" />
@@ -223,7 +232,6 @@ export function PasswordSection({ weak = false, onAnswer }: PasswordSectionProps
 
 const useStyles = makeStyles((t) => ({
   form: { gap: t.space.field },
-  wait: { marginTop: t.space.xs },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.md },
   button: { alignSelf: 'flex-start' },
   hint: { flexShrink: 1 },

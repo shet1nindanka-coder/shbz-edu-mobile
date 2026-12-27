@@ -237,8 +237,8 @@ describe('the window of a lesson before the press (Даша, Вера, Поли�
     expect(textIn(app, 'schedule-sheet-clash')).toMatch(/^Ты уже ждёшь ответа:[\s\S]+\.\nНа странице «Занятие» откроется то, что начинается в \d\d:\d\d\.$/);
     await tap(app, '#schedule-sheet-request');
     await wait(app, 2_000, 'asked again');
-    expect(textIn(app, 'schedule-sheet-clash')).toMatch(/^В это же время у тебя есть ещё просьба:/);
-    expect(textIn(app, 'schedule-sheet-clash')).not.toContain('откроется');
+    // … and goes on saying it while he waits: with the press the answer to «which of them» was gone (Даша, round 8).
+    expect(textIn(app, 'schedule-sheet-clash')).toMatch(/^В это же время у тебя есть ещё просьба:[\s\S]+\.\nНа странице «Занятие» откроется то, что начинается в \d\d:\d\d\.$/);
   });
 
   it('offers the reminder where one has signed up: asks the phone, then says it; refused for good it leads to the profile', async () => {
@@ -274,8 +274,7 @@ describe('a newcomer (Тимур)', () => {
   it('is told that he has no lessons; after a sign-up «С чего начать» does not call to sign up again', async () => {
     const app = await visit({ as: 'timur@example.com', url: '/student' });
     const heard = listen();
-    expect(hasTestId(app, 'home-starter-line')).toBe(true);
-    await tap(app, '#home-starter-schedule');
+    await tap(app, '#home-starter-sign-up');
     await wait(app, 2_000, 'the schedule');
     expect(app.path()).toMatch(/^\/student\/deadlines/);
     expect(textIn(app, 'schedule-none-own')).toBe('Твоих занятий впереди нет');
@@ -293,8 +292,9 @@ describe('a newcomer (Тимур)', () => {
     await app.open('/student');
     await wait(app, 1_000, 'the overview');
     expect(hasTestId(app, 'home-starter')).toBe(true);
-    expect(hasTestId(app, 'home-starter-line')).toBe(false);
-    expect(hasTestId(app, 'home-starter-homework')).toBe(true);
+    // The step is done: neither the sign-up nor the schedule is called to, the theory is.
+    expect(hasTestId(app, 'home-starter-sign-up') || hasTestId(app, 'home-starter-schedule')).toBe(false);
+    expect(hasTestId(app, 'home-starter-homework') && hasTestId(app, 'home-starter-theory')).toBe(true);
   });
 
   it('«Выйти» asks and names the login; «Освободить место» answers in its own place', async () => {
@@ -303,9 +303,9 @@ describe('a newcomer (Тимур)', () => {
     await tap(app, '#settings-clear-cache');
     await confirm(app, 'Освободить');
     await wait(app, 500, 'cleared');
-    expect(textIn(app, 'settings-cache-cleared')).toBe('Удалены только копии на этом устройстве');
+    expect(textIn(app, 'settings-cache-cleared')).toBe('Готово, место освобождено');
     expect(hasTestId(app, 'settings-clear-cache')).toBe(false);
-    expect(heard()).toContain('Удалены только копии на этом устройстве');
+    expect(heard()).toContain('Готово, место освобождено');
     await tap(app, '#settings-logout');
     await wait(app, 500, 'the question');
     expect(app.path()).toBe('/settings');

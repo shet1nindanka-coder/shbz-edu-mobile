@@ -5,6 +5,8 @@ import type { CallEngine, CallSnapshot } from '@/services/call';
 import { makeStyles, useTheme } from '@/theme';
 import { Glass, Icon, PressableScale, Spinner, Text, type IconName } from '@/ui';
 
+import type { CallDevice } from './use-call-said';
+
 export type CallBarItem = {
   key: string;
   icon: IconName;
@@ -49,20 +51,49 @@ export function CallControl({ item, size, plain = false }: { item: CallBarItem; 
   );
 }
 
+export type DeviceItemsOptions = {
+  captions?: boolean;
+  /** Told of a press that will switch a device: it is answered in words (`useCallSaid`). */
+  onDevice?: (device: CallDevice) => void;
+};
+
 /** Microphone · «Перевернуть» · camera: the same before joining, in the call and in its window. */
-export function useDeviceItems(engine: CallEngine, snapshot: CallSnapshot, captions = false): CallBarItem[] {
+export function useDeviceItems(engine: CallEngine, snapshot: CallSnapshot, { captions = false, onDevice }: DeviceItemsOptions = {}): CallBarItem[] {
   const { dict } = useI18n();
   const t = dict.call.controls;
   const { micOn, cameraOn, cameraBusy, canFlip } = snapshot;
-  const mic: CallBarItem = { key: 'mic', icon: micOn ? 'mic' : 'micOff', label: micOn ? t.micOff : t.micOn, tone: micOn ? undefined : 'off', onPress: () => void engine.setMic(!micOn) };
-  const flip: CallBarItem = { key: 'flip', icon: 'flipCamera', label: t.flip, caption: captions ? t.flipShort : undefined, busy: cameraBusy, onPress: () => void engine.flipCamera() };
+  const mic: CallBarItem = {
+    key: 'mic',
+    icon: micOn ? 'mic' : 'micOff',
+    label: micOn ? t.micOff : t.micOn,
+    tone: micOn ? undefined : 'off',
+    onPress: () => {
+      onDevice?.('mic');
+      void engine.setMic(!micOn);
+    },
+  };
+  const flip: CallBarItem = {
+    key: 'flip',
+    icon: 'flipCamera',
+    label: t.flip,
+    caption: captions ? t.flipShort : undefined,
+    busy: cameraBusy,
+    onPress: () => {
+      // With the camera off it switches the other one on.
+      if (!cameraOn) onDevice?.('camera');
+      void engine.flipCamera();
+    },
+  };
   const camera: CallBarItem = {
     key: 'camera',
     icon: cameraOn || cameraBusy ? 'video' : 'videoOff',
     label: cameraOn ? t.cameraOff : t.cameraOn,
     tone: cameraOn || cameraBusy ? undefined : 'off',
     busy: cameraBusy,
-    onPress: () => void engine.setCamera(!cameraOn),
+    onPress: () => {
+      onDevice?.('camera');
+      void engine.setCamera(!cameraOn);
+    },
   };
   return canFlip ? [mic, flip, camera] : [mic, camera];
 }

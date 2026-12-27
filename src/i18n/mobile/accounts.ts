@@ -13,7 +13,9 @@ const ru = {
     // Without an answer: the site's line is about the database.
     failed: "Не удалось создать аккаунт. Попробуйте ещё раз."
   },
-  // Under the field of a password: the site calls it «слишком распространён», and the reason is another one. As in «Настройки».
+  // Under the field of a password while it is too short, without a letter or a digit: the site names one of the three at a time.
+  passwordRules: "От 8 символов, буквы и цифры",
+  // … when it is the name or the login: the site calls it «слишком распространён», and the reason is another one. As in «Настройки».
   passwordFromName: "В пароле есть имя или логин, нужен другой",
   // Accessible names that start with the visible label («Сменить пароль»), so voice control finds the
   // control by what it shows; the site's aria strings reword it in English.
@@ -32,6 +34,7 @@ const en: typeof ru = {
     short: "New",
     failed: "Could not create the account. Please try again."
   },
+  passwordRules: "At least 8 characters, letters and digits",
   passwordFromName: "The password contains the name or the login, choose another one",
   a11y: {
     resetTeacherPassword: "Reset password for the teacher"

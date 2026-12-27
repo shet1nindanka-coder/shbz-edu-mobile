@@ -30,9 +30,9 @@ const AI_NOTE_MAX = 300;
 /**
  * «Заметка и скорость» (the site's `StudentAiProfileEditor` on «Об ученике»): hints for the AI selection that
  * any teacher sets. The card has no title: its fields say themselves what they are, the name is spoken (98 §3.7). Both save themselves,
- * the note while it is being typed (`useProfileEditor`). What has become of it stands beside the name of the field it is about —
- * «Сохранено» in the corner over the speed was not taken for the note — in the line of the name, so nothing moves; a refusal
- * of the server is under the field.
+ * the note while it is being typed (`useProfileEditor`). What has become of it stands with the field it is about —
+ * «Сохранено» in the corner over the speed was not taken for the note —: in the line of the name of the note, in the box of the speed. So nothing
+ * moves; a refusal of the server is under the field.
  */
 export function AboutProfileEditor({ editor, cardRef, noteRef, onNoteFocus, onNoteBlur, onNoteChange, onNoteSelect }: AboutProfileEditorProps) {
   const styles = useStyles();
@@ -45,28 +45,22 @@ export function AboutProfileEditor({ editor, cardRef, noteRef, onNoteFocus, onNo
   return (
     <Card accessibilityLabel={about.title} testID="about-profile">
       <View ref={cardRef} collapsable={false} style={styles.body}>
-        <View style={styles.field}>
-          <View style={styles.name}>
-            <Text variant="label" style={styles.nameText}>
-              {t.speed}
-            </Text>
-            <SaveState state={editor.speed.state} of={t.speed} testID="about-profile-speed-state" />
-          </View>
-          <Select
-            accessibilityLabel={t.speedAria}
-            sheetTitle={t.speed}
-            options={speedOptions(t, { slow: m.planner.lessonNew.speedSlow, fast: m.planner.lessonNew.speedFast })}
-            value={editor.speed.value === null ? '' : String(editor.speed.value)}
-            placeholder={t.speedNotSet}
-            closeLabel={m.common.actions.close}
-            size="sm"
-            error={editor.speed.error}
-            // The site's tooltip of the speed label (17.12, a ui-hint): hidden with hints off.
-            helper={hintsOn ? keepDashes(dict.planner.lessonCreateForm.speedHint) : undefined}
-            onChange={(next) => editor.speed.change(next ? Number(next) : null)}
-            testID="about-profile-speed"
-          />
-        </View>
+        <Select
+          // What it is for is in the name: it stood in a hint alone, and two teachers took the field for a mark to give (round 8).
+          label={m.common.speedForAi}
+          options={speedOptions(t, { slow: m.planner.lessonNew.speedSlow, fast: m.planner.lessonNew.speedFast })}
+          value={editor.speed.value === null ? '' : String(editor.speed.value)}
+          placeholder={t.speedNotSet}
+          closeLabel={m.common.actions.close}
+          size="sm"
+          // The name has the whole line on a small phone: under it «Сохранено» pushed the field down.
+          status={<SaveState state={editor.speed.state} of={t.speed} testID="about-profile-speed-state" />}
+          error={editor.speed.error}
+          // The site's tooltip of the speed label (17.12, a ui-hint): hidden with hints off.
+          helper={hintsOn ? keepDashes(dict.planner.lessonCreateForm.speedHint) : undefined}
+          onChange={(next) => editor.speed.change(next ? Number(next) : null)}
+          testID="about-profile-speed"
+        />
         {/* Multi-line, so a note of up to 300 characters (and the placeholder) is read whole on a phone; the
             return key still ends it, as the site's one-line field. */}
         <TextArea
@@ -105,7 +99,7 @@ export function AboutProfileEditor({ editor, cardRef, noteRef, onNoteFocus, onNo
   );
 }
 
-/** «Сохраняем…», «Сохранено», «Сохраним при подключении»: one line at the right end of the name. */
+/** «Сохраняем…», «Сохранено», «Сохраним при подключении»: one line. */
 function SaveState({ state, of, testID }: { state: ProfileFieldState | null; of: string; testID: string }) {
   const styles = useStyles();
   const { m } = useI18n();
@@ -129,9 +123,6 @@ function SaveState({ state, of, testID }: { state: ProfileFieldState | null; of:
 
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.field },
-  field: { gap: t.space.xxs },
-  name: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md },
-  nameText: { flexShrink: 0 },
   aside: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   state: { flexShrink: 1 },
 }));

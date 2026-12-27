@@ -28,10 +28,11 @@ export type ParticipantRowProps = {
  * lines, a deliberate exception to «a row is a title and one caption» — the name with «3/7» on the right, his OWN topic where
  * the lesson is not called by it (or that he has no numbers yet), the scale of his numbers, and one signal only when the teacher is needed: marks that were not saved
  * before anything about the student. Before the lesson
- * there is neither scale nor «3/7»: «Логарифмы · 7 номеров» under the name. The whole row opens the student's numbers.
+ * there is neither scale nor «3/7»: «Логарифмы · 7 номеров» under the name, and «номеров пока нет» in ink under who has none, so that he
+ * is seen among the others the day before. The whole row opens the student's numbers.
  *
- * After the lesson the figure counts what is solved and has the check of «решено» before it: a minute earlier the same «7/9» counted
- * what was marked, and «4/9» in its place read as lost marks.
+ * After the lesson the figure counts what counts as done — green and yellow — and has a check before it, when there is anything: a minute
+ * earlier the same «7/9» counted what was marked, and «4/9» in its place read as lost marks.
  */
 export function ParticipantRow({ row, view, unseen, lessonStatus, planPending, selected = false, divider = true, onPress }: ParticipantRowProps) {
   const styles = useStyles();
@@ -60,7 +61,7 @@ export function ParticipantRow({ row, view, unseen, lessonStatus, planPending, s
             <Spinner size={theme.sizes.icon.sm} color="accentSolid" />
           ) : view.figure ? (
             <View style={styles.figure}>
-              {view.solved ? (
+              {view.counted ? (
                 <View testID={`lesson-participant-solved-${row.id}`}>
                   <Icon name="check" size={theme.sizes.icon.sm} color="greenText" />
                 </View>

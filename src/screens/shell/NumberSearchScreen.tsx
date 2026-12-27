@@ -85,8 +85,10 @@ export function NumberSearchScreen() {
   // Not a hint: a beginner knows no number at all. With digits in the field it taught what he had done already.
   // Letters have their own answer, «Только цифры», and one is enough.
   const formatText = typed !== '' || letters || !isStudent ? null : copy.start;
+  // Of what the number is: «Найти номер» was the place of a phone number for two pupils (Алиса, Мария, round 8). The staff has the site's words.
+  const digitsOnly = isStudent ? copy.digitsOnly : t.digitsOnly;
   // iOS has no live regions.
-  useAnnounce([letters ? t.digitsOnly : null, failureText ?? offlineText ?? view?.note].filter(Boolean).join(' '));
+  useAnnounce([letters ? digitsOnly : null, failureText ?? offlineText ?? view?.note].filter(Boolean).join(' '));
 
   return (
     <View testID="number-search-screen" style={styles.layer}>
@@ -120,7 +122,7 @@ export function NumberSearchScreen() {
                   // The digits of the last search: a new one takes their place.
                   selectTextOnFocus={goesOn !== null}
                   accessibilityLabel={t.aria}
-                  placeholder={t.placeholder}
+                  placeholder={isStudent ? copy.placeholder : t.placeholder}
                   placeholderTextColor={theme.colors.placeholder}
                   selectionColor={theme.colors.accentSolid}
                   cursorColor={theme.colors.accentSolid}
@@ -142,7 +144,7 @@ export function NumberSearchScreen() {
                 <ScrollView style={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} bounces={false} testID="number-search-body">
                   {letters ? (
                     <Text variant="small" color="textStrong" accessibilityLiveRegion="polite" style={styles.note} testID="number-search-letters">
-                      {t.digitsOnly}
+                      {digitsOnly}
                     </Text>
                   ) : null}
                   {failureText ? (

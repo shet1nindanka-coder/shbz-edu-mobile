@@ -15,10 +15,12 @@ import { Hint } from '@/providers';
 import { useNowTick } from '@/services/clock';
 import { useKeptForm } from '@/services/kept-forms';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, Button, Card, ListRow, Notice, Panel, Panels, Screen, Segmented, Select, Text, TextArea, useWideTablet, type SelectOption } from '@/ui';
+import { Avatar, Button, Card, ListRow, Panel, Panels, Screen, Segmented, Select, Text, TextArea, useWideTablet, type SelectOption } from '@/ui';
 
 import { EMPTY_SOLO, hasPassed, isSoloDraft, sameForm, type SoloLessonDraft } from '../shared/begun-forms';
+import { FormNotice, type FormNoticeValue } from '../shared/form-notice';
 import { PickedSummary } from '../shared/picked-summary';
+import { useSectionReveal } from '../shared/use-section-reveal';
 import { LessonWhenFields } from './lesson-when-fields';
 import {
   buildAiLessonInput,
@@ -44,12 +46,13 @@ const NO_SPEED = 0;
 
 /**
  * The individual lesson (the site's `SoloLessonComposeForm`, 93-sync-lessons §2.5.3) — one form for the AI
- * pick and the manual choice, in the site's order: **who** (the student — a row that goes back to the chooser
- * — and, for the AI, his speed), **when** (start, duration, title; kept across the AI ↔ manual switch),
- * **tasks** (the switch, then the AI wishes or the number grid). The main button is pinned under the form: until
- * the start is complete and in the future it is «Поставить время» and opens the date, and by hand without a number
- * it says over itself what is missing — a grey button said nothing. The student hears of the lesson at once, and
- * his row says so before it is made. Success opens the new lesson's board in place of the form.
+ * pick and the manual choice: **who** (the student — a row that goes back to the chooser), **when** (start,
+ * duration, title; kept across the AI ↔ manual switch), **tasks** (the switch, then the AI wishes and the speed of
+ * the student, or the number grid). The main button is pinned under the form: until the start is complete and in the
+ * future it is «Поставить время» and opens the date, then by hand without a number «Выбрать номера» — it brings the
+ * topic into sight and says over itself what is missing. The student hears of the lesson at once, and his row says so
+ * before it is made. Success opens the new lesson's board in place of the form. On a phone the switch keeps its place on
+ * the screen (`useSectionReveal`).
  *
  * What has been typed waits for this student (`useKeptForm`): a look at the topics, or a closed app, used to empty the form. Only what is
  * not true any more is left out — a time that has passed, numbers that are gone from the bank.
@@ -86,7 +89,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   const inBank = useMemo(() => new Set(topics.flatMap((topic) => topic.numbers.map((number) => number.id))), [topics]);
   const selectedIds = useMemo(() => draft.numberIds.filter((id) => inBank.has(id)), [draft.numberIds, inBank]);
   const [dateOpen, setDateOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<FormNoticeValue | null>(null);
 
   const create = useCreateLesson({ onCreated: kept.forget });
   const wait = useRetryWait();
@@ -101,19 +104,24 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   // The page, the panel of a tablet, or the list whose header the form is.
   const scrollRef = useRef<ScrollViewInstance>(null);
   const listRef = useRef<FlashListRef<PickerRow>>(null);
-  const reveal = useNoticeReveal(() => scrollRef.current ?? (listRef.current?.getNativeScrollRef() as ScrollViewInstance | null | undefined) ?? null);
+  const page = () => scrollRef.current ?? (listRef.current?.getNativeScrollRef() as ScrollViewInstance | null | undefined) ?? null;
+  const reveal = useNoticeReveal(page);
+  const tasksPanelRef = useRef<ScrollViewInstance>(null);
+  const { sectionRef: tasksRef, carry: carryTasks, show: showTasks } = useSectionReveal(() => (theme.tablet ? tasksPanelRef.current : page()), mode);
 
   const speedOptions: SelectOption<number>[] = [
     { value: NO_SPEED, label: t.speedNotSet },
     ...speedScale({ of: dict.students.aiProfile.speedOf, slow: m.planner.lessonNew.speedSlow, fast: m.planner.lessonNew.speedFast }),
   ];
 
+  const noNumbers = mode === 'manual' && selectedIds.length === 0;
   const submit = () => {
-    if (mode === 'manual' && selectedIds.length === 0) {
-      setError(tc.pickNumbers);
+    if (noNumbers) {
+      setNotice({ tone: 'ask', text: m.common.actions.tickNumbers });
+      showTasks();
       return;
     }
-    setError(null);
+    setNotice(null);
     setSent(draft);
     const input =
       mode === 'ai'
@@ -125,7 +133,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
         wait.note(failure);
         // `startsAtRequired`, `invalidStartsAt`, `startsAtInPast` (the form stood open until its time had passed),
         // `tooManyNumbers`, `studentNotFound`, `rateLimited`, no network — each with its own text.
-        setError(failedActionText(failure, mode === 'ai' ? t.createFailed : tc.composeFailed));
+        setNotice({ tone: 'error', text: failedActionText(failure, mode === 'ai' ? t.createFailed : tc.composeFailed) });
       },
     });
   };
@@ -133,43 +141,21 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   // Only for a namesake the login: two students of one full name are told apart by it.
   const about = [member.login, m.planner.told.self].filter(Boolean).join(', ');
   const who = (
-    <View style={styles.group}>
-      <ListRow
-        left={<Avatar name={member.name} tone="neutral" />}
-        title={member.name}
-        subtitle={about}
-        subtitleLines={2}
-        chevron
-        divider={false}
-        inset={0}
-        style={styles.member}
-        // The site's read-only field with «Сменить»: the whole row goes back to the chooser.
-        onPress={() => navigation.replace({ screen: 'planner.lessonNew' })}
-        accessibilityLabel={`${t.studentLabel}: ${member.name}, ${about}. ${t.changeStudent}`}
-        disabled={busy}
-        testID="lesson-new-student"
-      />
-      {mode === 'ai' ? (
-        <View style={styles.group}>
-          <Select
-            label={t.speedLabel}
-            options={speedOptions}
-            value={speed ?? NO_SPEED}
-            onChange={(value) => change({ speed: value === NO_SPEED ? null : value })}
-            placeholder={t.speedNotSet}
-            closeLabel={m.common.actions.close}
-            sheetTitle={t.speedLabel}
-            disabled={busy}
-            testID="lesson-new-speed"
-          />
-          <Hint>
-            <Text variant="small" color="textMuted">
-              {keepDashes(t.speedHint)}
-            </Text>
-          </Hint>
-        </View>
-      ) : null}
-    </View>
+    <ListRow
+      left={<Avatar name={member.name} tone="neutral" />}
+      title={member.name}
+      subtitle={about}
+      subtitleLines={2}
+      chevron
+      divider={false}
+      inset={0}
+      style={styles.member}
+      // The site's read-only field with «Сменить»: the whole row goes back to the chooser.
+      onPress={() => navigation.replace({ screen: 'planner.lessonNew' })}
+      accessibilityLabel={`${t.studentLabel}: ${member.name}, ${about}. ${t.changeStudent}`}
+      disabled={busy}
+      testID="lesson-new-student"
+    />
   );
 
   const whenFields = (
@@ -186,7 +172,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   );
 
   const tasks = (
-    <View style={styles.group}>
+    <View ref={tasksRef} style={styles.fields} collapsable={false}>
       <View style={styles.field}>
         <Text variant="label">{t.tasksLabel}</Text>
         <Segmented
@@ -198,30 +184,53 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
           ]}
           value={mode}
           onChange={(next) => {
+            if (next !== mode && !theme.tablet) carryTasks();
             change({ mode: next });
-            setError(null);
+            setNotice(null);
           }}
           disabled={busy}
           testID="lesson-new-mode"
         />
       </View>
       {mode === 'ai' ? (
-        <TextArea
-          label={t.noteLabel}
-          placeholder={t.notePlaceholder}
-          value={teacherNote}
-          onChangeText={(note) => change({ note })}
-          maxLength={META_LIMITS.maxTeacherNoteLength}
-          disabled={busy}
-          testID="lesson-new-note"
-        />
+        <>
+          <TextArea
+            label={t.noteLabel}
+            placeholder={m.common.aiWish}
+            value={teacherNote}
+            onChangeText={(note) => change({ note })}
+            maxLength={META_LIMITS.maxTeacherNoteLength}
+            disabled={busy}
+            testID="lesson-new-note"
+          />
+          {/* SPEC-GAP: 93-sync-lessons §2.5.3 has the speed as the first field, under the student. Two teachers met it before the day and the
+              time, and took it for a mark they had to give: it stands with what it is for, and its name says so. */}
+          <View style={styles.group}>
+            <Select
+              label={m.common.speedForAi}
+              options={speedOptions}
+              value={speed ?? NO_SPEED}
+              onChange={(value) => change({ speed: value === NO_SPEED ? null : value })}
+              placeholder={t.speedNotSet}
+              closeLabel={m.common.actions.close}
+              sheetTitle={m.common.speedForAi}
+              disabled={busy}
+              testID="lesson-new-speed"
+            />
+            <Hint>
+              <Text variant="small" color="textMuted">
+                {keepDashes(t.speedHint)}
+              </Text>
+            </Hint>
+          </View>
+        </>
       ) : null}
     </View>
   );
 
   const toggle = (numberId: string) => {
     kept.change((current) => ({ ...current, studentName: member.name, numberIds: toggleId(current.numberIds.filter((id) => inBank.has(id)), numberId) }));
-    setError(null);
+    setNotice(null);
   };
 
   const summary =
@@ -238,7 +247,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
 
   const actions = (
     <View style={styles.actions}>
-      {error ? <Notice tone="error" text={error} onDismiss={() => setError(null)} dismissLabel={m.common.actions.close} testID="lesson-new-error" /> : null}
+      <FormNotice value={notice} onDismiss={() => setNotice(null)} testID="lesson-new" />
       {summary}
       {!busy && !timeSet ? (
         <Button
@@ -251,7 +260,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
         />
       ) : (
         <Button
-          label={mode === 'ai' ? (busy ? t.creating : tc.compose) : busy ? tc.composing : tc.compose}
+          label={busy ? (mode === 'ai' ? t.creating : tc.composing) : noNumbers ? m.common.actions.pickNumbers : tc.compose}
           leftIcon={mode === 'ai' ? 'sparkles' : undefined}
           fullWidth
           size={theme.tablet ? 'md' : 'lg'}
@@ -289,7 +298,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
             {whenFields}
           </Panel>
           {/* Under the last field, as in a form of paper; the grid of numbers changes its height with every topic, and there it is pinned. */}
-          <Panel weight={roomy ? 3 : 1} contentStyle={styles.fields} footer={actions} footerAt={mode === 'manual' ? 'bottom' : 'content'}>
+          <Panel weight={roomy ? 3 : 1} contentStyle={styles.fields} scrollRef={tasksPanelRef} footer={actions} footerAt={mode === 'manual' ? 'bottom' : 'content'}>
             {tasks}
             {mode === 'manual' ? picker('inline') : null}
           </Panel>

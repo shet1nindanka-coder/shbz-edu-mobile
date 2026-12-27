@@ -7,7 +7,7 @@ import { loadFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { useNowTick } from '@/services/clock';
 
-import { numberNote, openingTopicId, unfinishedHomeworkNumbers, unmarkedLessonNumbers } from './logic';
+import { hasLessonBegun, numberNote, openingTopicId, unfinishedHomeworkNumbers, unmarkedLessonNumbers } from './logic';
 
 /** A sheet does not wait longer for what only adds a line to its cards. */
 const WAIT_MS = 1_500;
@@ -19,10 +19,12 @@ export type StudentNumberFacts = {
   statusOf: (homeworkNumberId: string) => HomeworkNumberStatus | null | undefined;
   /** The deadline of a homework that is still ahead: `PickerNumber.inHomeworkUntil`. */
   inHomeworkUntil: (homeworkNumberId: string) => string | null;
-  /** `PickerNumber.note`: «На занятии сегодня, ещё без отметки», «Уже в ДЗ до 25 дек., просрочено». */
+  /** `PickerNumber.note`: «На занятии сегодня, ещё без отметки», «На занятии завтра, 19:00», «Уже в ДЗ до 25 дек., просрочено». */
   noteOf: (homeworkNumberId: string) => string | null;
-  /** A lesson holds it without a mark: that is in the note, and the bank's own «Уже был на занятии» would say one lesson twice. */
+  /** A lesson that has begun holds it without a mark: that is in the note, and the bank's own «Уже был на занятии» would say one lesson twice. */
   isOnLesson: (homeworkNumberId: string) => boolean;
+  /** The note names a lesson ahead: the bank's own «Есть в запланированном занятии» would say it twice as well. */
+  isOnLessonAhead: (homeworkNumberId: string) => boolean;
   /** The topic the student works on now; null — not known. */
   openingTopicId: string | null;
 };
@@ -75,6 +77,10 @@ export function useStudentNumberFacts(studentId: string | null, enabled: boolean
   const assignments = isHomeworksLate ? undefined : homeworks.data?.assignments;
   const unfinished = useMemo(() => unfinishedHomeworkNumbers(assignments ?? [], now), [assignments, now]);
 
+  const lessonBegun = (homeworkNumberId: string) => {
+    const lessonAt = onLessons.get(homeworkNumberId);
+    return lessonAt === undefined ? null : hasLessonBegun(lessonAt, now);
+  };
   const inHomeworkUntil = (homeworkNumberId: string) => numbers.get(homeworkNumberId)?.inHomeworkUntil ?? null;
 
   return {
@@ -93,7 +99,8 @@ export function useStudentNumberFacts(studentId: string | null, enabled: boolean
         now,
         zone,
       ),
-    isOnLesson: (homeworkNumberId) => onLessons.has(homeworkNumberId),
+    isOnLesson: (homeworkNumberId) => lessonBegun(homeworkNumberId) === true,
+    isOnLessonAhead: (homeworkNumberId) => lessonBegun(homeworkNumberId) === false,
     openingTopicId: topics ? openingTopicId(topics, isOverviewLate ? null : (overview.data?.overview.current ?? null)) : null,
   };
 }

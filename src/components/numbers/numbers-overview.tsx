@@ -8,7 +8,9 @@ import { makeStyles, useTheme } from '@/theme';
 import { Icon, NumberTile, PressableScale, StatusBar, Text } from '@/ui';
 
 import { AllNumbersSheet } from './all-numbers-sheet';
-import { statusBreakdown, statusLabel } from './status-labels';
+import { statusBreakdown } from './status-labels';
+import { useNumberTile } from './use-number-tile';
+import { WaitingGlyph } from './waiting-glyph';
 
 export type NumbersOverviewProps = {
   numbers: readonly FocusNumber[];
@@ -17,6 +19,10 @@ export type NumbersOverviewProps = {
   onSelect: (id: string) => void;
   /** Numbers a line of the page names («Верно: 204»): they have a tile in the row, solved or not. */
   namedIds?: readonly string[];
+  /** The numbers whose last solution waits for the teacher: their tiles are outlined, as on a lesson (`NumberTile`). */
+  waitingIds?: ReadonlySet<string>;
+  /** Where the page says how many they are: a small tile with that outline stands before the words (`WaitingGlyph`). */
+  waitingSaid?: 'aside' | 'caption' | null;
   /** Short fact on the right of the summary line: the deadline («завтра до 23:59»). */
   aside?: string;
   /**
@@ -46,7 +52,7 @@ export type NumbersOverviewProps = {
  * The row is the one the page was opened with (`keepStrip`): a number solved on it turns green in its place. The selected tile
  * comes to the middle of the row by itself: at once when the page opens, with a slide after a press.
  */
-export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, aside, asideTone = 'muted', caption, captionTone = 'muted', grid = false, testID }: NumbersOverviewProps) {
+export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, waitingIds, waitingSaid = null, aside, asideTone = 'muted', caption, captionTone = 'muted', grid = false, testID }: NumbersOverviewProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { m } = useI18n();
@@ -60,6 +66,7 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, aside
   if (strip.length !== shownIds.length || strip.some((entry, index) => entry.id !== shownIds[index])) setShownIds(strip.map((entry) => entry.id));
   const { rowRef, measureRow, measureContent, measureTile } = useCentredTile(selectedId);
   const prefix = grid ? tilePrefixLength(numbers) : 0;
+  const tileOf = useNumberTile(waitingIds);
 
   return (
     <View style={styles.block} testID={testID}>
@@ -69,22 +76,23 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, aside
           {left > 0 ? format(m.common.numbers.leftOf, { left, total: numbers.length }) : counts.yellow > 0 ? m.common.numbers.allDone : m.common.numbers.allSolved}
         </Text>
         {aside ? (
-          <Text
-            variant="small"
-            color={asideTone === 'attention' ? 'redText' : asideTone === 'warning' ? 'yellowText' : 'textMuted'}
-            numberOfLines={1}
-            style={styles.aside}
-          >
-            {aside}
-          </Text>
+          <View style={styles.aside}>
+            {waitingSaid === 'aside' ? <WaitingGlyph /> : null}
+            <Text variant="small" color={asideTone === 'attention' ? 'redText' : asideTone === 'warning' ? 'yellowText' : 'textMuted'} numberOfLines={1} style={styles.shrink}>
+              {aside}
+            </Text>
+          </View>
         ) : null}
       </View>
 
       <StatusBar counts={counts} accessibilityLabel={statusBreakdown(counts, statuses, true)} />
       {caption ? (
-        <Text variant="small" color={captionTone === 'strong' ? 'label' : 'textMuted'} testID={testID ? `${testID}-caption` : undefined}>
-          {caption}
-        </Text>
+        <View style={styles.caption}>
+          {waitingSaid === 'caption' ? <WaitingGlyph /> : null}
+          <Text variant="small" color={captionTone === 'strong' ? 'label' : 'textMuted'} style={styles.shrink} testID={testID ? `${testID}-caption` : undefined}>
+            {caption}
+          </Text>
+        </View>
       ) : null}
       {prefix > 0 ? (
         <Text variant="small" color="textMuted" tabular testID={testID ? `${testID}-prefix` : undefined}>
@@ -98,10 +106,9 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, aside
             <NumberTile
               key={entry.id}
               label={shortNumber(entry.number, prefix)}
-              status={entry.status}
+              {...tileOf(entry)}
               current={entry.id === selectedId}
               onPress={() => onSelect(entry.id)}
-              accessibilityLabel={format(m.common.numbers.tileA11y, { number: entry.number, status: statusLabel(entry.status, statuses) })}
               testID={testID ? `${testID}-tile-${entry.number}` : undefined}
               style={styles.gridTile}
             />
@@ -126,10 +133,9 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, aside
               >
                 <NumberTile
                   label={entry.number}
-                  status={entry.status}
+                  {...tileOf(entry)}
                   current={entry.id === selectedId}
                   onPress={() => onSelect(entry.id)}
-                  accessibilityLabel={format(m.common.numbers.tileA11y, { number: entry.number, status: statusLabel(entry.status, statuses) })}
                   testID={testID ? `${testID}-tile-${entry.number}` : undefined}
                 />
               </View>
@@ -161,6 +167,7 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, aside
         visible={sheetOpen}
         onClose={() => setSheetOpen(false)}
         numbers={numbers}
+        waitingIds={waitingIds}
         selectedId={selectedId}
         onSelect={(id) => {
           setSheetOpen(false);
@@ -232,7 +239,9 @@ const useStyles = makeStyles((t) => ({
   block: { gap: t.space.md },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md },
   left: { flexShrink: 1 },
-  aside: { flexShrink: 0, maxWidth: '55%' },
+  aside: { flexShrink: 0, maxWidth: '55%', flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
+  caption: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
+  shrink: { flexShrink: 1, minWidth: 0 },
   strip: { marginHorizontal: -t.space.card, flexGrow: 0 },
   stripContent: { gap: t.space.sm, paddingHorizontal: t.space.card },
   all: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: t.space.xxs, minHeight: t.sizes.control.sm },

@@ -17,7 +17,6 @@ import { SectionTitleSwitch, ShellAppBar } from '@/screens/shell';
 import {
   CredentialsSheet,
   invalidateStudents,
-  useLatched,
   useNoticeScroll,
   useUnstarred,
   withNamedFavorites,
@@ -241,9 +240,6 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
     favorite.mutate({ id: student.id, name: student.name, favorite: !student.favorite });
   };
   const openStudent = (student: AccountStudentRow) => navigation.open({ screen: 'teacher.student.about', studentId: student.id });
-
-  // The heading must not flip while the credentials sheet plays its exit animation.
-  const createdRole = useLatched(overlay?.kind === 'credentials' ? overlay.role : null);
 
   // The form of «Новый аккаунт» lives in the screen: a sheet on a phone, the panel next to the list on a tablet.
   const createForm = useCreateAccountForm({
@@ -497,9 +493,6 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
       <CreateAccountSheet visible={overlay?.kind === 'create'} form={createForm} onClose={closeOverlay} onClosed={openQueued} />
       <CredentialsSheet
         credentials={overlay?.kind === 'credentials' ? overlay.credentials : null}
-        title={
-          createdRole === 'TEACHER' ? dict.students.actions.createAccount.teacherCreated : dict.students.actions.createAccount.studentCreated
-        }
         onDone={() => {
           const role = overlay?.kind === 'credentials' ? overlay.role : 'STUDENT';
           const shown = overlay?.kind === 'credentials' ? overlay.credentials : null;
@@ -511,7 +504,7 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
           }
           // The new account must be on screen with the banner: its tab opens.
           setState((current) => withRole(current, role === 'TEACHER' ? 'teachers' : 'students'));
-          announce({ tone: 'success', text: role === 'TEACHER' ? t.notices.teacherCreated : t.notices.studentCreated });
+          announce({ tone: 'success', text: format(m.teacher.students.accountOf, { name: shown?.name ?? '' }) });
           // The site returns the focus to the form's first field (the next account is typed right away). On a
           // phone the form's sheet is closed by now; on a tablet the panel's field takes it once the sheet is gone.
           if (theme.tablet) setTimeout(() => nameRef.current?.focus(), motion.duration.sheetOut);

@@ -9,7 +9,7 @@ import { describe, expect, it } from '@jest/globals';
 import { byTestId, fill, hasTestId, pressTestId, typeTestId, visibleText, visit } from './support/drive';
 import { setAppState } from './support/fakes';
 import { passwordFor, type AppHandle } from './support/launch';
-import { showHomeworkNumber } from './support/student';
+import { openQuestion, showHomeworkNumber } from './support/student';
 import { textOf } from './support/tree';
 
 const ILYA = 'ilya@example.com';
@@ -49,6 +49,7 @@ async function signInAgain(app: AppHandle, login: string): Promise<void> {
 describe('the app goes to the background right after the last word', () => {
   it('the draft is saved at once, without the typing pause (95-sync-student §2.7)', async () => {
     const app = await visit({ as: ILYA, url: '/student/numbers/118' });
+    await openQuestion(app, '118');
     await fill(app, '#number-note-input', 'дописал и свернул');
     await app.rntl.act(async () => setAppState('background'));
     // Less than the pause of the field: only the way to the background could have sent it.
@@ -66,6 +67,7 @@ describe('a note save without an answer while online', () => {
       url: '/student/numbers/118',
       arrange: ({ mock }) => mock.controls.set('forceNextError', { method: 'studentStudy.saveNumberNote', error: 'network', times: 1 }),
     });
+    await openQuestion(app, '118');
     await fill(app, '#number-note-input', 'заметка после сбоя');
     await app.advance(700);
     await app.settle();
@@ -88,6 +90,7 @@ describe('a note save without an answer while online', () => {
       url: '/student/numbers/118',
       arrange: ({ mock }) => mock.controls.set('forceNextError', { method: 'studentStudy.saveNumberNote', error: 'network', times: 1 }),
     });
+    await openQuestion(app, '118');
     await fill(app, '#number-note-input', 'заметка по blur');
     await app.advance(700);
     await app.settle();
@@ -103,6 +106,7 @@ describe('a note when the session expires', () => {
   it('a draft queued offline is delivered after the same student signs in again', async () => {
     const app = await visit({ as: ILYA, url: '/student/numbers/118' });
     await app.rntl.act(async () => network().setSimulatedOffline(true));
+    await openQuestion(app, '118');
     await fill(app, '#number-note-input', 'офлайн заметка');
     await app.advance(700);
     await app.settle();
@@ -126,6 +130,7 @@ describe('a note when the session expires', () => {
       url: '/student/numbers/118',
       arrange: ({ mock }) => mock.controls.set('forceNextError', { method: 'studentStudy.saveNumberNote', error: 'sessionExpired', times: 1 }),
     });
+    await openQuestion(app, '118');
     await fill(app, '#number-note-input', 'текст в момент 401');
     await app.advance(700);
     await app.settle();
@@ -137,6 +142,7 @@ describe('a note when the session expires', () => {
 
   it('the text still in the typing pause when another request meets the expiry is kept too', async () => {
     const app = await visit({ as: ILYA, url: '/student/numbers/118' });
+    await openQuestion(app, '118');
     // Typed, no blur, no time passing: the debounce still holds the text.
     const node = byTestId(app, 'number-note-input');
     await app.rntl.act(async () => {
@@ -159,6 +165,7 @@ describe('a note when the session expires', () => {
     const app = await visit({ as: ILYA, url: '/student/numbers/118' });
     const before = await serverNote(app, '118');
     await app.rntl.act(async () => network().setSimulatedOffline(true));
+    await openQuestion(app, '118');
     await fill(app, '#number-note-input', 'личная заметка Ильи');
     await app.advance(700);
     await app.settle();
@@ -183,10 +190,12 @@ describe('two editors of the same number', () => {
     const app = await visit({ as: ILYA, url: '/student/homeworks/hw_ilya_overdue' });
     // The homework shows one number card: № 120 is chosen in the strip and stays chosen under the pushed screen.
     await showHomeworkNumber(app, '120');
+    await openQuestion(app, '120');
     const original = inputValue(app, 'number-note-120');
     expect(original).toBeDefined();
     await app.open('/student/numbers/120');
     await app.rntl.act(async () => network().setSimulatedOffline(true));
+    await openQuestion(app, '120');
     await fill(app, '#number-note-input', 'с экрана номера');
     await app.advance(700);
     await app.settle();
@@ -209,6 +218,7 @@ describe('a draft refused in the background', () => {
   it('is not lost: its editor shows it with the error next time, and «Повторить» saves it', async () => {
     const app = await visit({ as: ILYA, url: '/student/numbers/118' });
     await app.rntl.act(async () => network().setSimulatedOffline(true));
+    await openQuestion(app, '118');
     await fill(app, '#number-note-input', 'отклонённая заметка');
     await app.advance(700);
     await app.settle();
@@ -233,6 +243,7 @@ describe('a draft refused in the background', () => {
   it('a passing 503 is not a refusal: the draft is sent again by itself, and settings never call it waiting forever', async () => {
     const app = await visit({ as: ILYA, url: '/student/numbers/118' });
     await app.rntl.act(async () => network().setSimulatedOffline(true));
+    await openQuestion(app, '118');
     await fill(app, '#number-note-input', 'после 503');
     await app.advance(700);
     await app.settle();
@@ -254,6 +265,7 @@ describe('a draft refused in the background', () => {
   it('settings name a refused draft as not saved, not as waiting to be sent', async () => {
     const app = await visit({ as: ILYA, url: '/student/numbers/118' });
     await app.rntl.act(async () => network().setSimulatedOffline(true));
+    await openQuestion(app, '118');
     await fill(app, '#number-note-input', 'не принята');
     await app.advance(700);
     await app.settle();

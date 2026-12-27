@@ -37,12 +37,11 @@ export function useCheckResult(options: {
   /** A failed check whose photos are still attached. */
   failedWaiting: boolean;
   completed: boolean;
-  nowMs: number;
   /** The link asks for the result (`?checked=1`); dropped from the address once it has been followed. */
   checked: boolean;
   live: boolean;
 }): CheckResultState {
-  const { assignmentId, check, loaded, reading, running, failedWaiting, completed, nowMs, checked, live } = options;
+  const { assignmentId, check, loaded, reading, running, failedWaiting, completed, checked, live } = options;
   const queryClient = useQueryClient();
   const navigation = useAppNavigation();
 
@@ -93,7 +92,6 @@ export function useCheckResult(options: {
       cameFor: check.id === cameForId,
       failedWaiting,
       completed,
-      ageMs: nowMs - Date.parse(check.checkedAt ?? check.createdAt),
     });
 
   return {

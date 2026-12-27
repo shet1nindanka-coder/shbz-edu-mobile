@@ -7,7 +7,7 @@ import type { ReactElement, ReactNode } from 'react';
 
 import { byTestId, fill, tap, visit } from './support/drive';
 import type { AppHandle } from './support/launch';
-import { showHomeworkNumber } from './support/student';
+import { openQuestion, showHomeworkNumber } from './support/student';
 import { all, textOf, type HostNode } from './support/tree';
 
 const INSETS = { top: 47, right: 0, bottom: 34, left: 0 };
@@ -128,7 +128,10 @@ describe('note save refused with a wait (#315, #331)', () => {
   ])('%s: the live region holds the message only; the countdown is a plain line under it', async (_name, url, input, errorId, waitId) => {
     const app = await visit({ as: 'ilya@example.com', url });
     // The homework shows one number card: № 120 is chosen in the strip first.
-    if (input === '#number-note-120') await showHomeworkNumber(app, '120');
+    if (input === '#number-note-120') {
+      await showHomeworkNumber(app, '120');
+      await openQuestion(app, '120');
+    } else await openQuestion(app, '118');
     app.mock.controls.set('forceNextError', { method: 'studentStudy.saveNumberNote', error: 'rateLimited', times: 1 });
     expect(await fill(app, input, 'заметка под лимитом')).toBe(true);
     await app.advance(1500);

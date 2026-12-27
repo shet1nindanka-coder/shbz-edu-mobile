@@ -6,7 +6,7 @@ import { useLatched } from '@/screens/teacher/students/use-latched';
 import { makeStyles } from '@/theme';
 import { BottomSheet } from '@/ui';
 
-import { LoginLine } from '../list/login-line';
+import { ParentCallLine } from '../list/parent-call-line';
 import { CallHistory } from './call-history';
 import { useSummaryLink } from './summary-link';
 
@@ -43,7 +43,7 @@ export function HistorySheet({ student, login, onClose }: HistorySheetProps) {
     >
       {shown ? (
         <View style={styles.content}>
-          <LoginLine login={shownLogin} style={styles.login} />
+          <ParentCallLine login={shownLogin} many style={styles.line} />
           <CallHistory key={shown.studentId} student={shown} />
         </View>
       ) : null}
@@ -53,6 +53,6 @@ export function HistorySheet({ student, login, onClose }: HistorySheetProps) {
 
 const useStyles = makeStyles((t) => ({
   // Under the name in the sheet's title row, whose button makes the row taller than the text.
-  login: { marginTop: -t.space.md },
+  line: { marginTop: -t.space.md },
   content: { gap: t.space.xxs },
 }));

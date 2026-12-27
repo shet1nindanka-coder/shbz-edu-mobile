@@ -1,12 +1,13 @@
+import type { FlashListRef } from '@shopify/flash-list';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { View, type ScrollViewInstance } from 'react-native';
 
 import { failedActionText, isNetworkError, qk, useApi } from '@/api';
 import type { CreateHomeworkPlanInput, HomeworkPlanNewModel } from '@/api/types';
 import { LIMITS, META_LIMITS } from '@/api/types/limits';
 import { useDateTimeLabels, useDeadlineSuggestion } from '@/components/date-time';
-import { LessonNumberPicker, countSelectedTopics } from '@/components/lesson-number-picker';
+import { LessonNumberPicker, countSelectedTopics, type PickerRow } from '@/components/lesson-number-picker';
 import { useStudentNumberFacts } from '@/components/student-number-facts';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { attendanceLabelFor } from '@/domain/attendance';
@@ -21,13 +22,15 @@ import { useNowTick } from '@/services/clock';
 import { rememberDeadline, rememberWish } from '@/services/homework-memory';
 import { useKeptForm } from '@/services/kept-forms';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, Button, Card, CheckRow, DateTimeField, ListRow, Notice, Panel, Panels, Screen, Segmented, Text, TextArea, useWideTablet } from '@/ui';
+import { Avatar, Button, Card, CheckRow, DateTimeField, ListRow, Panel, Panels, Screen, Segmented, Text, TextArea, useWideTablet } from '@/ui';
 
 import { DurationStepper } from '../lessons/duration-stepper';
 import { checkedMemberIds, composeModeOf, toggleId } from '../lessons/new-lesson-logic';
 import { hasPassed, isHomeworkDraft, sameForm, type HomeworkDraft } from '../shared/begun-forms';
+import { FormNotice, type FormNoticeValue } from '../shared/form-notice';
 import { invalidateDraftLists } from '../shared/invalidate';
 import { PickedSummary } from '../shared/picked-summary';
+import { useSectionReveal } from '../shared/use-section-reveal';
 import {
   buildDraftInput,
   deadlineReady,
@@ -58,9 +61,9 @@ export type DraftFormProps = {
  * it is for, until when, and the tasks: the AI selects them by a wish and the minutes a day, or the teacher ticks them in
  * the number grid, where a counted number is locked with its reason. The main button is pinned under the form: without a
  * deadline ahead it is «Поставить срок» and opens the date — a grey button did not say what it waited for — then it stays off
- * until there is a student; by hand without a number it says over itself what is missing. After a lesson every name says the one thing that decides whether he is given
- * homework — he has it already, he was not there, how much he has solved — and who has it already is not checked at first: two
- * teachers gave the same homework twice. It creates a draft and opens it in place of
+ * until there is a student; by hand without a number it is «Выбрать номера», as in a new lesson. After a lesson every name says
+ * the one thing that decides whether he is given homework — he has it already, he was not there, how much of his counts as done — and
+ * who has it already is not checked at first: two teachers gave the same homework twice. It creates a draft and opens it in place of
  * the form for EVERY `plan` outcome: the draft exists even when the AI pick was refused. The student sees nothing yet.
  *
  * What has been typed waits for the same student, or the same lesson (`useKeptForm`), as in «Новое занятие»: without a deadline that has
@@ -102,7 +105,7 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
   });
   useEffect(() => dropPassed.current(), []);
   const [deadlineOpen, setDeadlineOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<FormNoticeValue | null>(null);
 
   const wait = useRetryWait();
   // What the names say after a lesson. Neither read holds the form back: until they come the names stand alone.
@@ -115,8 +118,8 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
   const solvedBlocked = dict.planner.homeworkPlans.board.solvedBlocked;
   // What the server does not mark in the form: a lesson that still holds the number without a mark, a homework that is overdue.
   // Asked as the form opens: chosen by hand, the numbers have it already, and no line comes under a card that is being read.
-  const { settled, noteOf, isOnLesson } = useStudentNumberFacts(only?.id ?? null, true);
-  const topics = useMemo(() => formPickerTopics(form, solvedBlocked, settled ? { noteOf, isOnLesson } : null), [form, solvedBlocked, settled, noteOf, isOnLesson]);
+  const { settled, noteOf, isOnLesson, isOnLessonAhead } = useStudentNumberFacts(only?.id ?? null, true);
+  const topics = useMemo(() => formPickerTopics(form, solvedBlocked, settled ? { noteOf, isOnLesson, isOnLessonAhead } : null), [form, solvedBlocked, settled, noteOf, isOnLesson, isOnLessonAhead]);
   const free = useMemo(() => new Set(topics.flatMap((topic) => topic.numbers.flatMap((number) => (number.blockedReason ? [] : [number.id])))), [topics]);
   const numberIds = useMemo(() => draft.numberIds.filter((id) => free.has(id)), [draft.numberIds, free]);
   const pickedTopics = useMemo(() => countSelectedTopics(topics, numberIds), [topics, numberIds]);
@@ -145,19 +148,30 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
       if (isNetworkError(failure)) invalidateDraftLists(queryClient);
       // `topicAndDeadlineRequired` (the form stood open until its deadline had passed), `selectAtLeastOneStudent`,
       // `tooManyStudents`, `pickNumbers`, `tooManyMain`, `createFailed`, `rateLimited`, no network — each with its text.
-      setError(failedActionText(failure, t.createFailed));
+      setNotice({ tone: 'error', text: failedActionText(failure, t.createFailed) });
     },
   });
   const busy = create.isPending;
   const state = { mode, deadlineAt, studentIds, dailyMinutes, teacherNote, numberIds };
 
+  // The page, the panel of a tablet, or the list whose header the form is: with a press on «Выбрать вручную» the switch keeps its place.
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const listRef = useRef<FlashListRef<PickerRow>>(null);
+  const {
+    sectionRef: tasksRef,
+    carry: carryTasks,
+    show: showTasks,
+  } = useSectionReveal(() => scrollRef.current ?? (listRef.current?.getNativeScrollRef() as ScrollViewInstance | null | undefined) ?? null, mode);
+
+  const noNumbers = mode === 'manual' && numberIds.length === 0;
   const submit = () => {
-    if (mode === 'manual' && numberIds.length === 0) {
-      setError(m.planner.draftNew.pickNumbers);
+    if (noNumbers) {
+      setNotice({ tone: 'ask', text: m.common.actions.tickNumbers });
+      showTasks();
       return;
     }
     if (!draftFormReady(state)) return;
-    setError(null);
+    setNotice(null);
     setSent(draft);
     create.mutate(buildDraftInput(state, form, zone));
   };
@@ -173,7 +187,7 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
     } else if (fact?.kind === 'away') {
       text = attendanceLabelFor(dict.planner.attendance.labels[fact.attendance], member.name);
     } else if (fact?.kind === 'solved') {
-      text = format(overview.solved, { count: format(overview.count, { done: fact.solved, total: fact.total }) });
+      text = format(m.planner.lessonBoard.countedTotal, { count: format(overview.count, { done: fact.solved, total: fact.total }) });
     }
     // Two students of one full name are told apart by the login.
     return [member.login, text].filter(Boolean).join(', ') || null;
@@ -260,7 +274,7 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
   );
 
   const tasks = (
-    <View style={styles.group}>
+    <View ref={tasksRef} style={styles.fields} collapsable={false}>
       {form.aiAvailable ? (
         <View style={styles.field}>
           <Text variant="label">{lessonForm.tasksLabel}</Text>
@@ -273,8 +287,9 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
             ]}
             value={mode}
             onChange={(next) => {
+              if (next !== mode && !theme.tablet) carryTasks();
               change({ mode: next });
-              setError(null);
+              setNotice(null);
             }}
             disabled={busy}
             testID="draft-new-mode"
@@ -286,7 +301,7 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
           label={t.noteLabel}
           // The «287 / 500» counter near the limit is the field's own (94 R14).
           // After a lesson an empty wish has a meaning of its own: the topics of that lesson.
-          placeholder={form.sourceLessonId ? m.planner.draftNew.lessonNote : t.notePlaceholder}
+          placeholder={form.sourceLessonId ? m.planner.draftNew.lessonNote : m.common.aiWish}
           value={teacherNote}
           onChangeText={(note) => change({ teacherNote: note })}
           maxLength={META_LIMITS.maxTeacherNoteLength}
@@ -299,7 +314,7 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
 
   const actions = (
     <View style={styles.actions}>
-      {error ? <Notice tone="error" text={error} onDismiss={() => setError(null)} dismissLabel={m.common.actions.close} testID="draft-new-error" /> : null}
+      <FormNotice value={notice} onDismiss={() => setNotice(null)} testID="draft-new" />
       {mode === 'manual' ? (
         <PickedSummary
           count={numberIds.length}
@@ -321,8 +336,8 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
         />
       ) : (
         <Button
-          label={busy ? t.creating : mode === 'ai' ? t.submit : t.submitManual}
-          leftIcon={mode === 'ai' ? 'sparkles' : 'plus'}
+          label={busy ? t.creating : noNumbers ? m.common.actions.pickNumbers : mode === 'ai' ? t.submit : t.submitManual}
+          leftIcon={mode === 'ai' ? 'sparkles' : noNumbers ? undefined : 'plus'}
           fullWidth
           size={theme.tablet ? 'md' : 'lg'}
           loading={busy}
@@ -346,11 +361,12 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
       selectedIds={numberIds}
       onToggle={(id) => {
         kept.change((current) => ({ ...current, studentName, numberIds: toggleId(current.numberIds.filter((picked) => free.has(picked)), id) }));
-        setError(null);
+        setNotice(null);
       }}
       remaining={roomLeft}
       header={above}
       layout={layout}
+      listRef={listRef}
       disabled={busy}
       testID="draft-new-numbers"
     />
@@ -367,7 +383,7 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
             {when}
           </Panel>
           {/* As in the form of a lesson (`SoloLessonForm`). */}
-          <Panel weight={roomy ? 3 : 1} contentStyle={styles.fields} footer={actions} footerAt={mode === 'manual' ? 'bottom' : 'content'}>
+          <Panel weight={roomy ? 3 : 1} contentStyle={styles.fields} scrollRef={scrollRef} footer={actions} footerAt={mode === 'manual' ? 'bottom' : 'content'}>
             {tasks}
             {mode === 'manual' ? picker('inline') : null}
           </Panel>
@@ -403,7 +419,7 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
   }
 
   return (
-    <Screen testID="draft-new-form" header={header} footer={actions}>
+    <Screen testID="draft-new-form" header={header} footer={actions} scrollRef={scrollRef}>
       {top}
       {cards}
     </Screen>
@@ -412,7 +428,6 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
 
 const useStyles = makeStyles((t) => ({
   fields: { gap: t.space.lg },
-  group: { gap: t.space.sm },
   // A named control stands under its label as in the fields next to it (`FieldShell`).
   field: { gap: t.space.xxs },
   // The first line of the card, on the left edge of its fields: 44 to press, without the air of a list row.

@@ -1,8 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { View, type TextInputInstance } from 'react-native';
 
-import { isApiError, isRateLimited, qk, useApi } from '@/api';
+import { isApiError, isRateLimited } from '@/api';
 import { useDurationLock } from '@/components/retry-wait';
 import { MAX_PASSWORD_LENGTH } from '@/domain/password-policy';
 import { MAX_LOGIN_LENGTH, normalizeLoginInput } from '@/domain/text';
@@ -19,47 +18,42 @@ import {
   useSession,
 } from '@/providers';
 import { isOnline, useIsOnline } from '@/services/network';
-import { makeStyles, useTheme } from '@/theme';
+import { makeStyles } from '@/theme';
 import {
   Button,
   Card,
-  Icon,
   ListRow,
   Logo,
   Notice,
   PasswordField,
-  PressableScale,
   Screen,
   Segmented,
   Text,
   TextButton,
   TextField,
-  useCopyFeedback,
-  useEventAnnouncement,
 } from '@/ui';
 
-import { emptyFieldOf, keepsPassword, loginFailureOf, loginFailureText, loginWaitMinutes, type LoginFailure } from './login-error';
+import { emptyFieldOf, keepsPassword, loginCheckOf, loginFailureOf, loginFailureText, loginWaitMinutes, type LoginFailure } from './login-error';
 import { roleWord } from './role-word';
+import { TeacherContact } from './teacher-contact';
 
 const LOCALE_OPTIONS = [
   { value: 'ru', label: 'RU' },
   { value: 'en', label: 'EN' },
 ] as const;
 
-/** The school's contact as it was last read: no person's data, so it outlives a sign-out. */
-let knownContact: string | null = null;
+const NOT_REFUSED = { login: '', times: 0 };
 
 /**
  * `auth.login` (docs/spec/01-shell-auth.md §1.2, §3.1; 90-addendum-6 §7.2): login + password, nothing
  * else — no registration, no password recovery. The error line is rendered from its code (`login-error.ts`),
- * so it follows the language switch. An empty field is named and takes the cursor; so does the password after a refusal, which has
+ * so it follows the language switch; under «Неверный логин или пароль.» a second line says where to look (`loginCheckOf`). An empty field is named and takes the cursor; so does the password after a refusal, which has
  * cleared it. What is typed next answers the refusal, and it goes; a lost connection goes when it is back. Its place stays, or «Войти»
  * would leave the finger. The form keeps the login, and the password only when the server did not answer. A rate-limit refusal disables the button until the wait is over or the login is changed (the client
  * cannot tell which bucket refused).
  */
 export function LoginScreen() {
   const styles = useStyles();
-  const api = useApi();
   const { locale, dict, m } = useI18n();
   const { preferences, localePending, setLocale } = usePreferences();
   const { signIn, notice, tokenNotRemoved, dismissNotice, dismissTokenNotice } = useSession();
@@ -69,7 +63,9 @@ export function LoginScreen() {
   const [password, setPassword] = useState('');
   // Kept as a code, not as text: the notice must follow the language switch above the form.
   const [failure, setFailure] = useState<LoginFailure | null>(null);
-  // How high the last refusal stood: once it is gone, its place is kept.
+  // How often in a row this login has been refused on this visit.
+  const refused = useRef(NOT_REFUSED);
+  // How high the highest refusal stood: once it is gone, or a shorter one has come, its place is kept.
   const [failureHeight, setFailureHeight] = useState(0);
   const online = useIsOnline();
   if (failure?.offline && online) setFailure(null);
@@ -84,19 +80,6 @@ export function LoginScreen() {
   const passwordRef = useRef<TextInputInstance>(null);
   const waitSeconds = lock.seconds;
   const locked = lock.locked;
-
-  const meta = useQuery({
-    queryKey: qk('shell', 'getMeta'),
-    queryFn: async () => {
-      const read = await api.shell.getMeta();
-      knownContact = read.loginHelpContact;
-      return read;
-    },
-    staleTime: 5 * 60 * 1000,
-  });
-  // Read before, on this visit of the app: a sign-out drops every answer, and the contact came anew under his eye.
-  const [contactBefore] = useState(knownContact);
-  const helpContact = (meta.data?.loginHelpContact ?? contactBefore ?? '').trim();
 
   // A persona picked on the demo screen fills the form once.
   useEffect(() => {
@@ -142,7 +125,13 @@ export function LoginScreen() {
       await signIn({ login: input.login, password: input.password });
       // The session change swaps the auth stack for the role's tree; nothing to do here.
     } catch (error) {
-      const refusal: LoginFailure = { ...(isApiError(error) ? loginFailureOf(error) : { code: 'unknown' }), offline: !isOnline() };
+      const failed: LoginFailure = isApiError(error) ? loginFailureOf(error) : { code: 'unknown' };
+      const { current: before } = refused;
+      const isRefused = failed.code === 'invalidCredentials';
+      // One without an answer, or without room in the server, says nothing of the login: the row goes on.
+      if (isRefused) refused.current = { login: input.login, times: before.login === input.login ? before.times + 1 : 1 };
+      else if (isRateLimited(error)) refused.current = NOT_REFUSED;
+      const refusal: LoginFailure = { ...failed, offline: !isOnline(), ...(isRefused ? { check: loginCheckOf(login, password, refused.current.times) } : null) };
       setFailure(refusal);
       if (!keepsPassword(refusal)) setPassword('');
       if (isRateLimited(error)) startLock(error.retryAfterSeconds);
@@ -243,7 +232,7 @@ export function LoginScreen() {
             {error ? (
               // The notice announces itself (live region on Android, `useAnnounce` on iOS); a counting one says
               // its first text only.
-              <View onLayout={(event) => setFailureHeight(event.nativeEvent.layout.height)}>
+              <View style={{ minHeight: failureHeight }} onLayout={(event) => setFailureHeight(event.nativeEvent.layout.height)}>
                 <Notice tone="error" text={error} announcement={errorAnnouncement} testID="login-error" />
               </View>
             ) : failureHeight > 0 ? (
@@ -260,8 +249,7 @@ export function LoginScreen() {
             />
           </View>
 
-        {/* Its place stands empty while it is being read: «Демо-аккаунты» and RU / EN went down from under the finger (Тимур). */}
-        {helpContact ? <HelpContact contact={helpContact} /> : meta.isLoading ? <HelpRoom /> : null}
+        <TeacherContact variant="signIn" />
 
         {IS_MOCK_BUILD ? (
           <Card variant="soft" padded={false} style={styles.demo} testID="login-demo">
@@ -318,66 +306,12 @@ export function LoginScreen() {
   );
 }
 
-/** As high as `HelpContact`, at any size of the OS font. */
-function HelpRoom() {
-  const styles = useStyles();
-  const { m } = useI18n();
-  return (
-    <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.help, styles.room]} testID="login-help-room">
-      <Text variant="small" align="center">
-        {m.shell.login.help}
-      </Text>
-      <View style={styles.contact} />
-    </View>
-  );
-}
-
-/** Whom to write to when one cannot get in: a press copies the contact, which may be a nickname, a phone or an address. */
-function HelpContact({ contact }: { contact: string }) {
-  const theme = useTheme();
-  const styles = useStyles();
-  const { m } = useI18n();
-  const t = m.shell.login;
-  const announce = useEventAnnouncement();
-  const { copied, copy } = useCopyFeedback();
-  const done = copied !== null;
-  return (
-    <View style={styles.help}>
-      <Text variant="small" color="textMuted" align="center">
-        {t.help}
-      </Text>
-      <PressableScale
-        accessibilityRole="button"
-        accessibilityLabel={done ? t.copied : contact}
-        accessibilityHint={t.copyHint}
-        onPress={async () => {
-          if (await copy('contact', contact)) announce(t.copied);
-        }}
-        scaleTo={1}
-        style={styles.contact}
-        pressedStyle={styles.pressed}
-        testID="login-help-contact"
-      >
-        <Text variant="smallStrong" color="textStrong" style={styles.contactText}>
-          {done ? t.copied : contact}
-        </Text>
-        <Icon name={done ? 'check' : 'copy'} size={theme.sizes.icon.sm} color="textMuted" />
-      </PressableScale>
-    </View>
-  );
-}
-
 const useStyles = makeStyles((t) => ({
   page: { paddingTop: t.space.xxl * 2, paddingHorizontal: t.space.xl },
   block: { width: '100%', maxWidth: 416, alignSelf: 'center', gap: t.space.lg },
   titles: { gap: t.space.xxs, marginTop: t.space.md },
   notice: {},
   form: { gap: t.space.lg },
-  help: { alignItems: 'center' },
-  room: { opacity: 0, pointerEvents: 'none' },
-  contact: { minHeight: t.sizes.minTouch, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.space.sm, paddingHorizontal: t.space.md, maxWidth: '100%' },
-  contactText: { flexShrink: 1 },
-  pressed: { opacity: 0.6 },
   demo: {},
   demoHeader: {
     flexDirection: 'row',

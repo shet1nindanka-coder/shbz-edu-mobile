@@ -136,7 +136,7 @@ describe('shots of a lesson (Даша, Полина)', () => {
     expect(plain(textOf(card))).not.toMatch(/\d+ мин/);
     expect(hasTestId(app, 'lesson-extra-locked-line')).toBe(false);
     await tap(app, '#lesson-extra-locked');
-    expect(textIn(app, 'lesson-extra-locked-line')).toBe('Откроются, когда закроешь основные');
+    expect(textIn(app, 'lesson-extra-locked-line')).toMatch(/^\d номера? открое?ю?тся(, когда решишь ещё \d( из \d)?| после № \d+(, \d+)?)$/);
     await wait(app, 7_000, 'the line has gone');
     expect(hasTestId(app, 'lesson-extra-locked-line')).toBe(false);
   });

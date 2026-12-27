@@ -9,7 +9,7 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Icon, PressableScale, Text, useStatusAnnouncement, useWideTablet } from '@/ui';
 
-import { numberWord } from './review-logic';
+import { numberWord, type MissingWord } from './review-logic';
 import { ReviewStatusGroup } from './review-status-group';
 
 export type ReviewNumberRowProps = {
@@ -19,8 +19,8 @@ export type ReviewNumberRowProps = {
   result: TeacherHomeworkCheckResult | undefined;
   /** Its mark is older than the AI's doubt about it: it waits, no button is lit (`numberWaits`). */
   doubt: boolean;
-  /** A check has ended and has nothing about this number, and no newer photo may hold it: «на фото не нашли». */
-  missing: boolean;
+  /** A check has ended and has nothing about this number, and no newer photo may hold it: «на фото не нашли», «ещё не сдано». */
+  missing: MissingWord;
   /** What the student asks about it (`hasQuestion`); '' — nothing. */
   question: string;
   /** This number's status request is in flight. */
@@ -69,14 +69,15 @@ export function ReviewNumberRow({ number, result, doubt, missing, question: aske
   const word = doubt ? 'ai' : numberWord(number.status, result?.verdict ?? null);
   const status = statusLabel(number.status, m.common.statuses);
   const verdict = result && word === 'ai' ? (result.verdict === 'UNCERTAIN' ? mt.aiUnsure : t.verdict[result.verdict].chip) : '';
+  const missed = missing ? mt[missing] : '';
   const notSaved = lost === undefined ? null : lost === null ? mt.markNotRemoved : mt.markNotSaved;
-  const caption = notSaved ?? (doubt ? format(mt.doubtWas, { verdict, status: keepTogether(status) }) : verdict || (missing ? mt.notOnPhoto : ''));
+  const caption = notSaved ?? (doubt ? format(mt.doubtWas, { verdict, status: keepTogether(status) }) : verdict || missed);
   const attention = notSaved !== null || (!doubt && word === 'ai' && result?.verdict === 'INCORRECT');
   const question = asked ? format(mt.questionLine, { text: asked }) : '';
   // Spoken: what the AI wrote too. A verdict it could not reach leads the line — its comment alone («Верно.») would read as one.
   const comment = word === 'ai' ? (result?.comment?.trim() ?? '') : '';
   const said = doubt || result?.verdict === 'UNCERTAIN' ? [caption, comment] : [comment || caption];
-  const spoken = [...(notSaved ? [notSaved, status] : word === 'teacher' ? [status, missing ? mt.notOnPhoto : ''] : said), question].filter(Boolean);
+  const spoken = [...(notSaved ? [notSaved, status] : word === 'teacher' ? [status, missed] : said), question].filter(Boolean);
   // While the number waits, no answer is lit: the same colour once more is an answer, not a mark taken off.
   const mark = useClearedMark(number.homeworkNumberId, doubt ? null : number.status, onStatus);
 

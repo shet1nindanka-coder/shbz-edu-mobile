@@ -30,7 +30,12 @@ export type CheckSummaryTexts = {
 };
 
 /** One thing the check has said, with the colour its numbers have on the tiles; `waiting` — with the teacher, `muted` — of no mark. */
-export type CheckSummaryLine = { tone: HomeworkNumberStatus | "waiting" | "muted"; text: string };
+export type CheckSummaryLine = {
+  tone: HomeworkNumberStatus | "waiting" | "muted";
+  text: string;
+  /** The line is of numbers that are the student's move: the first of them, for a press on the line. */
+  opens?: string;
+};
 
 export type CheckSummary = {
   tone: "success" | "warning";
@@ -82,6 +87,24 @@ export function waitsForVerdict(result: Pick<CheckedNumber, "verdict" | "markedA
 }
 
 /**
+ * The numbers the photos had nothing about, as far as the line names them, and whether that is all that is left (`allNamed`): then they are
+ * simply not handed in yet. One rule for the line over the numbers and for the card of each of them (`missingKind`).
+ */
+export function missingNumbers(
+  results: readonly Pick<CheckedNumber, "homeworkNumberId">[],
+  numbers: readonly MarkedNumber[],
+  askedId: string | null,
+): { missing: readonly MarkedNumber[]; allNamed: boolean } {
+  const checked = new Set(results.map((result) => result.homeworkNumberId));
+  const notFound = numbers.filter((entry) => !entry.later && !checked.has(entry.homeworkNumberId) && !isCounted(entry.status));
+  const listed = notFound.length <= NUMBERS_SHOWN;
+  return {
+    missing: listed ? notFound : notFound.filter((entry) => entry.homeworkNumberId === askedId),
+    allNamed: listed && numbers.every((entry) => !entry.later || isCounted(entry.status)),
+  };
+}
+
+/**
  * A verdict is said only while the mark of its number agrees with it: a teacher, a lesson or a later check may have changed it.
  * A number the check has left to the teacher and he has marked «не решено» is to be solved again like one the check itself has judged
  * wrong: with three red tiles the line named two (Саша, round 7).
@@ -104,17 +127,13 @@ export function checkSummary(
   if (results.length === 0) return null;
   const asked = numbers.filter((entry) => !entry.later);
   const statusOf = new Map(asked.map((entry) => [entry.homeworkNumberId, entry.status]));
-  const checked = new Set(results.map((result) => result.homeworkNumberId));
   const withVerdict = (verdict: CheckedNumber["verdict"], agrees: (status: HomeworkNumberStatus | null) => boolean) =>
     results.filter((result) => {
       const status = statusOf.get(result.homeworkNumberId);
       return result.verdict === verdict && status !== undefined && agrees(status);
     });
 
-  const notFound = asked.filter((entry) => !checked.has(entry.homeworkNumberId) && !isCounted(entry.status));
-  const listed = notFound.length <= NUMBERS_SHOWN;
-  const missing = listed ? notFound : notFound.filter((entry) => entry.homeworkNumberId === askedId);
-  const allNamed = listed && numbers.every((entry) => !entry.later || isCounted(entry.status));
+  const { missing, allNamed } = missingNumbers(results, numbers, askedId);
 
   const waiting = results.filter((result) => {
     const status = statusOf.get(result.homeworkNumberId);
@@ -129,11 +148,11 @@ export function checkSummary(
     line("GREEN", withVerdict("CORRECT", (status) => status === "GREEN"), t.correct, t.more),
     line("YELLOW", withVerdict("CORRECT", (status) => status === "YELLOW"), t.counted, t.more),
     // Of two kinds, so in the order of the homework: as its tiles stand.
-    line("RED", asked.filter((entry) => redo.has(entry.homeworkNumberId)), t.redo, t.more),
+    hisMove(line("RED", asked.filter((entry) => redo.has(entry.homeworkNumberId)), t.redo, t.more), asked.find((entry) => redo.has(entry.homeworkNumberId))),
     // «Перерешать: 220» stood in red over «Ошибка в условии, не у тебя» on the card of 220 (Илья, round 6).
     line("muted", wrong.filter((result) => result.broken), t.broken, t.more),
     line("waiting", waiting, t.teacher, t.more),
-    line("muted", missing, allNamed ? (t.left ?? t.missing) : t.missing, t.more),
+    hisMove(line("muted", missing, allNamed ? (t.left ?? t.missing) : t.missing, t.more), missing[0]),
   ].filter((entry) => entry !== null);
   if (lines.length === 0) return null;
   return {
@@ -148,6 +167,10 @@ export function checkSummary(
 function line(tone: CheckSummaryLine["tone"], entries: readonly { number: string }[], text: string, more: string): CheckSummaryLine | null {
   const said = part(entries, text, more);
   return said === null ? null : { tone, text: said };
+}
+
+function hisMove(said: CheckSummaryLine | null, first: MarkedNumber | undefined): CheckSummaryLine | null {
+  return said && first ? { ...said, opens: first.homeworkNumberId } : said;
 }
 
 function part(entries: readonly { number: string }[], text: string, more: string): string | null {

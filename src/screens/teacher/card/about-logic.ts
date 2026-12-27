@@ -2,12 +2,13 @@
 // of `buildStudentOverview` read. "N days ago" is counted in the device zone (the site shows dates in the
 // reader's zone). No React — unit-tested in tests/teacher-about-logic.test.ts.
 import type { AssignBoardTopic, AttendanceStatus, OverviewHomeworkState, StudentOverviewDto, TeacherHomeworkAssignment, TeacherStudentLesson } from '@/api/types';
-import { formatInZone } from '@/domain/dates';
+import { formatInZone, shortDay } from '@/domain/dates';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { joinCounts } from '@/domain/join-counts';
 import { keepTogether } from '@/domain/keep-together';
 import { formatLessonWhen } from '@/domain/lesson-when';
 import { speedScale } from '@/domain/speed-scale';
+import { ACTIVITY_WINDOW_DAYS } from '@/domain/student-overview';
 import { topicFact } from '@/domain/student-lesson-name';
 import { calendarDaysBetweenZoned, SCHOOL_ZONE, type DisplayZone } from '@/domain/time-zone';
 import type { MobileDictionary } from '@/i18n';
@@ -38,6 +39,36 @@ export function overviewMistakes(mistakes: StudentOverviewDto['weak']['mistakes'
 }
 
 const DAY_MS = 86_400_000;
+
+// ───────────────────────────── how long he is here ─────────────────────────────
+
+/**
+ * The days since he came to the school, today with them, while they are fewer than the thirty of the site's figures; null — he is here for
+ * longer, or it is not read. «1 из последних 30» was said of a boy who had come this morning and had worked this morning (Анна, Игорь).
+ */
+export function daysAtSchool(createdAt: string | undefined, now: number, zone: DisplayZone): number | null {
+  if (createdAt === undefined) return null;
+  const days = Math.max(0, calendarDaysBetweenZoned(createdAt, now, zone)) + 1;
+  return days < ACTIVITY_WINDOW_DAYS ? days : null;
+}
+
+/** The weeks of «Засчитано» he was here for: one that had ended before he came is no week without work. The last one always stays. */
+export function weeksAtSchool(level: Pick<StudentOverviewDto['level'], 'solvedByWeek' | 'weekStarts'>, createdAt: string | undefined): { count: number; start: string }[] {
+  const weeks = level.solvedByWeek.map((count, index) => ({ count, start: level.weekStarts[index] ?? '' }));
+  if (createdAt === undefined) return weeks;
+  return weeks.filter(({ start }, index) => index === weeks.length - 1 || Date.parse(start) + 7 * DAY_MS > Date.parse(createdAt));
+}
+
+// ───────────────────────────── a newcomer ─────────────────────────────
+
+/**
+ * Nobody has worked with him yet: the short page (`AboutNewcomer`). The site's `isEmpty` ends with the first homework that is given, and
+ * four blocks were drawn of nothing. An overdue homework, a mark, his own first step or a lesson that is over open the full one.
+ */
+export function isNewcomer({ isEmpty, hasWorkFacts, current, discipline }: StudentOverviewDto, lessons: readonly Pick<TeacherStudentLesson, 'status'>[] | null | undefined): boolean {
+  if (isEmpty) return true;
+  return !hasWorkFacts && current.lessons.length === 0 && discipline.lastActivityAt === null && !(lessons ?? []).some((lesson) => lesson.status === 'FINISHED');
+}
 
 // ───────────────────────────── the last lessons ─────────────────────────────
 
@@ -150,21 +181,27 @@ export function overviewLessonResult(lesson: LessonMarks, t: AboutDict, skipped:
 }
 
 /**
- * The lesson a student nobody has worked with yet waits for: the teacher's own one, or — sooner than it — one with somebody else, known
- * by its hour from his row in the list of students. `withOther` is said only when it is so (`otherTeacherLessonAt`).
+ * The first lesson of a student. `name` — the title its teacher has given it; an auto-title and somebody else's lesson have none.
+ * `withOther` is said only when it is so (`otherTeacherLessonAt`).
+ */
+export type ComingLesson = { at: string; lessonId: string | null; name: string | null; withOther: boolean };
+
+/**
+ * The lesson a student who has had none waits for: the teacher's own one, or — sooner than it — one with somebody else, known
+ * by its hour from his row in the list of students.
  */
 export function newcomerLesson(
   own: readonly TeacherStudentLesson[] | undefined,
   nextLessonAt: string | null,
   schedule: Parameters<typeof otherTeacherLessonAt>[2] | undefined,
   now: number,
-): { at: string; lessonId: string | null; withOther: boolean } | null {
+): ComingLesson | null {
   const ahead = lessonsByStart((own ?? []).filter((lesson) => lesson.startsAt !== null && lesson.status !== 'FINISHED'))[0];
   const other = nextLessonAt !== null && Date.parse(nextLessonAt) > now && !(own ?? []).some((lesson) => lesson.startsAt !== null && Date.parse(lesson.startsAt) === Date.parse(nextLessonAt));
   if (other && own !== undefined && (!ahead?.startsAt || Date.parse(nextLessonAt) < Date.parse(ahead.startsAt))) {
-    return { at: nextLessonAt, lessonId: null, withOther: otherTeacherLessonAt(nextLessonAt, own, schedule ?? [], now) !== null };
+    return { at: nextLessonAt, lessonId: null, name: null, withOther: otherTeacherLessonAt(nextLessonAt, own, schedule ?? [], now) !== null };
   }
-  return ahead?.startsAt ? { at: ahead.startsAt, lessonId: ahead.id, withOther: false } : null;
+  return ahead?.startsAt ? { at: ahead.startsAt, lessonId: ahead.id, name: ahead.autoTitle ? null : ahead.nameNearTime.trim() || null, withOther: false } : null;
 }
 
 // ───────────────────────────── homework ─────────────────────────────
@@ -204,6 +241,7 @@ export function homeworkPace(homework: { total: number; done: number; overdue: n
 const DISCIPLINE_MS = 60 * DAY_MS;
 const LATELY_MS = 30 * DAY_MS;
 
+type Counted = Pick<TeacherHomeworkAssignment, 'totalNumbers' | 'solvedCount'>;
 type WithPhotos = SentHomework & Pick<TeacherHomeworkAssignment, 'deadlineAt' | 'createdAt'>;
 
 /** How many homeworks of those two months had photos after the deadline. */
@@ -215,12 +253,18 @@ export function lateHomeworks(assignments: readonly WithPhotos[], now: number): 
  * What is said in the place of the mistakes when the overview names none. Nothing was handed in for 30 days: «Ошибок в ДЗ за 30 дней нет»
  * praised a boy who had sent nothing (Анна). A number of what was handed in is yellow or red: the check has not said of what kind the
  * mistake is, and «ошибок не нашла» stood beside «с ошибками 3». Else it has found none. He has never been given any — that is said, and
- * not that he has sent nothing.
+ * not that he has sent nothing. `notDue` — he has sent nothing, and nothing had to be sent yet: one is at work, and no deadline has passed.
  */
-export function noMistakesNamed(assignments: readonly (SentHomework & Pick<TeacherHomeworkAssignment, 'yellowCount' | 'redCount'>)[], now: number): 'notIssued' | 'nothingSent' | 'unnamed' | 'none' {
+export function noMistakesNamed(
+  assignments: readonly (SentHomework & Counted & Pick<TeacherHomeworkAssignment, 'yellowCount' | 'redCount' | 'deadlineAt'>)[],
+  now: number,
+): 'notIssued' | 'notDue' | 'nothingSent' | 'unnamed' | 'none' {
   if (assignments.length === 0) return 'notIssued';
   const lately = assignments.filter((assignment) => sentMoments(assignment).some((at) => now - Date.parse(at) <= LATELY_MS));
-  if (lately.length === 0) return 'nothingSent';
+  if (lately.length === 0) {
+    const due = assignments.some(({ deadlineAt }) => deadlineAt !== null && Date.parse(deadlineAt) < now);
+    return !due && assignments.some((assignment) => !isAssignmentCompleted(assignment)) ? 'notDue' : 'nothingSent';
+  }
   return lately.some((assignment) => assignment.yellowCount + assignment.redCount > 0) ? 'unnamed' : 'none';
 }
 
@@ -290,6 +334,24 @@ export function aboutHomeworks(
     ];
   });
   return [...overdue.map(read), ...newest];
+}
+
+/** As many homeworks of a newcomer as the short page names; all of them are on «ДЗ». */
+const NEWCOMER_HOMEWORKS = 3;
+
+/** «ДЗ 1 · Проценты» with «до 29 дек. · фото нет»: what a newcomer has been given, the newest first. */
+export function newcomerHomeworks(assignments: readonly TeacherHomeworkAssignment[], now: number, locale: Locale, zone: DisplayZone, { dict, m }: Texts): { id: string; title: string; facts: string[] }[] {
+  return [...assignments]
+    .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
+    .slice(0, NEWCOMER_HOMEWORKS)
+    .map((assignment) => ({
+      id: assignment.id,
+      title: homeworkAssignmentLabel(assignment, locale),
+      facts: [
+        assignment.deadlineAt ? format(dict.students.about.current.homeworkDeadline, { date: shortDay(assignment.deadlineAt, locale, zone, now) }) : null,
+        sentMoments(assignment).length === 0 ? m.teacher.review.noPhotos : null,
+      ].filter((fact): fact is string => fact !== null),
+    }));
 }
 
 // ───────────────────────────── figures ─────────────────────────────

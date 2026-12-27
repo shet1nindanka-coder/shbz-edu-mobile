@@ -6,7 +6,7 @@ import { isCountedAsSolved } from '@/domain/homework-solved';
 import { DEVICE_ZONE, parseLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
 
 /** The rules every sheet «Добавить номер» goes by as well. */
-export { numberNote, openingTopicId, unfinishedHomeworkNumbers, unmarkedLessonNumbers } from '@/components/student-number-facts/logic';
+export { factsInLine, numberNote, openingTopicId, unfinishedHomeworkNumbers, unmarkedLessonNumbers } from '@/components/student-number-facts/logic';
 /** The deadline in the answer to «Выдать», here and in a draft. */
 export { issuedDeadline } from '@/domain/dates';
 

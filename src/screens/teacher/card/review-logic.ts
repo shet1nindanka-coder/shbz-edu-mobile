@@ -288,6 +288,8 @@ export function checkedNumbers(kept: CheckedNumbers | undefined, assignment: Che
   return { checkId: check.id, numbers: assignment.numbers.filter((number) => !grown || verdicts.has(number.number)).map((number) => number.number) };
 }
 
+const NONE: readonly string[] = [];
+
 /** «На фото не нашли»: the unsolved numbers no finished check has said a word about, of those it could have found (`checkedNumbers`). */
 export function missingNumbers(assignment: Checked, checked: CheckedNumbers | null): string[] {
   if (!checked) return [];
@@ -303,6 +305,31 @@ export function missingNumbers(assignment: Checked, checked: CheckedNumbers | nu
  */
 export function saysMissing(number: Pick<TeacherHomeworkNumber, 'homeworkNumberId' | 'number' | 'status'>, missing: readonly string[], marked: MarkedHere): boolean {
   return (number.status === null || (number.status === 'RED' && !marked.has(number.homeworkNumberId))) && missing.includes(number.number);
+}
+
+/**
+ * «Ещё не сдано»: of the numbers the check has not found (`missingNumbers`), those the student may still send — the deadline is ahead, or
+ * there is none, and nothing newer is attached that could hold them. One page of three was sent, and his teacher read «на фото не нашли» at
+ * the other two as something gone wrong, and was led to mark them (Анна).
+ */
+export function notSentYet(
+  assignment: Pick<TeacherHomeworkAssignment, 'deadlineAt'> & { photoGallery: Pick<HomeworkPhotoGallery, 'pending'> },
+  missing: readonly string[],
+  now: number,
+): readonly string[] {
+  const { deadlineAt, photoGallery } = assignment;
+  return (deadlineAt === null || Date.parse(deadlineAt) > now) && photoGallery.pending.length === 0 ? missing : NONE;
+}
+
+/** What stands at a number no check has found: a key of `m.teacher.review`; null — nothing (`saysMissing`). */
+export type MissingWord = 'notOnPhoto' | 'notSentYet' | null;
+
+export function missingWord(
+  number: Pick<TeacherHomeworkNumber, 'homeworkNumberId' | 'number' | 'status'>,
+  { missing, notSent, marked }: { missing: readonly string[]; notSent: readonly string[]; marked: MarkedHere },
+): MissingWord {
+  if (!saysMissing(number, missing, marked)) return null;
+  return notSent.includes(number.number) ? 'notSentYet' : 'notOnPhoto';
 }
 
 // ───────────────────────────── what a visit remembers of a homework ─────────────────────────────
@@ -357,11 +384,14 @@ export type MarkingRound = {
   unseen?: boolean;
   /** The numbers marked on this visit, and those «Дальше» has led to or from. */
   done?: ReadonlySet<string>;
+  /** `notSentYet`: there is nothing to mark them by. */
+  notSent?: readonly string[];
 };
 
 /**
  * «Дальше»: the next number, in the order of the homework and round its end, that has no mark or whose doubt is open. There is
- * no way on where there are no photos: marks are not made of nothing.
+ * no way on where there are no photos: marks are not made of nothing. Nor to a number the student may still send, unless a doubt of the
+ * AI is open at it.
  *
  * After those come the red ones, when the photos had not been looked at yet: the student has solved them again there, one mark closes
  * all the photos, and nothing would call for the others any more. Each once.
@@ -370,13 +400,14 @@ export function nextToMark(
   assignment: Checked & { photoGallery: Pick<HomeworkPhotoGallery, 'total'> },
   currentId: string,
   doubts: OpenDoubts = NO_DOUBTS,
-  { unseen = false, done = NOTHING_MARKED }: MarkingRound = {},
+  { unseen = false, done = NOTHING_MARKED, notSent = NONE }: MarkingRound = {},
 ): TeacherHomeworkNumber | null {
   if (assignment.photoGallery.total === 0) return null;
   const at = assignment.numbers.findIndex((number) => number.homeworkNumberId === currentId);
   const after = [...assignment.numbers.slice(at + 1), ...assignment.numbers.slice(0, Math.max(0, at))];
-  const waits = after.find((number) => number.status === null || doubts.has(number.homeworkNumberId));
-  return waits ?? (unseen ? after.find((number) => number.status === 'RED' && !done.has(number.homeworkNumberId)) : undefined) ?? null;
+  const sent = after.filter((number) => !notSent.includes(number.number) || doubts.has(number.homeworkNumberId));
+  const waits = sent.find((number) => number.status === null || doubts.has(number.homeworkNumberId));
+  return waits ?? (unseen ? sent.find((number) => number.status === 'RED' && !done.has(number.homeworkNumberId)) : undefined) ?? null;
 }
 
 /**

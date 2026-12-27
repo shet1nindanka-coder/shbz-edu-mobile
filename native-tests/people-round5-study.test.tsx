@@ -5,6 +5,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import { byTestId, hasTestId, keyOf, root, tap, typeTestId, visibleText, visit, wait } from './support/drive';
 import type { AppHandle } from './support/launch';
+import { openQuestion } from './support/student';
 import { all, isHidden, pressables, textOf, type HostNode } from './support/tree';
 
 const plain = (text: string) => text.replaceAll('\u00a0', ' ');
@@ -242,6 +243,7 @@ describe('a question to the teacher (Илья, Полина, Даша, Кири�
     const number = (await list).assignments.flatMap((homework) => homework.numbers)[0]?.number ?? '';
     await app.open(`/student/numbers/${number}`);
     await wait(app, 1_000, 'the page of the number');
+    await openQuestion(app, number);
     const field = () => byTestId(app, 'number-note-input') as never;
     const type = (text: string) => app.rntl.fireEvent.changeText(field(), text);
     await type('');
@@ -461,6 +463,7 @@ describe('the profile (Мария, Саша)', () => {
     const number = (await list).assignments.flatMap((homework) => homework.numbers)[0]?.number ?? '';
     await app.open(`/student/numbers/${number}`);
     await wait(app, 1_000, 'the page of the number');
+    await openQuestion(app, number);
     app.mock.controls.set('forceNextError', { method: 'studentStudy.saveNumberNote', error: 'network', times: 1 });
     await app.rntl.fireEvent.changeText(byTestId(app, 'number-note-input') as never, 'Не понял условие');
     await app.advance(1_200);
@@ -478,7 +481,7 @@ describe('the profile (Мария, Саша)', () => {
     await app.open('/settings');
     expect(await left()).toContain('1 фото решения ещё не отправлено');
     await tap(app, '#settings-clear-cache');
-    expect(textIn(app, 'settings-clear-cache-confirm')).toContain('Удалятся только копии на этом устройстве.');
+    expect(textIn(app, 'settings-clear-cache-confirm')).toContain('Фото к ДЗ и записи останутся.');
     expect(hasTestId(app, 'settings-cache-cleared')).toBe(false);
     await answer(app, 'Отмена');
     await app.advance(500);
@@ -486,7 +489,7 @@ describe('the profile (Мария, Саша)', () => {
     await tap(app, '#settings-clear-cache');
     await answer(app, 'Освободить');
     await wait(app, 500, 'cleared');
-    expect(textIn(app, 'settings-cache-cleared')).toBe('Удалены только копии на этом устройстве');
+    expect(textIn(app, 'settings-cache-cleared')).toBe('Готово, место освобождено');
     expect(await left()).toContain('1 фото решения ещё не отправлено');
     await wait(app, 60_000, 'sent');
     const read = app.mock.studentStudy.getNumberDetail(number);

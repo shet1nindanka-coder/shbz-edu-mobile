@@ -7,11 +7,15 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { StudentCheckDto, StudentCheckResultDto } from "../src/api/types";
+import type { CheckRecord } from "../src/domain/check-record";
+import type { CheckedNumber, MarkedNumber } from "../src/domain/check-summary";
 import {
   checkSignature,
   endedCheckId,
   handInStep,
   isEarlierVerdict,
+  leftToTeacher,
+  missingKind,
   isSettling,
   hasSeenChecks,
   isOlderMark,
@@ -89,7 +93,7 @@ describe("the one button of a homework", () => {
 });
 
 describe("the line when a check has ended (its words: domain-check-summary)", () => {
-  const visit = { closedHere: false, closedBefore: false, news: false, cameFor: false, failedWaiting: false, completed: false, ageMs: 10 * 24 * 3600_000 };
+  const visit = { closedHere: false, closedBefore: false, news: false, cameFor: false, failedWaiting: false, completed: false };
 
   // Кирилл, Вера and five more, round 2: seen by one who waited for it, gone for one who came back.
   it("stands at every visit of a homework that is not done, until it is closed", () => {
@@ -101,11 +105,11 @@ describe("the line when a check has ended (its words: domain-check-summary)", ()
     assert.equal(resultStands({ ...visit, closedBefore: true, failedWaiting: true }), true);
   });
 
-  it("of a homework that is done it stands for a day, until it is closed, or for one who came for it", () => {
+  // Вера, round 8: handed in one by one, the homework began with «Верно: 120» at every visit of a day, over «Все номера решены».
+  it("of a homework that is done it stands on the visit it was done, or for one who came for it", () => {
     const done = { ...visit, completed: true };
     assert.equal(resultStands(done), false);
-    assert.equal(resultStands({ ...done, ageMs: 23 * 3600_000 }), true);
-    assert.equal(resultStands({ ...done, ageMs: 23 * 3600_000, closedBefore: true }), false);
+    assert.equal(resultStands({ ...done, failedWaiting: true }), true);
     assert.equal(resultStands({ ...done, news: true }), true);
     assert.equal(resultStands({ ...done, closedBefore: true, cameFor: true }), true);
   });
@@ -208,5 +212,52 @@ describe("the verdict on the card of its number", () => {
     assert.equal(hasSeenChecks({ checked: [batch("c2", "DONE"), batch("c1", "FAILED")] }, [{ id: "c2" }]), true);
     assert.equal(hasSeenChecks({ checked: [batch("c2", "DONE"), batch("c1", "DONE")] }, [{ id: "c2" }]), false);
     assert.equal(hasSeenChecks({ checked: [] }, []), true);
+  });
+});
+
+describe("what is left to whom", () => {
+  type Status = MarkedNumber["status"];
+  const checked = (number: string, verdict: CheckedNumber["verdict"], patch: Partial<CheckedNumber> = {}): CheckedNumber => ({ homeworkNumberId: `id_${number}`, number, verdict, ...patch });
+  const marked = (number: string, status: Status, patch: Partial<MarkedNumber> = {}): MarkedNumber => ({ homeworkNumberId: `id_${number}`, number, status, ...patch });
+  const record = (results: CheckedNumber[], numbers: MarkedNumber[], patch: Partial<CheckRecord> = {}): CheckRecord => ({ id: "c", at: "2026-12-26T13:36:00.000Z", results, numbers, completed: false, askedId: null, ...patch });
+
+  // Алиса, Вера, round 8: one number of three handed in, and the cards of the other two said «Автопроверка: на фото не нашли».
+  it("a number that is not handed in yet is not «на фото не нашли»", () => {
+    const three = record([checked("112", "CORRECT")], [marked("112", "GREEN"), marked("113", null), marked("120", "RED")]);
+    assert.deepEqual(["112", "113", "120"].map((number) => missingKind(three, `id_${number}`)), [null, "left", "left"]);
+    assert.equal(missingKind(null, "id_113"), null);
+    // The teacher has given one more since: what the line names is not all that is left, and it says «На фото не нашли».
+    const later = record([checked("112", "CORRECT")], [marked("112", "GREEN"), marked("113", null), marked("121", null, { later: true })]);
+    assert.deepEqual([missingKind(later, "id_113"), missingKind(later, "id_121")], ["missing", null]);
+    // Nothing of the homework on the photos: they were in vain for every number.
+    assert.equal(missingKind(record([], [marked("113", null)]), "id_113"), "missing");
+  });
+
+  it("in a large homework handed in by parts the check has missed the number that was open alone", () => {
+    const numbers = Array.from({ length: 50 }, (_, index) => marked(String(100 + index), index < 5 ? "GREEN" : null));
+    const results = numbers.slice(0, 5).map(({ number }) => checked(number, "CORRECT"));
+    const asked = record(results, numbers, { askedId: "id_120" });
+    assert.deepEqual([missingKind(asked, "id_120"), missingKind(asked, "id_121")], ["missing", "left"]);
+    // Handed in from another device: which one was open is not known here.
+    assert.equal(missingKind(record(results, numbers), "id_121"), "missing");
+  });
+
+  // Вера, round 8: only 120 was left, it was with the teacher, and the page called with a deadline and «Сдать фото».
+  it("everything unsolved is with the teacher, or something is still his own", () => {
+    const waiting = checked("120", "UNCERTAIN", { markedAs: null });
+    const records = [record([waiting], [])];
+    const left = (numbers: MarkedNumber[], known = records) => {
+      const { ids, all } = leftToTeacher(numbers, known);
+      return [[...ids], all];
+    };
+    assert.deepEqual(left([marked("112", "GREEN"), marked("113", "YELLOW"), marked("120", null)]), [["id_120"], true]);
+    assert.deepEqual(left([marked("112", "GREEN"), marked("113", "RED"), marked("120", null)]), [["id_120"], false]);
+    // He has looked, or has counted it.
+    assert.deepEqual(left([marked("112", "GREEN"), marked("120", "RED")]), [[], false]);
+    assert.deepEqual(left([marked("112", "GREEN"), marked("120", "GREEN")]), [[], false]);
+    // The newest record is asked, whatever the order; without one nothing is known.
+    const older = record([checked("113", "UNCERTAIN", { markedAs: null })], [], { id: "b", at: "2026-12-25T13:36:00.000Z" });
+    assert.deepEqual(left([marked("113", null), marked("120", null)], [older, ...records]), [["id_120"], false]);
+    assert.deepEqual(left([marked("120", null)], []), [[], false]);
   });
 });

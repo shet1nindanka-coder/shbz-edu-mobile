@@ -78,7 +78,8 @@ describe('«Сводка» of a student', () => {
   it('a newcomer has his first lesson there, and it opens', async () => {
     const app = await visit({ as: IGOR, url: '/teacher/students/usr_vera' });
     expect(textAt(app, 'about-not-started')).toBe('ещё не занималась');
-    expect(textAt(app, 'about-first-lesson')).toBe(`Первое занятиечт, 19 ноября, ${here('09:00')}`);
+    // By the name its teacher has given it, then when (round 8).
+    expect(textAt(app, 'about-first-lesson')).toBe(`Первое занятиеИндивидуальноеЛинейные уравнениячт, 19 ноября, ${here('09:00')}`);
     await tap(app, '#about-first-lesson');
     expect(app.path()).toMatch(/^\/teacher\/lessons\//);
   });

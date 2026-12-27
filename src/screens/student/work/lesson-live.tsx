@@ -6,6 +6,7 @@ import { qk, useApi } from '@/api';
 import type { ActiveLessonDto, GetLessonResponse, LessonItemDto, ScheduleLessonDto } from '@/api/types';
 import { PhotoSourceSheet } from '@/components/files';
 import { formatInZone } from '@/domain/dates';
+import { keepTogether } from '@/domain/keep-together';
 import { format, plural, useI18n } from '@/i18n';
 import { unsentPhotos, useUnsentOfLesson } from '@/providers';
 import { useServerNow } from '@/services/clock';
@@ -20,16 +21,19 @@ import { LessonPhoneNumbers, LessonPlan } from './lesson-numbers';
 import { LessonRequests } from './lesson-requests';
 import { LessonSubmitSheet } from './lesson-submit-sheet';
 import { LessonSummaryBar } from './lesson-summary-bar';
-import { coveredByWindow, latestHandIn, lessonParts, pickLessonItemId, solvedInHomeworks, visibleLessonItems, waitsForTeacher } from './logic';
+import { coveredByWindow, isAllHandedIn, latestHandIn, lessonParts, lessonProgress, lockHolds, pickLessonItemId, solvedInHomeworks, visibleLessonItems, waitsForTeacher } from './logic';
 import { lessonTopics } from './sync-model';
+import { useFirstHandIn } from './use-first-hand-in';
 import { useLiveLesson } from './use-live-lesson';
 import { usePhotoSource } from './use-photo-source';
-import { useBringIntoSight } from './use-scroll-to';
+import { useBringIntoSight, usePutBack } from './use-scroll-to';
 
 /** How long the lock of the extra part explains itself. */
 const LOCK_LINE_MS = 6000;
 /** A formula is drawn after its card: for so long the button is still looked for under the window of the call. */
 const BUTTON_SETTLE_MS = 700;
+/** … and once more by itself, when the page has got its room for that window. */
+const UNCOVER_AGAIN_MS = 350;
 
 const NO_SHOTS: readonly UnsentPhoto[] = [];
 
@@ -75,16 +79,6 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
   // The phase line (91 §2.2 item 3, site `setInterval(tick, 15_000)`): the lesson is open 5 minutes before
   // its start and 20 minutes after its end; outside the schedule the tab says until when.
   const nowMs = useServerNow(serverOffsetMs, 15_000);
-  const overtime = nowMs >= Date.parse(lesson.endsAt);
-  const phaseLine =
-    nowMs < Date.parse(lesson.startsAt)
-      ? format(lesson.items.length > 0 ? m.studentWork.lesson.opensEarly : m.studentWork.lesson.starts, { time: formatInZone(lesson.startsAt, 'time', locale, zone) ?? '' })
-      : overtime
-        ? lesson.items.length === 0
-          ? // Nothing to hand in: the site's «…но сдать номера ещё можно до …» called to it.
-            dict.schedule.nextUp.kickerOvertime
-          : format(t.overtime, { time: formatInZone(lesson.closesAt, 'time', locale, zone) ?? '' })
-        : null;
   const maxPhotos = data.limits.maxPhotosPerSubmission;
 
   const parts = useMemo(() => lessonParts(lesson.items), [lesson.items]);
@@ -96,6 +90,18 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
   /** Sent, and the lesson has not said that it has them. */
   const hasNotArrived = (itemId: string) => state.uploadingItemId !== itemId && shotsOf(itemId).some((shot) => shot.tried);
   const unsentIds: ReadonlySet<string> = new Set(items.filter((item) => item.canSubmit && hasNotArrived(item.id)).map((item) => item.id));
+
+  const overtime = nowMs >= Date.parse(lesson.endsAt);
+  const isFinished = overtime && isAllHandedIn(items, unsentIds.size);
+  const phaseLine =
+    nowMs < Date.parse(lesson.startsAt)
+      ? format(lesson.items.length > 0 ? m.studentWork.lesson.opensEarly : m.studentWork.lesson.starts, { time: formatInZone(lesson.startsAt, 'time', locale, zone) ?? '' })
+      : overtime
+        ? isFinished
+          ? // Nothing to hand in: the site's «…но сдать номера ещё можно до …» called to it.
+            m.studentWork.lesson.over
+          : format(t.overtime, { time: formatInZone(lesson.closesAt, 'time', locale, zone) ?? '' })
+        : null;
 
   // The number whose card is shown; null = let the screen choose: the one whose solution has not arrived — after a restart the page opened
   // on another, and he pressed them all to find it (Полина) —, else the first that waits for the student. `own` — he has pressed its tile.
@@ -129,6 +135,8 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
     queryFn: ({ signal }) => api.studentWork.listHomeworks({ signal }),
     staleTime: Infinity,
   });
+  // Until he has handed in anything at all, here or in a homework, the card says how it is done.
+  const firstHandIn = useFirstHandIn();
   const solved = useMemo(() => solvedInHomeworks(homeworks.data?.assignments ?? []), [homeworks.data]);
 
   /** A repeat of the same shots can help (`canSendAgain`). */
@@ -218,14 +226,20 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
   const numbersRef = useRef<ViewInstance>(null);
   const submitRef = useRef<ViewInstance>(null);
   const bringIntoSight = useBringIntoSight(scrollRef, { underStatusBar: true });
+  const { moved, putBack } = usePutBack(scrollRef);
   const clearUntil = useRef(0);
   const uncover = () => {
     if (theme.tablet || !live || floatingWindow() === null || isTyping()) return;
-    bringIntoSight(submitRef.current, numbersRef.current, coveredByWindow(dockInset, floatingWindow()));
+    bringIntoSight(submitRef.current, numbersRef.current, coveredByWindow(dockInset, floatingWindow()), moved);
+  };
+  const putBackQuietly = () => {
+    if (!theme.tablet && !isTyping()) putBack();
   };
   const uncoverRef = useRef(uncover);
+  const putBackRef = useRef(putBackQuietly);
   useEffect(() => {
     uncoverRef.current = uncover;
+    putBackRef.current = putBackQuietly;
   });
   const button = current ? `${current.id} ${current.canSubmit} ${current.submission?.id ?? ''} ${shotsOf(current.id).length} ${notArrived}` : '';
   const [grown, setGrown] = useState({ room: windowRoom, n: 0 });
@@ -233,14 +247,27 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
   useEffect(() => {
     clearUntil.current = Date.now() + BUTTON_SETTLE_MS;
     const timer = setTimeout(() => uncoverRef.current(), 0);
-    return () => clearTimeout(timer);
+    // Coming back from the page of the call, the list has got its room for the window a frame later than it is asked to go there: it stopped at
+    // its old end, and half of the button stayed under the capsule on a small phone. In sight already, nothing moves.
+    const again = setTimeout(() => uncoverRef.current(), UNCOVER_AGAIN_MS);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(again);
+    };
   }, [button, grown.n, live]);
+  // The window has gone: the call has ended, or it has the whole screen and he comes back from it.
+  const isFree = live && windowRoom === 0;
+  useEffect(() => {
+    if (!isFree) return;
+    const timer = setTimeout(() => putBackRef.current(), 0);
+    return () => clearTimeout(timer);
+  }, [isFree]);
 
   const notices = (
     <>
       <LessonRequests lessons={lessons} currentId={lesson.lessonId} nowMs={nowMs} />
       {phaseLine ? (
-        <Text variant="smallStrong" color={overtime ? 'yellowText' : 'greenText'} accessibilityLiveRegion="polite" testID="lesson-phase-line">
+        <Text variant="smallStrong" color={isFinished ? 'label' : overtime ? 'yellowText' : 'greenText'} accessibilityLiveRegion="polite" testID="lesson-phase-line">
           {phaseLine}
         </Text>
       ) : null}
@@ -280,6 +307,7 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
       onDismissPickProblem={clearProblem}
       preparing={isTarget && source.preparing && !previewOpen}
       solvedInHomework={solved.has(current.homeworkNumberId)}
+      showNotebook={firstHandIn && handIn === null}
       kept={shotsOf(current.id).length}
       onSubmit={begin}
       submitRef={submitRef}
@@ -289,16 +317,25 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
       style={theme.tablet ? styles.cardWide : undefined}
     />
   ) : null;
-  const closed = format(m.studentWork.lesson.closedOf, { closed: parts.closedMain, total: parts.main.length });
-  // The extra part, while it is closed: a lock and how many numbers wait behind it. The site's two lines
-  // («Откроется, когда…», «Ещё 2 номера — и…») are what a screen reader hears; a press shows the first one.
+  const progress = lessonProgress(parts);
+  const closed = format(m.studentWork.lesson.closedOf, { closed: progress.done, total: progress.total });
+  // The extra part, while it is closed: a lock and how many numbers wait behind it. When it opens is said to a screen reader at once and
+  // shown by a press: «2 номера откроются, когда решишь ещё 4», of the last two — «… после № 207, 211».
+  const holds = lockHolds(parts);
+  const lockForms = m.studentWork.lesson.extraLocked;
+  const lockWords =
+    holds === null
+      ? ''
+      : 'names' in holds
+        ? format(plural(locale, parts.extra.length, lockForms.afterForms), { numbers: keepTogether(holds.names.join(', ')) })
+        : format(plural(locale, parts.extra.length, holds.of === null ? lockForms.moreForms : lockForms.moreOfForms), { left: holds.left, of: holds.of ?? holds.left });
   const locked =
     parts.extra.length > 0 && !parts.extraUnlocked ? (
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={`${t.extraLocked}. ${format(t.extraLockedHint, { count: plural(locale, parts.remainingMain, t.problemForms) })}`}
+        accessibilityLabel={lockWords}
         onPress={() => {
-          if (!lockLine) announce(t.extraLocked);
+          if (!lockLine) announce(lockWords);
           setLockLine(!lockLine);
         }}
         style={[styles.locked, theme.tablet ? styles.lockedPlan : null]}
@@ -315,14 +352,11 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
       lesson={lesson}
       nowMs={nowMs}
       serverOffsetMs={serverOffsetMs}
-      closedMain={parts.closedMain}
-      mainTotal={parts.main.length}
-      closedExtra={parts.closedExtra}
-      extraTotal={parts.extra.length}
+      progress={progress}
       withTeacher={items.filter(waitsForTeacher).length}
       notSent={unsentIds.size}
       // On a tablet the lock stands in the other panel, a screen away: it answers beside itself.
-      note={!theme.tablet && locked && lockLine ? m.studentWork.lesson.extraLocked : null}
+      note={!theme.tablet && locked && lockLine ? lockWords : null}
     />
   );
   const noItems = (
@@ -361,7 +395,7 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
                     {locked}
                     {lockLine ? (
                       <Text variant="smallStrong" color="label" numberOfLines={2} style={styles.lockLine} testID="lesson-extra-locked-line">
-                        {m.studentWork.lesson.extraLocked}
+                        {lockWords}
                       </Text>
                     ) : null}
                   </View>
@@ -376,7 +410,7 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
           {items.length === 0 ? (
             <Card dashed>{noItems}</Card>
           ) : (
-            // The tiles are the progress: «Закрыто 1 из 3» is said to a screen reader, not printed above them.
+            // The tiles are the progress: «Засчитано 1 из 3» is said to a screen reader, not printed above them.
             <View ref={numbersRef} collapsable={false}>
               <LessonPhoneNumbers items={items} currentId={currentId} sendingId={state.uploadingItemId} unsentIds={unsentIds} onSelect={select} accessibilityLabel={closed} trailing={locked} visible={live} />
             </View>
@@ -407,7 +441,7 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
         visible={source.sheetOpen}
         onClose={source.closeSheet}
         onSelect={source.select}
-        title={m.common.photos.add}
+        title={target ? format(m.studentWork.lesson.photoOf, { number: target.number }) : m.studentWork.photos.titleOne}
         // The button is on the card of the number, in the upper half of a tablet.
         place="center"
         cameraAccessibilityLabel={target ? format(t.takePhotoAria, { number: target.number }) : undefined}

@@ -293,14 +293,16 @@ export function BoardToTeacher({ onPress }: { onPress: () => void }) {
 
 /**
  * What a tool wants of the student, in the place of the colours — above the tools, by the finger. Not a `<Hint>`: that «Сдать» hands the
- * framed part in is a consequence, and that there is nothing to hand in is the state.
+ * framed part in is a consequence, and that there is nothing to hand in is the state. `named` — for a moment after a press the tool says
+ * what it is, over its colours: nine glyphs had names that were only spoken, and the laser, the selection and the hand answered a press with
+ * nothing (seven people, round 8). Not spoken once more: the button has said it.
  */
-export function BoardToolHint({ text, maxWidth }: { text: string; maxWidth?: number }) {
+export function BoardToolHint({ text, maxWidth, named = false }: { text: string; maxWidth?: number; named?: boolean }) {
   const styles = useStyles();
-  useStatusAnnouncement(text);
+  useStatusAnnouncement(named ? null : text);
   return (
     <BoardIsland style={maxWidth === undefined ? null : { maxWidth }}>
-      <View style={styles.hint} testID="board-tool-hint">
+      <View style={styles.hint} accessibilityElementsHidden={named} importantForAccessibility={named ? 'no-hide-descendants' : 'auto'} testID={named ? 'board-tool-name' : 'board-tool-hint'}>
         <Text variant="captionStrong" color="textStrong" align="center" numberOfLines={2}>
           {text}
         </Text>

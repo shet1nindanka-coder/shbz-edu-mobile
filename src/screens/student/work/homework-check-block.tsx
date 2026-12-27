@@ -20,6 +20,8 @@ export type HomeworkCheckBlockProps = {
   check: HomeworkCheckState;
   /** The server has named a wait for the uploads, and some of the photos are on the phone alone: the button cannot send them yet. */
   uploadsWait: boolean;
+  /** Everything that is left is with the teacher: nothing calls to him, and another photo is his own wish. */
+  quiet: boolean;
   /** Runtime switch of the server: with it off the start is refused, so the button is off up front. */
   available: boolean;
   /** «Сдать фото» was pressed. */
@@ -38,9 +40,10 @@ export type HomeworkCheckBlockProps = {
  * One press means everything he sees: what is on the phone alone goes first — «Загружаем… 40%» —, then the hand-in — «Отправляем…» —,
  * and «Проверяется…» is said only when it is with the server. What has not come through is said over the button until it has.
  *
- * `optional` — the homework is done already: an ordinary button in the card of the photos, and under it that nothing can be lost.
+ * `optional` — the homework is done already: an ordinary button in the card of the photos, and under it that nothing can be lost. `quiet` —
+ * there is only the teacher to wait for: the same words and look as at a number of the lesson he is to look at, «Сдать другое фото».
  */
-export function HomeworkCheckBlock({ step, attached, others, photos, check, uploadsWait, available, onTakePhoto, onStart }: HomeworkCheckBlockProps) {
+export function HomeworkCheckBlock({ step, attached, others, photos, check, uploadsWait, quiet, available, onTakePhoto, onStart }: HomeworkCheckBlockProps) {
   const styles = useStyles();
   const { dict, m, locale } = useI18n();
   const t = dict.student.check;
@@ -80,7 +83,8 @@ export function HomeworkCheckBlock({ step, attached, others, photos, check, uplo
 
       {step === 'photo' && !starting ? (
         <Button
-          label={preparing ? m.common.photos.preparing : m.studentWork.lesson.submit}
+          label={preparing ? m.common.photos.preparing : quiet ? m.studentWork.lesson.resubmitOther : m.studentWork.lesson.submit}
+          variant={quiet ? 'outline' : 'primary'}
           leftIcon="camera"
           size="lg"
           fullWidth

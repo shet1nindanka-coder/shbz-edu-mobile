@@ -2,8 +2,10 @@
 // does. One set of rules for the page «Выдать» and for every sheet «Добавить номер» — the bank of numbers knows no student.
 // No React — unit-tested in tests/student-number-facts.test.ts.
 import type { AssignBoardTopic, StudentOverviewDto, TeacherHomeworkAssignment, TeacherStudentLesson } from '@/api/types';
-import { shortDay } from '@/domain/dates';
+import { formatClockTime, shortDateTime, shortDay } from '@/domain/dates';
 import { isCountedAsSolved } from '@/domain/homework-solved';
+import { keepTogether } from '@/domain/keep-together';
+import type { NearDayTexts } from '@/domain/lesson-when';
 import { uncapitalized } from '@/domain/text';
 import { DEVICE_ZONE, zonedDayNumber, type DisplayZone } from '@/domain/time-zone';
 import { format } from '@/lib/i18n/format';
@@ -29,21 +31,33 @@ export function openingTopicId(
 const LESSON_IS_RECENT_MS = 7 * 24 * 60 * 60_000;
 
 /**
- * When each number was set on a lesson that has begun and has no result there yet, by its id. Nothing on the board said so: a
- * number the student is solving right now looked like a new one and was given as homework. The latest lesson counts.
+ * The start of the lesson that holds each number without a result, by its id. Nothing on the board said so: a number the student is
+ * solving right now looked like a new one and was given as homework, and so did one of the lesson prepared for tomorrow. A lesson that has
+ * begun within the last week wins, the latest of several; else the nearest one ahead.
  */
 export function unmarkedLessonNumbers(lessons: readonly Pick<TeacherStudentLesson, 'startsAt' | 'items'>[], now: number): ReadonlyMap<string, string> {
   const byNumber = new Map<string, string>();
   for (const lesson of lessons) {
     const { startsAt } = lesson;
-    const startedAgo = startsAt === null ? -1 : now - Date.parse(startsAt);
-    if (startsAt === null || startedAgo < 0 || startedAgo > LESSON_IS_RECENT_MS) continue;
+    if (startsAt === null || now - Date.parse(startsAt) > LESSON_IS_RECENT_MS) continue;
     for (const item of lesson.items) {
+      if (item.result !== null) continue;
       const known = byNumber.get(item.homeworkNumberId);
-      if (item.result === null && (known === undefined || Date.parse(known) < Date.parse(startsAt))) byNumber.set(item.homeworkNumberId, startsAt);
+      if (known === undefined || isCloserLesson(startsAt, known, now)) byNumber.set(item.homeworkNumberId, startsAt);
     }
   }
   return byNumber;
+}
+
+/** Whether the lesson has begun: what it holds is being solved, or waits for a mark. */
+export function hasLessonBegun(startsAt: string, now: number): boolean {
+  return Date.parse(startsAt) <= now;
+}
+
+function isCloserLesson(startsAt: string, known: string, now: number): boolean {
+  const begun = hasLessonBegun(startsAt, now);
+  if (begun !== hasLessonBegun(known, now)) return begun;
+  return begun ? Date.parse(startsAt) > Date.parse(known) : Date.parse(startsAt) < Date.parse(known);
 }
 
 /**
@@ -77,25 +91,40 @@ export type NumberFacts = {
 
 export type NumberNoteTexts = {
   /** `dict.planner.common.days`. */
-  days: { today: string; yesterday: string };
+  days: NearDayTexts;
   /** `m.common.numberFacts`. */
-  facts: { onLesson: string; inOverdue: string; inHomework: string };
+  facts: { onLesson: string; onLessonAhead: string; inOverdue: string; inHomework: string };
 };
 
+/** «На занятии сегодня, ещё без отметки»; of a lesson ahead «На занятии завтра, 19:00», later «На занятии 30 дек., 12:00». */
+function lessonFact(lessonAt: string, { days, facts }: NumberNoteTexts, locale: Locale, now: number, zone: DisplayZone): string {
+  const daysAgo = zonedDayNumber(now, zone) - zonedDayNumber(lessonAt, zone);
+  if (hasLessonBegun(lessonAt, now)) {
+    return format(facts.onLesson, { when: daysAgo <= 0 ? days.today : daysAgo === 1 ? days.yesterday : shortDay(lessonAt, locale, zone, now) });
+  }
+  const near = daysAgo === 0 ? days.today : daysAgo === -1 ? days.tomorrow : null;
+  const when = near === null ? shortDateTime(lessonAt, locale, zone, now) : `${near}, ${formatClockTime(lessonAt, locale, zone)}`;
+  return format(facts.onLessonAhead, { when: keepTogether(when) });
+}
+
 /**
- * «На занятии сегодня, ещё без отметки» · «Уже в ДЗ до 25 дек., просрочено»: the facts as one line for a card, null — nothing to say.
+ * «На занятии сегодня, ещё без отметки» · «Уже в ДЗ до 25 дек., просрочено»: the facts as one line for a card, null — nothing to say. It
+ * is a note, nothing is locked by it.
  * The deadline that is still ahead is not here: a card says it itself (`PickerNumber.inHomeworkUntil`).
  */
 export function numberNote({ lessonAt, unfinishedUntil }: NumberFacts, texts: NumberNoteTexts, locale: Locale, now: number, zone: DisplayZone = DEVICE_ZONE): string | null {
-  const daysAgo = lessonAt === undefined ? 0 : zonedDayNumber(now, zone) - zonedDayNumber(lessonAt, zone);
-  const when = lessonAt === undefined ? null : daysAgo <= 0 ? texts.days.today : daysAgo === 1 ? texts.days.yesterday : shortDay(lessonAt, locale, zone, now);
   const facts = [
-    when === null ? null : format(texts.facts.onLesson, { when }),
+    lessonAt === undefined ? null : lessonFact(lessonAt, texts, locale, now, zone),
     unfinishedUntil === undefined
       ? null
       : unfinishedUntil === null
         ? texts.facts.inHomework
         : format(texts.facts.inOverdue, { date: shortDay(unfinishedUntil, locale, zone, now) }),
-  ].filter((fact) => fact !== null);
-  return facts.length === 0 ? null : facts.map((fact, index) => (index === 0 ? fact : uncapitalized(fact))).join(' · ');
+  ];
+  return factsInLine(facts).join(' · ') || null;
+}
+
+/** The facts of one line, each of which could stand alone: after the first one they go on with a small letter. */
+export function factsInLine(facts: readonly (string | null)[]): string[] {
+  return facts.filter((fact) => fact !== null).map((fact, index) => (index === 0 ? fact : uncapitalized(fact)));
 }

@@ -1,6 +1,7 @@
 // «К какому номеру это решение?» (95-sync-whiteboard A1.4): the server was not sure which number the frame is, or the student chose to
 // pick it himself. A tap sends the same frame with the number; closing the sheet keeps the frame on the board. [MOBILE] A bare number says
-// nothing to who has solved it: under it stands its statement and what has come of it, those not handed in yet are first.
+// nothing to who has solved it: under it stands its statement, the whole of it as in «Мои номера» — a system of equations cut after two lines
+// was the tip of a brace (Даша, round 8) —, and what has come of it; those not handed in yet are first.
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
@@ -14,7 +15,6 @@ import { BoardNumberRow } from './board-number-row';
 
 /** The finger that has pressed «Сдать» is still there: a row that slides under it must not be the answer. */
 const SETTLE_MS = 400;
-const STATEMENT_LINES = 2;
 
 const useStyles = makeStyles((t) => ({ body: { gap: t.space.sm } }));
 
@@ -55,7 +55,6 @@ export function BoardSubmitSheet({ rows, busy, onPick, onClose }: BoardSubmitShe
               <BoardNumberRow
                 key={itemId ?? row.number}
                 row={row}
-                lines={STATEMENT_LINES}
                 busy={busy && picked === itemId}
                 disabled={busy || itemId === null}
                 divider={index < shown.length - 1}

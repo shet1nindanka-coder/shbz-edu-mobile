@@ -51,7 +51,9 @@ number → one or two words. Each visible string must pass «would the screen be
   («Логарифмы · до пятницы» of a homework draft); a homework of a student may have ONE state before its deadline, in bold, when it
   waits for him: «фото не сдано · до вторника» — taken and not handed in, on the server or on this phone alone —, «проверено · до
   вторника» — a check has ended and he has not looked —, «перерешать · до субботы» — it has ended and left a red number, without a
-  count, and not for one that came red from other work and has not been handed in here —, «новое · до пятницы», «изменено · до пятницы» — the teacher has changed it (`homeworkRowState`); an open lesson nobody has
+  count, and not for one that came red from other work and has not been handed in here —, «новое · до пятницы», «изменено · до пятницы» — the teacher has changed it (`homeworkRowState`). Two more look at the deadline: «можно сдать · просрочено 2 дня» — an overdue one
+  that has no other word is taken all the same, red alone it was given up for lost —, and «у учителя», muted and **in place of** the deadline: everything
+  that is left waits for the teacher, and nothing of it is the student's to do; an open lesson nobody has
   signed up for says so after its time; a lesson of today that is ahead and has students but no numbers — «сегодня, 18:30 · номеров пока
   нет» (tomorrow's are often empty, that is no news); a lesson with a mark on the right («Идёт», the spinner, «Завершено») says there with
   whom it is («сегодня, 15:50 · 3 ученика»), and its failed picks are a red chip with a word under the caption. **The developer** sees
@@ -85,7 +87,12 @@ number → one or two words. Each visible string must pass «would the screen be
 - **Captions of sections** — §1b: never above a card, inside it only in four cases.
 - **An empty state is one short line** (and its action button, if there is an action). It is **never a hint**: «здесь
   пусто, потому что…» stays on the screen with the hints off (docs/spec/96-sync-contract.md R22). A second line under
-  it is a `<Hint>`.
+  it is a `<Hint>`. **It has one voice in the whole app** (test people, round 8: of two empty pages of one pupil one was in the middle and one at the left,
+  as if of two apps): at the left edge, where every title and row stands, one line and one button at its own width that fills the place («Записаться»,
+  «Написать учителю»). A place that has never had anything says what will be here («Здесь будут ваши занятия», «Здесь будет ДЗ от учителя»), one that is empty
+  only now says so («Твоих занятий впереди нет»). The main button of the page in the header right above («Составить», «Добавить», «Новое ДЗ») is not
+  repeated in the card. What a filter has left empty looks the same, with «Сбросить». In the middle stands only what is the whole page: a closed whiteboard, a
+  call that is not on — the one with a glyph.
 - **Dates are short**: «24 нояб., 16:00» (`shortDateTime`), no seconds, never «МСК». A lesson says its day in words:
   «сегодня, 17:00», «завтра, 17:00», «пт, 18 декабря, 18:30» (`formatLessonWhen`); a past moment of a feed is «16:37»,
   «вчера, 15:30», «14 дек., 11:20» (`formatPastMoment`); one that stands alone — when a photo was sent, a mark set, a row of the bell
@@ -284,11 +291,11 @@ Font: **Onest** (`@expo-google-fonts/onest`), one `fontFamily` per weight (400 /
 | Fields | `<TextField>` (44; `size="lg"` 52 on the login form), `<TextArea>`, `<Select>`, `<DateTimeField>`, `<Switch label trailing />`. Fields of a form stand under one another: one left edge (12), one text size (15), one colour of the labels (`Text variant="label"` as it is — a group's own label too). A date shrinks rather than lose its year |
 | Photos to be read | `<PhotoGrid size="reading" photos onOpen />` where a teacher marks a number: whole pictures from the file itself. One is 420 high on a tablet and 240 on a phone, a page wide (a shot on its side gets a wide frame of the same height); several — two in a row on a tablet, up to three on a phone. `columns` — that many whole pages on the full width (the photos' own column of a wide sheet); `compact` — the frame of a phone on a tablet, where the marks stand right under the photos. The small cropped squares stay where a photo only proves that something is attached |
 | A number to pick | `<NumberSelectCard>`: at the right end of its first row «уровень 2», when the code of the number has a level, then the status |
-| Details of a row | `<BottomSheet visible title subtitle titleAction footer size place onClose>` — radius 24, a 520 card on a tablet: in the middle, or where the hand is — `place="bottom"` for what a button at the bottom calls («Сделать фото» of a homework and of the whiteboard; the button of a lesson is higher, and there it is in the middle), `place="topRight"` under the round buttons of a header (the bell). A sheet slides over the edge it is nearer to and never fades: a see-through parent takes the blur from the glass. `size="wide"` — up to 960 and two columns (`<SheetSplit head aside tail>`: the words 2 parts, the photos 3), only in a window of 1000 and more that lies on its side; everywhere else it is the usual sheet. A turn moves the same sheet and mounts nothing anew. `titleAction` — a control in the row of the title, 16 away from ✕, under the title when it has no room beside it. Over a `footer` the body ends 12 above the line by itself: a sheet adds no bottom padding of its own (one with `scroll={false}` keeps the distance of its list). Everything in it starts under its title: rows take `inset={0}`, and only the fill of a pressed or a chosen one goes past that line. The soft fill is the colour of the glass, so what needs an edge there has the card's (`useOnSheet()`) |
+| Details of a row | `<BottomSheet visible title subtitle titleAction footer size place onClose>` — radius 24, a 520 card on a tablet: in the middle, or where the hand is — `place="bottom"` for what a button at the bottom calls («Сделать фото» of a homework and of the whiteboard; the button of a lesson is higher, and there it is in the middle), `place="topRight"` under the round buttons of a header (the bell). A sheet slides over the edge it is nearer to and never fades: a see-through parent takes the blur from the glass. `size="wide"` — up to 960 and two columns (`<SheetSplit head aside tail>`: the words 2 parts, the photos 3), only in a window of 1000 and more that lies on its side; everywhere else it is the usual sheet. A turn moves the same sheet and mounts nothing anew. `titleAction` — a control in the row of the title, 16 away from ✕, under the title when it has no room beside it. **A hairline lies under the title while something is scrolled away there** (round 8: the tops of cut letters looked like a breakage), as in a tablet panel, and it casts a short shadow on what goes under it (`edgeShade`): pale as the line of a card it was not seen. Laid over the edge, so nothing moves, and gone at the top; no haze, the glass has no colour of its own to dissolve into. Over a `footer` the body ends 12 above the line by itself: a sheet adds no bottom padding of its own (one with `scroll={false}` keeps the distance of its list). Everything in it starts under its title: rows take `inset={0}`, and only the fill of a pressed or a chosen one goes past that line. The soft fill is the colour of the glass, so what needs an edge there has the card's (`useOnSheet()`) |
 | Tablet panels | `<Screen scroll={!theme.tablet} maxWidth="full">` + `<Panels><Panel weight header footer tabletOnly /></Panels>`; `<ListRow selected />` marks the row shown in the next panel. A hairline divides the content from the fixed `header` / `footer` only while some of it is hidden there: a panel that fits stays clean, one that does not says that it scrolls. **Without a footer the lower edge dissolves**, 56 pt, while there is more below (test people, round 6: six topics looked like five, the cut fell on a hairline — and half that height lay on the air under the fifth); no arrow, no words. `footerAt="content"` — the button of a form stands right under its last field, and is pinned to the edge only when the form is higher than the panel: never use it where the content changes its height under the finger. `scroll={false}` — the body scrolls itself (`<FilePane>`). A calendar with the picked day fills its panel: `contentStyle={{ paddingBottom: 0 }}`, `floor="soft"` |
 | A file in a panel | `<FilePane file onOpenFull />` in a `<Panel scroll={false}>`: a picture on the whole width, a PDF in the reader of the platform, else the page that hands it to another app. No name and no caption: the title of the panel has said it |
 | A statement read from a distance | `<MathContent size="large">` — 20 on a line of 36, text and formulas: the number of a lesson on a student's tablet, which lies on the desk beside his notebook. Everywhere else 15 / 28 |
-| Empty / loading / error | `<EmptyState>`, `<LoadingState variant="list">`, `<LoadFailure>`, `<Notice tone>`: `error`, `warning`, `success`, and `neutral` — nothing is broken, only to be known («Набор прежний»): the soft fill, on a sheet the card's colour with a hairline, no colour of a status; a notice of a failed refresh over shown data only when `refreshFailureOf(query)` says so — no connection and a `503` are silent. An action the person has pressed says WHAT was not done (`failedActionText`: «Не удалось удалить занятие.»), never «нет связи»: that is the strip's, and it is not true any more when the connection is back |
+| Empty / loading / error | `<EmptyState title action>` — the words and the look are §1a: a card with a title (17 / 20), dashed inside another card; `variant="plain"` — a muted line in a panel, a list or a sheet, with the `inset` of its rows where the container has no padding; an `icon` makes it the state of a whole page, in the middle —, `<LoadingState variant="list">`, `<LoadFailure>`, `<Notice tone>`: `error`, `warning`, `success`, and `neutral` — nothing is broken, only to be known («Набор прежний»): the soft fill, on a sheet the card's colour with a hairline, no colour of a status; a notice of a failed refresh over shown data only when `refreshFailureOf(query)` says so — no connection and a `503` are silent. An action the person has pressed says WHAT was not done (`failedActionText`: «Не удалось удалить занятие.»), never «нет связи»: that is the strip's, and it is not true any more when the connection is back |
 | No internet | the strip over the app (`OfflineBannerHost`): one line, «Нет интернета с 17:45», after a start without a connection «Нет интернета · данные на 17:45». It lies over the status bar and takes no room: nothing on a page moves when the connection blinks. Over a video call it is dark, as the call is (`useDarkOfflineStrip`). What says the same under it is not said while it is there: «Связь прервалась» of a call, «Нет связи» of the whiteboard. A page that has nothing to show yet is a grey card with the same words and «Откроется само, когда связь вернётся» (`LoadFailure` by itself): nothing is broken, so nothing is red |
 | Something has not been saved | what the person has made is never dropped in silence: a shot waits on the phone for his next press (`unsentPhotos`), a begun form is there again (`useKeptForm`), a mark that was lost is named with «Повторить» (`<LostMarksToast>`, a floating card over the dock, one at a time). Only a typed note goes by itself |
 | A floating card | `<UndoToast>`: over the dock, one at a time, with a hairline and the shadow of a sheet — white on white it read as one more row. What was **not** done is in the soft red of a `Notice` (`tone="error"`), what was done and can be taken back stays white. Beside the window of a call when that stands high enough, never across the list (`toastPlace`). On a phone from edge to edge, over a pinned button; on a tablet in the lower left corner, half of the window at most: over the end of the list whose row was pressed, never over «Открыть» of the other panel. One that stays until it is answered (`stays`) gives the page its height to be scrolled on. In the foot of a tablet's panel the same card lies in the flow (`<UndoCard>`) |
@@ -400,7 +407,7 @@ from `lucide-static` (a dev dependency) into `src/ui/internal/generated/lucide-i
 | Видеозвонок | `video` | | Сдать (решение, доска) | `send` |
 
 Whiteboard tools (app names of `src/ui/icon.tsx`, 94 R16): `select` (`mouse-pointer-2`), `hand`, `pen`,
-`highlighter`, `eraser`, `laser` (`wand`), `shapes` with `square` / `circle` / `diamond` / `triangle` /
+`highlighter`, `eraser`, `laser`, `shapes` with `square` / `circle` / `diamond` / `triangle` /
 `line` (`slash`) / `arrowUpRight`, `camera`, `send` («Сдать»); `undo` / `redo` (`undo-2` / `redo-2`), `lock` / `unlock`
 (`lock-open`), `gridBoard` (`grid-3x3`), `maximize`, `eye` / `eyeOff` (follow the leader). There is no text tool (owner
 18.12.2026), so there is no `type`.
@@ -476,10 +483,21 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
 
   CORRECTION (test people, round 4): a lone lesson of today beyond the four is the fifth row; «Ещё сегодня: N» begins with two, and opens
   today in the schedule, not the day that was picked there last.
+
+  CORRECTION (test people, round 8), **a teacher who has nobody yet**: the students come first — «Здесь будут ваши ученики» with the main button of the page,
+  «Найти или добавить ученика» — and under them «Ближайших занятий нет» with «Составить занятие», `outline` (`InviteCard`: the glyph and the line of the lesson's
+  card, one button). «Всё проверено» is not said to who has had nothing to check yet: it read as praise for no work (`attentionShown`).
 - **«Занятие» of a student before it begins**: one card, pressed as a whole — «Следующее занятие» / «Сегодня, 16:40» (two lines on a phone, always), and the line
-  «В 16:35 здесь сами откроются номера и видеозвонок». Nothing of it is rewritten while it is read: the topics with their theory stand there from the
-  first frame. The whiteboard is not promised in the line: it opens earlier, and its button is over the card then.
-- **«Обзор» of a student**: above everything stand the lessons he has asked to be let into, while the teacher has not answered; then the next lesson.
+  «В 16:35 здесь сами откроются задачи и видеозвонок» («задачи»: beside a call «номера» are of telephones). Nothing of it is rewritten while it is read: the
+  topics with their theory stand there from the first frame. The whiteboard is not promised in the line: it opens earlier, and once it is open — its button is over
+  the card then — the line begins with «Доска уже открыта.». Last in the card, under a hairline, his own lesson after this one, «Потом: …»: after a sign-up for
+  an earlier one the first was gone from the tab, and he thought it cancelled. **The lesson that is over** has a card of its own on this page while its whiteboard
+  is open, an hour after the end: its name, «Прошло, 19:00–19:45», and «Доска · до 20:45», `outline` — in the header that button stood nameless over the lesson of
+  tomorrow. A request nobody has answered says so when the time is out («Занятие закончилось» / «Учитель не ответил на просьбу») and spins no more.
+- **«Обзор» of a student**: above everything stand the lessons he has asked to be let into, while the teacher has not answered; then the next lesson. Such a request has
+  one look on «Обзор» and over a lesson of his own on «Занятие», before it and while it is on (`ScheduleRequests`, round 8): the state in green, the name of the lesson, no
+  time — «16:05–17:35» right over «16:40» of his own was read as one lesson. Who has a mark and no homework yet has the empty place of «дз» here, with «Записаться на
+  занятие» while nothing is ahead.
 - **«Расписание»** (student, teacher, developer — the site's redesign of 02.12.2026, references
   Calendly/Cal.com, Preply/italki, ClassPass/Mindbody): for a student «Следующее занятие» with a countdown and
   «Ближайший дедлайн» on top; then ONE card of two parts — the month (days with events filled, the chosen
@@ -511,9 +529,13 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   when nothing is later (`jumpDay`). A **homework** of a day is a row like every other: its name, its deadline, «0/3». The staff's list says
   the same of the day that is open beside it («Вт, 29 дек. — под календарём») as the student's.
   CORRECTION (test people, round 6), a **student's** page: **today begins with his own lessons**, on and ahead, and only then come those of
-  others (`studentToday`); the staff keep the rule above. While «Можно записаться» is not at the top, one line over the month — on a tablet over
-  the lists — leads to it, «Можно записаться · 9» with a chevron down and the number of rows that stand there, in the look of «Просрочено: 1» of «дз» but in ink. A finished lesson has the glyph of
-  a file where the seats of a coming one stand, while the PDF of its board is kept. A homework the teacher has named shows its topics small and
+  others (`studentToday`); the staff keep the rule above. While «Можно записаться» is not at the top, an outlined button over the month
+  leads to it, «Можно записаться · 9» with a calendar, a chevron down and the number of rows that stand there; a tablet has it under the next lesson, and only when the list begins past
+  the edge of its panel (`signUpInSight`). The day of a homework is red in the month while something in it is the student's to do: not when all of it is with the teacher. A finished lesson has the glyph of
+  a file where the seats of a coming one stand, while the PDF of its board is kept. **The window of a lesson has one line per state** that says where it takes place
+  (round 8): his own — «Вход — во вкладке «Занятие», с 16:35», one he can sign up for — «Пройдёт в приложении, во вкладке «Занятие»», one that is on and he can ask to be let
+  into — «Пустят — откроется во вкладке «Занятие»»; beside another lesson of his at that hour the warning says it instead, and calls the lessons by their hours, never «это»; of one that is open already it says that it will be taken over and
+  that what is handed in stays. A homework the teacher has named shows its topics small and
   grey under the name. One who has never had a homework has no card about it here. On a phone **the month stands still while day after day is
   pressed** (`useDayRoom`): the page keeps the room of the highest day it has shown, and moves again only when the name of the day is out of sight.
 - **A topic of the bank on a tablet** (staff: the right half of «Темы», and the page of the topic): a tile **chooses** its number, and the statement with
@@ -525,7 +547,8 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   has no red of its own («не начато · решено 0 из 2»). Of somebody nobody has worked with yet — since when
   he is at the school and his first lesson.
 - **The numbers of a topic from «Мой прогресс»** (a sheet over the overview): under the title «Засчитано 5 из 8», what the fraction of the row means; the unmarked
-  numbers that nobody has given are the last group, «Сейчас не заданы» — in «Не отмечено» they looked like a debt. «Назад» from a number finds the
+  numbers that nobody has given are the last group, «Сейчас не заданы» — in «Не отмечено» they looked like a debt —, and those left in the list are then «Заданы · 2»: they are
+  just what he was given. For the staff, and while the homeworks have not been read, the group is «Не отмечено». «Назад» from a number finds the
   sheet again, «обзор» in the dock the bare overview (`useSectionOpened`).
 - **«Теория» on a tablet**: one press on a topic, and its file is there — the right panel is the file (`FilePane`) under the topic's name and
   two outlined buttons, the full screen and download or share. Only the selected one is downloaded.
@@ -542,7 +565,9 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   disabled in every picker of a homework, with its reason, and folded after the ones that can be picked («Уже засчитаны (5)»). An
   unissued draft is a row at the student: «Черновик, ученик его не видит». The same homework for one more student is «Такое же ещё
   ученику» in the «⋯» of the draft: a new form with its wish and its deadline. The date sheet of every homework form begins with «Как в
-  прошлый раз: ср, 30 дек., 20:00», and a form without a deadline has the button «Поставить срок», which opens it.
+  прошлый раз: ср, 30 дек., 20:00», and a form without a deadline has the button «Поставить срок», which opens it. **The main button of a form is never grey without a word**: it names the
+  step that is missing and leads to it — «Поставить срок» («Поставить время» of a lesson), «Выбрать номера», which brings the topic into sight and says over itself how it is
+  done, «Отметьте номера галочкой», in a grey notice: red was a telling-off for the very press it had asked for —, in a new lesson, in «Новое ДЗ» and in «Выдать» alike (round 8). A field says in its name what it is for when that is not plain: «Скорость решения, для подбора ИИ».
 - **Status next to a number** is `NumberStatusMark` (`@/components/numbers`): a coloured dot for a solved
   number, the word only for «не решено», nothing for an unmarked one. On the student's card of ONE number the dot has its word beside
   it («решено», «с ошибками»): nothing else on the card says it. In the teacher's review of a homework the status is the lit mark, in
@@ -550,14 +575,18 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
 - **A homework of a student** (`student.homework`; test people, 26.12.2026). One button, pinned under the page: «Сдать фото» → «Сдать на
   проверку · 2 фото» → «Проверяется…» with «Можно уйти: результат придёт в уведомления» — on a tablet in the footer of the panel. It is
   true: the check is followed from any page (`HomeworkCheckFollower`), and the bell rings with the result. A homework that is done calls
-  to nothing: no pinned button. After «Готово» of a photo the page goes to the photos, where the new one is. The photos are
+  to nothing: no pinned button; nor does one whose every open number waits for the teacher — «Сдать другое фото» is `outline` there, and no deadline stands by it. One who has never handed in
+  anything reads on the card of the number what to do, «Реши в тетради и сфотографируй»; later it is a hint, and with a photo on the page it is not said at all. His question is a row,
+  «Спросить учителя», until it is pressed — here and on the page of the number: an empty box under an equation was taken for the place of the answer. A number that waits for the
+  teacher has the outlined tile it has on a lesson, and the small one stands before «1 у учителя» (`WaitingGlyph`). After «Готово» of a photo the page goes to the photos, where the new one is. The photos are
   «Фото ко всему ДЗ»: their card stands under the card of one number and was taken for its own. What a check has taken has no ✕ and
   is folded under «Сданные фото · 6». The end of a check is one line over the numbers — it comes together with the new marks, not before them
   (`isSettling`), names every number that is still not solved («Верно: 204 · Ещё сдать: 207, 211»; of a long homework only the one that was open,
   «На фото не нашли: 207»; «Перерешать» — also what the teacher has marked «не решено» after the check), says the same as the bell
-  (`checkSummary`) and stands until its ✕, in a homework that is done as well (there for a day at the most) — and the verdict of a
+  (`checkSummary`) and stands until its ✕ — in a homework that is done only on the visit it was done, or when he has come for it from the bell: at the next one the page began with «Верно: 120», the
+  last of three numbers, and «Все номера решены» is the result (round 8) — and the verdict of a
   number stands on its card (`OutcomeLine`: the glyph and the colour of its tile), kept on the device when the next check speaks of others:
-  «Автопроверка: на фото не нашли» of the last photos, and under it what was said before, by its name — «Прошлая проверка:
+  «Автопроверка: на фото не нашли» of the last photos («Ещё не сдан» of a number that is simply left, when the others were sent), and under it what was said before, by its name — «Прошлая проверка:
   перерешай». A row of the bell that has named its numbers goes on naming them after the next check (`check-record`). «Не нашли» is
   said only of a number the photos could have held: never of a solved one, never of one the teacher has added since. The page of
   the number says all this in the same words. **«Проверит учитель» is over when he has marked the number after the check** — also when his mark
@@ -592,17 +621,21 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   gender of the student («решила», «не успела»). A photo opened from a sheet opens **over** it (`FileViewerModal`), never as a page: a page takes the focus and closes the sheet.
 - **«ДЗ» and «Выдать» of a student's card**: the tab is named by what it holds; the one homework that waits for the teacher has the chip of the
   overview («на проверку · 1 номер») in the row of its figures, and a lesson that waits is the first row. «Выдать» begins with the numbers that can be
-  issued, those already counted and several drafts are folded; its answer — «ДЗ выдано: 3 номера, до пн, 28 декабря, 20:00» — stands over the button.
+  issued, those already counted and several drafts are folded; under a number stands where the student has it already, a remark that locks nothing: «На занятии сегодня,
+  ещё без отметки», «На занятии завтра, 19:00», «Уже в ДЗ до 29 дек.» — the same line in every sheet «Добавить номер»; its answer — «ДЗ выдано: 3 номера, до пн, 28 декабря, 20:00» — stands over the button.
 - **The class on the lesson board** (`planner.lessonBoard`; owner 22.12.2026, after Formative and Socrative;
   95-sync-lessons §2.4). The day and the time are in the subtitle of the header («завтра, 16:00 · 60 мин»), so before the lesson
-  there is no line above the class. While it runs — one phrase and its bar: «осталось 67 из 90 мин» + `ProgressBar`, one figure on
+  there is no line above the class but one, the days before: «Доска и видеозвонок с 15:30 · номера у учеников с 15:55» (three teachers, round 8: the buttons were not there, and
+  nobody could say whether they would come nor when a student sees his numbers). Muted, facts and no hint; on the day itself the grey buttons say the first half, and it goes. While it runs — one phrase and its bar: «осталось 67 из 90 мин» + `ProgressBar`, one figure on
   the right. Then a row per student of **four lines** — a deliberate exception to §1 rule 2, both extra lines are the
   owner's: the avatar (a mint dot = in class, muted initials = not here yet) with the name; the student's **own** topic
   («Логарифмы и ещё 1» — the topic is cut, «и ещё N» never); the scale — one equal segment 8 high per number in its status
   colour, an outlined one waits for the teacher, a wider gap before the extra part; and **one signal, only when the
   teacher is needed** («12 мин без сдач», «2 сдачи ждут отметки», «номеров пока нет»). On the right one figure, «3/7».
-  Nothing to do — no fourth line: «на проверке» and «всё отмечено» are spoken, not drawn. After the lesson the figure counts what is solved and
-  has the check of «решено» before it. No legend. The order is **one for the whole lesson, by name** (round 5 of the test people; it was «к кому
+  Nothing to do — no fourth line: «на проверке» and «всё отмечено» are spoken, not drawn. **Before the lesson** there is neither scale nor figure: «Логарифмы · 7 номеров» under a name, and «номеров пока нет» in ink under who has
+  none — on every lesson that is not over, not on today's alone as in the lists. After the lesson the figure counts what counts as done, green and yellow, and
+  has a check before it — only over a figure above zero: «✓ 0/2» read as done. No legend. The extra numbers of a student stand under one small word, «дополнительные»: apart by a gap
+  alone they were taken for a mistake of the app. The order is **one for the whole lesson, by name** (round 5 of the test people; it was «к кому
   подойти»: the rows changed places since the teacher had last looked, and he opened somebody else); who needs him is said by the signal of a
   row. Who is let in while the class is under the eye stands last until the sheet of a student is opened or the page is left, and his request keeps
   its row with «На занятии» as long: nothing comes up under the finger. On a tablet the requests are the top of the class panel, not a card over both,
@@ -614,9 +647,9 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
 - **«Доска» · «Видеозвонок»** in the header of a lesson (`useLessonHeaderActions`, the same row for the student's
   «Занятие» and the lesson board; 96 R2, R3): «Доска» takes its own width and keeps the accent where it has one, the call
   button takes the rest and is always `outline` with the icon `video` — «Видеозвонок с 17:25» (disabled) before it opens, as is «Доска с
-  17:10»; while it is open «Видеозвонок · Артём» — the first name of the only one inside — or people and their number, muted (never a figure in a
-  circle: that is of unread things), a mint dot + «В звонке» for the one who is in it, nothing
-  when there is no call today. With a large OS font they stand one under the other; one alone fills the row. On a tablet
+  17:10»; while it is open «Видеозвонок · Артём» — the first name of the only one inside, for a student «Видеозвонок · Анна +1», the teacher and how many besides: a figure did not tell him that she
+  waits (a tablet keeps the room for it from the start) —, else people and their number, muted (never a figure in a circle: that is of unread things), a mint dot + «В звонке» for the one who is in it, nothing
+  when there is no call today. Its words come with the answer who is inside, not before it: they jumped. With a large OS font they stand one under the other; one alone fills the row. On a tablet
   the lesson board keeps them in the header from 1000 pt on, and from 1180 the action of the moment beside them (under it — under the class,
   as on a phone); a narrower one gives them a row under the header, or a long title is left a word of width.
 - **A homework of a student opens at its top.** Bringing it to its statement at once was tried on a small phone in round 5 and taken back: the way back and
@@ -624,7 +657,7 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   «Ещё не сдано» first, then «Сдано в 17:52» and right under it the fold «Сдано раньше · 2».
 - **«Занятие» of a student** while it runs: on a phone the numbers are a grid of up to two rows (`TileGrid`, three or four in a row by the
   window alone, so a mark moves nothing), more of them one row that scrolls sideways, and one card of the
-  picked number; the lock of the extra part is a tile and answers a press; a tablet shows the card on the left and «План занятия» on the right, the numbers under the name of
+  picked number; the lock of the extra part is a tile and answers a press («2 номера откроются, когда решишь ещё 4 из 5», the last one or two by name: `lockHolds`); a tablet shows the card on the left and «План занятия» on the right, the numbers under the name of
   their topic, said once.
 - **Video call** (`lessonCall.main` `/call/[lessonId]`; owner 21 – 22.12.2026, after VK Звонки; 95-sync-lesson-call §3.9). Not a
   card on the lesson page: a page of its own, and a floating window everywhere else. Colours — §2; every video is shown
@@ -651,6 +684,11 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
     the whiteboard, and both are remembered; at first it is folded on a phone's whiteboard, on a low phone and over the page of a leader's tablet.
     Collapsed — one capsule 44 high: dot, name (a room of its own, so another speaker moves nothing), microphone, the camera if it was on,
     «развернуть».
+  - *What a press has done* is said over the picture for 3 s, in the place of the message: «Вас не видно и не слышно» right after joining without the devices, «Микрофон включён»,
+    «Повёрнуто только на этом экране» (round 8: the marks of the buttons left people guessing, and a turned picture was thought to be turned for everybody). A shared screen of the teacher that
+    comes while another picture is pinned is offered there, «Анна показывает экран · Открыть».
+  - *After the red handset* the same chip as after a closed app hangs over the page for a few seconds: «Тебя больше не видно и не слышно» over «Вернуться в звонок», on a phone at the top,
+    over the header — at the bottom it lay on «Сдать фото» —, over the whiteboard between its islands.
   - «Назад» of a live call **minimises** it and never hangs up. The other participants are demo until the server exists:
     the check says so in one line (`m.lessonCall`), and that line goes away with the real connection.
 - **Statistics** (`stats.main`, third version of the site's page, 95-sync-developer §3.6). The period is ONE `outline`
@@ -675,7 +713,10 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   glass. The phone stays upright; a tablet turns both ways. **Tool width on a phone (94 R26, accepted by
   the owner 22.12.2026):** the tool island keeps the 44-pt height; its buttons shrink to **36 pt width** only when
   the row would not fit the window (nine 44-pt tools do not fit 375 pt). This deviates from the 44 × 44 touch
-  rule, as the site does (32 px); the alternative, a sideways-scrolling island, would hide tools. There is **no text
+  rule, as the site does (32 px); the alternative, a sideways-scrolling island, would hide tools. **A tool that is pressed says what it is**,
+  small over the row for 3 s (seven people, round 8: nine glyphs had names that were only spoken): «Маркер», and where the name does not tell, what it does — «Указка: след исчезнет
+  сам», «Выбрать: нажать или обвести». As the board opens a pill at the top says once «Доска общая: все видят, что ты пишешь» — to a student, and to a leader who is there before the lesson,
+  «Доска общая: кто войдёт, увидит всё»: a consequence, no hint. There is **no text
   tool** (owner 18.12.2026): the only text on the sheet is a condition card, black on white, put there by a leader
   («Условие на доску»: one list of the lesson's numbers, each once and with its statement; a press puts it on clean paper). A student's last
   tool is **«Сдать»** (`send`), shown while the lesson takes solutions: he frames

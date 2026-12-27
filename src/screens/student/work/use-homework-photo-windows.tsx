@@ -116,7 +116,8 @@ export function useHomeworkPhotoWindows(options: {
           visible={source.sheetOpen}
           onClose={source.closeSheet}
           onSelect={source.select}
-          title={m.common.photos.add}
+          // What of: whoever had never handed anything in pressed «Сдать фото» and read «Добавить фото».
+          title={copy.titleOne}
           cameraAccessibilityLabel={dict.student.photos.takePhotoAria}
         />
         {source.cropSheet}

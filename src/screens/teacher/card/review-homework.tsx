@@ -10,7 +10,7 @@ import { Icon, NumberTile, PressableScale, Text, TextButton } from '@/ui';
 
 import { ReviewCheckHistory } from './review-check-history';
 import { ReviewInjectionBanner } from './review-injection-banner';
-import { freshestVerdicts, hasQuestion, isFreshHomework, latestDoneCheck, numberWaits, saysMissing, type LostHere, type MarkedHere, type OpenDoubts, type ReadQuestions, type SeenHomework } from './review-logic';
+import { freshestVerdicts, hasQuestion, isFreshHomework, latestDoneCheck, missingWord, notSentYet, numberWaits, type LostHere, type MarkedHere, type OpenDoubts, type ReadQuestions, type SeenHomework } from './review-logic';
 import { ReviewNumberRow } from './review-number-row';
 import { ReviewPhotoGallery } from './review-photo-gallery';
 
@@ -101,6 +101,7 @@ export function ReviewHomework({
   const injections = lessonMode ? [] : [...verdicts.values()].filter((result) => result.injectionSuspected);
   // A photo that came after the check may hold the number.
   const missing = gallery.pending.length > 0 ? [] : notFound;
+  const notSent = notSentYet(assignment, missing, now);
 
   // A number stays in the list after the teacher has marked it — it must not jump away from under the finger.
   const listed = assignment.numbers.filter((number) => seen.rows.includes(number.homeworkNumberId));
@@ -134,7 +135,7 @@ export function ReviewHomework({
                 number={number}
                 result={result}
                 doubt={number.status !== null && numberWaits(number, result?.verdict, doubts)}
-                missing={saysMissing(number, missing, marked)}
+                missing={missingWord(number, { missing, notSent, marked })}
                 question={hasQuestion(number, { marked, read, fresh }) ? number.note.trim() : ''}
                 saving={savingIds.includes(number.homeworkNumberId)}
                 blocked={blocked}

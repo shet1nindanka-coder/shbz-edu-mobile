@@ -13,6 +13,7 @@
 //   <NumberSearchButton />                   the search in the `right` of a pushed page of one number; a phone only
 //   useHomeworkNews(), useHomeworkChange(id), useReadHomeworkNews(id, looking)   the bell for the pages of a homework: «новое»
 //                                            and «изменено» of the rows, what has been changed, its rows read (they ask nothing)
+//   <TeacherContact variant="button" />      the school's contact, copied by a press: where a student has nobody else to ask
 //   useReminders()                           the local reminders and their permission: a switch of them outside the profile
 //   (the countdown helpers moved to `@/components/retry-wait`)
 //   export { RouteErrorBoundary as ErrorBoundary }   already done by every route file
@@ -35,6 +36,7 @@ export { RouteErrorBoundary } from './RouteErrorBoundary';
 export { SettingsScreen } from './SettingsScreen';
 export { ShellAppBar, type ShellAppBarProps } from './ShellAppBar';
 export { ShellActions } from './ShellActions';
+export { TeacherContact, type TeacherContactProps } from './teacher-contact';
 export { screenTitle } from './screen-titles';
 export { useBackTitle } from './use-back-title';
 export { useReminders, type Reminders } from './use-reminders';

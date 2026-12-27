@@ -303,6 +303,9 @@ Rules:
   only for the one fact the list is opened for), a number or a glyph on the right instead of a phrase, one
   name per field and no helper lines, explanations only inside `<Hint>`; what is cut from the eye stays in
   the `accessibilityLabel`.
+- **An empty place has one voice** (round 8 of the test people, design doc §1a) — `<EmptyState>` at the left edge: one line, one button that fills
+  the place. The main button of a form is never grey without a word: it names the missing step and leads to it. An abbreviation, a glyph or a
+  tool that is not plain says its name when it is pressed.
 - **Math** — conditions and answers are rendered only through `MathContent` (KaTeX, same output as the site); a text the
   AI wrote (a recognised answer, a comment, an explanation) through `MathInlineText`; a condition card of the whiteboard
   through `BoardCardMath` (`@/components/math`).

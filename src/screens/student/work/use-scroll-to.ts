@@ -1,4 +1,4 @@
-import type { RefObject } from 'react';
+import { useRef, type RefObject } from 'react';
 import type { ScrollViewInstance, ViewInstance } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -63,16 +63,17 @@ export function useShowUnder(
  * For a page that opens on something in particular: when `part` ends below the edge of what is seen, the page goes down by as much as
  * is missing, and by `gap` more — never past `over`, the card that leads to it. What stands above scrolls away first: it is read first.
  * `covered` may ask where `part` stands: a window of a call covers the page from its own upper edge on, if it lies on the part at all.
+ * `onMove` hears from where to where the page has gone (`usePutBack`).
  */
 export function useBringIntoSight(
   scrollRef: RefObject<ScrollViewInstance | null>,
   { underStatusBar }: { underStatusBar: boolean },
-): (part: ViewInstance | null, over: ViewInstance | null, covered: number | CoveredBy) => void {
+): (part: ViewInstance | null, over: ViewInstance | null, covered: number | CoveredBy, onMove?: (from: number, to: number) => void) => void {
   const theme = useTheme();
   const margin = useTopMargin(underStatusBar);
   const reducedMotion = useReducedMotion();
   const gap = theme.space.md;
-  return (part, over, covered) => {
+  return (part, over, covered, onMove) => {
     const scroll = scrollRef.current;
     const content = scroll?.getInnerViewRef();
     if (!scroll || !content || !part || !over) return;
@@ -88,11 +89,48 @@ export function useBringIntoSight(
             const room = pageHeight - hidden;
             if (partHeight === 0 || partEnd <= at + room) return;
             const to = Math.max(0, Math.min(partEnd - room + gap, overTop - margin));
-            if (to > at) scroll.scrollTo({ y: to, animated: !reducedMotion });
+            if (to <= at) return;
+            onMove?.(at, to);
+            scroll.scrollTo({ y: to, animated: !reducedMotion });
           }),
         ),
       ),
     );
+  };
+}
+
+/** The place is told in whole points here and there: closer than this it is the same one. */
+const SAME_PLACE = 2;
+
+/**
+ * For a page that went up by itself to free a button from the window of a call: once the window has gone, the page goes back to where it
+ * was — it stayed with its header cut in half (Даша, round 8). `moved` — it has just gone from here to there; `putBack` — nothing covers it
+ * any more. Whoever has scrolled it since keeps it where he has brought it.
+ */
+export function usePutBack(scrollRef: RefObject<ScrollViewInstance | null>): { moved: (from: number, to: number) => void; putBack: () => void } {
+  const reducedMotion = useReducedMotion();
+  const lifted = useRef<{ from: number; to: number } | null>(null);
+  return {
+    moved: (from, to) => {
+      const before = lifted.current;
+      lifted.current = { from: before && Math.abs(before.to - from) <= SAME_PLACE ? before.from : from, to };
+    },
+    putBack: () => {
+      const known = lifted.current;
+      const scroll = scrollRef.current;
+      const content = scroll?.getInnerViewRef();
+      if (!known || !scroll || !content) return;
+      scroll.measureInWindow((_sx, pageY, _sw, pageHeight) =>
+        content.measureInWindow((_cx, contentY, _cw, contentHeight) => {
+          if (pageHeight === 0) return;
+          lifted.current = null;
+          const at = pageY - contentY;
+          // The room the page kept for the window has gone with it, and a page scrolled to its end has come back by itself.
+          const end = Math.max(0, contentHeight - pageHeight);
+          if (Math.abs(at - known.to) <= SAME_PLACE || (end < known.to && Math.abs(at - end) <= SAME_PLACE)) scroll.scrollTo({ y: known.from, animated: !reducedMotion });
+        }),
+      );
+    },
   };
 }
 

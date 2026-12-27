@@ -11,6 +11,7 @@ import type { ScheduleLessonDto } from "../src/api/types";
 import { fixedOffsetZone } from "../src/domain/time-zone";
 import { topicFact } from "../src/domain/student-lesson-name";
 import { getDictionary } from "../src/i18n/get-dictionary";
+import { format } from "../src/lib/i18n";
 import { shell as shellStrings } from "../src/i18n/mobile/shell";
 import { student as studentStrings } from "../src/i18n/mobile/student";
 import { alsoPending, type DeadlineItem } from "../src/screens/student/study/deadline-model";
@@ -19,6 +20,7 @@ import { GALLERY_COLLAPSED_LIMIT, collapseGallery } from "../src/screens/student
 import {
   asOfNow,
   behindOther,
+  boardOpenUntil,
   boardPdfNote,
   bucketByDay,
   buildScheduleWeeks,
@@ -27,6 +29,7 @@ import {
   clashingLessons,
   countdownText,
   entryWhen,
+  hidesFromTab,
   isActionDone,
   isGreenBadge,
   joinFacts,
@@ -42,9 +45,11 @@ import {
   ownDays,
   monthOfDayKey,
   ownStateOf,
+  placeOfOthers,
   relativeDay,
   rowBadge,
   shiftScheduleMonth,
+  signUpInSight,
   splitStudentSchedule,
   studentLessonName,
   studentScheduleLayout,
@@ -369,22 +374,69 @@ describe("a lesson row", () => {
 
   // Кирилл, round 6: «откроется то, что началось раньше», and he had to compare 15:50 with 16:05 himself.
   it("says which of two lessons at one hour «Занятие» will open", () => {
-    const at = (time: string, enrolled: boolean) => ({ startsAt: `2026-12-12T${time}:00.000Z`, enrolled });
+    const at = (time: string, enrolled: boolean, durationMinutes = 60) => ({ startsAt: `2026-12-12T${time}:00.000Z`, enrolled, durationMinutes });
     const own = at("15:05", true);
-    const says = (...args: Parameters<typeof opensInsteadOf>) => {
-      const { key, startsAt } = opensInsteadOf(...args);
+    const now = Date.parse("2026-12-12T13:00:00.000Z");
+    const says = (lesson: ReturnType<typeof at>, others: ReturnType<typeof at>[]) => {
+      const { key, startsAt } = opensInsteadOf(lesson, others, now);
       return `${key} ${startsAt.slice(11, 16)}`;
     };
-    assert.equal(says(at("14:50", false), [own]), "this 14:50");
+    assert.equal(says(at("14:50", false), [own]), "thenYours 14:50");
     assert.equal(says(at("15:30", false), [own]), "yours 15:05");
     // Two that begin together: nothing is promised.
     assert.equal(says(at("15:05", false), [own]), "either 15:05");
     // With several the earliest; one he waits to be let into only while he has none of his own.
     assert.equal(says(at("14:50", false), [own, at("14:40", true)]), "yours 14:40");
-    assert.equal(says(at("14:50", false), [own, at("14:40", false)]), "this 14:50");
+    assert.equal(says(at("14:50", false), [own, at("14:40", false)]), "thenYours 14:50");
     // Мария, round 7: «откроется это» after the name of the other one was read as that one. The time is said, from either side the same.
     assert.equal(says(at("14:50", false), [at("14:40", false)]), "theirs 14:40");
     assert.equal(says(at("14:40", false), [at("14:50", false)]), "theirs 14:40");
+    // Даша, round 8: «откроется это, а не твоё», and nothing of what becomes of hers. It is over before the tab is free: it never opens.
+    const text = (lesson: ReturnType<typeof at>, others: ReturnType<typeof at>[], moment: number = now) => {
+      const { key, startsAt, endsAt, ownStartsAt } = opensInsteadOf(lesson, others, moment);
+      const [time, end, ownAt] = [startsAt, endsAt, ownStartsAt].map((value) => value.slice(11, 16));
+      return format(copy.opens[key], { place: "Во вкладке «Занятие»", time: time!, end: end!, own: ownAt! });
+    };
+    assert.equal(text(at("13:05", false, 90), [at("13:40", true, 50)]), "Во вкладке «Занятие» до 14:35 будет то, что с 13:05. Твоё, с 13:40, не откроется.");
+    assert.equal(text(at("13:05", false, 90), [at("13:40", true, 55)]), "Во вкладке «Занятие» до 14:35 будет то, что с 13:05. Твоё, с 13:40, не откроется.");
+    assert.equal(text(at("13:05", false, 90), [at("13:40", true, 60)]), "Во вкладке «Занятие» до 14:35 будет то, что с 13:05. Твоё, с 13:40, — после него.");
+    // The check of that round: hers was open already, five minutes before its start, with her numbers behind the window.
+    const opened = Date.parse("2026-12-12T13:35:00.000Z");
+    for (const minutes of [50, 60]) {
+      assert.equal(text(at("13:05", false, 90), [at("13:40", true, minutes)], opened), "Во вкладке «Занятие» до 14:35 вместо твоего будет то, что с 13:05. Сданное останется.");
+    }
+    assert.match(text(at("13:05", false, 90), [at("13:40", true, 50)], opened - 1), /не откроется/);
+  });
+
+  it("an own lesson that another own one covers never comes up in «Занятие», and does not promise it", () => {
+    const at = (time: string, durationMinutes: number, enrolled = true) => ({ startsAt: `2026-12-12T${time}:00.000Z`, durationMinutes, enrolled });
+    const short = at("13:40", 40);
+    assert.equal(hidesFromTab(short, [at("13:05", 90)])?.startsAt, "2026-12-12T13:05:00.000Z");
+    // Its last minutes are its own; it begins first; the other one is not his; it is not his itself.
+    assert.equal(hidesFromTab(short, [at("13:05", 70)]), null);
+    assert.equal(hidesFromTab(short, [at("13:40", 90)]), null);
+    assert.equal(hidesFromTab(short, [at("13:05", 90, false)]), null);
+    assert.equal(hidesFromTab({ ...short, enrolled: false }, [at("13:05", 90)]), null);
+  });
+
+  // Марк, Глеб, round 8: where does it take place? Nothing said it before the sign-up, nor while one waits for the answer.
+  it("a lesson he is not in says where it takes place, for as long as something can come of it", () => {
+    const of = (patch: Partial<ScheduleLessonDto>) => placeOfOthers(lesson({ id: "x", ...patch }));
+    assert.deepEqual([of({ signup: "available" }), of({ signup: "full" })], ["place", "place"]);
+    assert.deepEqual([of({ signup: "request", status: "ACTIVE" }), of({ signup: "requested", status: "ACTIVE" })], ["ifLetIn", "ifLetIn"]);
+    assert.deepEqual([of({ signup: "declined", status: "ACTIVE" }), of({ signup: "full", status: "ACTIVE" }), of({ signup: "closed", status: "FINISHED" })], [null, null, null]);
+    assert.equal(of({ signup: "enrolled", enrolled: true }), null);
+  });
+
+  // Софья, round 8: «Занятие» shows the next lesson, and the board with her drawing has an hour to live.
+  it("the board of an own lesson that is over opens from its window until it closes", () => {
+    const until = (at: string, patch: Partial<ScheduleLessonDto> = {}) =>
+      boardOpenUntil(lesson({ id: "a", enrolled: true, signup: "locked", status: "FINISHED", ...patch }), Date.parse(at))?.toISOString() ?? null;
+    assert.equal(until("2026-12-12T17:29:00.000Z"), "2026-12-12T17:30:00.000Z");
+    assert.equal(until("2026-12-12T17:30:00.000Z"), null);
+    assert.equal(until("2026-12-12T17:00:00.000Z", { enrolled: false, signup: "closed" }), null);
+    // While it is on, «Перейти к занятию» leads to the page that has the board.
+    assert.equal(until("2026-12-12T16:00:00.000Z", { status: "ACTIVE" }), null);
   });
 
   // Даша, round 6: her 16:40 stood under two running lessons of others.
@@ -695,12 +747,31 @@ describe("the month grid", () => {
   });
 
   it("marks lessons (solid for an own one) and deadlines (red while something is not done)", () => {
-    assert.deepEqual(cell("2026-12-04"), { key: "2026-12-04", day: 4, isToday: false, lessons: 1, ownLesson: false, deadlines: 1, incomplete: false, past: true });
+    assert.deepEqual(cell("2026-12-04"), { key: "2026-12-04", day: 4, isToday: false, lessons: 1, ownLesson: false, deadlines: 1, incomplete: false, withTeacher: false, past: true });
     assert.equal(cell("2026-12-12")?.ownLesson, true);
     assert.equal(cell("2026-12-12")?.lessons, 2);
     assert.equal(cell("2026-12-20")?.incomplete, true);
     assert.equal(cell("2026-12-08")?.isToday, true);
     assert.equal(cell("2026-12-09")?.lessons, 0);
+  });
+
+  // Марк, round 8, on an iPad: the button moved the panel by five points, the list was before his eyes.
+  it("on a tablet the way to «Можно записаться» is offered only when the list begins past the edge of the panel", () => {
+    assert.deepEqual([0, 1, 7, 8].map((own) => signUpInSight(own, 1180)), [true, true, true, false]);
+    assert.deepEqual([1, 2, 3].map((own) => signUpInSight(own, 820)), [true, true, false]);
+  });
+
+  // Вера, round 8: her row said «у учителя», and the day of it was red.
+  it("a homework that is wholly with the teacher does not call in red; beside another one that is to be done the day does", () => {
+    const of = (...homeworks: { id: string; status: string }[]) => {
+      const month = buildScheduleWeeks({ year: 2026, monthIndex: 11 }, lessonsByDay, new Map([["2026-12-30", homeworks]]), "2026-12-08", ({ id }) => id === "theirs");
+      const day = month.flat().find((entry) => entry?.key === "2026-12-30");
+      return [day?.incomplete, day?.withTeacher];
+    };
+    assert.deepEqual(of({ id: "theirs", status: "IN_PROGRESS" }), [false, true]);
+    assert.deepEqual(of({ id: "theirs", status: "IN_PROGRESS" }, { id: "done", status: "DONE" }), [false, true]);
+    assert.deepEqual(of({ id: "theirs", status: "IN_PROGRESS" }, { id: "his", status: "NOT_STARTED" }), [true, false]);
+    assert.deepEqual(of({ id: "theirs", status: "DONE" }), [false, false]);
   });
 
   // Вера, round 4: the lessons of the days before looked like ones she had missed.

@@ -38,15 +38,15 @@ import {
   Screen,
   SectionCard,
   Text,
-  TextButton,
   navIcons,
   useTextScale,
   useWideTablet,
 } from '@/ui';
 
 import { joinFacts, keepFact } from './facts-line';
+import { InviteCard } from './home/invite-card';
 import { LaterLessons, LiveLessons } from './home/later-lessons';
-import { alsoLive, attentionFacts, attentionTarget, attentionTexts, callsDetails, callsShown, laterLessonsView, lessonEndClock, lessonHeadLines, lessonWho } from './home/overview-model';
+import { alsoLive, attentionFacts, attentionShown, attentionTarget, attentionTexts, callsDetails, callsShown, laterLessonsView, lessonEndClock, lessonHeadLines, lessonWho } from './home/overview-model';
 import { PairRows } from './home/pair-rows';
 import { PulseCard } from './home/pulse-card';
 
@@ -58,12 +58,16 @@ import { PulseCard } from './home/pulse-card';
  *
  * 1. The nearest lesson with «Перейти к занятию» — it says itself what it is, by its name and «сегодня, 17:00» or a green «Идёт
  *    до 17:20» with whom (98 §3.7) — under a hairline the other lessons that are on right now (`LiveLessons`) and what comes
- *    after it (`LaterLessons`). With nothing ahead it is the invitation to compose one.
+ *    after it (`LaterLessons`). With nothing ahead it is the invitation to compose one (`InviteCard`).
  * 2. «Требует внимания» — the site's queue (an overdue homework, numbers to check, red numbers, and one row for the parent
  *    calls that are due), each row with its one chip and a line of details.
  * 3. «Ученики» — the pulse of the focus students (the favorites and the students of the lessons of the coming week; an idle one
  *    shows the nearest lesson of THIS teacher or a homework due date): eight, on a tablet in two columns inside the card. «Показать
  *    ещё 1» unfolds the rest in place, «Список учеников» leads to the section.
+ *
+ * SPEC-GAP: 99 §7.2 has one order of the three. On the first day of a teacher there is nobody to compose a lesson for: «Здесь будут ваши
+ * ученики» comes first with the main button of the page, and «Составить занятие» stands under it, quiet — an open lesson needs nobody.
+ * And of a queue nobody could have come into yet nothing is said: «Всё проверено» read as praise for no work (`attentionShown`).
  *
  * Every block but the lesson comes from `GET /teacher/home`; the lessons come from the lessons list (the «занятия» section's
  * read, the same cache entry) and are picked by the clock: when one ends, the next takes its place. Days are counted in the
@@ -112,6 +116,12 @@ export function TeacherHomeScreen() {
 
   const openBoard = (lesson: { id: string }) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id });
   const compose = () => navigation.open({ screen: 'planner.lessonNew' });
+
+  const nobody = summary?.pulse.total === 0;
+  // The one main button of the page: the lesson, or — with nobody to have it with — the students. Which of them comes first only the lessons
+  // tell: decided without them, the two cards changed places and the main button became another one under the finger.
+  const isOrdered = !nobody || lessons.data !== undefined || loadFailureOf(lessons) !== null;
+  const studentsFirst = nobody && nextLesson === null;
 
   const texts = attentionTexts(t, m.teacher);
   /** A row of «Требует внимания»; `divider` — of a half of the wide card, which knows its lines itself. */
@@ -181,7 +191,7 @@ export function TeacherHomeScreen() {
     );
   };
 
-  /** «Всё проверено»: nothing waits — and the next step as a link, unless the card above already asks to compose a lesson. */
+  /** «Всё проверено»: nothing waits. */
   const attentionEmpty = (
     <View style={styles.empty} testID="teacher-home-attention-empty">
       <View style={styles.emptyTitle}>
@@ -193,7 +203,6 @@ export function TeacherHomeScreen() {
           {t.attention.emptyText}
         </Text>
       </Hint>
-      {nextLesson ? <TextButton label={t.next.compose} onPress={compose} testID="teacher-home-compose" /> : null}
     </View>
   );
 
@@ -259,31 +268,46 @@ export function TeacherHomeScreen() {
         ) : null}
       </Card>
     ) : lessons.data ? (
-      <Card style={styles.lesson} accessibilityLabel={t.next.label} testID="teacher-home-lesson-none">
-        <View style={styles.lessonMain}>
-          <View style={styles.lessonHead}>
-            <IconTile icon={navIcons.teacher.lessons} tone="quiet" />
-            <Text variant={theme.tablet ? 'sectionTitle' : 'bodyBold'} style={styles.lessonTexts}>
-              {t.next.emptyTitle}
-            </Text>
-          </View>
-          <Button
-            label={t.next.compose}
-            leftIcon="plus"
-            size={theme.tablet ? 'md' : 'lg'}
-            onPress={compose}
-            testID="teacher-home-compose-first"
-          />
-        </View>
-      </Card>
+      <InviteCard
+        icon={navIcons.teacher.lessons}
+        title={t.next.emptyTitle}
+        label={t.next.label}
+        action={{ label: t.next.compose, icon: 'plus', onPress: compose, testID: 'teacher-home-compose-first' }}
+        main={!studentsFirst}
+        testID="teacher-home-lesson-none"
+      />
     ) : null;
+
+  const studentsCard = !summary ? null : nobody ? (
+    <InviteCard
+      icon={navIcons.teacher.students}
+      title={mt.pulseEmpty}
+      // Who gets there and how, in the words of the site.
+      titleSpoken={t.pulse.empty}
+      label={t.pulse.title}
+      action={{ label: t.pulse.addStudent, icon: 'userPlus', onPress: () => navigation.open({ screen: 'teacher.students' }), testID: 'teacher-home-pulse-add' }}
+      main={studentsFirst}
+      testID="teacher-home-pulse-empty"
+    />
+  ) : (
+    <PulseCard
+      pulse={summary.pulse}
+      now={now}
+      loading={portion.growing}
+      failure={portion.growFailure}
+      onMore={() => {
+        if (unfolded) void home.refetch();
+        else setUnfolded(true);
+      }}
+    />
+  );
 
   // The cached overview stays on screen when a refresh fails: say so instead of hiding it (not a lost connection).
   const refreshFailure = summary && !portion.growFailure ? refreshFailureOf(home) : null;
 
   let body;
-  if (!summary) {
-    body = homeFailure ? (
+  if (!summary || !isOrdered) {
+    body = homeFailure && !summary ? (
       <LoadFailure query={home} testID="teacher-home-error" />
     ) : (
       <LoadingState variant="list" count={4} accessibilityLabel={m.common.a11y.loading} testID="teacher-home-loading" />
@@ -294,6 +318,7 @@ export function TeacherHomeScreen() {
         {refreshFailure ? (
           <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="teacher-home-refresh-error" />
         ) : null}
+        {studentsFirst ? studentsCard : null}
         {lessonCard}
         {summary.attention.length > 0 ? (
           <ListCard testID="teacher-home-attention">
@@ -307,21 +332,12 @@ export function TeacherHomeScreen() {
               summary.attention.map((item) => attentionRow(item))
             )}
           </ListCard>
-        ) : (
+        ) : attentionShown(summary) ? (
           <SectionCard title={t.attention.title} card={{ testID: 'teacher-home-attention' }}>
             {attentionEmpty}
           </SectionCard>
-        )}
-        <PulseCard
-          pulse={summary.pulse}
-          now={now}
-          loading={portion.growing}
-          failure={portion.growFailure}
-          onMore={() => {
-            if (unfolded) void home.refetch();
-            else setUnfolded(true);
-          }}
-        />
+        ) : null}
+        {studentsFirst ? null : studentsCard}
       </>
     );
   }

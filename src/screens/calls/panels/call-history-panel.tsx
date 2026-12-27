@@ -28,7 +28,7 @@ export function CallHistoryPanel({ student, login, weight }: CallHistoryPanelPro
   }, [studentId]);
 
   return (
-    <Panel weight={weight} header={<CallPersonHeader studentId={studentId} name={studentName} login={login} />} scrollRef={scrollRef} testID="call-history-panel">
+    <Panel weight={weight} header={<CallPersonHeader studentId={studentId} name={studentName} login={login} many />} scrollRef={scrollRef} testID="call-history-panel">
       <CallHistory key={studentId} student={student} />
     </Panel>
   );

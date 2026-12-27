@@ -11,9 +11,10 @@ import { LostMarksToast } from '@/components/lost-marks';
 import { ProgressHistorySheet } from '@/components/progress-history';
 import { RetryWaitLine, useWaitText } from '@/components/retry-wait';
 import { UndoToast } from '@/components/undo-toast';
-import { formatClockTime } from '@/domain/dates';
-import { keepNames, keepTogether } from '@/domain/keep-together';
+import { formatClockTime, shortDateTime } from '@/domain/dates';
+import { keepEnd, keepNames, keepTogether } from '@/domain/keep-together';
 import { formatLessonWhen } from '@/domain/lesson-when';
+import { capitalized } from '@/domain/text';
 import { topicOfSet } from '@/domain/topic-of-set';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
@@ -26,6 +27,7 @@ import {
   BottomSheet,
   Card,
   EmptyState,
+  FactLine,
   ListCard,
   LoadingState,
   Notice,
@@ -68,6 +70,7 @@ import {
   needsTeacherNow,
   nextToMark,
   numberOnPress,
+  opensFacts,
   presenceLine,
   seatsLine,
   showsAttendance,
@@ -776,10 +779,21 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
   const selfSignUp =
     signsUpByItself && !nobody ? (
       <Text variant="small" color="textMuted" testID="lesson-board-self-sign-up">
-        {m.planner.lessonBoard.selfSignUp}
+        {keepEnd(m.planner.lessonBoard.selfSignUp)}
       </Text>
     ) : null;
   const startsBy = lesson.status === 'PLANNED' && lesson.startsAt ? formatClockTime(lesson.startsAt, locale, zone) : null;
+  const starts = startsBy ? (
+    <Hint>
+      <Text variant="small" color="textMuted" testID="lesson-board-starts">
+        {keepTogether(format(m.planner.lessonBoard.startsByItself, { time: startsBy }))}
+      </Text>
+    </Hint>
+  ) : null;
+  // What will open and when, without its day: the header has just named it, and all of it is on that day but around midnight.
+  const opens = opensFacts(lesson, now, zone)
+    .map(({ kind, at, otherDay }) => format(m.planner.lessonBoard.opens[kind], { time: otherDay ? keepTogether(shortDateTime(at, locale, zone, now)) : formatClockTime(at, locale, zone) }))
+    .map((fact, index) => (index === 0 ? capitalized(fact) : fact));
 
   // The late students wait at the door: the first block of a running lesson, on a tablet at the top of the class.
   const joinRows = joinRequestRows(lesson.joinRequests, controller.joins.answers);
@@ -830,13 +844,14 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
       >
         {actions.underHeader ? <View style={styles.headerRow}>{actions.underHeader}</View> : null}
 
-        {startsBy ? (
-          <Hint>
-            <Text variant="small" color="textMuted" testID="lesson-board-starts">
-              {keepTogether(format(m.planner.lessonBoard.startsByItself, { time: startsBy }))}
-            </Text>
-          </Hint>
-        ) : null}
+        {opens.length > 0 ? (
+          <View style={styles.ahead}>
+            <FactLine facts={opens} tabular accessibilityLabel={opens.join(' · ')} testID="lesson-board-opens" />
+            {starts}
+          </View>
+        ) : (
+          starts
+        )}
 
         <BoardAnswers controller={controller} />
 
@@ -860,7 +875,7 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
                   ) : (
                     <EmptyState
                       variant="plain"
-                      title={lesson.status === 'FINISHED' ? dict.planner.common.noTasksFinished : dict.planner.common.noTasksYet}
+                      title={lesson.status === 'FINISHED' ? dict.planner.common.noTasksFinished : capitalized(m.common.lesson.noNumbers)}
                       testID={`lesson-participant-empty-${panelParticipant.id}`}
                     />
                   )}
@@ -1090,6 +1105,7 @@ function sameNext(left: { item: LessonBoardItem | null }, right: { item: LessonB
 }
 
 const useStyles = makeStyles((t) => ({
+  ahead: { gap: t.space.xxs },
   section: { gap: t.space.sm },
   singleCard: { gap: t.space.md },
   panelHead: { gap: t.space.sm },

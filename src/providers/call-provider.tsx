@@ -10,6 +10,7 @@ import {
   type ActiveCall,
   type CallLesson,
   type CallSession,
+  type CallSessionState,
   type OpenCallOptions,
 } from '@/services/call';
 import { registerCameraHolder } from '@/services/camera';
@@ -28,10 +29,14 @@ export type LessonCallValue = {
   live: boolean;
   /** A call the app was closed in, not older than 20 minutes: «Вернуться в звонок». */
   resumable: CallLesson | null;
+  /** The call he has just hung up, for a few seconds: the same words, and that nobody sees him any more. */
+  left: CallSessionState['left'];
   /** Replaces another call; the call of the same lesson that has not ended goes on. */
   open: (lesson: CallLesson, options?: OpenCallOptions) => void;
   /** Ends and forgets the call. */
   close: () => void;
+  /** The red handset (`CallSession.hangUp`). */
+  hangUp: (inWindow: boolean) => void;
   /** «Не возвращаться». */
   forget: () => void;
   /** Set by the focused call page, null when it is left: without a full place the call is a window. */
@@ -98,7 +103,7 @@ export function LessonCallProvider({ children }: { children: ReactNode }) {
   useEffect(() => (engine ? registerCameraHolder({ suspend: () => engine.suspendCamera() }) : undefined), [engine]);
 
   const value = useMemo<LessonCallValue>(
-    () => ({ ...state, open: session.open, close: session.close, forget: session.forget, setStage: session.setStage }),
+    () => ({ ...state, open: session.open, close: session.close, hangUp: session.hangUp, forget: session.forget, setStage: session.setStage }),
     [session, state],
   );
 

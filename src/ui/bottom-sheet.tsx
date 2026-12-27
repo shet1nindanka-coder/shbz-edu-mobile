@@ -32,6 +32,7 @@ import { OverlayCoverSlot, coveredAccessibilityProps, useOverlayCovered } from '
 import { Text } from './text';
 import { useWindowInsets } from './window-insets';
 import { markNoEnter } from './internal/no-enter';
+import { useHiddenEdges } from './internal/use-hidden-edges';
 
 export type BottomSheetProps = {
   visible: boolean;
@@ -374,16 +375,13 @@ export function BottomSheet({
             </GestureDetector>
             <SheetWideContext value={twoColumns}>
               {scroll ? (
-                <ScrollView
+                <SheetScroller
                   key={scrollKey}
-                  ref={scrollRef}
+                  scrollRef={scrollRef}
                   style={[styles.scroll, wide && !footer ? styles.scrollWide : null, steady ? styles.scrollSteady : null]}
-                  keyboardShouldPersistTaps="handled"
-                  showsVerticalScrollIndicator={false}
-                  bounces={false}
                 >
                   <SurfaceScope>{body}</SurfaceScope>
-                </ScrollView>
+                </SheetScroller>
               ) : (
                 <View style={[styles.scroll, wide && !footer ? styles.scrollWide : null]}>
                   <SurfaceScope>{body}</SurfaceScope>
@@ -403,6 +401,35 @@ export function BottomSheet({
     </Modal>
   );
 }
+
+/**
+ * The scrolling body of a sheet. A hairline lies over its upper edge only while something is hidden above it, as in a panel of a tablet
+ * (`Panel`): the tops of letters under the title read as a broken picture and not as a page that is scrolled. The line casts a short shadow on
+ * what goes under it: pale as a line of a card it was not seen, and in the dark not at all (Мария, Полина, round 8). Not a haze — the sheet is
+ * glass and has no colour of its own to dissolve into. One of its own per `scrollKey`: the next number begins at its top.
+ */
+function SheetScroller({ scrollRef, style, children }: { scrollRef?: Ref<ScrollViewInstance>; style: StyleProp<ViewStyle>; children: ReactNode }) {
+  const styles = useStyles();
+  const { above, handlers } = useHiddenEdges();
+  return (
+    <>
+      {/* Without a height: the line comes and goes, and nothing moves. */}
+      <View style={styles.upperEdge}>
+        {above ? (
+          <View style={styles.upperShade}>
+            <View style={styles.upperLine} testID="sheet-line-title" />
+          </View>
+        ) : null}
+      </View>
+      <ScrollView {...handlers} ref={scrollRef} style={style} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} bounces={false}>
+        {children}
+      </ScrollView>
+    </>
+  );
+}
+
+/** How far the shadow under the title of a scrolled sheet reaches. */
+const UPPER_SHADE = 12;
 
 const ROOT_AT = { edge: 'rootPhone', center: 'rootWide', bottom: 'rootBottom', topRight: 'rootTopRight' } as const;
 
@@ -439,6 +466,20 @@ const useStyles = makeStyles((t) => ({
   titles: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, minHeight: t.sizes.minTouch, justifyContent: 'center', gap: t.space.xxxs },
   titleAction: { flexShrink: 1, minHeight: t.sizes.minTouch, justifyContent: 'center' },
   close: { alignSelf: 'flex-start' },
+  // Over the scroller, which is drawn after it.
+  upperEdge: { height: 0, zIndex: 1 },
+  // Cut off at the line: nothing of the shadow lies on the title.
+  upperShade: { position: 'absolute', left: 0, right: 0, top: -t.borders.hairline, height: UPPER_SHADE, overflow: 'hidden', pointerEvents: 'none' },
+  // Its lower edge is the line; the rest of it is cut off, and there to cast the shadow: of a line alone there is none to be seen.
+  upperLine: {
+    position: 'absolute',
+    left: -UPPER_SHADE,
+    right: -UPPER_SHADE,
+    top: -UPPER_SHADE,
+    height: UPPER_SHADE + t.borders.hairline,
+    backgroundColor: t.colors.line2,
+    boxShadow: `0 0 ${UPPER_SHADE}px ${t.colors.edgeShade}`,
+  },
   scroll: { flexShrink: 1 },
   // A centred window has round corners at the bottom too: rows that run to its edges, their hairlines and the fill of a
   // selected one, end with them.

@@ -16,6 +16,7 @@ import { formatInZone } from '@/domain/dates';
 import { correctedNow } from '@/domain/server-clock';
 import {
   WHITEBOARD_IMAGE_MAX_SIDE,
+  WHITEBOARD_OPEN_BEFORE_MS,
   WHITEBOARD_PEN_COLORS,
   canDrawOnWhiteboard,
   canEditWhiteboardItem,
@@ -77,7 +78,7 @@ import {
   toolButtonWidth,
   type BoardBanner,
 } from './board-logic';
-import { forgetBoard, openingPage, recallBoard, rememberBoard } from './board-memory';
+import { forgetBoard, isSharedTold, markSharedTold, openingPage, recallBoard, rememberBoard } from './board-memory';
 import { BoardMenuSheet } from './board-menu-sheet';
 import { BoardNumbersSheet } from './board-numbers-sheet';
 import { BOARD_SHEET } from './board-palette';
@@ -98,6 +99,8 @@ import { useAppActive, useBoardSync } from './use-board-sync';
 
 /** The site's toast stays 5 s. */
 const TOAST_MS = 5000;
+/** How long a tool that was pressed says what it is. */
+const TOOL_NAME_MS = 3000;
 /** The island's padding (4 + 4) and the 2-pt gaps between its buttons, for the phone's width rule. */
 const ISLAND_CHROME = 8;
 const ISLAND_GAP = 2;
@@ -133,6 +136,8 @@ const useStyles = makeStyles((t) => ({
   topCentre: { position: 'absolute', alignItems: 'center', gap: t.space.xs },
   bottom: { position: 'absolute', alignItems: 'center', gap: t.space.xs },
   zoom: { position: 'absolute' },
+  // Nothing to press: a line begun under it goes on.
+  toolName: { maxWidth: '100%', pointerEvents: 'none' },
   toast: {
     maxWidth: '92%',
     paddingHorizontal: t.space.lg,
@@ -177,7 +182,25 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
   const [grid, setGrid] = useState(true);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [sheet, setSheet] = useState<SheetName | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  // The board opens for everybody at once, half an hour before the lesson: what is drawn «на пробу» is seen by whoever is there.
+  const [shared] = useState<string | null>(() => {
+    if (isSharedTold(user.id, lessonId)) return null;
+    if (!leader) return canDrawOnWhiteboard(role, view.snapshot.state) ? m.board.shared.student : null;
+    const isBefore = view.opensAt !== null && Date.parse(view.serverNow) < Date.parse(view.opensAt) + WHITEBOARD_OPEN_BEFORE_MS;
+    return isBefore ? m.board.shared.staff : null;
+  });
+  useEffect(() => {
+    if (shared !== null) markSharedTold(user.id, lessonId);
+  }, [lessonId, shared, user.id]);
+  const [toast, setToast] = useState(shared);
+  /** The tool that has just been pressed. */
+  const [namedTool, setNamedTool] = useState<{ tool: BoardTool; at: number } | null>(null);
+  const hideToolName = useCallback(() => setNamedTool(null), []);
+  useEffect(() => {
+    if (!namedTool) return;
+    const timer = setTimeout(hideToolName, TOOL_NAME_MS);
+    return () => clearTimeout(timer);
+  }, [hideToolName, namedTool]);
   /** A condition card a student has pressed: its text at a size that is read. */
   const [card, setCard] = useState<WhiteboardItem | null>(null);
 
@@ -370,7 +393,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
     });
     return () => pointer.setHost(null);
   }, [authorName, boundsOf, engine, follow, leader, m, pointer, setSubmitArea, user.id, viewChanged]);
-  const gesture = useBoardGestures(pointer);
+  const gesture = useBoardGestures(pointer, hideToolName);
 
   /* ───── view: fit, zoom ───── */
 
@@ -784,11 +807,14 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
   const [zoomWidth, setZoomWidth] = useState(0);
   const zoomBesideTools = zoomWidth + theme.space.xs <= (available - toolsWidth) / 2;
   const showProps = canDraw && hasBoardProps(tool);
+  const toolNames = { pen: t.tools.pen, highlighter: t.tools.highlighter, eraser: t.tools.eraser, shape: t.tools.shapes };
   const showSelection = tool === 'select' && selected.length > 0;
   const showSubmit = tool === 'submit' && submitArea !== null && submitArea.page === page;
   // Without the stream nobody can be followed: the button did nothing and lay on the statement.
   const showWayBack = !closed && online && snapshot.connection !== 'offline' && !showSelection && !showSubmit && hasWayBack({ role, following, members });
 
+  // «Сдать» has a line of its own for as long as it is chosen.
+  const toolName = namedTool && namedTool.tool === tool && tool !== 'submit' ? { ...toolNames, ...m.board.toolHints }[tool] : null;
   // On a phone at the top, where the question of «Сдать» has just stood: at the bottom the folded window of a call lies on it.
   useStatusAnnouncement(toast);
   const toastView = toast ? (
@@ -869,6 +895,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
             question={handIn.question}
             condition={handIn.condition}
             busy={submitBusy}
+            finding={submit.finding}
             onSend={() => submit.send(handIn.question.kind === 'number' ? handIn.question.itemId : undefined)}
             onChoose={() => submit.ask((handIn.numbers ?? []).filter((item) => item.canSubmit).map(({ id, number, isExtra }) => ({ id, number, isExtra })))}
             onCancel={clearSubmit}
@@ -898,6 +925,11 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
 
       <View pointerEvents="box-none" style={[styles.bottom, { bottom: insets.bottom + gap, ...edges }]}>
         {layout.phone ? null : toastView}
+        {toolName ? (
+          <View style={styles.toolName} testID="board-tool-named">
+            <BoardToolHint named text={toolName} maxWidth={wrapWidth} />
+          </View>
+        ) : null}
         {showProps ? (
           <BoardProps tool={tool} shapeKind={shapeKind} onShapeKind={setShapeKind} prefs={prefs} onPrefs={setPrefs} maxWidth={wrapWidth} />
         ) : null}
@@ -911,7 +943,10 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
           <BoardToolIsland
             tool={tool}
             shapeKind={shapeKind}
-            onTool={setTool}
+            onTool={(next) => {
+              setTool(next);
+              setNamedTool({ tool: next, at: Date.now() });
+            }}
             canDraw={canDraw}
             leader={leader}
             submit={canSubmit}

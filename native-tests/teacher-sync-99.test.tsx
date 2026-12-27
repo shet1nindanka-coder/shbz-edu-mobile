@@ -124,7 +124,7 @@ describe('the number search (§7.1)', () => {
 
   it('says that there are others, that there is nothing, and what is close', async () => {
     const app = await visit({ as: 'ilya@example.com', url: '/number-search' });
-    expect(text(app, 'number-search-format')).toBe('Набери первые цифры номера');
+    expect(text(app, 'number-search-format')).toBe('Набери первые цифры, например 2');
     await typeTestId(app, 'number-search-input', '0');
     expect(rows(app)).toHaveLength(6);
     expect(text(app, 'number-search-more')).toContain('Есть и другие');
@@ -145,7 +145,7 @@ describe('the number search (§7.1)', () => {
     const app = await visit({ as: 'ilya@example.com', url: '/number-search' });
     await typeTestId(app, 'number-search-input', '21а');
     expect(byTestId(app, 'number-search-input')!.props.value).toBe('21');
-    expect(text(app, 'number-search-letters')).toBe('Только цифры: в номере нет букв.');
+    expect(text(app, 'number-search-letters')).toBe('Только цифры: ищем по номеру задачи');
     expect(rows(app)).toHaveLength(6);
     await typeTestId(app, 'number-search-input', '№ 211');
     expect(byTestId(app, 'number-search-input')!.props.value).toBe('211');

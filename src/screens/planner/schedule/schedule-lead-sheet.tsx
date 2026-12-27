@@ -11,7 +11,7 @@ import { toLocalDateTimeInput } from '@/domain/time-zone';
 import { useI18n } from '@/i18n';
 import { untilReadAgain } from '@/services/query';
 import { makeStyles } from '@/theme';
-import { BottomSheet, Button, FactLine, Notice } from '@/ui';
+import { BottomSheet, Button, FactLine, Notice, Text } from '@/ui';
 
 import { BusyNotice } from '../lessons/busy-notice';
 import { useLessonWhen } from '../lessons/use-lesson-when';
@@ -35,7 +35,9 @@ export type ScheduleLeadSheetProps = {
 
 /**
  * Somebody else's lesson in a teacher's schedule (99 §6.4): one thing can be done with it, so its sheet is no menu — when it is, who
- * leads it, how many have signed up, what he already has at that hour, and the one button «Вести занятие» / «Вести тоже». The answer comes
+ * leads it, how many have signed up, what he already has at that hour, and the one button «Вести занятие» / «Вести тоже». Over the button
+ * stands what the press will do and whether it can be undone: before the start it can, a lesson that is on is taken for good, and he
+ * learned that only afterwards, from its menu. The row and the button are two presses already, so no question follows. The answer comes
  * here: a refusal is told over the button, and the button goes when the re-read schedule says that the lesson can no longer be taken; a
  * taken one closes the sheet once the page under it shows the lesson as his own.
  */
@@ -66,6 +68,8 @@ export function ScheduleLeadSheet({ visible, lesson, gone, now, wait, onClose, o
   });
 
   const action = lesson && !gone ? staffRowAction(lesson, 'TEACHER') : null;
+  const offered = action === 'lead' || action === 'join';
+  const begun = lesson !== null && Date.parse(lesson.startsAt) <= now;
   const facts = lesson ? staffLessonMeta(lesson, 'TEACHER', { ...t, leaderAssigned: m.planner.schedule.leaderAssigned, led: m.common.lesson }).full : '';
   const when = capitalized((lesson ? whenOf(lesson) : null) ?? '');
 
@@ -88,7 +92,7 @@ export function ScheduleLeadSheet({ visible, lesson, gone, now, wait, onClose, o
       // «Когда» is the line under it: an auto-title leaves out its own day and time there.
       title={lesson?.nameNearTime}
       footer={
-        lesson && (action === 'lead' || action === 'join') ? (
+        lesson && offered ? (
           <Button
             label={action === 'lead' ? t.lead : t.join}
             leftIcon={action === 'lead' ? 'userCheck' : 'userPlus'}
@@ -114,6 +118,14 @@ export function ScheduleLeadSheet({ visible, lesson, gone, now, wait, onClose, o
           {action !== null ? (
             <BusyNotice startsAt={toLocalDateTimeInput(lesson.startsAt, zone)} durationMinutes={lesson.durationMinutes} exceptId={lesson.id} testID="schedule-lead-busy" />
           ) : null}
+          {/* A consequence and no hint (98 O10). */}
+          {!offered ? null : begun ? (
+            <Notice tone="warning" text={m.planner.schedule.leadForGood} testID="schedule-lead-means" />
+          ) : (
+            <Text variant="small" color="textMuted" testID="schedule-lead-means">
+              {m.planner.schedule.leadMeans}
+            </Text>
+          )}
           {lead.isError ? <Notice tone="error" text={failedActionText(lead.error, t.actionFailed)} testID="schedule-lead-error" /> : null}
           <RetryWaitLine wait={wait} testID="schedule-lead-wait" />
         </View>

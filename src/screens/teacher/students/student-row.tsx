@@ -21,6 +21,8 @@ export type StudentRowProps = {
   selected?: boolean;
   /** Another row on the screen bears the same name: the caption is the login. */
   namesake?: boolean;
+  /** His nearest lesson is with another teacher (`isOtherTeachersLesson`): the caption and the ear say so. */
+  withOther?: boolean;
   /** What the list was filtered by: the caption answers it (`studentRowTexts`). */
   asked?: AskedFact;
   /** The row sits in a tablet list panel (see `usePanelRow`). */
@@ -39,13 +41,13 @@ export type StudentRowProps = {
  * login: nothing else tells them apart (95 §2.3 [DECISION]). Under a filter it is what the filter asks about. The whole row opens the card; the star toggles at once.
  * A screen reader hears the login and the whole line.
  */
-export function StudentRow({ student, now, onPress, onToggleFavorite, selected = false, namesake = false, asked = null, panel = false, divider, rowRef }: StudentRowProps) {
+export function StudentRow({ student, now, onPress, onToggleFavorite, selected = false, namesake = false, withOther = false, asked = null, panel = false, divider, rowRef }: StudentRowProps) {
   const theme = useTheme();
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const panelRow = usePanelRow();
   const t = dict.students.list;
-  const { caption, details } = studentRowTexts(student, { asked, namesake, now, locale, zone }, dict, m);
+  const { caption, details } = studentRowTexts(student, { asked, namesake, withOther, now, locale, zone }, dict, m);
 
   const panelProps = panel ? panelRow(selected, divider ?? true) : null;
   const inset = panelProps?.inset ?? theme.space.card;
@@ -84,6 +86,8 @@ export function StudentRow({ student, now, onPress, onToggleFavorite, selected =
 }
 
 const useStyles = makeStyles((t) => ({
-  starSlot: { width: t.sizes.iconCircle, height: t.sizes.iconCircle },
+  // Of its glyph and not of its whole touch target: «занятие сегодня в 16:40, не у вас» has one line on a phone of 360, or the row would grow
+  // when the schedule is read.
+  starSlot: { width: t.sizes.iconCircle - t.space.md, height: t.sizes.iconCircle, marginLeft: -t.space.sm },
   star: { position: 'absolute', top: 0, bottom: 0, justifyContent: 'center' },
 }));

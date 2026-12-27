@@ -16,6 +16,8 @@ import {
   mainTileOf,
   pressedTile,
   qualityPlan,
+  saidOnJoin,
+  sharedBehindPin,
   shortNames,
   smallTiles,
   weakNow,
@@ -230,6 +232,34 @@ describe("the one message", () => {
     assert.deepEqual(message({ frozen: true, weak: "remote" }), { kind: "frozen" });
     assert.deepEqual(message({ weak: "own" }), { kind: "weakOwn" });
     assert.equal(message(), null);
+  });
+  // Даша, Софья, round 8: the buttons answered with a glyph alone, and a pinned picture hid the teacher's screen.
+  it("a press is answered over the lines that stand there for long, and a shared screen is told before it", () => {
+    const sharing = { key: "anna:screen", name: "Анна" };
+    assert.deepEqual(message({ said: "micOff", frozen: true, weak: "own" }), { kind: "said", said: "micOff" });
+    assert.deepEqual(message({ said: "micOff", snapshot: snapshot({ tiles: [ME] }) }), { kind: "said", said: "micOff" });
+    assert.deepEqual(message({ said: "micOff", sharing }), { kind: "sharing", ...sharing });
+    assert.deepEqual(message({ said: "micOff", sharing, snapshot: snapshot({ status: "reconnecting" }) }), { kind: "reconnecting" });
+  });
+  it("right after joining it names what is off", () => {
+    const joined = (micOn: boolean, cameraOn: boolean, cameraBusy = false) => saidOnJoin({ micOn, cameraOn, cameraBusy });
+    assert.deepEqual([joined(false, false), joined(true, false), joined(false, true), joined(true, true)], ["unseen", "cameraOff", "micOff", null]);
+    // The camera is still being opened.
+    assert.equal(joined(true, false, true), null);
+  });
+  it("a leader's screen that comes behind a pinned picture is told of until the pin is off", () => {
+    const screen = tile("anna", { role: "leader", screen: true });
+    const own = tile("kirill", { screen: true });
+    const asks = (patch: Partial<Parameters<typeof sharedBehindPin>[0]>) => sharedBehindPin({ tiles: [ANNA, KIRILL, screen, ME], pinnedKey: KIRILL.key, known: [], asked: null, ...patch });
+    assert.equal(asks({}), screen.key);
+    assert.equal(asks({ known: [screen.key], asked: screen.key }), screen.key);
+    // It was there when he pinned another: his own choice.
+    assert.equal(asks({ known: [screen.key] }), null);
+    assert.equal(asks({ pinnedKey: null, asked: screen.key }), null);
+    assert.equal(asks({ pinnedKey: screen.key }), null);
+    assert.equal(asks({ tiles: [ANNA, KIRILL, ME], known: [screen.key], asked: screen.key }), null);
+    // Of a pupil nobody is told.
+    assert.equal(asks({ tiles: [ANNA, KIRILL, own, ME], pinnedKey: ANNA.key }), null);
   });
   it("a long one is known before it is drawn", () => {
     assert.ok(fitsLine("В звонке больше никого.", 230));

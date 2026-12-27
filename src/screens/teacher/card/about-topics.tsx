@@ -7,19 +7,20 @@ import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { useCurrentUser } from '@/providers';
 import { makeStyles } from '@/theme';
-import { Chip, StatusBar, Text } from '@/ui';
+import { Chip, Skeleton, StatusBar, Text } from '@/ui';
 
-import { joinFacts, unbrokenFacts } from '../facts-line';
+import { joinFacts, keepFact, unbrokenFacts } from '../facts-line';
 import { aboutHomeworks, aboutLessonFacts, aboutLessonResult, aboutLessons, daysAgoText, markedCounts } from './about-logic';
-import { AboutBlock, AboutRow, Fact, Facts, Muted } from './about-parts';
+import { AboutBlock, AboutRow, Fact, FactValue, Facts, Muted } from './about-parts';
+import { useComingLesson } from './use-coming-lesson';
 import { useLessonAttendance } from './use-lesson-attendance';
 
 export type AboutTopicsProps = {
   studentId: string;
   studentName: string;
   current: StudentOverviewDto['current'];
-  /** The lessons of the card: a teacher's own ones, for a developer all; undefined — not read. */
-  lessons: readonly TeacherStudentLesson[] | undefined;
+  /** The lessons of the card: a teacher's own ones, for a developer all; undefined — not read, null — they did not come. */
+  lessons: readonly TeacherStudentLesson[] | null | undefined;
   assignments: readonly TeacherHomeworkAssignment[] | undefined;
   now: number;
 };
@@ -38,7 +39,7 @@ export function AboutTopics({ studentId, studentName, current, lessons, assignme
   const { dict, m, locale, zone } = i18n;
   const t = dict.students.about;
   const teacher = useCurrentUser().role === 'TEACHER';
-  const shownLessons = aboutLessons(current.lessons, lessons, { now, teacher, untitled: t.current.untitledLesson });
+  const shownLessons = aboutLessons(current.lessons, lessons ?? undefined, { now, teacher, untitled: t.current.untitledLesson });
   const attendanceOf = useLessonAttendance(
     studentId,
     shownLessons.flatMap((lesson) => (lesson.asks && lesson.lessonId ? [lesson.lessonId] : [])),
@@ -66,8 +67,8 @@ export function AboutTopics({ studentId, studentName, current, lessons, assignme
       ) : (
         <Muted>{t.current.noTopics}</Muted>
       )}
-      <Fact label={t.current.lessons}>
-        {shownLessons.length > 0 ? (
+      {shownLessons.length > 0 ? (
+        <Fact label={t.current.lessons}>
           <View style={styles.list}>
             {shownLessons.map((lesson) => {
               const { attendance, reading } = attendanceOf(lesson.lessonId);
@@ -89,10 +90,10 @@ export function AboutTopics({ studentId, studentName, current, lessons, assignme
               );
             })}
           </View>
-        ) : (
-          <Muted>{t.current.noLessons}</Muted>
-        )}
-      </Fact>
+        </Fact>
+      ) : (
+        <NoLessonsYet studentId={studentId} studentName={studentName} lessons={lessons} now={now} />
+      )}
       <Fact label={t.current.homeworks}>
         {homeworks.length > 0 ? (
           <View style={styles.list}>
@@ -126,6 +127,34 @@ export function AboutTopics({ studentId, studentName, current, lessons, assignme
         )}
       </Fact>
     </AboutBlock>
+  );
+}
+
+/**
+ * In place of the last lessons: the first one, when it is set — «Занятий пока не было» was read as «nobody has planned any» (Анна) —,
+ * else the site's words.
+ */
+function NoLessonsYet({ studentId, studentName, lessons, now }: Pick<AboutTopicsProps, 'studentId' | 'studentName' | 'lessons' | 'now'>) {
+  const navigation = useAppNavigation();
+  const { dict } = useI18n();
+  const t = dict.students.about;
+  const { lesson, known } = useComingLesson({ id: studentId, name: studentName }, lessons, now);
+  if (!lesson) {
+    return <Fact label={t.current.lessons}>{known ? <Muted>{t.current.noLessons}</Muted> : <Skeleton width="60%" />}</Fact>;
+  }
+  const { lessonId } = lesson;
+  const [first = '', ...rest] = lesson.facts;
+  return (
+    <AboutRow
+      onPress={lessonId ? () => navigation.open({ screen: 'planner.lessonBoard', lessonId, studentId }) : undefined}
+      spoken={[lesson.label, ...lesson.facts].join('. ')}
+      testID="about-first-lesson"
+    >
+      <Fact label={lesson.label}>
+        <FactValue>{keepFact(first)}</FactValue>
+        {rest.length > 0 ? <Facts line={joinFacts(rest)} /> : null}
+      </Fact>
+    </AboutRow>
   );
 }
 

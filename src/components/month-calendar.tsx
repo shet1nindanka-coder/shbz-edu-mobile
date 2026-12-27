@@ -22,6 +22,8 @@ export type CalendarDayCell = {
   deadlines?: number;
   /** A homework due that day is not done: the diamond is red. */
   incomplete?: boolean;
+  /** None of it is the student's to do any more: the teacher will look. Spoken in place of «выполнено». */
+  withTeacher?: boolean;
   /**
    * The day is over and nothing of it can be done any more (the student's month): it steps back, but for the red of a homework
    * that is still to be done. The staff go back to past days, so their month does not say it.
@@ -90,7 +92,7 @@ export function MonthCalendar({
       cell.lessons > 0 ? format(t.dayAriaLessons, { n: cell.lessons }) : null,
       cell.ownLesson ? ownLessonLabel : null,
       cell.deadlines ? format(m.common.schedule.homeworks, { n: cell.deadlines }) : null,
-      cell.deadlines ? (cell.incomplete ? t.legendIncomplete : m.common.deadline.done) : null,
+      cell.deadlines ? (cell.incomplete ? t.legendIncomplete : cell.withTeacher ? m.studentWork.list.withTeacher : m.common.deadline.done) : null,
     ]
       .filter(Boolean)
       .join(', ');

@@ -111,7 +111,7 @@ const SOON_DAYS = 3;
 
 /**
  * The one caption of a list row, and only when it says something the chip does not. On a row whose call is due: how long ago the
- * parents were last reached («30 дней назад»; `never` — «не звонили» — before the first such call), or an unanswered try of today or
+ * parents were last reached («30 дней назад»; `never` — «родителям не звонили» — before the first such call), or an unanswered try of today or
  * yesterday: «не звонили» beside the call she had just logged said that it was not.
  *
  * A calm row says what is not as usual, one fact: what was done today («сегодня» is the answer to «Сохранить»), that nobody has

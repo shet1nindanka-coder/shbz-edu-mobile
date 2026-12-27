@@ -25,7 +25,7 @@ import { NumberSkeleton } from './study/number-skeleton';
 import { RefreshError, staleDataFailure } from './study/refresh-error';
 import { useNumberVerdict } from './study/use-number-verdict';
 import { isCheckRunning } from './work/logic';
-import { isUntouched } from './work/sync-model';
+import { marksOrigin } from './work/sync-model';
 import { useLessonChecks } from './work/use-lesson-checks';
 import { useHasLessonSpoken, useHearLessonWord, useLessonWord } from './work/use-lesson-word';
 
@@ -58,6 +58,8 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   const navigation = useAppNavigation();
   const scroll = useRef<ScrollViewInstance>(null);
   const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The number whose question has been opened on this visit.
+  const [noteOpenOf, setNoteOpenOf] = useState<string | null>(null);
 
   const detail = useQuery({
     queryKey: qk('studentStudy', 'getNumberDetail', number),
@@ -137,6 +139,7 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
       navigation.openFiles([{ id, originalName, mimeType, size }], { title: topicTheory.title });
     },
   };
+  const openNote = () => setNoteOpenOf(data?.number.id ?? null);
   const revealNote = () => {
     if (scrollTimer.current) clearTimeout(scrollTimer.current);
     scrollTimer.current = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), KEYBOARD_SETTLE_MS);
@@ -150,23 +153,29 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   const isRead = !lesson.isLoading && !homeworks.isLoading;
   const isAwaited = !isRead && !check && !word && (!place?.homework || shown?.status === null || shown?.status === 'RED');
   const homeworkOpen = place?.homework && !place.homework.done ? place.homework.assignment : null;
-  const markIsOld = homeworkOpen !== null && isUntouched(homeworkOpen) && !check && !word && !spoken && isRead;
+  const isOfOtherWork = homeworkOpen !== null && !check && !word && !spoken && isRead;
 
   const bodyOf = (number: StudentNumberDetailResponse, rows: ReactNode) => (
     <NumberBody
       detail={number}
       status={statusOf(number)}
       markIsSaid={markIsSaid}
-      markIsOld={markIsOld && statusOf(number) !== null}
+      markOrigin={isOfOtherWork ? marksOrigin({ ...homeworkOpen, numbers: [{ status: statusOf(number) }] }) : null}
       check={check}
       checkReading={reading || isAwaited}
       lessonWord={word}
       nowhere={place?.nowhere}
+      wasAtLesson={spoken}
       places={rows}
       atLesson={lessonRow !== undefined}
       // He reads the notes in the homeworks he has given, the finished ones too.
       noteReaches={place ? place.homework !== null : null}
-      onNoteFocus={revealNote}
+      onNoteFocus={() => {
+        openNote();
+        revealNote();
+      }}
+      noteOpen={noteOpenOf === number.number.id}
+      onOpenNote={openNote}
       onOpenTasks={() => {
         const file = number.topic.tasksFile;
         if (file) navigation.openFiles([{ id: file.id, originalName: file.originalName, mimeType: file.mimeType, size: file.size }], { title: number.topic.title });

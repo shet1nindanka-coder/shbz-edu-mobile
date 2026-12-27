@@ -42,8 +42,10 @@ describe('a request to join another lesson while his own is on (Даша)', () =
 
     const row = `lesson-request-${other.id}`;
     expect(hasTestId(app, 'lesson-live')).toBe(true);
-    expect(textIn(app, row)).toContain('Ждём ответа учителя');
-    expect(labelOf(app, row)).toMatch(/\. Ждём ответа учителя\. Сегодня, \d\d:\d\d–\d\d:\d\d$/);
+    // Its time is spoken, and seen in its window: under it stands the time of his own (Даша, round 8).
+    expect(textIn(app, row)).toMatch(/^Ждём ответа учителя/);
+    expect(textIn(app, row)).not.toMatch(/\d\d:\d\d/);
+    expect(labelOf(app, row)).toMatch(/^Ждём ответа учителя, .*, Сегодня, \d\d:\d\d–\d\d:\d\d$/);
     // First of all, and without the promise that this page becomes the other lesson: his own one is on.
     expect(placeOf(app, 'lesson-requests')).toBeLessThan(placeOf(app, `lesson-tile-${picked}`));
     expect(visibleText(app)).not.toContain('Как только пустят');
@@ -64,11 +66,11 @@ describe('«Занятие» that waits', () => {
   it('says the day of the entry when it is not today (Вера, Мария)', async () => {
     const ilya = await visit({ as: 'ilya@example.com', url: '/student/lesson' });
     expect(textIn(ilya, 'lesson-waiting-text')).toMatch(/^Следующее занятие\nЗавтра, /);
-    expect(textIn(ilya, 'lesson-entry-line')).toMatch(/^Завтра в \d\d:\d\d здесь сами откроются номера/);
+    expect(textIn(ilya, 'lesson-entry-line')).toMatch(/^Завтра в \d\d:\d\d здесь сами откроются задачи/);
     const english = await visit({ as: 'ilya@example.com', url: '/student/lesson', locale: 'en' });
     expect(textIn(english, 'lesson-entry-line')).toMatch(/^Tomorrow at \d\d:\d\d the problems .*will open here automatically$/);
     const dasha = await visit({ as: 'dasha@example.com', url: '/student/lesson' });
-    expect(textIn(dasha, 'lesson-entry-line')).toMatch(/^В \d\d:\d\d здесь сами откроются номера/);
+    expect(textIn(dasha, 'lesson-entry-line')).toMatch(/^(Доска уже открыта\. )?В \d\d:\d\d здесь сами откроются задачи/);
   });
 
   it('says that the lesson was moved, and from when (Саша)', async () => {
@@ -93,7 +95,7 @@ describe('«Занятие» that waits', () => {
     const app = await visit({ as: 'timur@example.com', url: '/student/lesson', hints: false });
     expect(textIn(app, 'lesson-waiting')).toBe('Твоих занятий впереди нетЗаписаться');
     const hinted = await visit({ as: 'timur@example.com', url: '/student/lesson', hints: true });
-    expect(textIn(hinted, 'lesson-no-upcoming')).toBe('Запишись в расписании, и занятие откроется здесь');
+    expect(textIn(hinted, 'lesson-waiting')).toBe('Твоих занятий впереди нетЗапишись в расписании, и занятие откроется здесьЗаписаться');
     await tap(hinted, '#lesson-open-schedule');
     expect(hinted.path().split('?')[0]).toBe('/student/deadlines');
     // Nothing to sign up for: the schedule alone, and who will name a lesson.

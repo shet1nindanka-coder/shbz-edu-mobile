@@ -215,6 +215,8 @@ function PhotoCropStage({ photo, position, total, subject, onDone, onCancel }: S
   const sideways = rotation === 90 || rotation === 270;
   const ready = natural !== null && fit.width > 0;
   const untouched = isUntouchedCrop(crop, rotation);
+  // «Без обрезки» drops the frame: with nothing cut off it did what «Готово» does, and which of the two to press was a riddle (Вера, round 8).
+  const wholeFrame = isUntouchedCrop(crop, 0);
   const boxLeft = fit.left + padding;
   const boxTop = fit.top + padding;
 
@@ -306,7 +308,7 @@ function PhotoCropStage({ photo, position, total, subject, onDone, onCancel }: S
           ) : null}
         </View>
         <GlassCapsule>
-          <CropTool icon="image" label={t.skip} accessibilityLabel={t.skipAria} showLabel disabled={applying} onPress={() => decide('skip')} testID="photo-crop-skip" />
+          <CropTool icon="image" label={t.skip} accessibilityLabel={t.skipAria} showLabel disabled={applying || wholeFrame} onPress={() => decide('skip')} testID="photo-crop-skip" />
         </GlassCapsule>
       </View>
 

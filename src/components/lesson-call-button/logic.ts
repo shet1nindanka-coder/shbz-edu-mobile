@@ -16,8 +16,8 @@ export function callPhaseAt(view: CallWindow, now: number): LessonCallPhase {
   return now < Date.parse(view.opensAt) ? "upcoming" : "open";
 }
 
-/** What the button takes from `lessonCalls.getCall`. */
-export type CallGlance = CallWindow & { enabled: boolean; blocked: boolean; names: string[] };
+/** What the button takes from `lessonCalls.getCall`: `names` — who is inside, the leaders first; `leaders` — how many of them. */
+export type CallGlance = CallWindow & { enabled: boolean; blocked: boolean; names: string[]; leaders: number };
 
 export const callGlance = ({ phase, opensAt, closesAt, enabled, blocked, people }: LessonCallPage): CallGlance => ({
   phase,
@@ -25,7 +25,8 @@ export const callGlance = ({ phase, opensAt, closesAt, enabled, blocked, people 
   closesAt,
   enabled,
   blocked,
-  names: people.map((person) => person.name),
+  names: [...people].sort((a, b) => Number(b.role === "leader") - Number(a.role === "leader")).map((person) => person.name),
+  leaders: people.filter((person) => person.role === "leader").length,
 });
 
 export type LessonCallButtonState =
@@ -36,13 +37,13 @@ export type LessonCallButtonState =
   | { kind: "soon"; opensAt: IsoDateTime }
   /**
    * `rejoin`: there is a call to come back to, and the press joins it at once. `blocked`: the page says why. `names`:
-   * who is inside, null until it has been read.
+   * who is inside, the leaders first, null until it has been read; `waited` — one of them is a leader, and the viewer a student.
    */
-  | { kind: "open"; rejoin: boolean; blocked: boolean; names: string[] | null };
+  | { kind: "open"; rejoin: boolean; blocked: boolean; names: string[] | null; waited: boolean };
 
 export function lessonCallButtonState(input: {
   /** From the lesson's DTO; null — calls are not enabled for the lesson. */
-  call: CallWindow | null;
+  call: (CallWindow & Pick<LessonCallView, "role">) | null;
   /** The last answer of `getCall`; undefined — not read yet. */
   page: CallGlance | undefined;
   now: number;
@@ -72,6 +73,7 @@ export function lessonCallButtonState(input: {
         rejoin: input.resumable || here?.ended === "lost",
         blocked: (page?.blocked ?? false) || (here?.ended === "removed" && !rechecked),
         names: page?.names ?? null,
+        waited: call.role === "student" && (page?.leaders ?? 0) > 0,
       };
     default:
       return { kind: "none" };
@@ -91,20 +93,33 @@ const LETTER_EM = 0.6;
 const GAP_EM = 0.28;
 
 const labelWidth = (label: string, fontSize: number) =>
-  Math.ceil([...label].reduce((width, letter) => width + (letter === " " || letter === ":" ? GAP_EM : LETTER_EM), 0) * fontSize);
+  Math.ceil([...label].reduce((width, letter) => width + (letter === " " || letter === "\u00a0" || letter === ":" ? GAP_EM : LETTER_EM), 0) * fontSize);
 
 /** The people inside, in the button: their icon, the gap after it and the figure, as the seats of the schedule have them. */
 export const callCounterWidth = (people: number, icon: number, gap: number, fontSize: number): number => icon + gap + Math.ceil(String(Math.max(1, people)).length * LETTER_EM * fontSize);
 
 /**
- * «Видеозвонок · Анна»: one person inside is called by the first name instead of «1», which was read as a missed call. Only
- * where it all fits as it is; null — the figure.
+ * «Видеозвонок · Анна»: one person inside is called by the first name instead of «1», which was read as a missed call. A student sees that
+ * the teacher is there whoever else is, «Видеозвонок · Анна +1»: with «2» beside grey people he waited outside for the one who was waiting
+ * for him (Кирилл, Софья, round 8). Only where it all fits as it is; null — the figure.
  */
-export function callButtonGuest(input: { names: readonly string[] | null; width: number; label: string; fontSize: number; chrome: number; iconWidth: number }): string | null {
-  const [name] = input.names?.length === 1 ? input.names[0].trim().split(/\s+/) : [];
-  if (!name) return null;
-  const { icon, labelScale } = callButtonFit({ ...input, label: `${input.label} · ${name}` });
-  return icon && labelScale === 1 ? name : null;
+export function callButtonGuest(input: { names: readonly string[] | null; waited: boolean; width: number; label: string; fontSize: number; chrome: number; iconWidth: number }): string | null {
+  const { names, waited } = input;
+  const [name] = names && (waited || names.length === 1) ? (names[0]?.trim().split(/\s+/) ?? []) : [];
+  if (!names || !name) return null;
+  const guest = names.length > 1 ? `${name}\u00a0+${names.length - 1}` : name;
+  const { icon, labelScale } = callButtonFit({ ...input, label: `${input.label} · ${guest}` });
+  return icon && labelScale === 1 ? guest : null;
+}
+
+/**
+ * How wide the button of a student is on a tablet from the start: with the teacher and one more inside, «Видеозвонок · Анна +1». At its own
+ * width it grew as they came, the name of the lesson beside it took a second line, and the numbers went down under the finger (Полина,
+ * round 8). `leader` — who leads the lesson.
+ */
+export function callButtonRoom(input: { label: string; leader: string; fontSize: number; chrome: number; iconWidth: number }): number {
+  const [name = ''] = input.leader.trim().split(/\s+/);
+  return input.chrome + input.iconWidth + labelWidth(`${input.label} · ${name}\u00a0+1`, input.fontSize);
 }
 
 /**

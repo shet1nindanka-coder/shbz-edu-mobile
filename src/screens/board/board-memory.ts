@@ -25,6 +25,18 @@ export function rememberBoard(userId: string, lessonId: string, memory: BoardMem
   kept.set(keyOf(userId, lessonId), memory);
 }
 
+/**
+ * Of which boards it was told on this run of the app that everybody sees them (`m.board.shared`), by the user as well. Told as a board opens,
+ * while it matters: to a student who may draw on it, and to a leader who is there before the lesson.
+ */
+const sharedTold = new Set<string>();
+
+export const isSharedTold = (userId: string, lessonId: string): boolean => sharedTold.has(keyOf(userId, lessonId));
+
+export function markSharedTold(userId: string, lessonId: string): void {
+  sharedTold.add(keyOf(userId, lessonId));
+}
+
 /** The board has closed: there is nothing to come back to. */
 export function forgetBoard(userId: string, lessonId: string): void {
   kept.delete(keyOf(userId, lessonId));

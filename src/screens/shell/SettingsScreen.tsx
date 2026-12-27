@@ -4,7 +4,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 
 import { format, plural, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
-import { IS_MOCK_BUILD, useCurrentUser, usePendingWritesCount, useSession, useUnsentPhotosCount } from '@/providers';
+import { IS_MOCK_BUILD, useCurrentUser, useLessonCall, usePendingWritesCount, useSession, useUnsentPhotosCount } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { Avatar, BottomSheet, Button, Card, Dialog, Divider, Icon, ListCard, ListRow, Panel, Panels, Screen, Text, navIcons } from '@/ui';
 
@@ -15,6 +15,7 @@ import { InterfaceSection } from './settings/InterfaceSection';
 import { PasswordSection } from './settings/PasswordSection';
 import { ProfileSection } from './settings/ProfileSection';
 import { useClearCache } from './settings/use-clear-cache';
+import { TeacherContact } from './teacher-contact';
 
 /** The keyboard has come under a field that has just got the cursor: the sheet is lower than it was. */
 const KEYBOARD_SETTLE_MS = 350;
@@ -22,7 +23,7 @@ const KEYBOARD_SETTLE_MS = 350;
 /**
  * `shell.settings` — «Профиль» (docs/spec/01-shell-auth.md §1.5; layout: docs/design/glass-over-paper.md
  * §8): opened by the avatar of a screen header. Top to bottom: who is signed in; the rows that lead on —
- * «Имя и пароль», «Баллы ЕГЭ и ОГЭ» for a student, the demo data of mock builds; the interface switches; the
+ * «Имя и пароль», «Написать учителю» and «Баллы ЕГЭ и ОГЭ» for a student, the demo data of mock builds; the interface switches; the
  * app-only blocks (biometric lock, reminders, saved data); and «Выйти», last, where no thumb passes on the way to a switch.
  *
  * The forms — the display name and the password — are folded behind «Имя и пароль»: the screen starts
@@ -34,7 +35,7 @@ const KEYBOARD_SETTLE_MS = 350;
  *
  * Logout asks first (mobile-only; test people, round 4: the row is under the thumb, and the sign-in page does not know the login any
  * more). The question names the login: a phone may be shared, so nothing of it is kept. Changes typed offline that are still
- * waiting to be sent are deleted by a sign-out: then it says how many.
+ * waiting to be sent are deleted by a sign-out: then it says how many. A video call ends with the session, and that is said first.
  *
  * The sheet and the questions stand beside the page, not in it: a tablet's window that gets narrower than 768 is another page, and
  * with it went the passwords that were being typed (Мария).
@@ -79,6 +80,7 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
     setAskPassword(false);
   };
 
+  const inCall = useLessonCall().live;
   const pendingCount = usePendingWritesCount();
   const photosCount = useUnsentPhotosCount();
   const changesCount = pendingCount - photosCount;
@@ -121,6 +123,8 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
 
       <ListCard testID="settings-links">
         <ListRow title={m.shell.settings.account} left={rowIcon('user')} inset={rowInset} chevron onPress={() => setAccountOpen(true)} testID="settings-account" />
+        {/* Not the last row: `ListCard` takes the hairline of its own `ListRow` alone. */}
+        {user.role === 'STUDENT' ? <TeacherContact variant="row" inset={rowInset} /> : null}
         {user.role === 'STUDENT' ? (
           <ListRow
             title={m.shell.settings.scores}
@@ -198,6 +202,7 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
         // Nothing typed offline is lost silently: unsent changes are named before they are deleted.
         title={changesCount > 0 ? m.shell.settings.signOutPendingTitle : photosCount > 0 ? m.shell.settings.signOutPhotosTitle : m.shell.settings.signOutTitle}
         description={[
+          inCall ? m.shell.settings.signOutCall : null,
           changesCount > 0 ? plural(locale, changesCount, m.shell.settings.signOutPendingBodyForms) : null,
           photosCount > 0 ? plural(locale, photosCount, m.shell.settings.signOutPhotosBodyForms) : null,
           format(m.shell.settings.signOutBody, { login: user.email }),

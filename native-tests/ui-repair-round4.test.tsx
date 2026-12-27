@@ -8,7 +8,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import type { ReactElement, ReactNode } from 'react';
 
 import { byTestId, fill, tap, visit } from './support/drive';
-import { showHomeworkNumber } from './support/student';
+import { openQuestion, showHomeworkNumber } from './support/student';
 import { all, type HostNode } from './support/tree';
 
 const INSETS = { top: 47, right: 0, bottom: 34, left: 0 };
@@ -53,7 +53,10 @@ describe('note save refused with a wait, device clock set back (#315 review)', (
   ])('%s: «Повторить» appears when the wait is over and really sends', async (_name, url, input, retryId, waitId) => {
     const app = await visit({ as: 'ilya@example.com', url });
     // The homework shows one number card: № 120 is chosen in the strip first.
-    if (input === '#number-note-120') await showHomeworkNumber(app, '120');
+    if (input === '#number-note-120') {
+      await showHomeworkNumber(app, '120');
+      await openQuestion(app, '120');
+    } else await openQuestion(app, '118');
     const saves = jest.spyOn(app.runtime.api.studentStudy, 'saveNumberNote');
     app.mock.controls.set('forceNextError', { method: 'studentStudy.saveNumberNote', error: 'rateLimited', times: 1 });
     expect(await fill(app, input, 'заметка под лимитом')).toBe(true);

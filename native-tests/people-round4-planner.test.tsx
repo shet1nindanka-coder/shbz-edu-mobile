@@ -274,7 +274,7 @@ describe('the form of a new lesson', () => {
     await app.settle();
     expect(isDisabled(app, 'lesson-new-submit')).toBe(false);
     await tap(app, '#lesson-new-submit');
-    expect(textAt(app, 'lesson-new-error')).toBe('Выберите номера для занятия.');
+    expect(textAt(app, 'lesson-new-ask')).toBe('Отметьте номера галочкой');
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -410,7 +410,7 @@ describe('the lesson board', () => {
     const empty = await visit({ as: ANNA, url: '/teacher/lessons/les_open_nobody', hints: false });
     expect(textAt(empty, 'lesson-board-nobody')).toBe('Пока никто не записался. Ученики записываются сами из своего расписания.');
     const some = await visit({ as: ANNA, url: '/teacher/lessons/les_tomorrow_group', hints: false });
-    expect(textAt(some, 'lesson-board-self-sign-up')).toBe('Записываются и отписываются сами');
+    expect(textAt(some, 'lesson-board-self-sign-up')).toBe('Записываются и отписываются сами, у себя в «Расписании»');
     const solo = await visit({ as: ANNA, url: '/teacher/lessons/les_ilya_tomorrow', hints: false });
     expect(hasTestId(solo, 'lesson-board-self-sign-up')).toBe(false);
     const live = await visit({ as: ANNA, url: '/teacher/lessons/les_live', hints: false });

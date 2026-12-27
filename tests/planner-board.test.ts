@@ -38,6 +38,7 @@ import {
   nextScheduleRefreshDelay,
   normalizeAddCount,
   numberOnPress,
+  opensFacts,
   patchBoardItem,
   patchParticipant,
   presenceLine,
@@ -295,6 +296,23 @@ test("classOverviewOf: one order for the whole lesson, the server's; a late stud
   assert.equal(overview.rows.find((row) => row.id === "late")?.signal?.kind, "noSubmissions");
 });
 
+test("the numbers given to a student who is not here do not count his absence anew (Игорь, round 8)", () => {
+  const lesson = board();
+  const given = (at: number) => [item("1", { createdAt: iso(START + at * MINUTE) }), item("2", { createdAt: iso(START + at * MINUTE) })];
+  const absent = (items: LessonBoardItem[], from = START) => student({ joinedAt: null, attendance: "UNKNOWN", createdAt: iso(from), items });
+  const said = (who: LessonBoardParticipant, minute: number) => boardSignal(who, READY, lesson, START + minute * MINUTE);
+  assert.deepEqual(said(absent([]), 12), { kind: "idleWarn", minutes: 12 });
+  assert.deepEqual(said(absent(given(12)), 12), { kind: "idleWarn", minutes: 12 }, "the set has just come");
+  assert.deepEqual(said(absent(given(12)), 16), { kind: "idleAlert", minutes: 16 });
+  // His row and his sheet read the same overview.
+  assert.deepEqual(classOverviewOf([absent(given(12))], lesson, START + 12 * MINUTE).rows[0]?.signal, { kind: "idleWarn", minutes: 12 });
+  // Let in late: from then on, whatever he is given and when.
+  assert.deepEqual(said(absent(given(18), START + 10 * MINUTE), 19), { kind: "idleWarn", minutes: 9 });
+  // Who is here had nothing to hand in before the numbers came: his silence is counted from them, as on the site.
+  assert.deepEqual(said(student({ items: given(12) }), 16), { kind: "noSubmissions" });
+  assert.deepEqual(said(student({ items: given(5) }), 16), { kind: "idleWarn", minutes: 11 });
+});
+
 test("redoOnly: his silence is «без пересдачи» only while every number he can hand in is a red one", () => {
   const lesson = board();
   const redoOf = (...items: LessonBoardItem[]) => classOverviewOf([student({ items })], lesson, at25).rows[0]!.redoOnly;
@@ -477,6 +495,44 @@ test("homeworkTooEarly: «ДЗ по итогам» waits for the start; whiteboa
   assert.equal(whiteboardOpensAt(planned, START - 30 * MINUTE, msk), null, "from that minute on it is the working «Доска»");
   assert.equal(whiteboardOpensAt(planned, START - 24 * 60 * MINUTE, msk), null, "not the day before");
   assert.equal(whiteboardOpensAt({ ...planned, startsAt: null }, START, msk), null);
+});
+
+test("opensFacts: what opens and when, the day before; on the day itself only what the grey buttons do not say", () => {
+  const msk = fixedOffsetZone(180);
+  const opensAt = iso(START - 30 * MINUTE);
+  const call = { role: "leader", phase: "upcoming", opensAt, closesAt: iso(START + 110 * MINUTE) } as const;
+  const tomorrow = board({ status: "PLANNED", call, participants: [student({ items: [item("1")] })] });
+  const dayBefore = START - 24 * 60 * MINUTE;
+  const numbersAt = iso(START - 5 * MINUTE);
+  const numbers = { kind: "numbersOne", at: numbersAt, otherDay: false };
+  assert.deepEqual(opensFacts(tomorrow, dayBefore, msk), [{ kind: "boardAndCall", at: opensAt, otherDay: false }, numbers]);
+  assert.deepEqual(opensFacts({ ...tomorrow, call: null }, dayBefore, msk), [{ kind: "board", at: opensAt, otherDay: false }, numbers]);
+  // Of several, and one of them without numbers yet.
+  assert.deepEqual(opensFacts({ ...tomorrow, participants: [...tomorrow.participants, student({ items: [] })] }, dayBefore, msk)[1], { ...numbers, kind: "numbersMany" });
+  // Nobody has any.
+  assert.deepEqual(opensFacts({ ...tomorrow, participants: [] }, dayBefore, msk), [{ kind: "boardAndCall", at: opensAt, otherDay: false }]);
+  assert.deepEqual(opensFacts({ ...tomorrow, participants: [student({ items: [] })] }, dayBefore, msk).length, 1);
+  // Today «Доска с 16:30» and «Видеозвонок с 16:30» are there, and then the working buttons.
+  for (const minutes of [120, 30, 6]) assert.deepEqual(opensFacts(tomorrow, START - minutes * MINUTE, msk), [numbers], String(minutes));
+  assert.deepEqual(opensFacts({ ...tomorrow, participants: [] }, START - 120 * MINUTE, msk), []);
+  // Over, on, or without a time.
+  assert.deepEqual(opensFacts({ ...tomorrow, status: "ACTIVE" }, START - 4 * MINUTE, msk), []);
+  assert.deepEqual(opensFacts({ ...tomorrow, startsAt: null }, dayBefore, msk), []);
+});
+
+test("opensFacts around midnight: the day is said only when it is another one than the lesson's", () => {
+  const msk = fixedOffsetZone(180);
+  // 17 November, 00:10 in Moscow: the board from 23:40 of the 16th, the numbers from 00:05.
+  const midnight = Date.parse("2026-11-16T21:00:00.000Z");
+  const night = board({ status: "PLANNED", startsAt: iso(midnight + 10 * MINUTE), participants: [student({ items: [item("1")] })] });
+  assert.deepEqual(opensFacts(night, midnight - 48 * 60 * MINUTE, msk), [
+    { kind: "board", at: iso(midnight - 20 * MINUTE), otherDay: true },
+    { kind: "numbersOne", at: iso(midnight + 5 * MINUTE), otherDay: false },
+  ]);
+  // The evening before is the day of the button «Доска с 23:40».
+  assert.deepEqual(opensFacts(night, midnight - 120 * MINUTE, msk), [{ kind: "numbersOne", at: iso(midnight + 5 * MINUTE), otherDay: false }]);
+  const later = { ...night, startsAt: iso(midnight + 2 * MINUTE) };
+  assert.equal(opensFacts(later, midnight - 120 * MINUTE, msk)[0]?.otherDay, true);
 });
 
 test("withAttendance: one participant and one mark are one object, however often it is asked for", () => {

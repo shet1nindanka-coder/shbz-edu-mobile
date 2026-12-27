@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { View, type GestureResponderEvent, type StyleProp, type ViewStyle } from 'react-native';
 
 import { factsOf, titleFacts } from '@/domain/keep-together';
-import { makeStyles, useTheme } from '@/theme';
+import { makeStyles, useTheme, type ColorToken } from '@/theme';
 
 import { FactLine } from './fact-line';
 import { Icon } from './icon';
@@ -11,6 +11,8 @@ import { Text } from './text';
 
 export type ListRowProps = {
   title: string;
+  /** The title is a state in the colour of that state («Ждём ответа учителя»); default — the strong text. */
+  titleColor?: ColorToken;
   /** Second line (13, muted): one caption per row. */
   subtitle?: string;
   /**
@@ -64,6 +66,7 @@ const FACT_LENGTH = 40;
  */
 export function ListRow({
   title,
+  titleColor = 'textStrong',
   subtitle,
   subtitleTone = 'muted',
   subtitleNode,
@@ -97,9 +100,9 @@ export function ListRow({
       {left}
       <View style={styles.texts}>
         {names.length > 1 ? (
-          <FactLine facts={names} variant={titleVariant} color="textStrong" factLines={titleLines} />
+          <FactLine facts={names} variant={titleVariant} color={titleColor} factLines={titleLines} />
         ) : (
-          <Text variant={titleVariant} numberOfLines={titleLines}>
+          <Text variant={titleVariant} color={titleColor} numberOfLines={titleLines}>
             {title}
           </Text>
         )}

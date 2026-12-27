@@ -16,7 +16,7 @@ export type LessonClockView = {
   progress: number | null;
   /** «Время занятия, прошло 23 из 90 мин». */
   progressLabel: string;
-  /** The one figure on the right: what waits for a mark, else how much is marked / solved; the places of an open lesson in the entry window. */
+  /** The one figure on the right: what waits for a mark, else how much is marked / counted; the places of an open lesson in the entry window. */
   figure: string | null;
   /** …and in words, with what is not drawn. */
   figureLabel: string | null;
@@ -70,7 +70,7 @@ export function useLessonClock(lesson: LessonBoardModel, overview: ClassOverview
   if (!isEntryWindow(lesson, now) && group && overview.total > 0) {
     const count = (done: number) => format(t.overview.count, { done, total: overview.total });
     const marked =
-      lesson.status === 'ACTIVE' ? format(t.overview.marked, { count: count(overview.marked) }) : format(t.overview.solvedTotal, { count: count(overview.solved) });
+      lesson.status === 'ACTIVE' ? format(t.overview.marked, { count: count(overview.marked) }) : format(m.planner.lessonBoard.countedTotal, { count: count(overview.solved) });
     const awaiting = overview.awaiting > 0 ? plural(locale, overview.awaiting, m.planner.lessonBoard.awaitingForms) : null;
     figure = awaiting ?? marked;
     figureLabel = awaiting ? `${awaiting}, ${marked}` : marked;

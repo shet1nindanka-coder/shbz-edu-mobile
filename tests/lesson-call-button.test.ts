@@ -6,13 +6,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { LessonCallPage } from "../src/api/types";
-import { MIN_LABEL_SCALE, callButtonFit, callButtonGuest, callCounterWidth, callGlance, callPhaseAt, lessonCallButtonState, startsAnew, type CallWindow } from "../src/components/lesson-call-button/logic";
+import { MIN_LABEL_SCALE, callButtonFit, callButtonGuest, callButtonRoom, callCounterWidth, callGlance, callPhaseAt, lessonCallButtonState, startsAnew } from "../src/components/lesson-call-button/logic";
 import { withoutViewer } from "../src/services/call/call-session";
 
 const at = (time: string) => `2026-12-16T${time}:00.000Z`;
 const ms = (time: string) => Date.parse(at(time));
 /** A student's window of a lesson 14:30 – 16:00. */
-const CALL: CallWindow = { phase: "open", opensAt: at("14:25"), closesAt: at("16:20") };
+const CALL = { role: "student" as const, phase: "open" as const, opensAt: at("14:25"), closesAt: at("16:20") };
 const PAGE: LessonCallPage = {
   ...CALL,
   role: "student",
@@ -41,23 +41,23 @@ const state = (patch: Partial<Parameters<typeof lessonCallButtonState>[0]> = {})
 describe("which button", () => {
   it("none: calls are not enabled, no time, over", () => {
     assert.deepEqual(state({ call: null }), { kind: "none" });
-    assert.deepEqual(state({ call: { phase: "unscheduled", opensAt: null, closesAt: null } }), { kind: "none" });
+    assert.deepEqual(state({ call: { role: "student", phase: "unscheduled", opensAt: null, closesAt: null } }), { kind: "none" });
     assert.deepEqual(state({ call: { ...CALL, phase: "closed" } }), { kind: "none" });
     // The page is an hour old: the clock closes the window by itself.
     assert.deepEqual(state({ now: ms("16:20") }), { kind: "none" });
   });
 
   it("before it opens: the time, today only", () => {
-    const upcoming: CallWindow = { ...CALL, phase: "upcoming" };
+    const upcoming = { ...CALL, phase: "upcoming" as const };
     assert.deepEqual(state({ call: upcoming, now: ms("14:00") }), { kind: "soon", opensAt: at("14:25") });
     assert.deepEqual(state({ call: upcoming, now: ms("14:00"), isToday: () => false }), { kind: "none" });
     // It opens by itself, before anything has been read.
-    assert.deepEqual(state({ call: upcoming, page: undefined, now: ms("14:25") }), { kind: "open", rejoin: false, blocked: false, names: null });
+    assert.deepEqual(state({ call: upcoming, page: undefined, now: ms("14:25") }), { kind: "open", rejoin: false, blocked: false, names: null, waited: false });
   });
 
   it("open: the people inside; a removed student may press it, the page explains", () => {
-    assert.deepEqual(state(), { kind: "open", rejoin: false, blocked: false, names: ["Анна Петрова", "Артём Кузнецов"] });
-    assert.deepEqual(state({ page: callGlance({ ...PAGE, blocked: true }) }), { kind: "open", rejoin: false, blocked: true, names: ["Анна Петрова", "Артём Кузнецов"] });
+    assert.deepEqual(state(), { kind: "open", rejoin: false, blocked: false, names: ["Анна Петрова", "Артём Кузнецов"], waited: true });
+    assert.deepEqual(state({ page: callGlance({ ...PAGE, blocked: true }) }), { kind: "open", rejoin: false, blocked: true, names: ["Анна Петрова", "Артём Кузнецов"], waited: true });
   });
 
   it("the call has been closed or switched off since the lesson was read", () => {
@@ -121,14 +121,40 @@ describe("what fits into the row", () => {
     }
   });
 
+  // Полина, round 8, on an iPad: the button grew as the names came, and the numbers of the lesson went down.
+  it("on a tablet a student's button has the room for the teacher and one more from the start", () => {
+    const input = { label: "Видеозвонок", fontSize: 13, chrome: 27, iconWidth: 24 };
+    const room = callButtonRoom({ ...input, leader: "Анна Петрова" });
+    assert.deepEqual(callButtonFit({ ...input, width: room, label: "Видеозвонок · Анна\u00a0+1" }), { icon: true, labelScale: 1 });
+    assert.equal(callButtonFit({ ...input, width: room - 1, label: "Видеозвонок · Анна\u00a0+1" }).icon, false);
+    assert.ok(callButtonRoom({ ...input, leader: "Константин Чехов" }) > room);
+  });
+
   it("the only one inside is called by the first name, where it fits", () => {
-    const guest = (window: number, names: string[] | null) => callButtonGuest({ names, width: window - 32 - 97, label: "Видеозвонок", fontSize: 13, chrome: 27, iconWidth: 24 });
+    const guest = (window: number, names: string[] | null) => callButtonGuest({ names, waited: false, width: window - 32 - 97, label: "Видеозвонок", fontSize: 13, chrome: 27, iconWidth: 24 });
     for (const window of [360, 375, 402]) assert.equal(guest(window, ["Анна Петрова"]), "Анна", String(window));
     assert.equal(guest(375, ["Константин Константинопольский"]), "Константин");
     assert.equal(guest(320, ["Константин Константинопольский"]), null);
     assert.equal(guest(402, ["Анна Петрова", "Артём Кузнецов"]), null);
     assert.equal(guest(402, []), null);
     assert.equal(guest(402, null), null);
+  });
+
+  // Кирилл, Софья, round 8: grey people and «2», and nobody saw that the teacher was waiting inside.
+  it("a student sees that the teacher is inside whoever else is", () => {
+    const guest = (window: number, names: string[]) => callButtonGuest({ names, waited: true, width: window - 32 - 97, label: "Видеозвонок", fontSize: 13, chrome: 27, iconWidth: 24 });
+    for (const window of [375, 402]) assert.equal(guest(window, ["Анна Петрова", "Артём Кузнецов"]), "Анна\u00a0+1", String(window));
+    assert.equal(guest(402, ["Анна Петрова"]), "Анна");
+    assert.equal(guest(320, ["Анна Петрова", "Артём Кузнецов"]), null);
+    // The leaders come first, however the server sends them; of students alone the button keeps the number.
+    const people = [...PAGE.people].reverse();
+    const next = state({ page: callGlance({ ...PAGE, people }) });
+    assert.deepEqual(next.kind === "open" && [next.names, next.waited], [["Анна Петрова", "Артём Кузнецов"], true]);
+    const alone = state({ page: callGlance({ ...PAGE, people: PAGE.people.slice(1) }) });
+    assert.equal(alone.kind === "open" && alone.waited, false);
+    // For the staff nothing changes.
+    const staff = state({ call: { ...CALL, role: "leader" } });
+    assert.equal(staff.kind === "open" && staff.waited, false);
   });
 
   it("the icon goes first, then the letters shrink", () => {

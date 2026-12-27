@@ -257,6 +257,10 @@ test("formPickerTopics: a counted number is locked with its reason; several stud
   const overdue = formPickerTopics({ topics, members: [member("a")] }, "уже засчитан", { noteOf: () => "Уже в ДЗ до 25 дек., просрочено", isOnLesson: () => false });
   assert.deepEqual([overdue[0]?.numbers[2]?.note, overdue[0]?.numbers[2]?.lessonMark], ["Уже в ДЗ до 25 дек., просрочено", "past"]);
   assert.ok(formPickerTopics({ topics, members: [member("a"), member("b")] }, "уже засчитан", facts)[0]?.numbers.every((entry) => !entry.note));
+  // «Есть в запланированном занятии · на занятии завтра, 19:00» would be the same twice; of a lesson the note does not know the mark stays.
+  const planned = topics.map((topic) => ({ ...topic, numbers: topic.numbers.map((entry) => ({ ...entry, lessonMark: "planned" as const })) }));
+  const ahead = formPickerTopics({ topics: planned, members: [member("a")] }, "уже засчитан", { noteOf: () => null, isOnLesson: () => false, isOnLessonAhead: (id) => id === "4" });
+  assert.deepEqual(ahead[0]?.numbers.slice(2).map((entry) => entry.lessonMark), ["planned", null]);
 });
 
 const formOf = (members: { id: string; name: string }[], topics: ComposeBoardTopic[]) => ({ members: members.map((member) => ({ ...member, login: null })), topics });

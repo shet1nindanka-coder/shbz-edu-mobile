@@ -9,7 +9,7 @@ import { makeStyles, useTheme } from '@/theme';
 import { Text } from '@/ui';
 
 import { AboutFacts } from './about-facts';
-import { latestChange } from './about-logic';
+import { isNewcomer, latestChange } from './about-logic';
 import { AboutNewcomer } from './about-newcomer';
 import { AboutPortrait } from './about-portrait';
 import { AboutProfileEditor } from './about-profile-editor';
@@ -51,9 +51,17 @@ export function AboutContent({ studentId, data, reads, now, scrollRef }: AboutCo
       {data.overview.hasWorkFacts && (data.aiAvailable || data.portrait.portrait) ? (
         <AboutPortrait studentId={studentId} portrait={data.portrait} needsRefresh={data.portraitNeedsRefresh} changedAt={latestChange(data.overview)} now={now} />
       ) : null}
-      {data.overview.isEmpty ? (
+      {isNewcomer(data.overview, reads.lessons) ? (
         // The note ends the page of facts, on a tablet its second column; with no facts yet it is a card of its own.
-        <AboutNewcomer studentId={studentId} studentName={data.student.name} createdAt={reads.student?.createdAt} lessons={reads.lessons} now={now} tail={editor} />
+        <AboutNewcomer
+          studentId={studentId}
+          studentName={data.student.name}
+          createdAt={reads.student?.createdAt}
+          lessons={reads.lessons}
+          assignments={reads.assignments}
+          now={now}
+          tail={editor}
+        />
       ) : (
         <AboutFacts
           studentId={studentId}

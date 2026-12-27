@@ -8,7 +8,7 @@ import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-f
 import { serverClockOffset } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useCurrentTab, useFrontPage, useScreenFocused, useTabAgain, type ScreenParams } from '@/navigation';
-import { DetailAppBar, ShellAppBar, screenTitle, useBackTitle, useHomeworkNews } from '@/screens/shell';
+import { DetailAppBar, ShellAppBar, TeacherContact, screenTitle, useBackTitle, useHomeworkNews } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { refreshQueries, usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
@@ -20,6 +20,7 @@ import { HomeworkPage } from './work/homework-page';
 import { HomeworkPanel } from './work/homework-panel';
 import { createHomeworkParts } from './work/homework-parts';
 import { hiddenOverdue, splitHomeworks } from './work/logic';
+import { useLeftToTeacher } from './work/use-homework-row-state';
 import { useOpenHomework } from './work/use-open-homework';
 import { useOnReturn, useScreenLive } from './work/use-screen-live';
 import { useScrollTo } from './work/use-scroll-to';
@@ -47,7 +48,8 @@ export type StudentHomeworksScreenProps = NonNullable<ScreenParams['student.home
  * done.
  *
  * When the overdue ones lie past the first rows, a red line over the list says how many: one opens by it, several are led to and
- * lit for a moment. Left for another section, the page is on «Активные» again, and so it is after a homework of that half was opened from
+ * lit for a moment. Left for another section, the page is on «Активные» again — on «Выполненные» when nothing else is left —, and on
+ * «Активные» after a homework of that half was opened from
  * the bell, over the page that stood on «Выполненные»: «‹ Домашние задания» leads to where that one lies. One he has just finished does
  * not turn the list over.
  *
@@ -72,10 +74,11 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
   const navigation = useAppNavigation();
   const live = useScreenLive();
 
-  const [segment, setSegment] = useState<Segment>('active');
+  /** Null — a new visit: the list decides which half it opens on. */
+  const [chosenSegment, setSegment] = useState<Segment | null>(null);
   const tab = useCurrentTab();
   const elsewhere = tab !== null && tab !== TAB;
-  if (segment !== 'active' && elsewhere) setSegment('active');
+  if (chosenSegment !== null && elsewhere) setSegment(null);
   const news = useHomeworkNews();
 
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -130,6 +133,11 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
 
   const hasHomeworks = Boolean(data && data.available && data.assignments.length > 0);
   const { active, archived } = splitHomeworks(data?.assignments ?? [], nowMs);
+  const withTeacher = useLeftToTeacher(active);
+  // Nothing is left to do: the visit begins with what is done, not with an empty half (Вера, round 8). Once per visit: nothing is turned
+  // over under his eyes.
+  const segment = chosenSegment ?? (active.length === 0 && archived.length > 0 ? 'done' : 'active');
+  if (chosenSegment === null && data && live && !elsewhere) setSegment(segment);
   const shown = segment === 'active' ? active : archived;
 
   // The homework that is shown: the picked one while it exists, else the first active.
@@ -218,7 +226,7 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
     <Notice tone="error" text={errorText(refreshFailure.error, m.studentWork.list.refreshFailed)} testID="homeworks-refresh-error" />
   ) : null;
 
-  const overdue = hiddenOverdue(active, nowMs);
+  const overdue = hiddenOverdue(active, nowMs, withTeacher);
   // One is opened by the line; several are led to, and lit for a moment: in a list that fits the screen nothing would move.
   const [lit, setLit] = useState(false);
   const { freshMark } = theme.motion.duration;
@@ -371,13 +379,13 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
             // The homework tables are missing on the server: the section is unavailable, not broken.
             <Notice tone="warning" text={t.migrationNotice} testID="homeworks-unavailable" />
           ) : data.assignments.length === 0 ? (
-            // What follows is said without a button to it: the bell and this list bring it. Not a hint — the page has nothing else.
-            <EmptyState title={t.emptyTitle} hint={m.studentWork.list.emptyNext} testID="homeworks-empty" />
+            // A newcomer has nobody to ask under a number yet: the one thing to press here is the teacher himself (Марк, round 8).
+            <EmptyState title={m.studentWork.list.empty} action={<TeacherContact variant="button" />} testID="homeworks-empty" />
           ) : shown.length === 0 ? (
             segment === 'active' ? (
               <Notice tone="success" text={dict.student.submissions.allDone} testID="homeworks-all-done" />
             ) : (
-              <EmptyState variant="plain" title={m.studentWork.list.doneEmpty} testID="homeworks-done-empty" />
+              <EmptyState title={m.studentWork.list.doneEmpty} testID="homeworks-done-empty" />
             )
           ) : (
             <>

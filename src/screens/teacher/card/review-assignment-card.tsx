@@ -48,7 +48,7 @@ export function ReviewAssignmentCard({ studentId, assignment, expanded, folded, 
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
   useReadHomeworkNews(assignment.id, useScreenFocused() && expanded);
-  const summary = reviewSummary(assignment, now, locale, dict, m, zone, { doubts: review.doubts, marked: review.marked, read: review.read, lost: review.lost.size });
+  const summary = reviewSummary(assignment, now, locale, dict, m, zone, { doubts: review.doubts, marked: review.marked, read: review.read, lost: review.lost.size, missing: review.missing });
   const facts = unbrokenFacts(summary.meta);
   const aiEdit = useHomeworkAiEdit(assignment.id, assignment.aiEdit);
   const pdf = useHomeworkPdf(assignment.id, summary.title, onOpenViewer);

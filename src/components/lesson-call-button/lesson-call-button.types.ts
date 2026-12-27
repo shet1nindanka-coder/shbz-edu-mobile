@@ -9,4 +9,6 @@ export type LessonCallButtonProps = {
   call: LessonCallView | null;
   /** Server clock − device clock, ms: the button appears and leaves by the server's time. */
   serverOffsetMs: number;
+  /** Who leads the lesson, for a student: a tablet keeps the room for the name in the button (`callButtonRoom`). */
+  leaderName?: string;
 };

@@ -26,6 +26,7 @@ import type { CardChrome } from './card/card-screen';
 import { LessonsTab } from './card/lessons-tab';
 import { ReviewTab } from './card/review-tab';
 import { StudentMenuSheet, type StudentMenuAction } from './card/student-menu-sheet';
+import { useCardStar } from './card/use-card-star';
 import { useCardVisit } from './card/use-card-visit';
 import { useKnownName } from './card/use-known-name';
 import { useStudentReport } from './card/use-student-report';
@@ -53,7 +54,7 @@ const SCREEN = {
 type Overlay = 'menu' | 'reset' | 'credentials' | 'delete';
 
 /**
- * The student card: the header with the student's name, the "⋯" menu (the login, PDF reports, reset
+ * The student card: the header with the student's name, the "⋯" menu (the login, a parent call, the star, PDF reports, reset
  * password) and the four segments — «Сводка» (default), homework review, assigning a homework, lessons.
  * A DEVELOPER opens the same card from «Аккаунты» (`/developer/students/…`, 94 R4): his back button reads
  * «Аккаунты», and his «⋯» also deletes the student (94 R5; the dialog confirms, then the card goes back).
@@ -106,6 +107,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   });
 
   const student = card.data?.student;
+  const star = useCardStar(student ?? null, setNotice);
   // «‹ Ученики», «‹ Обзор», «‹ Звонки»: the card is opened from many places.
   const backTitle = useBackTitle();
 
@@ -139,6 +141,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
     if (action.kind === 'segment') action.run();
     else if (action.kind === 'report') report.start(action.period);
     else if (action.kind === 'parentCall') openCall(studentId);
+    else if (action.kind === 'star') star.toggle();
     else if (action.kind === 'deleteStudent') {
       // The question counts what will go: the facts of now, not of the moment the card was opened.
       void card.refetch();
@@ -165,6 +168,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
               student={student}
               reportsBlocked={report.blocked}
               reportsWaitSeconds={report.waitSeconds}
+              starred={star.starred}
               canDelete={isDeveloper}
               segmentRow={menuRow}
               onClose={() => setOverlay(null)}
@@ -300,11 +304,10 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
 
       <CredentialsSheet
         credentials={overlay === 'credentials' ? credentials : null}
-        title={dict.students.createForm.createdTitle}
         onDone={() => {
           release();
           setOverlay(null);
-          if (credentials) setNotice({ tone: 'success', text: credentials.changed ? format(m.teacher.students.passwordChanged, { name: credentials.name }) : m.teacher.students.created });
+          if (credentials) setNotice({ tone: 'success', text: format(credentials.changed ? m.teacher.students.passwordChanged : m.teacher.students.created, { name: credentials.name }) });
         }}
       />
 

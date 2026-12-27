@@ -10,8 +10,6 @@ const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1
 
 export type BoardNumberRowProps = {
   row: HandInRow;
-  /** Lines of the statement; the whole of it without. */
-  lines?: number;
   busy?: boolean;
   disabled?: boolean;
   /** Left out — the row is there to be read. */
@@ -20,7 +18,7 @@ export type BoardNumberRowProps = {
   testID: string;
 };
 
-export function BoardNumberRow({ row, lines, busy = false, disabled = false, onPress, divider, testID }: BoardNumberRowProps) {
+export function BoardNumberRow({ row, busy = false, disabled = false, onPress, divider, testID }: BoardNumberRowProps) {
   const { dict, m } = useI18n();
   const { results, verdicts } = dict.student.lessonView;
   const { extra } = dict.whiteboard.submit;
@@ -39,7 +37,7 @@ export function BoardNumberRow({ row, lines, busy = false, disabled = false, onP
       onPress={onPress}
       subtitleNode={
         statement || state ? (
-          <BoardStatement value={statement} lines={lines}>
+          <BoardStatement value={statement}>
             {state ? (
               <Text variant="small" color="textMuted">
                 {state}

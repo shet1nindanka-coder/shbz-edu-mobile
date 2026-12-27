@@ -11,7 +11,7 @@ import { AI_PERSONAL_SCOPES } from '../src/api/types';
 import { byTestId, fill, root, tap, visibleText, visit } from './support/drive';
 import { device } from './support/fakes';
 import type { AppHandle } from './support/launch';
-import { keepPickedPhotosWhole, showHomeworkNumber, submittableLessonNumbers } from './support/student';
+import { keepPickedPhotosWhole, openQuestion, showHomeworkNumber, submittableLessonNumbers } from './support/student';
 import { all, flattenStyle, isHidden, pressables, textOf, type HostNode } from './support/tree';
 
 // jest-expo answers the image manipulator's native calls with `undefined`, so every picked photo would fail
@@ -100,6 +100,7 @@ describe('homework card note', () => {
       // A refusal (403). A 503 is transient and waited out by the queue instead (see the test below).
       arrange: ({ mock }) => mock.controls.set('forceNextError', { method: 'studentStudy.saveNumberNote', error: 'unauthorized', times: 1 }),
     });
+    await openQuestion(app, '218');
     await fill(app, '#number-note-218', 'важная заметка');
     await app.advance(700);
     await app.settle();
@@ -119,6 +120,7 @@ describe('homework card note', () => {
     const { setSimulatedOffline } = require('@/services/network') as typeof import('@/services/network'); // eslint-disable-line @typescript-eslint/no-require-imports
     await showHomeworkNumber(app, '305');
     await app.rntl.act(async () => setSimulatedOffline(true));
+    await openQuestion(app, '305');
     await fill(app, '#number-note-305', 'заметка без сети');
     await app.advance(700);
     await app.settle();
@@ -142,6 +144,7 @@ describe('homework card note', () => {
       url: '/student/homeworks/hw_ilya_today',
       arrange: ({ mock }) => mock.controls.set('forceNextError', { method: 'studentStudy.saveNumberNote', error: 'serviceUnavailable', times: 1 }),
     });
+    await openQuestion(app, '218');
     await fill(app, '#number-note-218', 'после 503');
     await app.advance(700);
     await app.settle();
@@ -161,8 +164,10 @@ describe('homework card note', () => {
     for (let index = 0; index < warmup; index += 1) await call(app, () => app.mock.studentStudy.getHomeworkDeadlines());
     // 301 is solved, so it is not in the strip: its card is reached through «Все номера».
     await showHomeworkNumber(app, '301');
+    await openQuestion(app, '301');
     await fill(app, '#number-note-301', 'one');
     await app.advance(700); // the debounce sends «one»
+    await openQuestion(app, '301');
     await fill(app, '#number-note-301', 'one two');
     await blur(app, 'number-note-301'); // sent while «one» is still on its way
     await app.settle();

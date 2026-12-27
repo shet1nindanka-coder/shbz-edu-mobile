@@ -61,7 +61,7 @@ describe('after a sign-in', () => {
     expect(textOf(byTestId(app, 'settings-password-notice') as HostNode)).toContain('В пароле есть имя или логин, нужен другой');
     expect(app.mock.backend.store.users.get('usr_orphan')?.password).toBe('lev-2026');
     await change('Gorod-zima-81');
-    expect(textOf(byTestId(app, 'settings-password-notice') as HostNode)).toContain('Пароль успешно обновлен');
+    expect(textOf(byTestId(app, 'settings-password-notice') as HostNode)).toContain('Пароль обновлён');
   });
 
   it('a call link the person came by wins over the settings and leads back to the home', async () => {
@@ -167,7 +167,7 @@ describe('a crashed screen', () => {
     await app.settle();
     expect(hasTestId(app, 'route-error')).toBe(false);
     expect(app.path()).toBe('/student/numbers/118');
-    expect(hasTestId(app, 'number-note-input')).toBe(true);
+    expect(hasTestId(app, 'number-ask-118')).toBe(true);
   });
 
   it('offline the answers are kept and the reason stands under the buttons', async () => {

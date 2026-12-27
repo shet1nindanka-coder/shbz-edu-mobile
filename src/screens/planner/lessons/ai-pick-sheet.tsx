@@ -142,7 +142,7 @@ export function AiPickSheet({ visible, hasItems, target, studentName, initialNot
         ) : null}
         <TextArea
           label={editing ? t.editLabel : t.noteLabel}
-          placeholder={editing ? texts.editPlaceholder : t.notePlaceholder}
+          placeholder={editing ? texts.editPlaceholder : m.common.aiWish}
           value={note}
           onChangeText={(value) => change({ typed: value })}
           maxLength={META_LIMITS.maxTeacherNoteLength}

@@ -60,12 +60,12 @@ describe('a tablet that is split in two (Мария, Даша, Илья)', () =>
     await typeTestId(app, 'settings-current-password', 'student123');
     await typeTestId(app, 'settings-new-password', 'zebra-orbit-77');
     await tap(app, '#settings-update-password');
-    expect(textIn(app, 'settings-password-notice')).toBe('Повторите новый пароль');
+    expect(textIn(app, 'settings-password-notice')).toBe('Нужен новый пароль ещё раз');
     for (const size of [HALF, ON_ITS_SIDE]) {
       await split(app, size);
       expect(hasTestId(app, 'settings-panel-account')).toBe(size === ON_ITS_SIDE);
       expect([valueOf(app, 'settings-name'), valueOf(app, 'settings-current-password'), valueOf(app, 'settings-new-password')]).toEqual(['Маша', 'student123', 'zebra-orbit-77']);
-      expect(textIn(app, 'settings-password-notice')).toBe('Повторите новый пароль');
+      expect(textIn(app, 'settings-password-notice')).toBe('Нужен новый пароль ещё раз');
     }
     await answer(app, 'Закрыть');
     await wait(app, 1_000, 'closed');
@@ -171,14 +171,14 @@ describe('«Имя и пароль» (Тимур, Вера)', () => {
       await tap(app, '#settings-update-password');
       return textIn(app, 'settings-password-notice');
     };
-    expect(await said()).toBe('Впишите текущий пароль');
+    expect(await said()).toBe('Нужен текущий пароль');
     await typeTestId(app, 'settings-current-password', 'student123');
     expect(hasTestId(app, 'settings-password-notice')).toBe(false);
     expect(await said()).toBe('В пароле есть имя или логин, нужен другой');
     await typeTestId(app, 'settings-new-password', 'zebra-orbit-77');
     expect(await said()).toContain('не совпада');
     await typeTestId(app, 'settings-repeat-password', '');
-    expect(await said()).toBe('Повторите новый пароль');
+    expect(await said()).toBe('Нужен новый пароль ещё раз');
     expect(change).not.toHaveBeenCalled();
   });
 });
@@ -302,7 +302,7 @@ describe('English (Кирилл, Вера, Тимур)', () => {
     await app.open(`/student/deadlines?lesson=${theirs.id}`);
     await wait(app, 1_000, 'the window');
     expect(Date.parse(theirs.startsAt)).toBeLessThan(Date.parse(own.startsAt));
-    expect(textIn(app, 'schedule-sheet-clash')).toMatch(/^You have another lesson at this time:[\s\S]+\nThe Lesson page will open this one, not yours\.$/);
+    expect(textIn(app, 'schedule-sheet-clash')).toMatch(/^You have another lesson at this time:[\s\S]+\nIf you are let in: until \d\d:\d\d the Lesson tab shows the one from \d\d:\d\d instead of yours\. What you have handed in stays\.$/);
     await answer(app, 'Close');
     await wait(app, 1_000, 'closed');
     await app.open(`/student/deadlines?lesson=${free.id}`);

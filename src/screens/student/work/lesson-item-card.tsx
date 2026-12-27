@@ -4,6 +4,7 @@ import { View, type StyleProp, type ViewInstance, type ViewStyle } from 'react-n
 import type { LessonItemDto } from '@/api/types';
 import { MathContent, MathInlineText, findBrokenFormulas } from '@/components/math';
 import { RetryWaitLine, type RetryWaitLineProps } from '@/components/retry-wait';
+import { formatInZone } from '@/domain/dates';
 import { keepEnd } from '@/domain/keep-together';
 import { format, plural, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
@@ -47,6 +48,8 @@ export type LessonItemCardProps = {
   preparing: boolean;
   /** The student has solved it in a homework (`solvedInHomeworks`). */
   solvedInHomework: boolean;
+  /** He has never handed anything in: over the button stands how it is done. */
+  showNotebook: boolean;
   /** Shots of this number on the phone: the button says how many, and opens them or, with `again`, sends them. */
   kept: number;
   onSubmit: (item: LessonItemDto) => void;
@@ -87,6 +90,7 @@ export function LessonItemCard({
   onDismissPickProblem,
   preparing,
   solvedInHomework,
+  showNotebook,
   kept,
   onSubmit,
   submitRef,
@@ -95,7 +99,7 @@ export function LessonItemCard({
 }: LessonItemCardProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict, m, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.student.lessonView;
 
   const submission = item.submission;
@@ -115,6 +119,8 @@ export function LessonItemCard({
   // The number is his move here although the homework has counted it: said before the button asks for it again. One that waits for the
   // teacher says it too: «проверит учитель» and a button stood there without a word of the homework (Софья, round 7).
   const counted = !solvedInHomework ? null : waits ? m.studentWork.lesson.countedInHomework : todo ? m.studentWork.lesson.solvedInHomework : null;
+  // Which hand-in it is of: the outcome alone does not change when a second one could not be read either (Софья, round 8).
+  const sentAt = waits && submission ? format(t.submittedAt, { time: formatInZone(submission.submittedAt, 'time', locale, zone) ?? '' }) : null;
   const sendAgain = again ? plural(locale, kept, m.studentWork.lesson.sendAgainForms) : null;
 
   return (
@@ -152,8 +158,13 @@ export function LessonItemCard({
           </Text>
         </View>
       ) : shown ? (
-        <View style={styles.meta}>
+        <View style={[styles.meta, styles.outcome]} accessible={sentAt !== null} accessibilityLabel={sentAt === null ? undefined : `${shown.text}, ${sentAt}`}>
           <OutcomeLine tone={shown.tone} text={shown.text} testID={`lesson-outcome-${item.number}`} />
+          {sentAt === null ? null : (
+            <Text variant="small" color="textMuted" style={styles.sentAt} testID={`lesson-sent-at-${item.number}`}>
+              {sentAt}
+            </Text>
+          )}
         </View>
       ) : null}
 
@@ -189,6 +200,11 @@ export function LessonItemCard({
           {counted ? (
             <Text variant="small" color="textMuted" testID={`lesson-solved-in-homework-${item.number}`}>
               {keepEnd(counted)}
+            </Text>
+          ) : null}
+          {showNotebook && submission === null && counted === null && kept === 0 ? (
+            <Text variant="small" color="label" testID={`lesson-notebook-${item.number}`}>
+              {keepEnd(m.studentWork.homework.notebook)}
             </Text>
           ) : null}
           <View ref={submitRef} collapsable={false} onLayout={onSubmitLayout}>
@@ -242,6 +258,9 @@ const useStyles = makeStyles((t) => ({
   // A caption sits right under the number, the next one right under it.
   meta: { marginTop: -t.space.sm },
   checking: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
+  outcome: { gap: t.space.xxxs },
+  // Under the words of the outcome, not under its glyph.
+  sentAt: { marginLeft: t.sizes.icon.sm + t.space.xxs },
   submit: { gap: t.space.sm },
   wait: { textAlign: 'center' },
 }));

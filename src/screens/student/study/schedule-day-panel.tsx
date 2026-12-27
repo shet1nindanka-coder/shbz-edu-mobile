@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type Ref } from 'react';
 import { View, type ViewInstance } from 'react-native';
 
 import type { ScheduleLessonDto } from '@/api/types';
@@ -30,6 +30,8 @@ export type ScheduleDayPanelProps = {
   onJump: (dayKey: string) => void;
   onOpenLesson: (lesson: ScheduleLessonDto) => void;
   onOpenHomework: (item: DeadlineItem) => void;
+  /** Where what is over today begins, folded or not; null — it stands with the rest of the day. */
+  overRef?: Ref<ViewInstance>;
   /** «Прошедшие занятия» of today (`OverToday`). */
   overOpen: boolean;
   onToggleOver: () => void;
@@ -61,6 +63,7 @@ export function ScheduleDayPanel({
   onJump,
   onOpenLesson,
   onOpenHomework,
+  overRef,
   overOpen,
   onToggleOver,
   onUnfoldOver,
@@ -93,7 +96,11 @@ export function ScheduleDayPanel({
         <>
           {rows(split.ahead, deadlines.length > 0 || split.over.length > 0)}
           <DayHomeworks items={deadlines} states={homeworkStates} now={now} onOpenHomework={onOpenHomework} divided={split.over.length > 0} />
-          {split.folds ? <OverToday lessons={split.over} open={overOpen} onToggle={onToggleOver} onOpenLesson={onOpenLesson} onUnfold={onUnfoldOver} /> : rows(split.over, false)}
+          {split.over.length > 0 ? (
+            <View ref={overRef} collapsable={false}>
+              {split.folds ? <OverToday lessons={split.over} open={overOpen} onToggle={onToggleOver} onOpenLesson={onOpenLesson} onUnfold={onUnfoldOver} /> : rows(split.over, false)}
+            </View>
+          ) : null}
         </>
       )}
     </View>

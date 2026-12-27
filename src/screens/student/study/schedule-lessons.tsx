@@ -54,6 +54,8 @@ export function ScheduleLessonRow({ lesson, onPress, day, ownSaid, moved = false
     moved: copy.moved,
     movedByTeacher: m.common.lessonMove.byTeacher,
     past: dict.schedule.calendar.legendMineStudent,
+    // «Назначено учителем» did not say whose it is, beside another one-to-one lesson of the same teacher (Тимур, round 8); its window does.
+    assignedBadge: dict.schedule.calendar.legendMineStudent,
   };
   const name = studentLessonName(lesson, copy.individual);
   const time = formatInZone(lesson.startsAt, 'time', locale, zone) ?? '';

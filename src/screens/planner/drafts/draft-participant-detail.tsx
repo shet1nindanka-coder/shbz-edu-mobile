@@ -4,6 +4,7 @@ import { View, type ViewInstance } from 'react-native';
 import type { HomeworkPlanItem, HomeworkPlanParticipant } from '@/api/types';
 import { TileGrid, statusLabel } from '@/components/numbers';
 import { planErrorCodeOf } from '@/domain/plan-error';
+import { capitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { EmptyState, NumberTile } from '@/ui';
@@ -133,7 +134,7 @@ export function DraftParticipantDetail({
         </TileGrid>
       ) : !split && !planState.pending && !planState.stale && planError === null ? (
         // Why there is nothing is said by the notice above when the pick has failed.
-        <EmptyState variant="plain" title={dict.planner.common.noTasksYet} testID={`draft-participant-empty-${participant.id}`} />
+        <EmptyState variant="plain" title={capitalized(m.common.lesson.noNumbers)} testID={`draft-participant-empty-${participant.id}`} />
       ) : null}
 
       {card ? <View ref={cardRef}>{card}</View> : null}

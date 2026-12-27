@@ -9,7 +9,7 @@ import { describe, expect, it } from '@jest/globals';
 
 import { byTestId, fill, hasTestId, pressTestId, typeTestId, visibleText, visit } from './support/drive';
 import { passwordFor, type AppHandle } from './support/launch';
-import { showHomeworkNumber } from './support/student';
+import { openQuestion, showHomeworkNumber } from './support/student';
 
 const ILYA = 'ilya@example.com';
 const HW = '/student/homeworks/hw_ilya_overdue';
@@ -65,6 +65,7 @@ describe('two editors of one number: the text typed last lands', () => {
     });
     await app.settle();
     app.mock.controls.set('latency', { minMs: 2500, maxMs: 2500 });
+    await openQuestion(app, '120');
     await type(app, 'number-note-input', 'номер 1');
     await app.advance(700); // save #1 in flight
     await type(app, 'number-note-input', 'номер 1 и 2');
@@ -99,6 +100,7 @@ describe('two editors of one number: the text typed last lands', () => {
     });
     await app.settle();
 
+    await openQuestion(app, '120');
     app.mock.controls.set('latency', { minMs: 4000, maxMs: 4000 });
     await type(app, 'number-note-120', 'карточка 1');
     await app.advance(700); // save #1 in flight (4 s)
@@ -114,6 +116,7 @@ describe('two editors of one number: the text typed last lands', () => {
     expect(valueOf(app, 'number-note-input')).toBe('карточка 2');
     expect(statusText(app, 'number-note-status')).not.toBe('Не сохранено, повторим');
 
+    await openQuestion(app, '120');
     await type(app, 'number-note-input', 'новая заметка');
     await app.advance(700);
     await blur(app, 'number-note-input');
@@ -131,19 +134,23 @@ describe('a flush asked for while another one runs', () => {
     const app = await visit({ as: ILYA, url: NUM });
     await app.open('/student/numbers/118');
     await app.rntl.act(async () => network().setSimulatedOffline(true));
+    await openQuestion(app, '118');
     await fill(app, '#number-note-input', 'офлайн 118');
     await app.advance(700);
     await app.settle();
     await app.advance(6000); // its 5 s retry fires offline: left to the reconnect
     await app.settle();
     await app.open(NUM);
+    await openQuestion(app, '120');
     // The reconnect flush carries 118's draft over a slow server.
     app.mock.controls.set('latency', { minMs: 20000, maxMs: 20000 });
     await app.rntl.act(async () => network().setSimulatedOffline(false));
     await app.advance(10);
     app.mock.controls.set('latency', { minMs: 300, maxMs: 300 });
     app.mock.controls.set('forceNextError', { method: 'studentStudy.saveNumberNote', error: 'serviceUnavailable', times: 1 });
-    await fill(app, '#number-note-input', 'заметка 120');
+    // Not `fill`: it waits for a page that is quiet, and the slow answers of the reconnect are still on their way.
+    await type(app, 'number-note-input', 'заметка 120');
+    await blur(app, 'number-note-input');
     await app.advance(1200);
     await app.advance(25_000);
     await app.settle();
@@ -214,6 +221,7 @@ describe('Settings sign-out', () => {
   it('still deletes the unsent drafts once the student confirmed it', async () => {
     const app = await visit({ as: ILYA, url: '/student/numbers/118' });
     await app.rntl.act(async () => network().setSimulatedOffline(true));
+    await openQuestion(app, '118');
     await fill(app, '#number-note-input', 'удалить при выходе');
     await app.advance(700);
     await app.settle();
@@ -243,7 +251,7 @@ describe('a stored draft of the wrong shape', () => {
       expect(hasTestId(app, 'number-card-301')).toBe(true);
       expect(visibleText(app)).not.toContain('Раздел временно недоступен');
       await app.open('/student/numbers/301');
-      expect(hasTestId(app, 'number-note-input')).toBe(true);
+      expect(hasTestId(app, 'number-ask-301') || hasTestId(app, 'number-note-input')).toBe(true);
       expect(await app.runtime.storage.getItem('shbz-pending-writes')).toBeNull();
     });
   }

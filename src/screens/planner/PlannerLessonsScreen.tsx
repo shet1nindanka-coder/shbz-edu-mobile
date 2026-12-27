@@ -257,8 +257,8 @@ export function PlannerLessonsScreen() {
   const menuClass = useQuery({ queryKey: qk('planner', 'getLessonBoard', menuLesson?.id ?? ''), queryFn: () => api.planner.getLessonBoard(menuLesson?.id ?? ''), enabled: false }).data;
   const menuNames = menuLesson?.soloStudentName ? [menuLesson.soloStudentName] : (menuClass?.participants.map((participant) => participant.studentName) ?? []);
 
-  // One line: the way out of an empty list is the header's «Составить».
-  const emptyCard = <EmptyState title={m.planner.lessonsList.empty} testID="lessons-empty" />;
+  // One line: the way out of an empty list is the header's «Составить». A developer has the lessons of the whole school here.
+  const emptyCard = <EmptyState title={viewer.role === 'DEVELOPER' ? m.planner.lessonsList.emptySchool : m.planner.lessonsList.empty} testID="lessons-empty" />;
 
   const body = !data ? (
     lessons.isError || isWaitingForNetwork(lessons) ? (

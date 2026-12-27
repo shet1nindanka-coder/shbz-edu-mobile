@@ -5,9 +5,10 @@ import { View, type ScrollViewInstance } from 'react-native';
 import { failedActionText, isNetworkError, qk, useApi } from '@/api';
 import type { CreateOpenLessonInput } from '@/api/types';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
+import { keepDashes } from '@/domain/keep-together';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, useStillHere } from '@/navigation';
-import { Hint, useCurrentUser } from '@/providers';
+import { useCurrentUser } from '@/providers';
 import { useNowTick } from '@/services/clock';
 import { useKeptForm } from '@/services/kept-forms';
 import { makeStyles, useTheme } from '@/theme';
@@ -110,11 +111,10 @@ export function OpenLessonForm({ header }: OpenLessonFormProps) {
   const who = (
     // One distance between everything of the form: the seats and the leader stood closer to each other than the other fields.
     <View style={styles.fields}>
-      <Hint>
-        <Text variant="small" color="textMuted">
-          {dict.planner.lessonNew.kinds.openHint}
-        </Text>
-      </Hint>
+      {/* Who will see it is a consequence (98 O10); the only thing that makes it another lesson than the one of a student. */}
+      <Text variant="small" color="textMuted" testID="open-lesson-means">
+        {keepDashes(m.planner.lessonNew.openMeans)}
+      </Text>
       <View style={styles.field}>
         <Text variant="label">{t.capacityLabel}</Text>
         <CountStepper

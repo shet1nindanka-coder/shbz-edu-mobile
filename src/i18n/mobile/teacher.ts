@@ -21,7 +21,9 @@ const ru = {
     callsOverdue: "просрочено:\u00a0{names}",
     callsDue: "пора:\u00a0{names}",
     // A row of «Ученики» (the site's «{n} за 7 дней · {last}» — thirteen of what?): green and yellow together, «решено» is green alone.
-    pulseMeta: "засчитано {n} за 7 дней · {last}"
+    pulseMeta: "засчитано {n} за 7 дней · {last}",
+    // Nobody is there yet; the site's four lines about how somebody gets there are spoken.
+    pulseEmpty: "Здесь будут ваши ученики"
   },
   // Students list (`teacher.students`): wording the site does not have, and touch wording for its "click" hints.
   students: {
@@ -36,14 +38,25 @@ const ru = {
     // The same place when the star was not saved.
     notStarred: "Не добавили в избранные: {name}",
     notUnstarred: "Не убрали из избранных: {name}",
-    // Short banners above the list / on the card: the site's two-sentence notices are cut.
-    created: "Ученик добавлен",
+    // Short banners above the list / on the card: the site's two-sentence notices are cut. By name: of two added in a row the second
+    // read as the first.
+    created: "Ученик добавлен: {name}",
     // Without an answer; the site's line sends a teacher to look at PostgreSQL.
     notCreated: "Не удалось добавить ученика. Попробуйте ещё раз.",
     // After «Готово» of the new password: whose it was.
     passwordChanged: "Пароль обновлён: {name}",
-    // The heading of the same sheet as of a new account.
+    // The heading of the sheet where it is changed, and of the card with the result.
     newPasswordOf: "Новый пароль: {name}",
+    // The same card of a new account, a student's or a teacher's.
+    accountOf: "Аккаунт создан: {name}",
+    // The first line of what is copied and shared: the three bare lines did not tell a mother what they are from.
+    messageHead: "ШБЗ Школа, приложение и сайт. Вход: {name}",
+    // The caption of a row, {lesson} — «занятие завтра в 16:00»: it is with another teacher, and one read it as his own.
+    notYours: "{lesson}, не у вас",
+    // The star of the list in the «⋯» of the card, and the banner that answers.
+    addStar: "В избранные",
+    removeStar: "Убрать из избранных",
+    starred: "В избранных: {name}",
     // The one line of the credentials sheet: after «Готово» the password cannot be shown again.
     passwordOnce: "Пароль виден только сейчас"
   },
@@ -96,6 +109,8 @@ const ru = {
     // A number the finished check has not seen: under the number, and in the row of that check.
     notOnPhoto: "на фото не нашли",
     notOnPhotoOf: "На фото не нашли: {numbers}",
+    // The same number while there is time to send it: he has sent one page of three, and nothing is wrong.
+    notSentYet: "ещё не сдано",
     // «История проверок»: a row is the time of the hand-in; in an opened run, when the answer of the AI came long after.
     checkedAt: "проверено в {time}",
     checkedOn: "проверено {when}",
@@ -216,6 +231,8 @@ const ru = {
     sentLateCount: "после срока сдано: {n}",
     // In place of the site's «Ошибок в ДЗ за 30 дней нет»: whether there was anything to find them in.
     errorsNothingSent: "За 30 дней ни одного ДЗ не сдано",
+    // … and nothing had to be: no deadline of his has passed.
+    errorsNotDue: "ДЗ ещё в работе",
     errorsNoneFound: "Автопроверка ошибок не нашла",
     // … there are, by the marks, and the check has said nothing of their kind.
     errorsUnnamed: "Автопроверка не назвала, какие",
@@ -223,15 +240,22 @@ const ru = {
     unsolvedNumbers: "№\u00a0{numbers}",
     // The last talk with the parents, without its comment.
     parentCall: "Звонок родителям",
+    // Under that label; the list of «Звонки», which has no such word over it, says «родителям не звонили».
+    neverCalled: "не звонили",
     callTried: "не дозвонились {date}",
     // Beside «Обновлено …» of the AI's summary.
     portraitStale: "есть новые отметки",
+    // In place of the site's «{n} из последних 30» for one who is here for less: {total} — the days since he came, with today.
+    activeDaysSince: "дней с активностью: {n} из {total}",
+    // Of the same student, in place of the site's «ДЗ за 2 месяца», «Посещаемость за 2 месяца», «Ошибки в ДЗ за 30 дней»: he came this week.
+    newLabels: { homework: "ДЗ", attendance: "Посещаемость", errors: "Ошибки в ДЗ" },
     // A student nobody has worked with yet.
     since: "В школе с {date}",
     notStarted: { male: "ещё не занимался", female: "ещё не занималась", unknown: "отметок пока нет" },
     firstLesson: "Первое занятие",
     nextLesson: "Ближайшее занятие",
     oneMoreLesson: "Ещё занятие",
+    oneMoreHomework: "Ещё ДЗ",
     openLesson: "Открыть занятие: {when}"
   },
   assign: {
@@ -245,6 +269,10 @@ const ru = {
     issuedNamedForms: ["ДЗ «{title}» выдано: {n} номер, до {when}", "ДЗ «{title}» выдано: {n} номера, до {when}", "ДЗ «{title}» выдано: {n} номеров, до {when}"],
     // The field of the title in the bar of a tablet.
     titleField: "Название",
+    // The link over the numbers of a phone that opens the sheet: a bare pencil beside the deadline was read as «edit the deadline».
+    titleLink: "Название ДЗ",
+    // In the empty field of that sheet: the homework gets a title by itself.
+    titleOptional: "Можно не писать",
     drafts: "Черновики ДЗ ({n})",
     // A topic of the sheet, after its name or after «· выбрано 1».
     unsolved: "{label} · не решено\u00a0{n}",
@@ -269,6 +297,11 @@ const ru = {
     // Of homework alone: on a lesson she had handed in three (Софья).
     nothingSent: "За месяц ни одного ДЗ не сдано.",
     noMistakes: "Повторяющихся ошибок в ДЗ за месяц нет.",
+    // The same two and the days, of one who is at the school for less than a month.
+    nothingSentYet: "Ни одного ДЗ пока не сдано.",
+    noMistakesYet: "Повторяющихся ошибок в ДЗ пока нет.",
+    // In the words of the fact under it: «дней с занятиями» was read as lessons, and the first one was tomorrow (Анна).
+    since: "В школе с {date}, дней с активностью: {n}.",
     activeDays: {
       male: "Занимался в {n} из последних 30 дней.",
       female: "Занималась в {n} из последних 30 дней.",
@@ -285,7 +318,6 @@ const ru = {
   lessons: {
     bankLoading: "Загружаем номера…",
     bankFailed: "Не удалось загрузить номера. Попробуйте ещё раз.",
-    emptySet: "Набор пуст",
     // The button beside «Открыть» (the site's `students.detail.tabAssign`): the English “Assign homework” left “Op…” of that one.
     giveHomework: "Выдать ДЗ",
     // Under the lessons ahead when the nearest one of the student is not among them (`otherTeacherLessonAt`): «Сегодня, 17:40 — …»
@@ -310,7 +342,8 @@ const en: typeof ru = {
     notSolvedForms: ["not solved: {n}", "not solved: {n}"],
     callsOverdue: "overdue:\u00a0{names}",
     callsDue: "due:\u00a0{names}",
-    pulseMeta: "{n} counted in 7 days · {last}"
+    pulseMeta: "{n} counted in 7 days · {last}",
+    pulseEmpty: "Your students will be here"
   },
   students: {
     openCardOf: "Open the card: {name}",
@@ -320,10 +353,16 @@ const en: typeof ru = {
     unstarred: "Removed from favourites: {name}",
     notStarred: "Not added to favourites: {name}",
     notUnstarred: "Not removed from favourites: {name}",
-    created: "Student added",
+    created: "Student added: {name}",
     notCreated: "Could not add the student. Please try again.",
     passwordChanged: "Password updated: {name}",
     newPasswordOf: "New password: {name}",
+    accountOf: "Account created: {name}",
+    messageHead: "SHBZ School, app and website. Sign-in: {name}",
+    notYours: "{lesson}, not yours",
+    addStar: "Add to favourites",
+    removeStar: "Remove from favourites",
+    starred: "In favourites: {name}",
     passwordOnce: "The password is shown only now"
   },
   report: {
@@ -354,6 +393,7 @@ const en: typeof ru = {
     markedOf: "{done} of {total} marked",
     notOnPhoto: "not found in the photos",
     notOnPhotoOf: "Not found in the photos: {numbers}",
+    notSentYet: "not handed in yet",
     checkedAt: "checked at {time}",
     checkedOn: "checked {when}",
     aiUnsure: "AI is not sure",
@@ -441,18 +481,23 @@ const en: typeof ru = {
     homeworkCounts: { inWork: "in progress {n}", overdue: "overdue {n}" },
     sentLateCount: "handed in late: {n}",
     errorsNothingSent: "No homework handed in for 30 days",
+    errorsNotDue: "The homework is still in progress",
     errorsNoneFound: "The AI check found no mistakes",
     errorsUnnamed: "The AI check did not say which ones",
     errorsByTopic: "By topic: {topics}",
     unsolvedNumbers: "No.\u00a0{numbers}",
     parentCall: "Parent call",
+    neverCalled: "never called",
     callTried: "no answer on {date}",
     portraitStale: "there are new marks",
+    activeDaysSince: "worked on {n} of {total} days",
+    newLabels: { homework: "Homework", attendance: "Attendance", errors: "Homework mistakes" },
     since: "At the school since {date}",
     notStarted: { male: "no work yet", female: "no work yet", unknown: "no work yet" },
     firstLesson: "First lesson",
     nextLesson: "Next lesson",
     oneMoreLesson: "One more lesson",
+    oneMoreHomework: "More homework",
     openLesson: "Open the lesson: {when}"
   },
   assign: {
@@ -462,6 +507,8 @@ const en: typeof ru = {
     issuedForms: ["Homework assigned: {n} problem, due {when}", "Homework assigned: {n} problems, due {when}"],
     issuedNamedForms: ["“{title}” assigned: {n} problem, due {when}", "“{title}” assigned: {n} problems, due {when}"],
     titleField: "Title",
+    titleLink: "Title",
+    titleOptional: "Optional",
     drafts: "Homework drafts ({n})",
     unsolved: "{label} · {n}\u00a0not\u00a0solved",
     fromUnsolved: "{topic}, {n} not solved. Assign homework"
@@ -478,6 +525,9 @@ const en: typeof ru = {
     mistakesOnce: "Homework mistakes: {kinds}.",
     nothingSent: "No homework handed in this month.",
     noMistakes: "No recurring homework mistakes this month.",
+    nothingSentYet: "No homework handed in yet.",
+    noMistakesYet: "No repeated homework mistakes so far.",
+    since: "At the school since {date}, days with work: {n}.",
     activeDays: {
       male: "Practised on {n} of the last 30 days.",
       female: "Practised on {n} of the last 30 days.",
@@ -494,7 +544,6 @@ const en: typeof ru = {
   lessons: {
     bankLoading: "Loading problems…",
     bankFailed: "Could not load the problems. Please try again.",
-    emptySet: "The set is empty",
     giveHomework: "Homework",
     otherTeacher: "{when}, with another teacher",
     noneYet: "You have no lessons with this student yet",

@@ -22,10 +22,14 @@ const ru = {
     checked: "проверено",
     // … and has left a red number in it: stays while there is one.
     redo: "перерешать",
+    // Every number that is not solved waits for the teacher: it stands alone, without the deadline.
+    withTeacher: "у учителя",
+    // Before the red «просрочено 9 дней» of a homework that has no other word: it is taken all the same.
+    stillOpen: "можно сдать",
     isNew: "новое",
     changed: "изменено",
-    // Under «ДЗ пока не выдавали»: what follows, and where a question can be asked.
-    emptyNext: "ДЗ выдаст учитель. Тогда под каждым номером можно будет задать ему вопрос"
+    // No homework has ever been given: what will be here, over the button that leads to the teacher.
+    empty: "Здесь будет ДЗ от учителя"
   },
   homework: {
     // The page title until the homework is read.
@@ -34,6 +38,9 @@ const ru = {
     // A mark belongs to the number, not to the homework: a new homework may be red or even done before it is opened. The line
     // stands in place of the site's `statusHint` («Отметки ставит автопроверка…»): one line about the marks, not two.
     oldMarks: "Отметки — с прошлых работ. Новые поставит автопроверка, учитель может их поправить.",
+    // … with photos on the page that were never handed in: red tiles over ten of them read as the verdict on them (Полина, round 8). Not
+    // «с прошлых работ» alone: a teacher sees attached photos and may have marked by them.
+    oldMarksUnsent: "Эти фото ещё не проверены. Отметки — с прошлых работ или от учителя",
     // The site's `overdueStillOpen`; its English says «hand in» where every button here says «submit».
     overdue: "Срок прошёл, но ДЗ ещё можно сдать — учитель увидит, что оно сдано позже.",
     // Under the bar, one of the three: what the teacher has changed («добавлен № 121; убран № 010205»), a homework whose every
@@ -45,7 +52,12 @@ const ru = {
     // The title of the sheet of the theory when the topic of the number on the card has no file: under it stand the files of the others.
     noTheoryForTopic: "По теме «{topic}» теории нет",
     // «Повторить» of a refused note save: every card of the list has its own, so it names the number.
-    noteRetryA11y: "Повторить сохранение вопроса к № {number}"
+    noteRetryA11y: "Повторить сохранение вопроса к № {number}",
+    // The row that opens the field of the question under a statement.
+    askTeacher: "Спросить учителя",
+    // Where the answer goes: on the card of a number that is not solved, here and on a lesson. The second one — a homework of several.
+    notebook: "Реши в тетради и сфотографируй",
+    notebookOneByOne: "Реши в тетради и сфотографируй, можно по одному номеру"
   },
   photos: {
     // The title of the photo card: the shots are of the whole homework, whichever number is open above them.
@@ -134,6 +146,8 @@ const ru = {
     verdictCorrectLater: "Автопроверка: верно, но не с первого раза",
     verdictRedo: "Автопроверка: перерешай",
     verdictMissing: "Автопроверка: на фото не нашли",
+    // … of a number that is simply not handed in yet: the line on top says «Ещё сдать» of it.
+    verdictLeft: "Ещё не сдан",
     // The verdict of a check before the last one: the last photos had nothing about the number, and the old word is not about them.
     verdictRedoEarlier: "Прошлая проверка: перерешай",
     verdictTeacherEarlier: "Прошлое решение проверит учитель",
@@ -153,19 +167,36 @@ const ru = {
     // How the lesson begins, on the tab that waits for it: what will be here, and nothing has to be pressed. `entryCall` — the
     // lesson has a video call. Not the whiteboard: it opens earlier and has its button over the card. {when} — one of `entryWhen`:
     // with the clock alone «В 16:55» of tomorrow was read at 16:30 as «in 25 minutes».
-    entry: "{when} здесь сами откроются номера",
-    entryCall: "{when} здесь сами откроются номера и видеозвонок",
+    // «Задачи», not «номера»: beside «видеозвонок» those are the numbers of telephones (Тимур, 7th form, round 8).
+    entry: "{when} здесь сами откроются задачи",
+    entryCall: "{when} здесь сами откроются задачи и видеозвонок",
+    // … when its whiteboard is open already, half an hour before: «В 18:55» promised everything at once. {entry} — one of the two.
+    entryBoard: "Доска уже открыта. {entry}",
     entryWhen: { today: "В {time}", tomorrow: "Завтра в {time}", date: "{date} в {time}" },
     // Under «Твоих занятий впереди нет», with the hints on: how a lesson comes here — by a sign-up, or by the teacher alone.
     signUpHint: "Запишись в расписании, и занятие откроется здесь",
     noneHint: "Занятие назначит учитель, оно откроется здесь",
     // Under the requests to join in place of the site's sentence with the title of the lesson: the rows name them.
     pendingNext: "Как только пустят, занятие откроется здесь",
+    // The time of a lesson is out, and there is nothing to finish: over a request nobody has answered (`pendingOver`, in place of «Ждём
+    // ответа учителя»), over a lesson without numbers, and over one where all is handed in.
+    over: "Занятие закончилось",
+    pendingOver: "Учитель не ответил на просьбу",
+    // The caption of the lesson that is over and has its whiteboard still open.
+    boardOf: "Прошло, {range}",
     // Five minutes before the start (the site's «Начинать можно уже сейчас» did not say what); `starts` — the set is still empty.
     opensEarly: "Начнётся в {time}, а решать номера можно уже сейчас",
     starts: "Начнётся в {time}",
-    // The lock of the extra part answers a press, in the line over the numbers or beside the tile: shorter than the site's, which is spoken.
-    extraLocked: "Откроются, когда закроешь основные",
+    // The lock of the extra part answers a press, in the line over the numbers or beside the tile, and is spoken: how many are behind it and
+    // how many are to be solved. «Закроешь основные» was read as «заперто», and «закрыть» — as closing the app (Кирилл, Полина). `moreOf` —
+    // {of} are not counted yet, and {left} of them hold it; `after` — the last one or two by name (`lockHolds`).
+    extraLocked: {
+      moreForms: ["{n} номер откроется, когда решишь ещё {left}", "{n} номера откроются, когда решишь ещё {left}", "{n} номеров откроются, когда решишь ещё {left}"],
+      moreOfForms: ["{n} номер откроется, когда решишь ещё {left} из {of}", "{n} номера откроются, когда решишь ещё {left} из {of}", "{n} номеров откроются, когда решишь ещё {left} из {of}"],
+      afterForms: ["{n} номер откроется после № {numbers}", "{n} номера откроются после № {numbers}", "{n} номеров откроются после № {numbers}"]
+    },
+    // In the line over the numbers once the main ones are counted and extra ones are left; with nothing left it is `common.numbers.allSolved`.
+    mainDone: "Основные номера засчитаны: {closed} из {total}",
     // Before «0/6» in the same line: handed in, and the mark is the teacher's.
     withTeacher: "{n} у учителя",
     // … and in how many numbers a solution was sent and has not reached the lesson.
@@ -173,7 +204,7 @@ const ru = {
     // … and which one, spoken with its tile.
     notSentTile: "не отправлено",
     // spoken name of the strip of tiles; a tablet prints it as «1/3»
-    closedOf: "Закрыто {closed} из {total}",
+    closedOf: "Засчитано {closed} из {total}",
     // title of the tablet panel that lists every number of the lesson
     plan: "План занятия",
     // `liveUntil` — the site's `dict.student.lesson.liveUntil`; its English «On until 17:35» was not understood.
@@ -217,6 +248,8 @@ const ru = {
     itemA11y: "{index}. № {number}",
     // Spoken when the check of a photo sent from this screen ends: «№ 010208: Перерешай. Ошибка …»
     outcomeA11y: "№ {number}: {outcome}",
+    // The title of «камера или галерея»: what the photo is of.
+    photoOf: "Фото решения № {number}",
     refreshFailed: "Не удалось обновить занятие. Показываем сохранённые данные."
   },
   preview: {
@@ -237,21 +270,27 @@ const en: typeof ru = {
     unsent: "photo not submitted",
     checked: "checked",
     redo: "solve again",
+    withTeacher: "with your teacher",
+    stillOpen: "still open",
     isNew: "new",
     changed: "changed",
-    emptyNext: "Your teacher assigns the homework. Then you can ask a question under every problem"
+    empty: "Homework from your teacher will be here"
   },
   homework: {
     titleLoading: "Homework assignment",
     refreshFailed: "Could not refresh the homework. Showing saved data.",
     oldMarks: "The marks come from earlier work. New ones come from the AI check; the teacher can adjust them.",
+    oldMarksUnsent: "These photos have not been checked. The marks come from earlier work or from your teacher",
     overdue: "The deadline has passed, but you can still submit this homework — your teacher will see it was submitted late.",
     changed: "The teacher changed the homework: {changes}",
     changedDeadline: "The teacher changed the deadline",
     solvedBefore: "Nothing to submit",
     withMistakes: "counted with mistakes: {n}",
     noTheoryForTopic: "No theory for “{topic}” yet",
-    noteRetryA11y: "Retry saving the question for No. {number}"
+    noteRetryA11y: "Retry saving the question for No. {number}",
+    askTeacher: "Ask the teacher",
+    notebook: "Solve it in your notebook and take a photo",
+    notebookOneByOne: "Solve it in your notebook and take a photo, one problem at a time is fine"
   },
   photos: {
     titleAll: "Photos for the whole homework",
@@ -307,6 +346,7 @@ const en: typeof ru = {
     verdictCorrectLater: "AI check: correct, but not on the first try",
     verdictRedo: "AI check: solve again",
     verdictMissing: "AI check: not found in the photos",
+    verdictLeft: "Not submitted yet",
     verdictRedoEarlier: "Previous check: solve again",
     verdictTeacherEarlier: "The teacher will check the earlier solution",
     verdictTeacherRedo: "Your teacher looked: solve again",
@@ -321,17 +361,26 @@ const en: typeof ru = {
     startsSoon: "The lesson is starting…",
     entry: "{when} the problems will open here automatically",
     entryCall: "{when} the problems and the video call will open here automatically",
+    entryBoard: "The board is open already. {entry}",
     entryWhen: { today: "At {time}", tomorrow: "Tomorrow at {time}", date: "On {date} at {time}" },
     signUpHint: "Sign up in the schedule, and the lesson will open here",
     noneHint: "Your teacher will schedule a lesson; it will open here",
     pendingNext: "As soon as you are let in, the lesson opens here",
+    over: "The lesson is over",
+    pendingOver: "Your teacher did not answer the request",
+    boardOf: "Over, {range}",
     opensEarly: "Starts at {time}; you can already work on the problems",
     starts: "Starts at {time}",
-    extraLocked: "Extra problems open when the main ones are done",
+    extraLocked: {
+      moreForms: ["{n} problem opens when you solve {left} more", "{n} problems open when you solve {left} more"],
+      moreOfForms: ["{n} problem opens when you solve {left} of the other {of}", "{n} problems open when you solve {left} of the other {of}"],
+      afterForms: ["{n} problem opens after No. {numbers}", "{n} problems open after No. {numbers}"]
+    },
+    mainDone: "Main problems counted: {closed} of {total}",
     withTeacher: "{n} with the teacher",
     notSent: "not sent: {n}",
     notSentTile: "not sent",
-    closedOf: "{closed} of {total} closed",
+    closedOf: "{closed} of {total} counted",
     plan: "Lesson plan",
     liveUntil: "In progress until {time}",
     left: "{time} left",
@@ -357,6 +406,7 @@ const en: typeof ru = {
     upTo: "Up to {max} photos or a PDF",
     itemA11y: "{index}. No. {number}",
     outcomeA11y: "No. {number}: {outcome}",
+    photoOf: "Photo of the solution, No. {number}",
     refreshFailed: "Could not refresh the lesson. Showing saved data."
   },
   preview: {

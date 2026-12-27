@@ -13,6 +13,7 @@ import { CallProblemCard } from './call-problem';
 import { useWindowDragGesture, type WindowDrag } from './call-video';
 import type { CallLayout, Rect } from './layout';
 import { callProblem, type CallMessage } from './logic';
+import type { CallDevice } from './use-call-said';
 import { CAPSULE_NAME, besidePicture, type WindowSide } from './window-logic';
 
 /** Mint while connected, yellow while the connection is being made (the dot of the whiteboard is the precedent). */
@@ -61,6 +62,7 @@ export type CallWindowChromeProps = {
   side: WindowSide;
   drag: WindowDrag;
   message: CallMessage | null;
+  onDevice: (device: CallDevice) => void;
   /** The window has just appeared under the finger: a drag may begin, the buttons take no press yet. */
   settling: boolean;
   onCollapse: () => void;
@@ -76,14 +78,14 @@ export type CallWindowChromeProps = {
 
 /** Everything of the floating window that is not a picture (95 §3.9.3). */
 export function CallWindowChrome(props: CallWindowChromeProps) {
-  const { engine, snapshot, layout, name, main, rotation, leader, side, drag, message, settling, onCollapse, onExpand, onLeave, onRetry, onResize, onResizeBy } = props;
+  const { engine, snapshot, layout, name, main, rotation, leader, side, drag, message, onDevice, settling, onCollapse, onExpand, onLeave, onRetry, onResize, onResizeBy } = props;
   const theme = useTheme();
   const styles = useStyles();
   const { dict } = useI18n();
   const t = dict.call;
   const problem = callProblem(snapshot);
   const items: CallBarItem[] = [
-    ...useDeviceItems(engine, snapshot),
+    ...useDeviceItems(engine, snapshot, { onDevice }),
     { key: 'leave', icon: 'phoneOff', label: t.controls.leaveAria, tone: 'leave', onPress: onLeave },
   ];
   const video = layout.main ?? layout.body;
@@ -120,7 +122,7 @@ export function CallWindowChrome(props: CallWindowChromeProps) {
       />
 
       <View style={[styles.over, styles.message, { left: video.x, top: video.y, width: video.width }]} pointerEvents="box-none">
-        {problem ? <CallProblemCard problem={problem} engine={engine} compact onRetry={onRetry} onHide={problem.source === 'join' ? onLeave : () => engine.dismissDeviceProblems()} /> : <CallMessageLine message={message} room={video.width - 2 * theme.space.xs} compact />}
+        {problem ? <CallProblemCard problem={problem} engine={engine} compact onRetry={onRetry} onHide={problem.source === 'join' ? onLeave : () => engine.dismissDeviceProblems()} /> : <CallMessageLine message={message} student={!leader} room={video.width - 2 * theme.space.xs} compact />}
       </View>
 
       {theme.tablet && main?.video && rotateAt ? (

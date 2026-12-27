@@ -19,16 +19,41 @@ export type LoginFailure = {
   message?: string;
   /** The device had no connection then: it says nothing once the connection is back. */
   offline?: boolean;
+  /** Of a wrong login or password: what to look at. */
+  check?: LoginCheck;
 };
+
+/**
+ * What a refused sign-in may have been about. Three pupils typed a right password anew over a wrong login, or a password in Russian letters,
+ * and read the same sentence every time (Алиса, Мария, Марк, round 8). Only the kind of the slip is kept, never the password; none of it says
+ * whether there is such a login.
+ */
+export type LoginCheck =
+  /** The password had a space at an end, or Cyrillic letters. A fact, not advice: there are such passwords. */
+  | { kind: 'edgeSpace' | 'cyrillic' }
+  /** One login has been refused so often that the sign-in is about to be locked. */
+  | { kind: 'lockNear' }
+  /** Nothing is seen in the password: the login as it was typed, to stand beside the one he was given. */
+  | { kind: 'login'; login: string };
+
+/** The server locks a login after eight refusals. */
+const LOCK_NEAR_FROM = 5;
+
+/** `refusals` — how many in a row this login has had on this visit, with this one. */
+export function loginCheckOf(login: string, password: string, refusals: number): LoginCheck {
+  if (password !== password.trim()) return { kind: 'edgeSpace' };
+  if (/[а-яё]/i.test(password)) return { kind: 'cyrillic' };
+  return refusals >= LOCK_NEAR_FROM ? { kind: 'lockNear' } : { kind: 'login', login: login.trim() };
+}
 
 export type LoginErrorTexts = {
   login: {
     rateLimitedFor: string;
     minuteForms: readonly string[];
-    errors: { empty: string; invalid: string; rateLimited: string };
+    errors: { invalid: string; rateLimited: string };
   };
-  /** `m.shell.login`: one field alone is empty (the site says «Введите логин и пароль» of either). */
-  field: { emptyLogin: string; emptyPassword: string };
+  /** `m.shell.login`: which field is empty (the site says «Введите логин и пароль.» of either), and the second line of a refusal. */
+  field: { empty: string; emptyLogin: string; emptyPassword: string; hadEdgeSpace: string; hadCyrillic: string; lockNear: string; loginWas: string };
   /** `dict.connection.offlineAny` */
   network: string;
   /** `dict.connection.serverFailed` */
@@ -69,12 +94,12 @@ export function keepsPassword(failure: LoginFailure): boolean {
 export function loginFailureText(failure: LoginFailure, locale: Locale, texts: LoginErrorTexts): string {
   switch (failure.code) {
     case 'empty':
-      return texts.login.errors.empty;
     case 'emptyLogin':
     case 'emptyPassword':
       return texts.field[failure.code];
     case 'invalidCredentials':
-      return texts.login.errors.invalid;
+      // A line of its own: what was refused, then where to look.
+      return failure.check ? `${texts.login.errors.invalid}\n${checkText(failure.check, texts.field)}` : texts.login.errors.invalid;
     case 'rateLimited':
       return failure.minutes === undefined
         ? texts.login.errors.rateLimited
@@ -83,5 +108,18 @@ export function loginFailureText(failure: LoginFailure, locale: Locale, texts: L
       return texts.network;
     default:
       return failure.message || texts.serverFailed;
+  }
+}
+
+function checkText(check: LoginCheck, texts: LoginErrorTexts['field']): string {
+  switch (check.kind) {
+    case 'edgeSpace':
+      return texts.hadEdgeSpace;
+    case 'cyrillic':
+      return texts.hadCyrillic;
+    case 'lockNear':
+      return texts.lockNear;
+    case 'login':
+      return format(texts.loginWas, { login: check.login });
   }
 }

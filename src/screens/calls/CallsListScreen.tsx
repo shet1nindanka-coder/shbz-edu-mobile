@@ -172,7 +172,9 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
   // The site's remount key (`scope | q | activity | hw`): a larger portion and the student of a link are the same list.
   const list = useListPage(overview, [visit, scope ?? '', q ?? '', activity ?? '', hw ?? ''].join('|'));
   const { page: data, switching } = list;
-  const { rows: seen, put, drop } = useSeenRows(data?.students ?? NO_ROWS, studentKey, list.question);
+  // With the scope the server has answered with: for a teacher without favorites that is «все», and with her first student the same question gets
+  // «★ и занятия» — the rows of everybody stood on under it, and the new student was past the edge (Ольга, round 8).
+  const { rows: seen, put, drop } = useSeenRows(data?.students ?? NO_ROWS, studentKey, `${list.question}|${data?.scope ?? ''}`);
   const students = data ? seen : undefined;
   const namesakes = callNamesakes(seen);
   const loginOf = (student: ParentCallStudentOverview | null) => (student && namesakes.has(student.studentId) ? student.studentLogin : null);

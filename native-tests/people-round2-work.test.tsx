@@ -70,7 +70,7 @@ describe('the result of a check (Кирилл, Вера, Саша, Мария)',
     // The check ended before this phone was switched on.
     expect(resultIn(app)).toBe('Перерешать: 113 · Ещё сдать: 112');
     await showHomeworkNumber(app, '112');
-    expect(textIn(app, 'number-not-found-112')).toBe('Автопроверка: на фото не нашли');
+    expect(textIn(app, 'number-left-112')).toBe('Ещё не сдан');
 
     await tap(app, '#detail-app-bar-back');
     await tap(app, '#homework-card-hw_dasha_first');
@@ -132,23 +132,21 @@ describe('the result of a check (Кирилл, Вера, Саша, Мария)',
     const first = await handIn(1);
     expect(first).toMatch(/ · Ещё сдать: 113$/);
     await showHomeworkNumber(app, '113');
-    expect(textIn(app, 'number-not-found-113')).toBe('Автопроверка: на фото не нашли');
+    // «Ещё сдать» on top, and what was wrong: «ещё не сдан» over it would be one word too many (round 8).
+    expect(hasTestId(app, 'number-left-113')).toBe(false);
     expect(textIn(app, 'check-result-113')).toMatch(/^Прошлая проверка: перерешай/);
     const before = await rowsOf();
     expect(before[0]).toContain(first);
 
     const second = await handIn(2);
-    expect(second).toBe('Засчитано не с первого раза: 113');
+    expect(second).toBe('Засчитано не с первого раза: 113 · ДЗ выполнено');
     // It is said over the numbers: the figure under the bar does not repeat it in other words.
     expect(textIn(app, 'homework-numbers')).not.toContain('с ошибками');
     const after = await rowsOf();
-    expect(after[0]).toContain(`${second} · ДЗ выполнено`);
+    expect(after[0]).toContain(second);
     expect(after[1]).toBe(before[0]);
 
-    // The homework is done: the line still waits for the cross.
-    await go(app, '/student/homeworks/hw_dasha_first');
-    expect(resultIn(app)).toBe(second);
-    await press(app, named(app, /^Закрыть$/)[0]);
+    // The homework is done, and «Все номера засчитаны» is its result: at the next visit the line is gone (Вера, round 8).
     await app.open('/student');
     await go(app, '/student/homeworks/hw_dasha_first');
     expect(hasTestId(app, 'homework-check-result')).toBe(false);
@@ -176,7 +174,8 @@ describe('a homework that is done (Илья, Мария, Софья)', () => {
     expect(hasTestId(app, 'homework-check-result')).toBe(true);
     await go(app, '/student');
     await go(app, '/student/homeworks/hw_maria_legacy');
-    expect(hasTestId(app, 'homework-check-result')).toBe(true);
+    // «Все номера …» is the result of a homework that is done: the last of its checks does not stand over it at the next visit (round 8).
+    expect(hasTestId(app, 'homework-check-result')).toBe(false);
     expect(hasTestId(app, 'homework-overview')).toBe(true);
   });
 });
@@ -247,7 +246,7 @@ describe('photos of a homework (Илья, Полина, Кирилл, Мария
     await app.settle();
     expect(textIn(app, 'photo-crop-reset')).toBe('Сбросить');
     await tap(app, '#photo-crop-rotate');
-    await tap(app, '#photo-crop-skip');
+    await tap(app, '#photo-crop-done');
     await wait(app, 3_000, 'the photo has arrived');
     expect(mockTurns).toEqual([90]);
     expect(textIn(app, 'homework-check-start')).toBe('Сдать на проверку · 1 фото');

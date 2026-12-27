@@ -13,7 +13,7 @@ import { format } from "../src/lib/i18n/format";
 import { pickNextLesson } from "../src/domain/teacher-home";
 import { getMobileDictionary } from "../src/i18n/mobile";
 import { describeAttentionItem } from "../src/domain/teacher-attention";
-import { alsoLive, attentionFacts, attentionTarget, attentionTexts, callsDetails, callsShown, inPairs, laterLessonsView, lessonEndClock, lessonHeadLines, lessonNameLines, lessonNameParts, lessonWho, pulseRest, pulseRowView } from "../src/screens/teacher/home/overview-model";
+import { alsoLive, attentionFacts, attentionShown, attentionTarget, attentionTexts, callsDetails, callsShown, inPairs, laterLessonsView, lessonEndClock, lessonHeadLines, lessonNameLines, lessonNameParts, lessonWho, pulseRest, pulseRowView } from "../src/screens/teacher/home/overview-model";
 
 const lesson = (id: string, extra: Partial<LessonListItem> = {}): LessonListItem => ({
   id,
@@ -156,6 +156,14 @@ describe("overview: the lessons after the nearest one (99 §7.2)", () => {
 });
 
 describe("overview: «Требует внимания»", () => {
+  it("is not on the page while there was nothing to check: «Всё проверено» praised a teacher on her first day (Ольга)", () => {
+    const pulse = (...lastActiveAt: (string | null)[]) => ({ rows: lastActiveAt.map((at) => ({ lastActiveAt: at })) });
+    assert.equal(attentionShown({ attention: [], pulse: pulse() }), false);
+    assert.equal(attentionShown({ attention: [], pulse: pulse(null, null) }), false);
+    assert.equal(attentionShown({ attention: [], pulse: pulse(null, "2026-12-27T10:00:00.000Z") }), true);
+    assert.equal(attentionShown({ attention: [{}], pulse: pulse() }), true);
+  });
+
   const student = (extra: Partial<StudentAttentionItem> = {}): StudentAttentionItem => ({
     kind: "student",
     id: "s1",

@@ -8,6 +8,7 @@ import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-f
 import { lessonOpensAt } from '@/domain/lesson-status';
 import { serverClockOffset } from '@/domain/server-clock';
 import { studentLessonName } from '@/domain/student-lesson-name';
+import { whiteboardPhase } from '@/domain/whiteboard';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, type ScreenParams } from '@/navigation';
 import { ShellAppBar, screenTitle } from '@/screens/shell';
@@ -68,9 +69,9 @@ export type StudentLessonScreenProps = NonNullable<ScreenParams['student.lesson'
  * classwork. The lesson is derived from the schedule, so the tab switches by local timers on the server
  * clock — realtime `lesson-activity` and the `/state` poll only accelerate it.
  *
- * «Доска» (94 R8) sits in the header in every state while the student's board is open (30 minutes before
- * the start to an hour after the end): mint when it is the screen's main action, outlined next to a lesson
- * that is on (one accent per screen). Next to it stands «Видеозвонок» of the lesson that is on (96 R1, R2): the call
+ * «Доска» (94 R8) is there in every state while the student's board is open (30 minutes before
+ * the start to an hour after the end): in the header, mint when it is the screen's main action, outlined next to a lesson
+ * that is on (one accent per screen); after the lesson — in a card that names it (`LessonWaiting`). Next to it stands «Видеозвонок» of the lesson that is on (96 R1, R2): the call
  * itself has a page of its own, nothing unfolds here.
  *
  * `number` — the student has come from the page of that number: its card is open. Followed once, the link leaves the address, and
@@ -168,11 +169,17 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
   // The board's window is re-evaluated on the server clock while the tab is in front (94 R8).
   const boardNowMs = useServerNow(serverOffsetMs, BOARD_BUTTON_TICK_MS);
   const boardId = data ? boardLessonId({ active, openBoardLessonId: data.openBoardLessonId }, boardNowMs) : null;
-  const boardButton = boardId ? (
+  const boardIsNext = boardId !== null && boardId === upcoming?.lessonId;
+  // For an hour after the end it is the board of the lesson that is over: a card of the page says whose it is. Of a lesson the schedule does
+  // not know the button stays in the header; until the schedule has been read, the page itself is not there.
+  const isPast = boardId !== null && active === null && !boardIsNext;
+  const past = isPast ? (lessons?.find((entry) => entry.id === boardId) ?? null) : null;
+  const pastIsOpen = past !== null && whiteboardPhase(past, boardNowMs) === 'open';
+  const boardButton = boardId && !(isPast && (past || schedule.isLoading)) ? (
     <Button
       label={dict.whiteboard.open}
       leftIcon="pen"
-      variant={active ? 'outline' : 'primary'}
+      variant={boardIsNext ? 'primary' : 'outline'}
       size="sm"
       onPress={() => navigation.open({ screen: 'board.main', lessonId: boardId })}
       testID="lesson-board"
@@ -181,7 +188,7 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
   const headerActions = useLessonHeaderActions({
     board: boardButton,
     // The window of the call floats over other screens: there the full title says which lesson it is.
-    call: active ? { lessonId: active.lessonId, title: active.title, call: active.call, serverOffsetMs } : null,
+    call: active ? { lessonId: active.lessonId, title: active.title, call: active.call, serverOffsetMs, leaderName: active.teacherNames[0] } : null,
     size: 'sm',
     testID: 'lesson-header-actions',
   });
@@ -225,7 +232,7 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
       {data && !schedule.isLoading && !(upcoming && library.isLoading) ? (
         <>
           {refreshError ? <Notice tone="error" text={refreshError} testID="lesson-refresh-error" /> : null}
-          <LessonWaiting upcoming={upcoming} pendingJoinRequest={pendingJoinRequest} lessons={lessons} serverOffsetMs={serverOffsetMs} library={library.data?.topics ?? NO_TOPICS} />
+          <LessonWaiting upcoming={upcoming} pendingJoinRequest={pendingJoinRequest} lessons={lessons} serverOffsetMs={serverOffsetMs} library={library.data?.topics ?? NO_TOPICS} boardIsOpen={boardIsNext} past={pastIsOpen ? past : null} />
         </>
       ) : isLoadFailed(lesson) ? (
         <LoadFailure query={lesson} testID="lesson-error" />

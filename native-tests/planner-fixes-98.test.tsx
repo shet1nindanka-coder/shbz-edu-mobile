@@ -182,7 +182,7 @@ describe('the tablet', () => {
     expect(panels()).toBe(2);
     // The word about the empty set stands once, in the half of the number.
     expect(idsOf(app, /^draft-participant-empty-/)).toHaveLength(1);
-    expect(plain(visibleText(app))).toContain('Задач пока нет');
+    expect(plain(visibleText(app))).toContain('Номеров пока нет');
   });
 
   it('the picked lesson names who leads it, for the developer always', async () => {

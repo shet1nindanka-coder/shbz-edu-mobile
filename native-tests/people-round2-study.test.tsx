@@ -4,7 +4,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import { byTestId, hasTestId, root, tap, visit, wait } from './support/drive';
 import type { AppHandle, PersonaLogin } from './support/launch';
-import { showHomeworkNumber } from './support/student';
+import { openQuestion, showHomeworkNumber } from './support/student';
 import { all, isHidden, pressables, textOf, type HostNode } from './support/tree';
 
 const plain = (text: string) => text.replaceAll('\u00a0', ' ');
@@ -110,6 +110,7 @@ describe('the page of a number (Полина, Даша, Саша, Софья)', 
     expect(textIn(app, 'number-note-status-owner')).toBe('Учитель это не увидит: спроси на занятии');
 
     await app.open('/student/numbers/310');
+    await openQuestion(app, '310');
     expect(prop(app, 'number-note-input', 'placeholder')).toBe('Вопрос учителю: что непонятно?');
     await app.rntl.fireEvent.changeText(byTestId(app, 'number-note-input') as never, 'откуда корень?');
     await wait(app, 3_000, 'saved');
@@ -122,6 +123,7 @@ describe('a question to the teacher (Софья)', () => {
     const app = await visit({ as: 'sofia@example.com', url: '/student/homeworks' });
     await tap(app, '#homework-card-hw_sofia_1');
     await showHomeworkNumber(app, '310');
+    await openQuestion(app, '310');
     // Gone at once, before the typing pause is over: the save ends when the page is no more.
     await app.rntl.fireEvent.changeText(byTestId(app, 'number-note-310') as never, 'откуда корень?');
     await app.rntl.act(async () => app.router.back());

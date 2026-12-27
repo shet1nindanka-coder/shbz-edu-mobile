@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { byTestId, fill, hasTestId, root, tap, visit, wait } from './support/drive';
 import { device } from './support/fakes';
 import type { AppHandle } from './support/launch';
-import { keepPickedPhotosWhole, showHomeworkNumber } from './support/student';
+import { keepPickedPhotosWhole, openQuestion, showHomeworkNumber } from './support/student';
 import { all, isHidden, pressables, textOf, type HostNode } from './support/tree';
 
 jest.mock('expo-image-manipulator', () => ({
@@ -65,6 +65,7 @@ describe('a homework on half of the screen (Илья, Полина, Даша, С
     const second = today.numbers[1]!.number;
     await tap(app, '#homework-card-hw_ilya_today');
     await showHomeworkNumber(app, second);
+    await openQuestion(app, second);
     await fill(app, `#number-note-${second}`, 'не понял, откуда корень');
 
     await resize(app, HALF);

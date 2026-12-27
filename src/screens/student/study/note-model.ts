@@ -15,6 +15,11 @@ export function isBlankNote(text: string): boolean {
   return text.trim() === "";
 }
 
+/** Nothing is written, nothing waits, nothing has failed and nothing can be brought back: the question may be a row (`AskTeacherRow`). */
+export function isUntouchedNote(note: { text: string; error: unknown; cleared: unknown; status: string | null }): boolean {
+  return isBlankNote(note.text) && note.error === null && note.cleared === null && note.status !== "queued" && note.status !== "retrying";
+}
+
 /** The field shows a text the server has: «Сохранено», also on a visit that has saved nothing itself. */
 export function isSavedNote(text: string, saved: string): boolean {
   return !isBlankNote(text) && !isNoteDirty(text, saved);

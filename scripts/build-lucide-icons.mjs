@@ -136,8 +136,7 @@ const ICONS = {
   eraser: 'eraser',
   hand: 'hand',
   select: 'mouse-pointer-2',
-  // Lucide has no laser pointer; the wand (a stick with rays) is the nearest shape.
-  laser: 'wand',
+  laser: 'laser',
   undo: 'undo-2',
   redo: 'redo-2',
   unlock: 'lock-open',

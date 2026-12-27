@@ -6,6 +6,7 @@ import type { Handout } from '@/components/lessons';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { homeworkTooEarly } from '@/domain/lesson-status';
 import { planErrorText, planRetryHelps } from '@/domain/plan-error';
+import { capitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { useLostMarks } from '@/services/lost-marks';
@@ -212,8 +213,9 @@ export function LessonDetail({
 
       {/* The notice of a failed pick says it already. */}
       {noNumbers && !pending && !missed ? (
-        <Text variant="small" color="textMuted" accessibilityLabel={t.emptySet} testID={`student-lesson-empty-${lesson.id}`}>
-          {m.teacher.lessons.emptySet}
+        // The words of the lesson's page and of the overview; of one that is over there is no «пока».
+        <Text variant="small" color="textMuted" testID={`student-lesson-empty-${lesson.id}`}>
+          {lesson.status === 'FINISHED' ? dict.planner.common.noTasksFinished : capitalized(m.common.lesson.noNumbers)}
         </Text>
       ) : null}
     </View>

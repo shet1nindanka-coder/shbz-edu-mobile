@@ -15,7 +15,7 @@ import { zonedDayNumber, type DisplayZone } from '@/domain/time-zone';
 import type { MobileDictionary } from '@/i18n';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 
-import { hasQuestion, homeworkWaits, isAssignmentCompleted, isFreshHomework, lastPhotoAt, NO_DOUBTS, unmarkedCount, type OpenDoubts, type QuestionView } from './review-logic';
+import { hasQuestion, homeworkWaits, isAssignmentCompleted, isFreshHomework, lastPhotoAt, NO_DOUBTS, notSentYet, unmarkedCount, type OpenDoubts, type QuestionView } from './review-logic';
 
 type ReviewDict = Dictionary['students']['review'];
 
@@ -32,7 +32,8 @@ export type ReviewDeadline = {
  * - `lost` — «не сохранилось: 2»: marks he has made here did not get through;
  * - `waiting` — «на проверку · 1 номер», in the words of the overview, or «ИИ не проверил · фото 22 дек.»: it waits for the teacher;
  * - `checking` — «ИИ проверяет»: photos are there, and nothing is asked of him yet;
- * - `unmarked` — «без отметки · 1 номер»: he has marked a part of it, or the check has not found a number;
+ * - `unmarked` — «без отметки · 1 номер»: he has marked a part of it, or the check has not found a number — but not one the student may
+ *   still send (`notSentYet`): a homework half done two days before its deadline asked for something;
  * - `photos` — «фото сегодня, 16:39» or «фото нет»: whether the student has sent anything; of a completed homework «сдано после
  *   срока», else only what came today.
  */
@@ -147,7 +148,7 @@ export function reviewSummary(
   dict: Dictionary,
   m: MobileDictionary,
   zone: DisplayZone,
-  { doubts = NO_DOUBTS, marked, read, lost = 0 }: { doubts?: OpenDoubts; lost?: number } & Omit<QuestionView, 'fresh'> = {},
+  { doubts = NO_DOUBTS, marked, read, lost = 0, missing = [] }: { doubts?: OpenDoubts; lost?: number; missing?: readonly string[] } & Omit<QuestionView, 'fresh'> = {},
 ): ReviewSummary {
   const t = dict.students.review;
   const completed = isAssignmentCompleted(assignment);
@@ -164,6 +165,8 @@ export function reviewSummary(
   const issued = shortDay(assignment.createdAt, locale, zone, now);
   const waits = homeworkWaits(assignment, doubts);
   const unmarked = unmarkedCount(assignment);
+  const notSent = notSentYet(assignment, missing, now);
+  const left = unmarked - assignment.numbers.filter((number) => number.status === null && notSent.includes(number.number)).length;
   const photoAt = lastPhotoAt(assignment.photoGallery);
   const mt = m.teacher.review;
   const photosAt = photoAt ? format(mt.photosAt, { when: pastMomentInWords(photoAt, now, locale, dict.planner.common.days, zone) }) : null;
@@ -175,7 +178,7 @@ export function reviewSummary(
   else if (waits.photos?.state === 'running') aside = { kind: 'checking', text: mt.aiChecking };
   else if (waits.photos) aside = { kind: 'waiting', text: format(mt.aiNotChecked, { when: photoDay(waits.photos.at ?? assignment.createdAt, now, locale, dict.planner.common.days, zone) }) };
   // Nothing to mark by — and a number without a mark is no news: the student has not sent it.
-  else if (photoAt && assignment.markedCount > 0 && unmarked > 0) aside = { kind: 'unmarked', text: plural(locale, unmarked, mt.unmarkedForms) };
+  else if (photoAt && assignment.markedCount > 0 && left > 0) aside = { kind: 'unmarked', text: plural(locale, left, mt.unmarkedForms) };
   else if (!completed) aside = { kind: 'photos', text: photosAt ?? mt.noPhotos };
   else if (late) aside = { kind: 'photos', text: late === 'all' ? mt.sentLate : mt.sentLateLast };
   else if (photosAt && today) aside = { kind: 'photos', text: photosAt };

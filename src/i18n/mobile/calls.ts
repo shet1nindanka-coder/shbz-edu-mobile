@@ -9,8 +9,9 @@ const ru = {
     // The chip of a row in one word; the site's «Пора позвонить» / «Просрочено» stay in the spoken name.
     due: "пора",
     overdue: "просрочено",
-    // The parents were never reached, and nobody has tried since.
-    never: "не звонили",
+    // The parents were never reached, and nobody has tried since. Whom — it is the only place of the page that says it: a new teacher took
+    // «Звонки» for calls to the students.
+    never: "родителям не звонили",
     // An unanswered try after the last talk: «не дозвонились сегодня», «не дозвонились 10 дней назад».
     noAnswer: "не дозвонились {ago}",
     // Something is typed about a call to these parents, or it was sent without an answer: the journal does not have it.
@@ -58,7 +59,7 @@ const en: typeof ru = {
     historyEmptyAria: "No calls yet: {name}",
     due: "call",
     overdue: "overdue",
-    never: "never called",
+    never: "parents never called",
     noAnswer: "no answer {ago}",
     unsaved: "call not logged"
   },

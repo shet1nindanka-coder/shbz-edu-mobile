@@ -14,16 +14,14 @@ const useStyles = makeStyles((t) => ({
 export type BoardStatementProps = {
   /** Empty — nothing is drawn of it. */
   value: string;
-  /** Cut after so many lines; the whole of it without. */
-  lines?: number;
   children?: ReactNode;
 };
 
-export function BoardStatement({ value, lines, children }: BoardStatementProps) {
+export function BoardStatement({ value, children }: BoardStatementProps) {
   const styles = useStyles();
   return (
     <View style={styles.under}>
-      {value ? <MathContent value={value} variant="bare" maxCollapsedLines={lines} brokenNote={false} /> : null}
+      {value ? <MathContent value={value} variant="bare" brokenNote={false} /> : null}
       {children}
     </View>
   );

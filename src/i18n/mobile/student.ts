@@ -54,13 +54,14 @@ const ru = {
     // The last group of that sheet: the unmarked numbers that nothing asks for. «Не отмечено» alone looked like a debt.
     progressUnset: "Сейчас не заданы",
     // What the colours of the bars mean and what the grey is; the site's hint names the colours alone.
-    progressHint: "Зелёное — решено, жёлтое — с ошибками, тоже засчитано. Серое — остальные номера темы.",
+    progressHint: "Зелёное — решено, жёлтое — с ошибками (тоже засчитано), красное — не решено, серое — без отметки.",
     // What a topic row of «Мой прогресс» opens: the sheet with the topic's numbers.
     progressSheetA11y: "{topic}: номера темы",
-    // «С чего начать», the second line: where homework will be, and what is solved. The site names «Мои ДЗ», which the app does not have.
-    starterHomework: "ДЗ выдаст учитель, оно появится в разделе «дз».\nЧто решишь — будет видно здесь.",
-    // «С чего начать»: the first sentence of the card. The site's one (`studentHome.starter.openLessonsForms`, «А пока
-    // можно записаться…») goes on from a line that the app shows only as a Hint under it.
+    // The main button of «С чего начать», and of the empty place of the homeworks while no lesson is ahead: «Занятие» has «Записаться» for
+    // the same step. The line over it is `m.studentWork.list.empty`: one emptiness had three phrases (Тимур, round 8).
+    starterSignUp: "Записаться на занятие",
+    // Spoken with that button: how many of them there are. The site's sentence (`studentHome.starter.openLessonsForms`, «А пока
+    // можно записаться…») goes on from a line the app does not have.
     openLessonsForms: [
       "Можно записаться на открытое занятие: в расписании {n} занятие.",
       "Можно записаться на открытое занятие: в расписании {n} занятия.",
@@ -89,7 +90,12 @@ const ru = {
     // … that is marked «не решено»: where the red has come from. Which of the two the app does not know.
     nowhereMarked: "Сейчас не задан: отметка с занятия или от учителя",
     // A solved one of no homework: «в твоих ДЗ его не было» only denied, and the green had come from somewhere (round 7).
-    neverSet: "Отмечен на занятии или учителем, не в ДЗ",
+    neverSet: "Отметка — с занятия или от учителя",
+    // … when the phone remembers the number from a lesson (Тимур, round 8: it said «или» of a mark he had got an hour ago).
+    markedAtLesson: "Отметка — с занятия",
+    // The mark of a number whose homework has photos on its page that were never handed in: `m.common.numbers.oldMark` would leave out the
+    // teacher, who sees them; «Отметку поставит учитель или автопроверка» over a red 204 explained nothing (Полина, round 8).
+    oldMarkUnsent: "Отметка — с прошлой работы или от учителя",
     // Of a lesson that is over: a solution was handed in there and is not marked; {when} — «сегодня в 17:36». The first one while its
     // check was still on, the last one when it was wrong, with the remark under it.
     handedInAtLesson: "Сдано на занятии {when}",
@@ -125,8 +131,13 @@ const ru = {
     // The button that answers «Отменить запись?»; while it runs.
     cancelConfirm: "Отменить запись",
     cancelPending: "Отменяем…",
-    // Under the card of the next lesson, with the hints on (`dict.schedule.nextUp.noteUpcoming`).
-    noteUpcoming: "Вход откроется за {minutes} мин до начала.",
+    // Under the card of the next lesson, with the hints on: the site's `nextUp.noteUpcoming` does not say where the way in is.
+    noteUpcoming: "Вход — во вкладке «Занятие», за {minutes} минут до начала",
+    // The sheet of a lesson he is not in, before he signs up: where such a lesson takes place at all (Марк, a newcomer).
+    place: "Пройдёт в приложении, во вкладке «Занятие»",
+    // … of one that is on, to be let into, before the request and after it; over that very tab.
+    ifLetIn: "Пустят — откроется во вкладке «Занятие»",
+    ifLetInHere: "Пустят — откроется здесь",
     // The sheet of an own lesson that is ahead: where and when one goes in. {when} is one of the three below it.
     entry: "Вход — во вкладке «Занятие», {when}",
     // The same sheet over that very tab.
@@ -163,6 +174,8 @@ const ru = {
     // missed (Вера).
     pastOwn: "Твоё занятие · прошло",
     pastOther: "Прошло · тебя в списке не было",
+    // … and of one of others that is on.
+    activeOther: "Идёт сейчас · тебя в списке нет",
     // Under the way in: the local reminder of lessons is on; the button that switches it on.
     reminderOn: "Напомним за 10 минут",
     reminderAsk: "Напоминать о занятиях за 10 минут",
@@ -171,9 +184,13 @@ const ru = {
     // The other one is a lesson he has asked to be let into.
     busyAsked: "Ты уже ждёшь ответа: {title}, {time}",
     busyMore: "{busy} и ещё {n}",
-    // Goes on from either of them before a sign-up or a request: which of the two «Занятие» opens (`opensInsteadOf`).
+    // Goes on from either of them before a sign-up, and before a request and after it: which of the two «Занятие» opens (`opensInsteadOf`).
+    // «Откроется это, а не твоё», right after the name of his own lesson, was read as his own (Даша).
     opens: {
-      this: "На странице «Занятие» откроется это, а не твоё.",
+      thenYours: "{place} до {end} будет то, что с {time}. Твоё, с {own}, — после него.",
+      notYours: "{place} до {end} будет то, что с {time}. Твоё, с {own}, не откроется.",
+      // … when his own is open already: it is taken over in the middle.
+      overYours: "{place} до {end} вместо твоего будет то, что с {time}. Сданное останется.",
       yours: "На странице «Занятие» откроется твоё, в {time}: оно раньше.",
       // The other one is not his yet. {time} — when the earlier of the two begins: «это» right after the name of the other one was read as
       // that one (Мария).
@@ -181,8 +198,15 @@ const ru = {
       // They begin at one time.
       either: "На странице «Занятие» откроется одно из них."
     },
+    // {place} of the first three: «Во вкладке «Занятие»» was said to one who stood on that very tab.
+    opensTab: "во вкладке «Занятие»",
+    opensHere: "здесь",
+    // Over those three, of a lesson he can only ask to be let into; {text} begins with a small letter.
+    opensIfLetIn: "Если пустят: {text}",
     // His own request is sent already, and another one waits for the same hour.
     askedToo: "В это же время у тебя есть ещё просьба: {title}, {time}",
+    // Who leads the next lesson, when there are three of them or more: the first one and how many besides.
+    leadersMore: "{name} и\u00a0ещё\u00a0{n}",
     // «Потом: …» of the overview when a second lesson goes at the same time.
     followingMore: "и ещё {n} в это время",
     requestJoin: "Попроситься на занятие",
@@ -190,7 +214,11 @@ const ru = {
     // Takes the place of that line when «Отозвать просьбу» has worked.
     withdrawn: "Просьба отозвана",
     // Why there is no «PDF доски» at a lesson that is over: the site's «PDF доски нет» was taken for a fault.
-    pdfEmpty: "PDF доски нет: на ней ничего не осталось",
+    pdfEmpty: "PDF доски нет: доска осталась пустой",
+    // … while the whiteboard is still open: the hour, for the site's «PDF доски появится после занятия» stood at a lesson that was over.
+    pdfLater: "PDF доски будет здесь после {time}",
+    // The button that opens that whiteboard.
+    boardButton: "Доска · до {time}",
     // The button of one that is kept: until when.
     pdfButton: "PDF доски · до {date}",
     pdfExpired: "PDF доски хранится 7 дней, срок прошёл",
@@ -240,9 +268,9 @@ const en: typeof ru = {
     progressColumn: "done",
     progressDone: "{done} of {total} done",
     progressUnset: "Not assigned now",
-    progressHint: "Green is solved, yellow is with mistakes and counts too. Grey is the rest of the topic.",
+    progressHint: "Green — solved, yellow — with mistakes (counted too), red — not solved, grey — not marked.",
     progressSheetA11y: "{topic}: problems of the topic",
-    starterHomework: "Your teacher assigns homework; it appears in “Homework”.\nWhat you solve will show up here.",
+    starterSignUp: "Sign up for a lesson",
     openLessonsForms: [
       "You can sign up for an open lesson: there is {n} in the schedule.",
       "You can sign up for an open lesson: there are {n} in the schedule."
@@ -262,7 +290,9 @@ const en: typeof ru = {
     atLesson: "Assigned at the lesson",
     nowhere: "This problem isn’t in your homework now",
     nowhereMarked: "Not in your homework now: the mark is from a lesson or your teacher",
-    neverSet: "Marked at a lesson or by your teacher, not in homework",
+    neverSet: "Marked at a lesson or by your teacher",
+    markedAtLesson: "Marked at a lesson",
+    oldMarkUnsent: "The mark is from earlier work or from your teacher",
     handedInAtLesson: "Submitted at the lesson {when}",
     waitsAfterLesson: "Submitted at the lesson {when}; the teacher sets the mark",
     unclearAfterLesson: "Submitted at the lesson {when}; the solution was unclear, your teacher will check",
@@ -287,8 +317,11 @@ const en: typeof ru = {
     },
     cancelConfirm: "Leave",
     cancelPending: "Leaving…",
-    noteUpcoming: "You can join {minutes} min before the start.",
-    entry: "Join in the “Lesson” tab {when}",
+    noteUpcoming: "Join in the Lesson tab, {minutes} minutes before the start",
+    place: "It takes place in the app, in the Lesson tab",
+    ifLetIn: "If you are let in, it opens in the Lesson tab",
+    ifLetInHere: "If you are let in, it opens here",
+    entry: "Join in the Lesson tab {when}",
     entryHere: "Join on this page {when}",
     entryToday: "from {time}",
     entryTomorrow: "tomorrow from {time}",
@@ -311,23 +344,32 @@ const en: typeof ru = {
     opensAfter: "Opens at {time}, when the previous lesson is over",
     pastOwn: "Your lesson · over",
     pastOther: "Over · you were not signed up",
+    activeOther: "On now · you are not on the list",
     reminderOn: "We will remind you 10 minutes before",
     reminderAsk: "Remind me 10 minutes before lessons",
     busy: "You have another lesson at this time: {title}, {time}",
     busyAsked: "You are already waiting for an answer: {title}, {time}",
     busyMore: "{busy} and {n} more",
     opens: {
-      this: "The Lesson page will open this one, not yours.",
+      thenYours: "Until {end} {place} shows the one from {time}. Yours, from {own}, comes after it.",
+      notYours: "Until {end} {place} shows the one from {time}. Yours, from {own}, will not open.",
+      overYours: "Until {end} {place} shows the one from {time} instead of yours. What you have handed in stays.",
       yours: "The Lesson page will open yours at {time}: it starts earlier.",
       theirs: "The Lesson page will open the one that starts at {time}.",
       either: "The Lesson page will open one of them."
     },
+    opensTab: "the Lesson tab",
+    opensHere: "this tab",
+    opensIfLetIn: "If you are let in: {text}",
     askedToo: "At the same time you have also asked to join: {title}, {time}",
+    leadersMore: "{name} and\u00a0{n}\u00a0more",
     followingMore: "and {n} more at this time",
     requestJoin: "Ask to join the lesson",
     requestDecides: "The teacher decides whether to let you in",
     withdrawn: "Request withdrawn",
-    pdfEmpty: "No whiteboard PDF: the board was empty",
+    pdfEmpty: "No board PDF: the board was left empty",
+    pdfLater: "The board PDF will be here after {time}",
+    boardButton: "Board · until {time}",
     pdfButton: "Whiteboard PDF · until {date}",
     pdfExpired: "The whiteboard PDF is kept for 7 days; that time is over",
     dayEmpty: "Nothing on this day",

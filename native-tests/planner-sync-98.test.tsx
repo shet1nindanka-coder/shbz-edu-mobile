@@ -59,7 +59,7 @@ describe('«Новое ДЗ» by hand, and the draft it makes (97-sync-staff §2
     // Pressed without one, the button says so over itself (round 4 of the test people: grey, it said nothing).
     expect(isDisabled(app, 'draft-new-submit')).toBe(false);
     await tap(app, '#draft-new-submit');
-    expect(textAt(app, 'draft-new-error')).toBe('Выберите номера для ДЗ.');
+    expect(textAt(app, 'draft-new-ask')).toBe('Отметьте номера галочкой');
     for (const number of ['113', '112']) await tap(app, `#draft-new-numbers-number-${number}`);
     expect(textAt(app, 'draft-new-selected')).toBe('Выбрано: 2');
     expect(hasTestId(app, 'draft-new-error')).toBe(false);
@@ -188,9 +188,9 @@ describe('«Черновики ДЗ» (98 §3.5, R18)', () => {
     expect(hasTestId(app, 'draft-card-hp_full')).toBe(false);
   });
 
-  it('says that there are none yet and offers the way to the first one', async () => {
+  it('says what is kept here and where the issued ones lie, and offers the way to the first one', async () => {
     const app = await visit({ as: NEW_TEACHER, url: '/teacher/homework-plans' });
-    expect(textAt(app, 'drafts-empty')).toContain('Черновиков ДЗ пока нет.');
+    expect(textAt(app, 'drafts-empty')).toBe('Здесь ДЗ, которые вы ещё не выдали. Выданные — у ученика, в «ДЗ»');
     expect(hasTestId(app, 'drafts-issued-toggle')).toBe(false);
     expect(hasTestId(app, 'drafts-new')).toBe(true);
   });

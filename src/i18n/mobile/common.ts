@@ -10,8 +10,15 @@ const ru = {
     done: "Готово",
     share: "Поделиться",
     showMore: "Показать ещё",
-    openSettings: "Открыть настройки"
+    openSettings: "Открыть настройки",
+    // The main button of a form whose numbers are not chosen yet (a new lesson, «Выдать»): it is live and leads to them.
+    pickNumbers: "Выбрать номера",
+    // … and what it says over itself when it is pressed, where they are before the eyes already.
+    tickNumbers: "Отметьте номера галочкой"
   },
+  // The wish for the AI, one field in three forms — a new lesson, a homework, the numbers of one student in a lesson: an empty one is an answer
+  // too, and nobody knew it. The site has three examples, and none of them says so.
+  aiWish: "Например: логарифмы, 2 уровень. Пусто\u00a0— темы выберет ИИ",
   states: {
     loading: "Загрузка…",
     saving: "Сохраняем…"
@@ -26,6 +33,9 @@ const ru = {
     // Under `banner` on a page that has nothing to show yet.
     opensItself: "Откроется само, когда связь вернётся"
   },
+  // The speed of a student, in the new lesson and in «О ученике». The name of the field says what it is for: with the hints off
+  // teachers took it for a mark they had to give.
+  speedForAi: "Скорость решения, для подбора ИИ",
   // A note that is typed and kept by itself (a student's question has the same words in `m.student.note`).
   noteState: {
     saving: "Сохраняем…",
@@ -93,7 +103,8 @@ const ru = {
     GREEN: { label: "решено", group: "Решено" },
     YELLOW: { label: "с ошибками", group: "С ошибками" },
     RED: { label: "не решено", group: "Не решено" },
-    none: { label: "не отмечено", group: "Не отмечено" },
+    // `set` — the same group where the numbers nobody has given stand apart («Сейчас не заданы»): what is left is his homework.
+    none: { label: "не отмечено", group: "Не отмечено", set: "Заданы" },
     // «Не решено · 4», «31 решено»
     groupCount: "{label} · {n}",
     barPart: "{n} {label}"
@@ -145,6 +156,8 @@ const ru = {
   numberFacts: {
     // {when} — «сегодня», «вчера», «24 дек.».
     onLesson: "На занятии {when}, ещё без отметки",
+    // A prepared lesson that has not begun; {when} — «завтра, 19:00», «30 дек., 12:00».
+    onLessonAhead: "На занятии {when}",
     // A homework whose deadline has passed, and one that has none at all.
     inOverdue: "Уже в ДЗ до {date}, просрочено",
     inHomework: "Уже в ДЗ"
@@ -220,7 +233,9 @@ const en: typeof ru = {
     done: "Done",
     share: "Share",
     showMore: "Show more",
-    openSettings: "Open settings"
+    openSettings: "Open settings",
+    pickNumbers: "Pick the problems",
+    tickNumbers: "Tick the problems in the list"
   },
   states: {
     loading: "Loading…",
@@ -232,6 +247,8 @@ const en: typeof ru = {
     dataAt: "No internet · data as of {time}",
     opensItself: "It will open by itself once you are back online"
   },
+  aiWish: "E.g. logarithms, level 2. Empty\u00a0— the AI picks the topics",
+  speedForAi: "Solving speed, for AI picks",
   noteState: {
     saving: "Saving…",
     saved: "Saved",
@@ -292,7 +309,7 @@ const en: typeof ru = {
     GREEN: { label: "solved", group: "Solved" },
     YELLOW: { label: "with mistakes", group: "With mistakes" },
     RED: { label: "not solved", group: "Not solved" },
-    none: { label: "not marked", group: "Not marked" },
+    none: { label: "not marked", group: "Not marked", set: "Assigned" },
     groupCount: "{label} · {n}",
     barPart: "{n} {label}"
   },
@@ -328,6 +345,7 @@ const en: typeof ru = {
   },
   numberFacts: {
     onLesson: "At the lesson {when}, not marked yet",
+    onLessonAhead: "At the lesson {when}",
     inOverdue: "Already in homework due {date}, overdue",
     inHomework: "Already in homework"
   },

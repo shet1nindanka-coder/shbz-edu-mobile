@@ -12,7 +12,7 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { Card, Chip, Divider, Notice, PressableScale, SheetSplit, Text, TextButton } from '@/ui';
 
-import { numberWord } from './review-logic';
+import { numberWord, type MissingWord } from './review-logic';
 
 export type ReviewNumberCardProps = {
   /** The number with its current colour (an in-flight mark already applied). */
@@ -21,8 +21,8 @@ export type ReviewNumberCardProps = {
   result: TeacherHomeworkCheckResult | undefined;
   /** The AI could not judge it although it had a mark already, and nobody has answered: «ИИ не уверен · было «не решено»». */
   doubt: boolean;
-  /** A check has ended and has nothing about this number (`saysMissing`). */
-  missing: boolean;
+  /** A check has ended and has nothing about this number (`missingWord`). */
+  missing: MissingWord;
   /** What it is judged by (`numberPhotos`). */
   photos: readonly HomeworkPhotoRef[];
   /** Lesson mode: the phone is turned towards the student, staff-only diagnostics are hidden. */
@@ -67,7 +67,7 @@ export function ReviewNumberCard({ number, result, doubt, missing, photos, lesso
     </Field>
   );
   const unsure = result?.verdict === 'UNCERTAIN';
-  const verdict = unsure ? (doubt ? mt.aiUnsure : mt.aiUnsureYours) : result ? t.verdict[result.verdict].chip : missing ? mt.notOnPhoto : '';
+  const verdict = unsure ? (doubt ? mt.aiUnsure : mt.aiUnsureYours) : result ? t.verdict[result.verdict].chip : missing ? mt[missing] : '';
   // The mark is his answer: «ИИ не уверен» and the comment of a check that could not decide («Верно.») would only argue with it. Answered
   // in this very window, they leave their place empty: what stands under them does not move.
   const answered = unsure && !doubt && number.status !== null;

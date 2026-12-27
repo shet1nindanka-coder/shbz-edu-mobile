@@ -231,12 +231,11 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onLeavingFor
     />
   ) : null;
 
-  const otherLine = (align?: 'center') =>
-    otherLesson ? (
-      <Text variant="small" color="textMuted" align={align} testID="student-lessons-other">
-        {otherLesson}
-      </Text>
-    ) : null;
+  const otherLine = otherLesson ? (
+    <Text variant="small" color="textMuted" testID="student-lessons-other">
+      {otherLesson}
+    </Text>
+  ) : null;
 
   // Not a hint either: without it the last past lesson of his own looks like the last one of the student.
   const othersPastLine = (
@@ -245,9 +244,13 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onLeavingFor
     </Text>
   );
 
-  // Not a hint: a teacher must not read an empty segment as «this student never had a lesson» (96 R22).
+  // The second line is not a hint: a teacher must not read an empty segment as «this student never had a lesson» (96 R22).
   const placeholder = lessons ? (
-    <EmptyState variant="plain" title={isDeveloper ? t.empty : otherLesson ? m.teacher.lessons.noneYet : t.emptyOwn} action={otherLine('center')} testID="student-lessons-empty" />
+    <EmptyState
+      title={isDeveloper ? t.empty : m.teacher.lessons.noneYet}
+      hint={isDeveloper ? undefined : (otherLesson ?? m.teacher.lessons.othersPast)}
+      testID="student-lessons-empty"
+    />
   ) : listFailure ? (
     <LoadFailure query={list} testID="student-lessons-error" />
   ) : (
@@ -279,7 +282,7 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onLeavingFor
           row.kind === 'pastToggle' ? (
             <View style={styles.past}>{pastRow(row)}</View>
           ) : row.kind === 'other' || row.kind === 'othersPast' ? (
-            <View style={styles.other}>{row.kind === 'other' ? otherLine() : othersPastLine}</View>
+            <View style={styles.other}>{row.kind === 'other' ? otherLine : othersPastLine}</View>
           ) : (
             // Keyed by the lesson: a recycled cell must not carry another card's open menu.
             <View key={row.lesson.id} style={styles.item}>
@@ -342,7 +345,7 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onLeavingFor
                 if (row.kind !== 'lesson') {
                   return (
                     <View key={row.key} style={row.kind === 'pastToggle' ? styles.panelPast : styles.panelOther}>
-                      {row.kind === 'pastToggle' ? pastRow(row) : row.kind === 'other' ? otherLine() : othersPastLine}
+                      {row.kind === 'pastToggle' ? pastRow(row) : row.kind === 'other' ? otherLine : othersPastLine}
                     </View>
                   );
                 }

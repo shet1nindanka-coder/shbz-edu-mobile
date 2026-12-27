@@ -5,7 +5,8 @@
  * `tests/student-check-model.test.ts`.
  */
 import type { HomeworkNumberStatus, StudentCheckDto, StudentCheckResultDto, StudentHomeworkGalleryDto } from '@/api/types';
-import { DAY_MS } from '@/domain/moscow-time';
+import { isMissingIn, type CheckRecord } from '@/domain/check-record';
+import { missingNumbers, waitsForVerdict } from '@/domain/check-summary';
 import { pickFocusNumberId, type FocusNumber } from '@/domain/number-focus';
 
 import { isCheckRunning } from './logic';
@@ -65,8 +66,9 @@ export function isSettling(check: Pick<StudentCheckDto, 'status'> | null, sent: 
 
 /**
  * Whether the line of the last check stands over the numbers: at every visit until the student closes it or hands in again. Seen
- * only by one who waited for it, it was looked for in the bell, and one that went by itself was missed. A homework that is done
- * keeps it for a day: there is nothing to do by it. A check that broke off while its photos still wait is said every time —
+ * only by one who waited for it, it was looked for in the bell, and one that went by itself was missed. A homework that is done has it
+ * on the visit it was done alone: at the next one the page began with «Верно: 120», the last of three numbers handed in one by one, and
+ * «Все номера решены» under it is the result (Вера, round 8). A check that broke off while its photos still wait is said every time —
  * nothing else on the page tells that they were not checked — and so is one the student came for from the bell.
  */
 export function resultStands(state: {
@@ -79,12 +81,10 @@ export function resultStands(state: {
   cameFor: boolean;
   failedWaiting: boolean;
   completed: boolean;
-  /** Since the check ended. */
-  ageMs: number;
 }): boolean {
   if (state.closedHere) return false;
   if (state.news || state.cameFor || state.failedWaiting) return true;
-  return !state.closedBefore && (!state.completed || state.ageMs < DAY_MS);
+  return !state.closedBefore && !state.completed;
 }
 
 /**
@@ -135,6 +135,38 @@ export function numberVerdict(status: HomeworkNumberStatus | null, result: Pick<
       if (looked) return status === 'RED' ? 'teacherRedo' : null;
       return status === null || status === 'RED' ? 'teacher' : null;
   }
+}
+
+/**
+ * The unsolved numbers the checks have left to the teacher and he has not looked at, and whether nothing else is left. The newest record
+ * knows them all: what an earlier check has left to him goes over into it (`keepCheckRecord`). A homework with nothing of his own in it
+ * called to him with a deadline and the mint «Сдать фото» for days (Вера, round 8). Without a record on the phone nothing is known.
+ */
+export function leftToTeacher(numbers: readonly { homeworkNumberId: string; status: HomeworkNumberStatus | null }[], records: readonly CheckRecord[]): { ids: ReadonlySet<string>; all: boolean } {
+  const newest = records.reduce<CheckRecord | null>((found, record) => (found && Date.parse(found.at) >= Date.parse(record.at) ? found : record), null);
+  const open = numbers.filter((number) => number.status !== 'GREEN' && number.status !== 'YELLOW');
+  const waiting = open.filter(({ homeworkNumberId, status }) => {
+    const result = newest?.results.find((entry) => entry.homeworkNumberId === homeworkNumberId);
+    return result !== undefined && waitsForVerdict(result, status);
+  });
+  return { ids: new Set(waiting.map((number) => number.homeworkNumberId)), all: open.length > 0 && waiting.length === open.length };
+}
+
+/** Of a number the last photos had nothing about: `left` — it is not handed in yet, `missing` — the check looked for it in vain. */
+export type MissingKind = 'left' | 'missing';
+
+/**
+ * What the card of a number says when the last photos had nothing about it, by the rule of the line over the numbers (`missingNumbers`):
+ * who hands in one number of three has not sent a bad photo of the other two (Алиса, Вера, round 8). In a large homework that is handed in
+ * by parts the line names the number that was open then, and the rest are left as well; which one that was, only the phone that has handed
+ * in knows. Photos with no number of the homework in them were in vain for every one of them. Null — nothing of the kind.
+ */
+export function missingKind(record: CheckRecord | null | undefined, homeworkNumberId: string): MissingKind | null {
+  if (!record || !isMissingIn(record, homeworkNumberId)) return null;
+  if (record.results.length === 0) return 'missing';
+  const { missing, allNamed } = missingNumbers(record.results, record.numbers, record.askedId);
+  if (allNamed) return 'left';
+  return record.askedId === null || missing.some((entry) => entry.homeworkNumberId === homeworkNumberId) ? 'missing' : 'left';
 }
 
 /** The last verdict of every number of one homework, by number id, kept on the device. */

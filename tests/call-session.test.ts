@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
 import type { LessonCallPage } from "../src/api/types";
-import { CALL_ABANDON_MS, createCallSession, withoutViewer } from "../src/services/call/call-session";
+import { CALL_ABANDON_MS, CALL_LEFT_OFFER_MS, createCallSession, withoutViewer } from "../src/services/call/call-session";
 import { CALL_RESUME_WINDOW_MS, RESUMABLE_CALL_KEY, resumableCall, type CallLesson } from "../src/services/call/call-storage";
 import type { CallEnd, CallEngine, CallProblem, CallSnapshot, CallStatus } from "../src/services/call/types";
 
@@ -381,6 +381,57 @@ describe("leaving", () => {
     assert.deepEqual(after.people.map((person) => person.id), ["usr_anna"]);
     assert.equal(after.myDevice, null);
     assert.equal(page.people.length, 2);
+  });
+});
+
+// Даша, Софья, round 8: the red handset closed the call at once, and nothing said so.
+describe("the call he has just hung up", () => {
+  const { lessonId, title, role } = MATH;
+
+  it("is offered for a moment, and goes with a press, a new call, a sign-out", () => {
+    const { session, engines } = setUp();
+    session.setUser("usr_artem");
+    const hangUp = (inWindow = false) => {
+      session.open(MATH);
+      engines.at(-1)?.to("connected");
+      session.hangUp(inWindow);
+    };
+    hangUp(true);
+    assert.equal(session.getState().call, null);
+    assert.deepEqual(session.getState().left, { lessonId, title, role, inWindow: true });
+    mock.timers.tick(CALL_LEFT_OFFER_MS - 1);
+    assert.ok(session.getState().left);
+    mock.timers.tick(1);
+    assert.equal(session.getState().left, null);
+    hangUp();
+    session.forget();
+    assert.equal(session.getState().left, null);
+    hangUp();
+    session.open(MATH, { joinNow: true });
+    assert.equal(session.getState().left, null);
+    // The moment of the first offer does not end the second one.
+    session.close();
+    hangUp();
+    mock.timers.tick(CALL_LEFT_OFFER_MS / 2);
+    hangUp();
+    mock.timers.tick(CALL_LEFT_OFFER_MS - 1);
+    assert.ok(session.getState().left);
+    session.setUser(null);
+    assert.equal(session.getState().left, null);
+  });
+
+  it("is none after the check, and after a call that has ended by itself", () => {
+    const { session, engines } = setUp();
+    session.open(MATH);
+    session.hangUp(false);
+    assert.equal(session.getState().left, null);
+    for (const end of ["removed", "finished", "moved"] as const) {
+      session.open(MATH);
+      engines.at(-1)?.to("connected");
+      engines.at(-1)?.to("ended", end);
+      session.hangUp(false);
+      assert.equal(session.getState().left, null, end);
+    }
   });
 });
 

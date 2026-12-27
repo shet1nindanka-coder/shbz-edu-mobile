@@ -50,6 +50,7 @@ import { withNamedFavorites } from './students/unstarred';
 import { useHeldCredentials } from './students/use-held-credentials';
 import { useLatched } from './students/use-latched';
 import { useOnLeave } from './students/use-on-leave';
+import { useOtherTeachers } from './students/use-other-teachers';
 import { useStarRefusal, type StarPress, type StarRefusal } from './students/use-star-refusal';
 import { useUnstarred } from './students/use-unstarred';
 
@@ -78,7 +79,8 @@ const NOTICE_SCROLL_DELAY_MS = 200;
  *
  * What was chosen stays while the teacher goes over to «Звонки» (`useStudentListState`).
  *
- * A row: the avatar, the name, one fact under it — what a filter was asked for, if one is on; the login for one of two namesakes — and the star. A star taken off on the
+ * A row: the avatar, the name, one fact under it — what a filter was asked for, if one is on; the login for one of two namesakes; a
+ * lesson with another teacher says so (`useOtherTeachers`) — and the star. A star taken off on the
  * favorites leaves the row in its place and offers «Вернуть» (`useUnstarred`). A phone row opens the student's
  * card on «Об ученике»; a tablet shows the list on the left, its toolbar on top of the same panel — as on the twin page
  * «Звонки», so the field stands still when the title switches between them — and the selected student's summary on the
@@ -144,6 +146,7 @@ export function TeacherStudentsScreen() {
   });
   // Two students of one name are told apart by the login only.
   const namesakes = new Set(namesakeIds(list ?? []));
+  const withOther = useOtherTeachers(list, now);
   useRefetchOnFocus([students]);
   const studentsFailure = loadFailureOf(students);
 
@@ -278,6 +281,7 @@ export function TeacherStudentsScreen() {
       onPress={onRow}
       onToggleFavorite={toggleFavorite}
       namesake={namesakes.has(student.id)}
+      withOther={withOther(student)}
       asked={askedOf(state)}
       selected={theme.tablet ? student.id === selected?.id : student.id === chosen.markedId}
       panel={theme.tablet}
@@ -462,12 +466,11 @@ export function TeacherStudentsScreen() {
       />
       <CredentialsSheet
         credentials={overlay?.kind === 'credentials' ? overlay.credentials : null}
-        title={dict.students.createForm.createdTitle}
         onDone={() => {
           const shown = overlay?.kind === 'credentials' ? overlay.credentials : null;
           release();
           closeOverlay();
-          announce({ tone: 'success', text: shown?.changed ? format(mt.passwordChanged, { name: shown.name }) : mt.created });
+          announce({ tone: 'success', text: format(shown?.changed ? mt.passwordChanged : mt.created, { name: shown?.name ?? '' }) });
         }}
       />
       <ResetPasswordSheet

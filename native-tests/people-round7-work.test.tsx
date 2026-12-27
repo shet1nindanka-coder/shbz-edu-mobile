@@ -166,7 +166,7 @@ describe('red that is of earlier work (Кирилл, Даша)', () => {
     const [left] = ['308', '310'].filter((label) => new RegExp(`Ещё сдать: .*${label}`).test(textIn(app, 'homework-check-result')));
     expect(left).toBe('310');
     await showHomeworkNumber(app, '310');
-    expect(textIn(app, 'number-not-found-310')).toBe('Автопроверка: на фото не нашли');
+    expect(textIn(app, 'number-left-310')).toBe('Ещё не сдан');
     expect(textIn(app, 'number-old-mark-310')).toBe('Отметка — с прошлой работы');
     expect(isRedChip(app, '310')).toBe(true);
     // There is nothing to be done again in it: the list said «перерешать», and inside stood «Ещё сдать: 310» (Даша, the last look).

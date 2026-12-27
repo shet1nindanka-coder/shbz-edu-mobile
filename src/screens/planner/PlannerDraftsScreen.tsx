@@ -12,7 +12,6 @@ import { useSelectingPoll } from '@/components/selecting-poll';
 import { FOLDED_LIST_STEP, nextFoldedShow } from '@/domain/folded-list';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
-import { useHintsEnabled } from '@/providers';
 import { SectionTitleSwitch, ShellAppBar } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
@@ -42,7 +41,6 @@ export function PlannerDraftsScreen() {
   const navigation = useAppNavigation();
   const { dict, m } = useI18n();
   const t = dict.planner.homeworkPlans.list;
-  const hintsOn = useHintsEnabled();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draftsShown, setDraftsShown] = useState(FOLDED_LIST_STEP);
@@ -147,8 +145,9 @@ export function PlannerDraftsScreen() {
       />
     ) : null;
 
-  // «Черновиков ДЗ пока нет.» is not a hint; where they come from is, behind the preference.
-  const empty = data?.draftsTotal === 0 ? <EmptyState title={t.emptyTitle} hint={hintsOn ? t.emptyHint : undefined} testID="drafts-empty" /> : null;
+  // Not a hint: a teacher who has issued a homework from the card of a student looks for it here, and doubted that it was issued. With
+  // «Выданные (3)» on the page the place is not empty, and what stands there needs no words.
+  const empty = data?.draftsTotal === 0 && data.issuedTotal === 0 ? <EmptyState title={m.planner.drafts.emptyWhere} testID="drafts-empty" /> : null;
 
   const stale = portion.growFailure ? null : refreshFailureOf(query);
 

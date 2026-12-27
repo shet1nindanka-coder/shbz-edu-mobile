@@ -24,9 +24,12 @@ import {
   applyPhotosCountToList,
   coveredByWindow,
   delayUntilLessonEdge,
+  figuresBesideTime,
   freePhotoSlots,
   hasRunningSubmission,
   isCheckRunning,
+  isAllHandedIn,
+  lockHolds,
   isHomeworkCompleted,
   isOlderSubmission,
   isPollBroken,
@@ -38,6 +41,7 @@ import {
   liveItemOf,
   lessonGridColumns,
   lessonParts,
+  lessonProgress,
   nextPollDelay,
   pickLessonItemId,
   planGroups,
@@ -130,11 +134,14 @@ describe("homework list: what a row and the line over it say", () => {
   it("the overdue ones past the first rows are named over the list", () => {
     const ahead = [due("1", "17"), due("2", "18"), due("3", "19")];
     const late = [due("late", "15"), due("later", "10")];
-    assert.deepEqual(hiddenOverdue([...ahead, ...late], NOW)?.map((item) => item.id), ["late", "later"]);
+    assert.deepEqual(hiddenOverdue([...ahead, ...late], NOW, new Set())?.map((item) => item.id), ["late", "later"]);
     // Among the first three they are seen by themselves.
-    assert.equal(hiddenOverdue([...ahead.slice(0, 2), ...late], NOW), null);
-    assert.equal(hiddenOverdue(ahead, NOW), null);
-    assert.equal(hiddenOverdue([], NOW), null);
+    assert.equal(hiddenOverdue([...ahead.slice(0, 2), ...late], NOW, new Set()), null);
+    assert.equal(hiddenOverdue(ahead, NOW, new Set()), null);
+    assert.equal(hiddenOverdue([], NOW, new Set()), null);
+    // One that is wholly with the teacher has nothing for him to do: its row says «у учителя».
+    assert.deepEqual(hiddenOverdue([...ahead, ...late], NOW, new Set(["late"]))?.map((item) => item.id), ["later"]);
+    assert.equal(hiddenOverdue([...ahead, ...late], NOW, new Set(["late", "later"])), null);
   });
 
   const marks = (...statuses: ("GREEN" | "YELLOW" | "RED" | null)[]) => statuses.map((status, index) => ({ homeworkNumberId: `n${index}`, status }));
@@ -159,12 +166,12 @@ describe("homework list: what a row and the line over it say", () => {
     // … and what the teacher has changed since is said first: that is still to be done.
     assert.equal(homeworkRowState(open, { ...isChecked, isChanged: false }), "checked");
     assert.equal(homeworkRowState(open, isChecked), "changed");
-    assert.equal(homeworkRowState(open, isChecked, true), "unsent");
-    assert.equal(homeworkRowState({ ...open, latestCheckStatus: "CHECKING" }, isChecked, true), "running");
+    assert.equal(homeworkRowState(open, isChecked, { onPhone: true }), "unsent");
+    assert.equal(homeworkRowState({ ...open, latestCheckStatus: "CHECKING" }, isChecked, { onPhone: true }), "running");
     // A check that broke off has checked nothing, whatever the bell has.
     assert.equal(homeworkRowState({ ...open, latestCheckStatus: "FAILED" }, { ...isChecked, isChanged: false }), null);
     // Done: a photo waits for nothing, the result is still news.
-    assert.equal(homeworkRowState({ ...open, solvedCount: 3 }, { ...isChecked, isChanged: false }, true), "checked");
+    assert.equal(homeworkRowState({ ...open, solvedCount: 3 }, { ...isChecked, isChanged: false }, { onPhone: true }), "checked");
   });
 
   // Даша, round 7: «0/2 · до вторника» was the homework to be redone and the one she had not begun; Артём took «проверено» for «all is well».
@@ -186,9 +193,30 @@ describe("homework list: what a row and the line over it say", () => {
   it("a red number that came red and was not handed in calls for nothing again", () => {
     const red = { totalNumbers: 2, solvedCount: 1, photosCount: 0, latestCheckStatus: "DONE" as const, numbers: marks("GREEN", "RED") };
     const isChecked = { isNew: false, isChanged: false, isChecked: true };
-    assert.equal(homeworkRowState(red, undefined, false, (id) => id === "n1"), null);
-    assert.equal(homeworkRowState(red, isChecked, false, (id) => id === "n1"), "checked");
-    assert.equal(homeworkRowState({ ...red, numbers: marks("RED", "RED") }, undefined, false, (id) => id === "n1"), "redo");
+    assert.equal(homeworkRowState(red, undefined, { notRedo: (id) => id === "n1" }), null);
+    assert.equal(homeworkRowState(red, isChecked, { notRedo: (id) => id === "n1" }), "checked");
+    assert.equal(homeworkRowState({ ...red, numbers: marks("RED", "RED") }, undefined, { notRedo: (id) => id === "n1" }), "redo");
+  });
+
+  // Вера, round 8: 120 waited for the teacher, and the list said «проверено · до среды» although nobody had checked it.
+  it("a homework with nothing of his own left is with the teacher", () => {
+    const left = { totalNumbers: 3, solvedCount: 2, photosCount: 0, latestCheckStatus: "DONE" as const, numbers: marks("GREEN", "GREEN", null) };
+    const isChecked = { isNew: false, isChanged: false, isChecked: true };
+    assert.equal(homeworkRowState(left, isChecked, { withTeacher: true }), "teacher");
+    assert.equal(homeworkRowState(left, undefined, { withTeacher: true, isOverdue: true }), "teacher");
+    assert.equal(homeworkRowState({ ...left, photosCount: 1 }, undefined, { withTeacher: true }), "unsent");
+    assert.equal(homeworkRowState(left, isChanged, { withTeacher: true }), "changed");
+  });
+
+  // Кирилл, round 8: «просрочено 9 дней» in red alone, and that it is still taken was said only inside.
+  it("an overdue homework without another word can still be handed in", () => {
+    const open = { totalNumbers: 2, solvedCount: 0, photosCount: 0, latestCheckStatus: null, numbers: marks(null, null) };
+    assert.equal(homeworkRowState(open, undefined, { isOverdue: true }), "stillOpen");
+    assert.equal(homeworkRowState({ ...open, latestCheckStatus: "FAILED" }, undefined, { isOverdue: true }), "stillOpen");
+    assert.equal(homeworkRowState({ ...open, photosCount: 1 }, undefined, { isOverdue: true }), "unsent");
+    assert.equal(homeworkRowState(open, isNew, { isOverdue: true }), "new");
+    assert.equal(homeworkRowState({ ...open, latestCheckStatus: "DONE", numbers: marks("RED", null) }, undefined, { isOverdue: true }), "redo");
+    assert.equal(homeworkRowState({ ...open, solvedCount: 2, numbers: marks("GREEN", "GREEN") }, undefined, { isOverdue: true }), null);
   });
 
   it("a photo taken off is out of the row at once, also without a connection", () => {
@@ -414,7 +442,7 @@ function lesson(items: LessonItemDto[]): GetLessonResponse {
 }
 
 describe("live lesson", () => {
-  it("parts: main and extra by order, closed counter, lock of the extra part", () => {
+  it("parts: main and extra by order, counter, lock of the extra part", () => {
     const parts = lessonParts([
       item("e1", 3, { isExtra: true }),
       item("b", 1),
@@ -423,7 +451,7 @@ describe("live lesson", () => {
     ]);
     assert.deepEqual(parts.main.map((entry) => entry.id), ["a", "b", "c"]);
     assert.deepEqual(parts.extra.map((entry) => entry.id), ["e1"]);
-    assert.equal(parts.closedMain, 1);
+    assert.deepEqual(lessonProgress(parts), { done: 1, total: 3, said: null });
     assert.equal(parts.remainingMain, 2);
     assert.equal(parts.extraUnlocked, false);
   });
@@ -436,10 +464,66 @@ describe("live lesson", () => {
   it("a number handed in without an AI check is passed, not closed: it opens the extra part and is not counted as closed", () => {
     const unchecked = submission("a", { status: "DONE", verdict: "UNCERTAIN", checkSkipped: true });
     const parts = lessonParts([item("a", 0, { submission: unchecked, passed: true }), item("b", 1, { closed: true, passed: true }), item("e", 2, { isExtra: true })]);
-    assert.deepEqual([parts.closedMain, parts.remainingMain, parts.extraUnlocked], [1, 0, true]);
-    assert.equal(lessonParts([item("a", 0, { closed: true, passed: true }), item("e", 1, { isExtra: true, closed: true }), item("f", 2, { isExtra: true })]).closedExtra, 1);
+    assert.deepEqual([lessonProgress(parts).done, parts.remainingMain, parts.extraUnlocked], [1, 0, true]);
     // «Ещё N номеров — и…» counts what is not passed.
     assert.equal(lessonParts([item("a", 0, { submission: unchecked, passed: true }), item("b", 1), item("e", 2, { isExtra: true })]).remainingMain, 1);
+  });
+
+  // Кирилл, Полина, round 8: «Все номера закрыты: 2 из 2» was read as «заперты».
+  it("what is counted is said in the words of a homework; a number he had no time for leaves the figures alone", () => {
+    const solved = { closed: true, passed: true, result: "SOLVED" as const };
+    const main = [item("a", 0, solved), item("b", 1, solved)];
+    const said = (...items: LessonItemDto[]) => lessonProgress(lessonParts(items));
+    assert.deepEqual(said(...main), { done: 2, total: 2, said: "solved" });
+    assert.equal(said(...main, item("e", 2, { ...solved, isExtra: true })).said, "solved");
+    assert.equal(said(main[0], item("b", 1, { ...solved, result: "PARTIAL" })).said, "done");
+    assert.deepEqual(said(...main, item("e", 2, { isExtra: true })), { done: 2, total: 2, said: "mainDone" });
+    assert.deepEqual(said(main[0], item("b", 1, { ...solved, result: "SKIPPED" })), { done: 1, total: 2, said: null });
+    assert.deepEqual(said(), { done: 0, total: 0, said: null });
+  });
+
+  // The review of round 8: a check had found it right, the teacher marked it «не решил», and the site still has it closed.
+  it("a number the teacher has marked «не решено» counts as nothing, closed or not", () => {
+    const solved = item("a", 0, { closed: true, passed: true, result: "SOLVED" });
+    const redo = item("b", 1, { closed: true, passed: true, result: "NOT_SOLVED", submission: submission("b", { status: "DONE", verdict: "CORRECT" }) });
+    assert.deepEqual(lessonProgress(lessonParts([solved, redo])), { done: 1, total: 2, said: null });
+    assert.equal(isAllHandedIn([solved, redo], 0), false);
+    // Found right by the check and not marked yet, it counts.
+    assert.equal(lessonProgress(lessonParts([solved, { ...redo, result: null }])).said, "solved");
+  });
+
+  // Полина, round 8: «2/7» on the right, and the lock said «когда решишь ещё 4».
+  it("the lock of the extra part says how many of the open numbers hold it, and names the last two", () => {
+    const solved = { closed: true, passed: true, result: "SOLVED" as const };
+    const unchecked = { passed: true, submission: submission("u", { status: "DONE", verdict: "UNCERTAIN", checkSkipped: true }) };
+    const holds = (...items: Partial<LessonItemDto>[]) => lockHolds(lessonParts([...items.map((patch, order) => item(`m${order}`, order, patch)), item("e", 9, { isExtra: true })]));
+    assert.deepEqual(holds({}, {}, {}), { left: 3, of: null });
+    assert.deepEqual(holds(solved, {}, {}, {}), { left: 3, of: null });
+    assert.deepEqual(holds(solved, solved, unchecked, {}, {}, {}, {}), { left: 4, of: 5 });
+    assert.deepEqual(holds({ ...solved, result: "SKIPPED" }, {}, {}, {}), { left: 3, of: 4 });
+    assert.deepEqual(holds(solved, unchecked, { result: "NOT_SOLVED" }), { names: ["403"] });
+    assert.deepEqual(holds({}, solved, {}), { names: ["401", "403"] });
+    assert.equal(holds(solved, unchecked), null);
+  });
+
+  // Тимур, round 8: both numbers were handed in and counted, and after the bell the page called in yellow to finish and hand in.
+  it("nothing is left for him when every number is closed or with the teacher, and nothing is on the phone", () => {
+    const waiting = item("b", 1, { submission: submission("b", { status: "DONE", verdict: "UNCERTAIN" }) });
+    const closed = item("a", 0, { closed: true, result: "SOLVED" });
+    assert.equal(isAllHandedIn([closed, waiting], 0), true);
+    assert.equal(isAllHandedIn([closed, waiting], 1), false);
+    assert.equal(isAllHandedIn([closed, item("c", 2)], 0), false);
+    assert.equal(isAllHandedIn([closed, item("c", 2, { submission: submission("c", { status: "CHECKING" }) })], 0), false);
+    assert.equal(isAllHandedIn([closed, item("c", 2, { result: "NOT_SOLVED" })], 0), false);
+  });
+
+  // Round 8: in English the first number that waited for the teacher took a second line and moved the tiles.
+  it("the figures stand beside the time where the longest of them fit, else on a line of their own from the start", () => {
+    const russian = { time: "Идёт до 18:20 · ещё 88 мин", waits: "3 у учителя", figure: "3/3" };
+    const english = { time: "In progress until 18:20 · 88 min left", waits: "3 with the teacher", figure: "3/3" };
+    assert.deepEqual([360, 375, 402].map((width) => figuresBesideTime(russian, width - 32, 1)), [true, true, true]);
+    assert.deepEqual([figuresBesideTime(russian, 320 - 32, 1), figuresBesideTime(russian, 375 - 32, 1.3)], [false, false]);
+    assert.deepEqual([375, 402, 430].map((width) => figuresBesideTime(english, width - 32, 1)), [false, false, false]);
   });
 
   it("the numbers stand all at once where two rows hold them, the lock included; more are the strip (Кирилл, Полина, round 3)", () => {

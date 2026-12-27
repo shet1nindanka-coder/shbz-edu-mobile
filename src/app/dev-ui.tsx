@@ -806,12 +806,10 @@ function Gallery({ mode, onModeChange }: { mode: ThemeMode; onModeChange: (mode:
 
         <Block title="States">
           <EmptyState title="Номера пока не добавлены" hint="Добавьте номера во вкладке «Редактирование»." />
-          <EmptyState
-            title="Нет занятий"
-            hint="Составьте первое занятие."
-            action={<Button label="Составить" variant="dark" />}
-          />
+          <EmptyState title="Твоих занятий впереди нет" action={<Button label="Записаться" leftIcon="calendarPlus" />} />
           <EmptyState variant="plain" title="Уведомлений нет" />
+          {/* With a glyph it is the state of a whole page, and stands in the middle. */}
+          <EmptyState icon="pen" title="Доска закрыта" hint="Откроется завтра в 16:55" />
           <ErrorState
             title="Раздел временно недоступен"
             description="Во время загрузки кабинета что-то пошло не так. Попробуйте повторить запрос или вернуться на главную страницу."

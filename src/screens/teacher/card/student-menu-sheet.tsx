@@ -9,7 +9,7 @@ import { BottomSheet, CopyRow } from '@/ui';
 
 import type { CardMenuRow } from './card-screen';
 
-export type StudentMenuAction = { kind: 'report'; period: ReportPeriod } | { kind: 'parentCall' } | { kind: 'resetPassword' } | { kind: 'deleteStudent' } | { kind: 'segment'; run: () => void };
+export type StudentMenuAction = { kind: 'report'; period: ReportPeriod } | { kind: 'parentCall' } | { kind: 'star' } | { kind: 'resetPassword' } | { kind: 'deleteStudent' } | { kind: 'segment'; run: () => void };
 
 export type StudentMenuSheetProps = {
   visible: boolean;
@@ -18,6 +18,8 @@ export type StudentMenuSheetProps = {
   reportsBlocked: boolean;
   /** Seconds until the report limit lets the next one through: the reason under the disabled rows; 0 — no wait. */
   reportsWaitSeconds: number;
+  /** Whether he is among the teacher's favourites (`useCardStar`): the row says what a press does; null — there is none. */
+  starred?: boolean | null;
   /** «Удалить ученика»: the developer's action only (94 R5; a TEACHER gets `403 developerRightsRequired`). */
   canDelete?: boolean;
   /** The row of the segment in front: the first of the actions. */
@@ -31,12 +33,12 @@ export type StudentMenuSheetProps = {
 /**
  * The "⋯" menu of the student card (docs/spec/04-teacher-students.md S3, mobile note): the login to copy, then the row of the
  * segment in front («ДЗ»: hide the staff's diagnostics while the phone is shown to the student), «Звонок родителям» — his form in
- * «Звонки», for a developer his history — and the rows of the platform's action sheets — the three PDF reports and "reset password" (the site's «Отчёт ▾» and «⋯»).
+ * «Звонки», for a developer his history —, the star of the list for a teacher — and the rows of the platform's action sheets — the three PDF reports and "reset password" (the site's «Отчёт ▾» and «⋯»).
  * Deleting a student is the developer's: since he opens the card from «Аккаунты» (94 R5) the row is there for him only,
  * last and red, under a line; the dialog confirms it. Every report row names itself («Отчёт: 30 дней»), so the rows need
  * no caption and no explanation above or under them (docs/design/glass-over-paper.md §1a, §7).
  */
-export function StudentMenuSheet({ visible, student, reportsBlocked, reportsWaitSeconds, canDelete = false, segmentRow, onClose, onSelect, onClosed }: StudentMenuSheetProps) {
+export function StudentMenuSheet({ visible, student, reportsBlocked, reportsWaitSeconds, starred = null, canDelete = false, segmentRow, onClose, onSelect, onClosed }: StudentMenuSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const waitText = useWaitText();
@@ -76,6 +78,9 @@ export function StudentMenuSheet({ visible, student, reportsBlocked, reportsWait
               />
             ) : null}
             <SheetActionRow label={m.teacher.card.parentCall} icon="phone" onPress={() => onSelect({ kind: 'parentCall' })} testID="student-menu-call" />
+            {starred === null ? null : (
+              <SheetActionRow label={starred ? m.teacher.students.removeStar : m.teacher.students.addStar} icon="star" onPress={() => onSelect({ kind: 'star' })} testID="student-menu-star" />
+            )}
             {reports.map((report) => (
               <SheetActionRow
                 key={report.period}

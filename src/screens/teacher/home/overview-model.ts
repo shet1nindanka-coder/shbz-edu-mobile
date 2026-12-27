@@ -165,6 +165,14 @@ export function attentionFacts(
   return { toReview: plural(locale, item.review, toReviewForms), facts: details.filter((fact) => fact !== said) };
 }
 
+/**
+ * «Требует внимания» stands on the page: something waits, or something could have. While nobody of the teacher's students has ever done
+ * anything, an empty queue is not «Всё проверено»: there was nothing to check.
+ */
+export function attentionShown({ attention, pulse }: { attention: readonly unknown[]; pulse: { rows: readonly Pick<StudentPulseRow, 'lastActiveAt'>[] } }): boolean {
+  return attention.length > 0 || pulse.rows.some((row) => row.lastActiveAt !== null);
+}
+
 /** Names in one part of the calls row; the rest are a number. */
 const CALL_NAMES_MAX = 3;
 

@@ -29,6 +29,8 @@ export type BoardSubmit = {
   /** Takes the frame off the sheet: «Отмена», another tool or page, the window closed. */
   clear: () => void;
   busy: boolean;
+  /** … without a number: the server looks which one it is, and may come back with a question. */
+  finding: boolean;
   /** Hands the frame in; `itemId` — the number the frame is known to be of, or the one picked in the sheet. */
   send: (itemId?: string) => void;
   /** «Выбрать номер»: the sheet with these numbers, without a question to the server. */
@@ -104,7 +106,7 @@ export function useBoardSubmit(input: { lessonId: string; engine: BoardEngine; o
     },
   });
 
-  const { mutate, isPending } = mutation;
+  const { mutate, isPending, variables } = mutation;
   const send = useCallback(
     (itemId?: string) => {
       const target = question?.area ?? area;
@@ -115,5 +117,5 @@ export function useBoardSubmit(input: { lessonId: string; engine: BoardEngine; o
   const ask = useCallback((items: BoardSubmitChoice) => setQuestion(area && { items, area }), [area]);
   const closeChoice = useCallback(() => setQuestion(null), []);
 
-  return { area, setArea, clear, busy: isPending, send, ask, choice: question?.items ?? null, closeChoice };
+  return { area, setArea, clear, busy: isPending, finding: isPending && variables.itemId === undefined, send, ask, choice: question?.items ?? null, closeChoice };
 }

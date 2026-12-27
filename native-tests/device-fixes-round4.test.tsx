@@ -6,6 +6,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { byTestId, hasTestId, press, pressTestId, visit } from './support/drive';
 import { device, setAppState } from './support/fakes';
 import { launch, type AppHandle } from './support/launch';
+import { openQuestion } from './support/student';
 import { all, textOf, type HostNode } from './support/tree';
 
 // A render error in a root-level component (outside every route): the offline strip host throws while
@@ -61,6 +62,7 @@ describe('biometric lock and the focused field under it', () => {
   it('takes the focus away when the lock closes, before the prompt, on every lock', async () => {
     const app = await visit({ as: 'ilya@example.com', url: '/student/numbers/118', storage: locked });
     expect(hasTestId(app, 'lock-screen')).toBe(false);
+    await openQuestion(app, '118');
     const input = byTestId(app, 'number-note-input');
     expect(input).not.toBeNull();
     await app.rntl.fireEvent(input as never, 'focus', { nativeEvent: {} });
@@ -144,7 +146,7 @@ describe('root error boundary', () => {
     await press(app, buttonWithText(app, 'Обновить'), 'retry');
     expect(hasTestId(app, 'route-error')).toBe(false);
     expect(app.path()).toBe('/student/numbers/118');
-    expect(byTestId(app, 'number-note-input')).not.toBeNull();
+    expect(byTestId(app, 'number-ask-118')).not.toBeNull();
   });
 
   it('"Home" brings the app back on the role\'s home', async () => {

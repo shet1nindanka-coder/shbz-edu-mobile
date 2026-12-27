@@ -137,7 +137,7 @@ test("callRowCaption: the days since the parents were reached, only while a call
   });
   assert.equal(callRowCaption(due, ru, texts, "ru"), "30 дней назад");
   const never = student({ reminder: { state: "overdue", daysSinceAnchor: 50, daysUntilDue: 0, hasReachedCall: false } });
-  assert.equal(callRowCaption(never, ru, texts, "ru"), "не звонили");
+  assert.equal(callRowCaption(never, ru, texts, "ru"), "родителям не звонили");
   const calm = { state: "ok", daysSinceAnchor: 19, daysUntilDue: 11, hasReachedCall: true } as const;
   assert.equal(callRowCaption(student({ lastReachedAt: "2026-11-05T10:00:00.000Z", reminder: calm }), ru, texts, "ru"), undefined);
 });
@@ -146,7 +146,7 @@ test("callRowCaption: an empty caption hides nothing — never called, not reach
   const calm = (daysSinceAnchor: number) => ({ state: "ok", daysSinceAnchor, daysUntilDue: 30 - daysSinceAnchor, hasReachedCall: true }) as const;
   const reached = (days: number) => student({ lastReachedAt: "2026-11-05T10:00:00.000Z", reminder: calm(days) });
   // Лев, Тимур: added lately and never called.
-  assert.equal(callRowCaption(student({ reminder: { ...calm(12), hasReachedCall: false } }), ru, texts, "ru"), "не звонили");
+  assert.equal(callRowCaption(student({ reminder: { ...calm(12), hasReachedCall: false } }), ru, texts, "ru"), "родителям не звонили");
   // Илья: talked to, tried since, not answered.
   assert.equal(callRowCaption({ ...reached(20), attemptAfterLastReached: true, attemptDaysAgo: 10 }, ru, texts, "ru"), "не дозвонились 10 дней назад");
   // Three days before «пора» the row says how long ago it was; until then it has nothing to say.
@@ -159,7 +159,7 @@ test("callRowCaption: a full namesake has the login there, whatever the state (9
   const due = student({ reminder: { state: "due", daysSinceAnchor: 35, daysUntilDue: 0, hasReachedCall: false } });
   assert.equal(callRowCaption(due, ru, texts, "ru", { namesake: true }), "kirill@example.com");
   assert.equal(callRowCaption(student(), ru, texts, "ru", { namesake: true }), "kirill@example.com");
-  assert.equal(callRowCaption(due, ru, texts, "ru", { namesake: false }), "не звонили");
+  assert.equal(callRowCaption(due, ru, texts, "ru", { namesake: false }), "родителям не звонили");
 });
 
 test("callNamesakes: names that look the same among all the rows shown", () => {
@@ -279,7 +279,7 @@ test("callRowCaption: a calm row answers what was done today", () => {
   const yesterday = student({ lastReachedAt: "2026-11-23T08:00:00.000Z", reminder: { state: "ok", daysSinceAnchor: 1, daysUntilDue: 29, hasReachedCall: true } });
   assert.equal(callRowCaption(yesterday, ru, texts, "ru"), undefined);
   // Added today and not called: «сегодня» would be a call.
-  assert.equal(callRowCaption(student(), ru, texts, "ru"), "не звонили");
+  assert.equal(callRowCaption(student(), ru, texts, "ru"), "родителям не звонили");
   assert.equal(callRowCaption({ ...yesterday, attemptAfterLastReached: true, attemptDaysAgo: 0 }, ru, texts, "ru"), "не дозвонились сегодня");
   assert.equal(callRowCaption({ ...yesterday, attemptAfterLastReached: true, attemptDaysAgo: 1 }, ru, texts, "ru"), "не дозвонились вчера");
 });
@@ -288,7 +288,7 @@ test("callRowCaption: an unanswered try of today or yesterday stands instead of 
   const due = student({ reminder: { state: "due", daysSinceAnchor: 50, daysUntilDue: 0, hasReachedCall: false }, attemptAfterLastReached: true, attemptDaysAgo: 0 });
   assert.equal(callRowCaption(due, ru, texts, "ru"), "не дозвонились сегодня");
   assert.equal(callRowCaption({ ...due, attemptDaysAgo: 1 }, ru, texts, "ru"), "не дозвонились вчера");
-  assert.equal(callRowCaption({ ...due, attemptDaysAgo: 2 }, ru, texts, "ru"), "не звонили");
+  assert.equal(callRowCaption({ ...due, attemptDaysAgo: 2 }, ru, texts, "ru"), "родителям не звонили");
   assert.equal(callRowCaption({ ...due, attemptDaysAgo: 2, lastReachedAt: "2026-10-05T10:00:00.000Z" }, ru, texts, "ru"), "50 дней назад");
   assert.equal(callRowCaption({ ...due }, en, callsStrings.en.row, "en"), "no answer today");
 });

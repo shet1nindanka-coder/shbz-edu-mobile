@@ -4,18 +4,23 @@ import { View } from 'react-native';
 import { qk, useApi } from '@/api';
 import type { GetLessonResponse, ScheduleLessonDto, TheoryLibraryResponse, UpcomingLessonDto } from '@/api/types';
 import { useCountdown, useWaitText } from '@/components/retry-wait';
+import { formatInZone } from '@/domain/dates';
 import { keepEnd, keepNames, keepTimes, keepTogether, nameLines } from '@/domain/keep-together';
 import { formatLessonWhen } from '@/domain/lesson-when';
+import { pickFollowingLesson } from '@/domain/schedule-view';
 import { studentLessonName } from '@/domain/student-lesson-name';
 import { capitalized } from '@/domain/text';
+import { whiteboardWindow } from '@/domain/whiteboard';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
-import { Hint, useLessonMove } from '@/providers';
+import { useHintsEnabled, useLessonMove } from '@/providers';
 import { useServerNow } from '@/services/clock';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Card, CardPressArea, Icon, ListRow, PressableScale, Spinner, Text } from '@/ui';
+import { Button, Card, CardPressArea, Divider, EmptyState, Icon, ListRow, PressableScale, Spinner, Text } from '@/ui';
 
-import { countUpcomingOpenLessons, entryWhen, topicsBeyondTitle } from '../study/schedule-model';
+import { countUpcomingOpenLessons, entryWhen, lessonRange, topicsBeyondTitle } from '../study/schedule-model';
+import { FollowingLesson } from '../study/following-lesson';
+import { ScheduleRequests } from '../study/schedule-requests';
 import { useLessonSheet } from '../study/use-lesson-sheet';
 import { secondsUntil } from './logic';
 import { heldLessonLine, leadersLabel, nextLessonLine, requestRows, theoryOfLesson } from './sync-model';
@@ -35,6 +40,10 @@ export type LessonWaitingProps = {
   serverOffsetMs: number;
   /** The topics that have a theory file; the screen has read them before it shows the card. */
   library: TheoryLibraryResponse['topics'];
+  /** The whiteboard of the next lesson is open already: its button stands in the header. */
+  boardIsOpen: boolean;
+  /** His lesson that is over, while its whiteboard is still open. */
+  past: ScheduleLessonDto | null;
 };
 
 /**
@@ -43,14 +52,22 @@ export type LessonWaitingProps = {
  * zone), «Индивидуальное · Математика» and who leads it, and in the last hour a countdown to its
  * START: under «сегодня, 17:40» a figure is read as the time left until 17:40, and «Обзор» and «Расписание» say the same one. The
  * upper part is pressed as a whole and opens the window of this lesson over the page. What will be here and when — «Завтра в 11:55
- * здесь сами откроются номера и видеозвонок», five minutes before the start — is a plain line: the page has nothing else, and a
- * newcomer's hints are off. The whiteboard is not in it: it opens earlier, and its button stands over the card then. Under a
+ * здесь сами откроются задачи и видеозвонок», five minutes before the start — is a plain line: the page has nothing else, and a
+ * newcomer's hints are off. The whiteboard opens half an hour before the lesson, its button stands over the card then, and the line begins
+ * with that: it had promised everything at once, and the button beside it looked like a mistake (Тимур, round 8). Under a
  * hairline the topics of the lesson that have a theory file, each opens it: what can be done meanwhile. The row is «Теория: …» with the
- * topic, as on the page of a number: a bare «Теория» opened a file here and a list on «Обзор» (Вера, round 7). The card has its words and its height from the first frame: nothing in it is read after it has come. No
+ * topic, as on the page of a number: a bare «Теория» opened a file here and a list on «Обзор» (Вера, round 7). Last, the lesson after this
+ * one (`FollowingLesson`). The card has its words and its height from the first frame: nothing in it is read after it has come. No
  * lesson of his own ahead: that, and the way on: «Записаться» while there is an open one, else «Расписание».
  *
  * The requests to join lessons that are on are a card of their own, «Ждём ответа учителя», over the student's next lesson: that one is
- * not cancelled by them. All of them, a row each: a row opens its lesson with «Отозвать просьбу» right here.
+ * not cancelled by them. All of them, a row each: a row opens its lesson with «Отозвать просьбу» right here. With a next lesson of his own the
+ * card is the one of «Обзор» and of a lesson that is on (`ScheduleRequests`): without the time, two of two lessons stood one under the other. When the lesson has ended and
+ * nobody has answered, the card says that and spins no more — for twenty minutes the teacher may still let him in, and the page goes on
+ * asking.
+ *
+ * For an hour after a lesson its whiteboard is open: a card of its own names the lesson, that it is over, and until when the board is there.
+ * In the header it was a mint «Доска» without a name over «Следующее занятие, завтра» (Софья, Тимур, round 8).
  */
 export function LessonWaiting(props: LessonWaitingProps) {
   const lessonSheet = useLessonSheet({ inLessonTab: true });
@@ -64,7 +81,7 @@ export function LessonWaiting(props: LessonWaitingProps) {
   );
 }
 
-function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, library, onOpenLesson }: LessonWaitingProps & { onOpenLesson: (lessonId: string) => void }) {
+function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, library, boardIsOpen, past, onOpenLesson }: LessonWaitingProps & { onOpenLesson: (lessonId: string) => void }) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
@@ -74,15 +91,24 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
   const copy = m.studentWork.lesson;
   const nowMs = useServerNow(serverOffsetMs, 15_000);
   const moveOf = useLessonMove();
+  const hints = useHintsEnabled();
+
+  // Where he can sign up himself the button says so and leads there: a newcomer read the line and did not know what to do (Тимур).
+  const canSignUp = countUpcomingOpenLessons(lessons ?? []) > 0;
+  const signUp = () => navigation.open({ screen: 'student.deadlines', signUp: true });
 
   const requests = requestRows(lessons, pendingJoinRequest, nowMs, { locale, zone, days: dict.planner.common.days });
+  const unanswered = requests.every((request) => request.over);
   const pending =
-    requests.length > 0 ? (
+    upcoming !== null && !unanswered ? (
+      // Over a lesson of his own it is the row it will be when that one opens, five minutes before its start.
+      <ScheduleRequests requests={requests} onOpenLesson={onOpenLesson} testID="lesson-join-pending" rowTestID="lesson-join-pending" />
+    ) : requests.length > 0 ? (
       <Card style={styles.card} testID="lesson-join-pending">
         <View style={styles.row}>
-          <Spinner size={14} />
-          <Text variant="sectionTitle" accessibilityRole="header" style={styles.grow}>
-            {t.joinPendingTitle}
+          {unanswered ? null : <Spinner size={14} />}
+          <Text variant="sectionTitle" accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.grow} testID="lesson-join-pending-title">
+            {unanswered ? copy.over : t.joinPendingTitle}
           </Text>
         </View>
         <View>
@@ -101,11 +127,16 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
             />
           ))}
         </View>
-        <Text variant="small" color="textMuted" testID="lesson-join-pending-text">
-          {copy.pendingNext}
+        <Text variant="small" color={unanswered ? 'label' : 'textMuted'} testID="lesson-join-pending-text">
+          {unanswered ? copy.pendingOver : copy.pendingNext}
         </Text>
+        {unanswered && canSignUp ? (
+          <Button label={dict.schedule.card.signUp} variant="outline" leftIcon="calendarPlus" onPress={signUp} style={styles.button} testID="lesson-join-sign-up" />
+        ) : null}
       </Card>
     ) : null;
+
+  const pastCard = past ? <PastBoard lesson={past} onOpenLesson={onOpenLesson} /> : null;
 
   // Calls may be off for the lesson: then the line does not promise one. Until that is known it does: nearly every lesson has one, and
   // the words must not change while they are read.
@@ -118,32 +149,26 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
   });
 
   if (!upcoming) {
-    // Where he can sign up himself the button says so and leads there: a newcomer read the line and did not know what to do (Тимур).
-    const canSignUp = countUpcomingOpenLessons(lessons ?? []) > 0;
-    // Of his own: «Сейчас занятия нет» stood there while «Расписание» showed two that were on (Тимур). A request says enough by itself.
     return (
-      pending ?? (
-        <Card style={styles.card} testID="lesson-waiting">
-          <Text variant="sectionTitle" accessibilityRole="header">
-            {m.common.schedule.noneOwn}
-          </Text>
-          <Hint>
-            <Text variant="small" color="textMuted" testID="lesson-no-upcoming">
-              {canSignUp ? copy.signUpHint : copy.noneHint}
-            </Text>
-          </Hint>
-          <Button
-            label={canSignUp ? dict.schedule.card.signUp : t.openSchedule}
-            variant={canSignUp ? 'primary' : 'outline'}
-            size={canSignUp ? 'md' : 'sm'}
-            leftIcon={canSignUp ? 'calendarPlus' : undefined}
-            rightIcon={canSignUp ? undefined : 'chevronRight'}
-            onPress={() => navigation.open(canSignUp ? { screen: 'student.deadlines', signUp: true } : { screen: 'student.deadlines' })}
-            style={styles.schedule}
-            testID="lesson-open-schedule"
+      <View style={styles.cards}>
+        {pending}
+        {pastCard}
+        {/* Of his own: «Сейчас занятия нет» stood there while «Расписание» showed two that were on (Тимур). A request says enough by itself. */}
+        {pending ? null : (
+          <EmptyState
+            title={m.common.schedule.noneOwn}
+            hint={hints ? (canSignUp ? copy.signUpHint : copy.noneHint) : undefined}
+            action={
+              canSignUp ? (
+                <Button label={dict.schedule.card.signUp} leftIcon="calendarPlus" onPress={signUp} testID="lesson-open-schedule" />
+              ) : (
+                <Button label={t.openSchedule} variant="outline" rightIcon="chevronRight" onPress={() => navigation.open({ screen: 'student.deadlines' })} testID="lesson-open-schedule" />
+              )
+            }
+            testID="lesson-waiting"
           />
-        </Card>
-      )
+        )}
+      </View>
     );
   }
 
@@ -167,10 +192,15 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
   const move = scheduled?.startsAt === upcoming.startsAt ? moveOf(scheduled) : null;
   const moved = move && (move.from === null ? m.common.lessonMove.byTeacher : format(m.common.lessonMove.was, { when: formatLessonWhen(move.from, nowMs, locale, dict.planner.common.days, zone) }));
   const opens = entryWhen(upcoming.startsAt, nowMs, locale, zone, copy.entryWhen);
+  const entry = format(hasCall ? copy.entryCall : copy.entry, { when: keepTogether(opens) });
+  // The next one of his own goes by this one's place in his schedule; one that is not in it yet has nobody after it.
+  const own = lessons?.filter((lesson) => lesson.enrolled) ?? [];
+  const following = scheduled ? pickFollowingLesson(own, scheduled, nowMs) : null;
 
   return (
     <View style={styles.cards}>
       {pending}
+      {pastCard}
       <Card style={styles.card} testID="lesson-waiting">
         <CardPressArea
           onPress={() => onOpenLesson(upcoming.lessonId)}
@@ -207,10 +237,10 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
         </CardPressArea>
         {startsInSeconds <= COUNTDOWN_WINDOW_SECONDS ? <StartCountdown startsAtDeviceMs={Date.parse(upcoming.startsAt) - serverOffsetMs} /> : null}
         <Text variant="small" color="textMuted" testID="lesson-entry-line">
-          {keepEnd(keepTimes(format(hasCall ? copy.entryCall : copy.entry, { when: keepTogether(opens) })))}
+          {keepEnd(keepTimes(boardIsOpen ? format(copy.entryBoard, { entry }) : entry))}
         </Text>
-        {theory.length > 0 ? (
-          <View style={styles.theory}>
+        {theory.length > 0 || following ? (
+          <View style={styles.rows}>
             {theory.map(({ id, title, theoryFile }) => (
               <PressableScale
                 key={id}
@@ -228,10 +258,47 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
                 <Icon name="chevronRight" size={theme.sizes.icon.md} color="textMuted" />
               </PressableScale>
             ))}
+            {theory.length > 0 && following ? <Divider color="rowBorder" /> : null}
+            {following ? <FollowingLesson lesson={following} nextId={upcoming.lessonId} lessons={own} now={nowMs} onOpen={(lesson) => onOpenLesson(lesson.id)} style={styles.following} testID="lesson-following" /> : null}
           </View>
         ) : null}
       </Card>
     </View>
+  );
+}
+
+/** «Индивидуальное · Математика» / «Прошло, 19:00–19:45» and its whiteboard, «Доска · до 20:45». */
+function PastBoard({ lesson, onOpenLesson }: { lesson: ScheduleLessonDto; onOpenLesson: (lessonId: string) => void }) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const navigation = useAppNavigation();
+  const { m, locale, zone } = useI18n();
+  const name = studentLessonName(lesson, m.student.schedule.individual);
+  const said = format(m.studentWork.lesson.boardOf, { range: keepTogether(lessonRange(lesson, locale, zone)) });
+  const until = formatInZone(whiteboardWindow(lesson)?.closesAt, 'time', locale, zone) ?? '';
+  return (
+    <Card style={styles.card} testID="lesson-past">
+      <CardPressArea onPress={() => onOpenLesson(lesson.id)} accessibilityLabel={name} accessibilityParts={[said]} style={styles.press} testID="lesson-past-open">
+        <View style={styles.texts}>
+          <Text variant="bodyStrong" numberOfLines={3}>
+            {nameLines(name)}
+          </Text>
+          <Text variant="small" color="textMuted" testID="lesson-past-when">
+            {said}
+          </Text>
+        </View>
+        <Icon name="chevronRight" size={theme.sizes.icon.md} color="textMuted" />
+      </CardPressArea>
+      <Button
+        label={format(m.student.schedule.boardButton, { time: until })}
+        leftIcon="pen"
+        variant="outline"
+        size="sm"
+        onPress={() => navigation.open({ screen: 'board.main', lessonId: lesson.id })}
+        style={styles.button}
+        testID="lesson-past-board"
+      />
+    </Card>
   );
 }
 
@@ -264,8 +331,9 @@ const useStyles = makeStyles((t) => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
   grow: { flex: 1, minWidth: 0 },
   countdown: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
-  schedule: { alignSelf: 'flex-start', marginTop: t.space.xs },
-  theory: { borderTopWidth: t.borders.hairline, borderTopColor: t.colors.rowBorder, marginTop: t.space.xxs, paddingTop: t.space.xxs, marginBottom: -t.space.sm },
-  topic: { minHeight: t.sizes.minTouch, flexDirection: 'row', alignItems: 'center', gap: t.space.md },
+  button: { alignSelf: 'flex-start', marginTop: t.space.xxs },
+  rows: { borderTopWidth: t.borders.hairline, borderTopColor: t.colors.rowBorder, marginTop: t.space.xxs, paddingTop: t.space.xxs, marginBottom: -t.space.sm },
+  following: { paddingVertical: t.space.sm },
+  topic: { minHeight: t.sizes.minTouch, flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.xxs },
   pressed: { opacity: 0.6 },
 }));

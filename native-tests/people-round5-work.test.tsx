@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { byTestId, fill, hasTestId, root, tap, visibleText, visit, wait } from './support/drive';
 import { device } from './support/fakes';
 import { currentApp, launch, type AppHandle } from './support/launch';
-import { keepPickedPhotosWhole, showHomeworkNumber, submittableLessonNumbers } from './support/student';
+import { keepPickedPhotosWhole, openQuestion, showHomeworkNumber, submittableLessonNumbers } from './support/student';
 import { isHidden, pressables, textOf, type HostNode } from './support/tree';
 
 jest.mock('expo-image-manipulator', () => ({
@@ -313,7 +313,10 @@ describe('a solution of a lesson that has not arrived (Полина, Софья,
     await press(app, byTestId(app, `lesson-submit-${other}`), 100);
     device().picker.nextAssets = [photo(2)];
     await press(app, byTestId(app, 'photo-source-library'), 2_000);
-    await press(app, byTestId(app, 'photo-crop-skip'), 3_000);
+    // «Готово» waits until the photo has its place, and nothing reports a layout but `settle`.
+    await app.rntl.fireEvent(byTestId(app, 'photo-crop-stage') as never, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 480 } } });
+    await app.advance(100);
+    await press(app, byTestId(app, 'photo-crop-done'), 3_000);
     expect(textIn(app, 'lesson-preview-send')).toBe(`Отправляем № ${number}…`);
     expect(isBusy(app, 'lesson-preview-send')).toBe(true);
     await app.advance(20_000);
@@ -335,6 +338,7 @@ describe('a question that has not gone yet (Полина, Саша)', () => {
     };
     await showHomeworkNumber(app, '305');
     await net(app, false);
+    await openQuestion(app, '305');
     await fill(app, '#number-note-305', 'откуда здесь минус');
     await app.advance(1_000);
     expect(visibleText(app)).toContain('Сохраним при подключении');

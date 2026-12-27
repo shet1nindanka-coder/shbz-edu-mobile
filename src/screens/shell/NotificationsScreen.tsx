@@ -119,7 +119,7 @@ export function NotificationsScreen() {
           <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} style={styles.loading} />
         )
       ) : items.length === 0 ? (
-        <EmptyState variant="plain" title={t.empty} testID="notifications-empty" />
+        <EmptyState variant="plain" inset={theme.space.card} title={t.empty} testID="notifications-empty" />
       ) : (
         items.map((item, index) => {
           const unread = item.readAt === null;

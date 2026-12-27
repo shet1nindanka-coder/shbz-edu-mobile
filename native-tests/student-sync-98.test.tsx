@@ -86,8 +86,9 @@ describe('«С чего начать»', () => {
   it('starts with a whole thought, with the hints off and on', async () => {
     for (const hints of [false, true]) {
       const app = await visit({ as: TIMUR, url: '/student', hints });
-      const line = all(app.screen.container as unknown as HostNode, (node) => /-line$/.test(String(node.props.testID ?? '')) && textOf(node).includes('открытое занятие')).map((node) => textOf(node).replaceAll('\u00a0', ' '));
-      expect(line[0]).toMatch(/^Можно записаться на открытое занятие: в расписании \d+ заняти[еяй]\.$/);
+      // One line for the eye (round 8); the thought about the lessons is said with the button.
+      const [button] = all(app.screen.container as unknown as HostNode, (node) => node.props.testID === 'home-starter-sign-up');
+      expect(String(button?.props.accessibilityLabel).replaceAll('\u00a0', ' ')).toMatch(/^Записаться на занятие\. Можно записаться на открытое занятие: в расписании \d+ заняти[еяй]\.$/);
       expect(visibleText(app)).not.toContain('А пока');
     }
   });

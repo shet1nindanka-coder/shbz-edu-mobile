@@ -109,7 +109,6 @@ describe("student mobile strings", () => {
     "m.student.schedule.card.cancelConfirmKeep",
     "m.student.schedule.cancelConfirm",
     "m.student.schedule.cancelPending",
-    "m.student.schedule.noteUpcoming",
     "m.student.schedule.canSignUp",
     "m.studentWork.homework.overdue",
     "m.studentWork.lesson.liveUntil",
@@ -137,7 +136,9 @@ describe("student mobile strings", () => {
     for (const locale of ["ru", "en"] as const) {
       const leaves = [...collectLeaves(student[locale], "m.student"), ...collectLeaves(studentWork[locale], "m.studentWork")]
         // «Отменить запись» of the button and of its question; in English two different words.
-        .filter((leaf) => !(locale === "ru" && leaf.path === "m.student.schedule.cancelConfirm"));
+        .filter((leaf) => !(locale === "ru" && leaf.path === "m.student.schedule.cancelConfirm"))
+        // «Ещё не сдан» of a number, «Ещё не сдано» of photos: one phrase in English.
+        .filter((leaf) => !(locale === "en" && leaf.path === "m.studentWork.check.verdictLeft"));
       const seen = new Map<string, string>();
       const repeated: string[] = [];
       for (const leaf of leaves) {

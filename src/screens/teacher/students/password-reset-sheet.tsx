@@ -4,13 +4,15 @@ import { View } from 'react-native';
 
 import { failedActionText } from '@/api';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
+import { createPasswordSeed, passwordFromSeed } from '@/domain/password-generate';
 import { MAX_PASSWORD_LENGTH } from '@/domain/password-policy';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { BottomSheet, Button, Notice, Text, TextField } from '@/ui';
+import { BottomSheet, Button, Notice, Text, TextButton, TextField } from '@/ui';
 
 import { canSubmitPassword } from './account-form';
 import { PasswordFeedback } from './password-feedback';
+import { secureRandomInt } from './secure-random';
 import { useLatched } from './use-latched';
 
 export type ResetPasswordTarget = { id: string; name: string; login?: string };
@@ -41,11 +43,16 @@ export type PasswordResetSheetProps = {
   testIDPrefix: string;
 };
 
+/** A readable password with the surname, as the form of a new student offers it. */
+const suggestPassword = (name: string) => passwordFromSeed(name, createPasswordSeed(secureRandomInt));
+
 /**
  * "Reset password" of an account (docs/spec/04-teacher-students.md D2, §3.3, §3.9): one visible field with
- * the live policy check, named by the heading «Новый пароль для …» alone — no label, no placeholder; the
+ * the live policy check, named by the heading «Новый пароль: …» alone — no label, no placeholder; the
  * site's "what happens next" paragraph is the field's accessibility hint (docs/design/glass-over-paper.md
- * §1a). The site redirects to the list with a banner; here the sheet closes in place and the caller shows
+ * §1a). [MOBILE] The field has a suggested password when the sheet opens, by the same rules as in the form of a new student, and stands
+ * without focus: one press on «Сменить пароль» is enough — the site's field is empty, and a teacher made «parol123» up (Анна, Игорь).
+ * A press on it selects the whole, «Другой пароль» draws another. The site redirects to the list with a banner; here the sheet closes in place and the caller shows
  * the login and the new password to pass on (`CredentialsSheet`), as of a new account. A failure that can be retried (invalid, rate limit, save, no connection) stays inside the
  * sheet with the typed password kept.
  *
@@ -67,12 +74,23 @@ export function PasswordResetSheet({
   testIDPrefix,
 }: PasswordResetSheetProps) {
   const styles = useStyles();
-  const { dict } = useI18n();
+  const { dict, m } = useI18n();
   const t = dict.students.passwordReset;
   const shown = useLatched(target);
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const limit = useRetryWait();
+
+  // Opened for somebody: a new suggestion, also after «Отмена».
+  const targetId = target?.id ?? null;
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  if (targetId !== openedFor) {
+    setOpenedFor(targetId);
+    if (target) {
+      setPassword(suggestPassword(target.name));
+      setError(null);
+    }
+  }
 
   // The keyboard's "send" bypasses Button's press guard: one request at a time, set before mutate.
   const inFlight = useRef(false);
@@ -144,7 +162,7 @@ export function PasswordResetSheet({
     >
       <View style={styles.content}>
         <Text variant="dialogTitle" accessibilityRole="header">
-          {format(t.heading, { name: shown?.name ?? '' })}
+          {format(m.teacher.students.newPasswordOf, { name: shown?.name ?? '' })}
         </Text>
         <View style={styles.field}>
           <TextField
@@ -152,8 +170,8 @@ export function PasswordResetSheet({
             accessibilityHint={t[audience].consequences}
             value={password}
             onChangeText={setPassword}
-            // Plain text on purpose: it is written down and passed on to the account's owner.
-            autoFocus
+            // Plain text on purpose: it is written down and passed on to the account's owner. What is typed over a suggestion replaces it.
+            selectTextOnFocus
             autoCapitalize="none"
             autoCorrect={false}
             spellCheck={false}
@@ -166,7 +184,20 @@ export function PasswordResetSheet({
             disabled={reset.isPending}
             testID={`${testIDPrefix}-input`}
           />
-          <PasswordFeedback password={password} owner={shown ?? undefined} okText={t.passwordOk} testID={`${testIDPrefix}-feedback`} />
+          <View style={styles.foot}>
+            <View style={styles.feedback}>
+              <PasswordFeedback password={password} owner={shown ?? undefined} okText={t.passwordOk} testID={`${testIDPrefix}-feedback`} />
+            </View>
+            <TextButton
+              label={dict.students.createForm.anotherPassword}
+              disabled={reset.isPending}
+              onPress={() => {
+                if (shown) setPassword(suggestPassword(shown.name));
+                setError(null);
+              }}
+              testID={`${testIDPrefix}-another`}
+            />
+          </View>
         </View>
         {error ? <Notice tone="error" text={error} testID={`${testIDPrefix}-error`} /> : null}
         {/* Outside the error: closing the sheet clears the error, the lock stays (it is per user). */}
@@ -179,6 +210,8 @@ export function PasswordResetSheet({
 const useStyles = makeStyles((t) => ({
   content: { gap: t.space.field, paddingTop: t.space.xxs },
   field: { gap: t.space.sm },
+  foot: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md },
+  feedback: { flex: 1, minWidth: 0 },
   actions: { flexDirection: 'row', gap: t.space.md },
   submit: { flex: 1 },
 }));

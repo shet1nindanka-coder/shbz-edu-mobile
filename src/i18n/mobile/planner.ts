@@ -64,10 +64,23 @@ const ru = {
     // «Доска» before its window opens, beside «Видеозвонок с 17:10»
     boardFrom: "Доска с {time}",
     startsByItself: "Занятие начнётся само в {time}",
+    // the day before, over the class: when the two buttons that are not there yet will come, and when he sees his numbers. A line of
+    // facts, not a hint; on the day itself the first is said by the grey buttons
+    opens: {
+      boardAndCall: "Доска и видеозвонок с\u00a0{time}",
+      board: "Доска с\u00a0{time}",
+      numbersOne: "номера у\u00a0ученика с\u00a0{time}",
+      numbersMany: "номера у\u00a0учеников с\u00a0{time}"
+    },
     // an open lesson before its start, in place of `dict.schedule.board.noParticipants`: its three sentences did not say that nothing
     // has to be done for the sign-up. The second stands under those who have signed up already
     openNobody: "Пока никто не записался. Ученики записываются сами из своего расписания.",
-    selfSignUp: "Записываются и отписываются сами",
+    selfSignUp: "Записываются и отписываются сами, у себя в «Расписании»",
+    // of a lesson that is over, in place of the site's «решили {count}» and «решено {count}»: the figure is green and yellow together,
+    // and «решено» is the word of the green mark alone
+    countedTotal: "засчитано {count}",
+    // over the tiles of the extra part: apart by a gap alone, they were taken for a mistake of the app
+    extraNumbers: "дополнительные",
     // the dialog «Завершить занятие сейчас?»: whose work waits, what is written to whom
     finish: {
       awaitingForms: [
@@ -118,7 +131,9 @@ const ru = {
   lessonsList: {
     // the header button; its full name («Составить занятие») is the site's and stays the spoken one
     compose: "Составить",
-    empty: "Занятий пока нет",
+    // a teacher who has had no lesson yet; for the developer the list is the whole school's
+    empty: "Здесь будут ваши занятия",
+    emptySchool: "Занятий пока нет",
     openLesson: "Открыть занятие «{title}»",
     // names of the figures in the tablet panel of the selected lesson
     selecting: "Подбор",
@@ -128,6 +143,9 @@ const ru = {
     noStudents: "Учеников пока нет",
     // the main button until the lesson has a time ahead: it opens the date (a grey «Составить занятие» did not say what it waits for)
     setTime: "Поставить время",
+    // the first line of the open lesson, always there: who will see it is a consequence. `kinds.openHint` of the site was a hint, and its
+    // «на доске занятия» was read as «Доска», the sheet for drawing
+    openMeans: "Увидят все ученики школы и запишутся сами. Номера — на\u00a0странице занятия",
     // a lesson that was begun and not made: over the students of the chooser, with the way to throw it away
     continueOf: "Продолжить: {name}",
     discard: "Убрать начатое занятие",
@@ -186,13 +204,13 @@ const ru = {
     forStudent: "Кому ДЗ — имя или логин",
     // the placeholder of the wish in «По итогам занятия», where an empty field is an answer too
     lessonNote: "Можно не писать: ИИ возьмёт темы этого занятия",
-    // over the button of «Выбрать вручную» pressed without a number (the site's `apiPlanner` says it on the server only)
-    pickNumbers: "Выберите номера для ДЗ.",
     // ✕ of «Продолжить: …» over the students (`lessonNew.continueOf`)
     discard: "Убрать начатое ДЗ"
   },
   drafts: {
     openDraft: "Открыть черновик «{title}»",
+    // nothing here at all: what this place is for, and where to look for a homework that was issued from the card of a student
+    emptyWhere: "Здесь ДЗ, которые вы ещё не выдали. Выданные\u00a0— у\u00a0ученика, в\u00a0«ДЗ»",
     // the answer to «Выдать» (`issuedText`): one student with how many numbers, several by their first names; `issuedTo` of the site
     // («ДЗ выдано: 1 ученику.») left the teacher to check whom he had given what
     issuedOne: ["ДЗ выдано: {name}, {n} номер, до {when}", "ДЗ выдано: {name}, {n} номера, до {when}", "ДЗ выдано: {name}, {n} номеров, до {when}"],
@@ -218,6 +236,9 @@ const ru = {
     nothingElse: "Других занятий впереди нет.",
     // a lesson led by a developer: the server tells that it has a leader and keeps his name (`schedule.card.noTeacher` is the opposite)
     leaderAssigned: "Ведущий уже назначен",
+    // over «Вести занятие» / «Вести тоже»: what the press will do, and until when it can be undone. A consequence, not a hint
+    leadMeans: "Занятие будет среди ваших. Отказаться можно до\u00a0начала",
+    leadForGood: "Занятие уже идёт: отказаться будет нельзя",
     // the answer to «Вести занятие», with «Открыть» beside it
     leadTaken: "Теперь вы ведёте: {title}, {when}",
     // two of the teacher's own lessons at one time: at both rows, on its own line or behind «Вы ведёте»
@@ -270,8 +291,16 @@ const en: typeof ru = {
     homeworkLater: "Homework comes after the lesson",
     boardFrom: "Board from {time}",
     startsByItself: "The lesson starts by itself at {time}",
+    opens: {
+      boardAndCall: "Board and video call from\u00a0{time}",
+      board: "Board from\u00a0{time}",
+      numbersOne: "problems for the student from\u00a0{time}",
+      numbersMany: "problems for the students from\u00a0{time}"
+    },
     openNobody: "Nobody has signed up yet. Students sign up themselves from their schedule.",
-    selfSignUp: "They sign up and cancel by themselves",
+    selfSignUp: "They sign up and cancel by themselves, in their “Schedule”",
+    countedTotal: "{count} counted",
+    extraNumbers: "extra",
     finish: {
       awaitingForms: ["Waiting for a mark: {n} — {names}. Without it “{result}” is recorded.", "Waiting for a mark: {n} — {names}. Without it “{result}” is recorded."],
       allMarked: "All handed-in work is marked.",
@@ -305,7 +334,8 @@ const en: typeof ru = {
   },
   lessonsList: {
     compose: "New lesson",
-    empty: "No lessons yet",
+    empty: "Your lessons will be here",
+    emptySchool: "No lessons yet",
     openLesson: "Open lesson “{title}”",
     selecting: "Selection",
     errors: "Errors"
@@ -313,6 +343,7 @@ const en: typeof ru = {
   lessonNew: {
     noStudents: "No students yet",
     setTime: "Set the time",
+    openMeans: "Every student of the school will see it and sign up. Problems are given on the lesson page",
     continueOf: "Continue: {name}",
     discard: "Discard the started lesson",
     continueOpen: "Continue: open lesson",
@@ -356,11 +387,11 @@ const en: typeof ru = {
   draftNew: {
     forStudent: "Homework for — name or login",
     lessonNote: "You can leave it empty: the AI takes this lesson’s topics",
-    pickNumbers: "Pick problems for the homework.",
     discard: "Discard the started homework"
   },
   drafts: {
     openDraft: "Open draft “{title}”",
+    emptyWhere: "Homework you have not assigned yet. Assigned homework is on the student's “Homework” tab",
     issuedOne: ["Homework assigned: {name}, {n} problem, due {when}", "Homework assigned: {name}, {n} problems, due {when}"],
     issuedMany: "Homework assigned: {names}, due {when}"
   },
@@ -377,6 +408,8 @@ const en: typeof ru = {
     seatsShort: "{taken}/{capacity}",
     nothingElse: "No other lessons ahead.",
     leaderAssigned: "A teacher is already assigned",
+    leadMeans: "The lesson will be among yours. You can step down before it starts",
+    leadForGood: "The lesson is already on: you will not be able to step down",
     leadTaken: "You now teach: {title}, {when}",
     clash: "time clash",
     clashShort: "clash",

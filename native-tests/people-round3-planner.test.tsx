@@ -257,7 +257,7 @@ describe('«Завершить занятие»', () => {
     read.mockRestore();
   });
 
-  it('names whose work waits and who never came; the dialog stays until the finished lesson is here; the figure is «решено» then', async () => {
+  it('names whose work waits and who never came; the dialog stays until the finished lesson is here; the row says «не был» then', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/les_live' });
     await tap(app, '#lesson-finish');
     await slide(app);
@@ -277,9 +277,10 @@ describe('«Завершить занятие»', () => {
     await slide(app);
     expect(hasTestId(app, 'lesson-finish-dialog')).toBe(false);
     expect(textAt(app, 'lesson-board-kicker')).toBe('Завершено');
-    expect(hasTestId(app, `lesson-participant-solved-${KIRILL}`)).toBe(true);
-    // He never came: the topic after it has a line of its own, nothing is cut.
-    const said = all(byTestId(app, `lesson-participant-toggle-${KIRILL}`)!, (node) => textOf(node) === 'входа не было');
+    // Nothing of his counts: no check before «0/7».
+    expect(hasTestId(app, `lesson-participant-solved-${KIRILL}`)).toBe(false);
+    // He never came, and the end of the lesson has written it: the topic after it has a line of its own, nothing is cut.
+    const said = all(byTestId(app, `lesson-participant-toggle-${KIRILL}`)!, (node) => plain(textOf(node)) === 'не был');
     expect(said.length).toBeGreaterThan(0);
     // What nobody handed in is said on the tile.
     await tap(app, `#lesson-participant-toggle-${KIRILL}`);
@@ -306,7 +307,7 @@ describe('the homework of a lesson', () => {
     const rows = idsOf(app, /^draft-new-student-usr_/);
     expect(rows.length).toBeGreaterThan(1);
     expect(rows.every((id) => stateOf(app, id).checked)).toBe(true);
-    expect(rows.map((id) => labelOf(app, id)).some((label) => /решено \d+ из \d+|не был|не была/.test(label))).toBe(true);
+    expect(rows.map((id) => labelOf(app, id)).some((label) => /засчитано \d+ из \d+|не был|не была/.test(label))).toBe(true);
     // One is left out.
     await tap(app, `#${rows[0]}`);
     expect(stateOf(app, rows[0]!).checked).toBe(false);

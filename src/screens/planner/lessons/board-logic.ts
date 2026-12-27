@@ -8,7 +8,7 @@ import { isCountedAsSolved } from '@/domain/homework-solved';
 import { buildClassOverview, overviewSegment, type ClassOverview, type ClassOverviewParticipant, type ClassOverviewRow, type ClassOverviewSignal } from '@/domain/lesson-class-overview';
 import { computeSpentMinutes, openLessonWork } from '@/domain/lesson-live';
 import { applyPendingMarks, type PendingMarks } from '@/domain/lesson-pending-marks';
-import { deriveLessonStatus, LESSON_OPEN_AFTER_MS, LESSON_OPEN_BEFORE_MS, lessonClosesAt, MAX_TIMER_DELAY_MS, type DerivedLessonStatus } from '@/domain/lesson-status';
+import { deriveLessonStatus, LESSON_OPEN_AFTER_MS, LESSON_OPEN_BEFORE_MS, lessonClosesAt, lessonOpensAt, MAX_TIMER_DELAY_MS, type DerivedLessonStatus } from '@/domain/lesson-status';
 import { DEVICE_ZONE, parseLocalDateTimeInput, zonedDayKey, type DisplayZone } from '@/domain/time-zone';
 import { whiteboardPhase, whiteboardWindow } from '@/domain/whiteboard';
 import { format } from '@/lib/i18n/format';
@@ -291,7 +291,12 @@ export function classTopic(participants: readonly Pick<LessonBoardParticipant, '
 
 type ClassLesson = Pick<LessonBoardModel, 'status' | 'startsAt' | 'durationMinutes' | 'idleWarnMinutes' | 'idleAlertMinutes'>;
 
-/** A participant as the ported class overview reads him: when he appeared in the lesson is `createdAt`. */
+/**
+ * A participant as the ported class overview reads him: when he appeared in the lesson is `createdAt`. Of who has not come in the numbers
+ * go without the time they were given: his absence is counted from the start of the lesson, or from when he was let in.
+ */
+// SPEC-GAP: on the site (`workGivenAt`) numbers just given to somebody who is not here set «не в классе 12 мин» back to nothing, and the
+// teacher took him for a student at work. «N мин без сдач» of who is here goes on as there: he had nothing to hand in before.
 function toClassParticipant(participant: LessonBoardParticipant): ClassOverviewParticipant {
   return {
     id: participant.id,
@@ -299,12 +304,14 @@ function toClassParticipant(participant: LessonBoardParticipant): ClassOverviewP
     joinedAt: participant.joinedAt,
     addedAt: participant.createdAt,
     attendance: participant.attendance,
-    items: participant.items,
+    items: participant.joinedAt === null ? participant.items.map(({ createdAt: _given, ...item }) => item) : participant.items,
   };
 }
 
 /** A student of the class as his row shows him. */
 export type ClassRow = ClassOverviewRow & {
+  /** The mark on the attendance chip: «входа не было» of a finished lesson gives way to it. */
+  attendance: AttendanceStatus;
   /** All that is left for him to hand in are numbers marked «не решил»: his silence is «без пересдачи», nothing was never handed in. */
   redoOnly: boolean;
 };
@@ -334,7 +341,7 @@ export function classOverviewOf(participants: readonly LessonBoardParticipant[],
     ...totals,
     rows: participants.flatMap((participant) => {
       const row = byId.get(participant.id);
-      return row ? [{ ...row, redoOnly: redoOnly(participant.items) }] : [];
+      return row ? [{ ...row, attendance: participant.attendance, redoOnly: redoOnly(participant.items) }] : [];
     }),
   };
 }
@@ -657,6 +664,36 @@ export function whiteboardOpensAt(lesson: Pick<LessonBoardModel, 'startsAt' | 'd
   const opensAt = lesson.status === 'PLANNED' ? whiteboardWindow(lesson)?.opensAt : undefined;
   if (!opensAt || now >= opensAt.getTime() || zonedDayKey(opensAt, zone) !== zonedDayKey(now, zone)) return null;
   return opensAt.toISOString();
+}
+
+/** A fact of the line over the class of a coming lesson: what opens, and when; `otherDay` — not on the day the header names. */
+export type OpensFact = { kind: 'boardAndCall' | 'board' | 'numbersOne' | 'numbersMany'; at: string; otherDay: boolean };
+
+/**
+ * The day before a lesson its page has neither «Доска» nor «Видеозвонок», and three teachers did not know whether they would come, nor when
+ * the student sees the numbers they had just given him. Said in the order it happens; what the grey buttons of the day itself say already
+ * («Доска с 18:30») is left out, and so are the numbers while nobody has any.
+ */
+export function opensFacts(
+  lesson: Pick<LessonBoardModel, 'status' | 'startsAt' | 'durationMinutes' | 'call'> & { participants: readonly Pick<LessonBoardParticipant, 'items'>[] },
+  now: number,
+  zone: DisplayZone = DEVICE_ZONE,
+): OpensFact[] {
+  const { startsAt } = lesson;
+  if (lesson.status !== 'PLANNED' || startsAt === null) return [];
+  const facts: OpensFact[] = [];
+  const add = (kind: OpensFact['kind'], at: Date) => facts.push({ kind, at: at.toISOString(), otherDay: zonedDayKey(at, zone) !== zonedDayKey(startsAt, zone) });
+  const board = whiteboardWindow(lesson)?.opensAt;
+  if (board && now < board.getTime() && whiteboardOpensAt(lesson, now, zone) === null) {
+    // One window for both by the rules of today; a call with another hour is not named by this one.
+    const callOpensAt = lesson.call?.opensAt ? Date.parse(lesson.call.opensAt) : null;
+    add(callOpensAt === board.getTime() ? 'boardAndCall' : 'board', board);
+  }
+  const numbers = lessonOpensAt(startsAt);
+  if (now < numbers.getTime() && lesson.participants.some((participant) => participant.items.length > 0)) {
+    add(lesson.participants.length > 1 ? 'numbersMany' : 'numbersOne', numbers);
+  }
+  return facts;
 }
 
 export type { PendingAttendance };

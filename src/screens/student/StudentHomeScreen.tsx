@@ -16,12 +16,13 @@ import { ShellAppBar, useHomeworkNews, useStreakToday, useStudentStreak } from '
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, Text, TextButton } from '@/ui';
+import { Button, EmptyState, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, Text, TextButton } from '@/ui';
 
 import { upcomingHomeworks } from './study/home-model';
+import { IgniteCard } from './study/ignite-card';
 import { ProgressCard } from './study/progress-card';
 import { RefreshError, staleDataFailure } from './study/refresh-error';
-import { asOfNow, countUpcomingOpenLessons, splitStudentSchedule } from './study/schedule-model';
+import { asOfNow, countUpcomingOpenLessons, lessonWhen, splitStudentSchedule, waitingRequests } from './study/schedule-model';
 import { ScheduleNextUp } from './study/schedule-next-up';
 import { ScheduleRequests } from './study/schedule-requests';
 import { StarterCard } from './study/starter-card';
@@ -29,6 +30,7 @@ import { useLessonSheet } from './study/use-lesson-sheet';
 import { useTopicSheet } from './study/use-topic-sheet';
 import { WeekCard } from './study/week-card';
 import { HomeworkCard } from './work/homework-card';
+import { useLeftToTeacher } from './work/use-homework-row-state';
 
 /** The clock of the next-up card (site `TICK_MS`): «Перейти к занятию» appears without a refetch. */
 const TICK_MS = 20_000;
@@ -41,7 +43,7 @@ const NO_TOPICS: readonly StudentProgressTopicDto[] = [];
  * within a week under a hairline) — a press on either opens the lesson's window over this page; then either «С чего
  * начать» for a newcomer — no homework, no marks, no streak — or the nearest homeworks, the very rows of «дз» (`HomeworkCard`:
  * «фото не отправлено · до вторника», «Проверяется…», «1/3»; what is to be handed in next stands first, the overdue ones last),
- * «Все ДЗ» with the number of overdue ones when not every homework fits, the week and «Мой прогресс» by topic. Nothing stands
+ * «Все ДЗ» with the number of overdue ones when not every homework fits, the week and «Мой прогресс» by topic (`IgniteCard` until there is a mark). Nothing stands
  * above a card (98 §3.7): the lesson and the homeworks explain themselves, the week and the progress have their titles inside.
  *
  * Reads the list of homeworks — one cache entry with «дз», so the two pages cannot disagree —, the shell's streak query, the
@@ -55,7 +57,7 @@ export function StudentHomeScreen() {
   const theme = useTheme();
   const api = useApi();
   const user = useCurrentUser();
-  const { dict, m, zone } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const navigation = useAppNavigation();
 
   const homeworks = useQuery({
@@ -97,7 +99,8 @@ export function StudentHomeScreen() {
   useScheduleChangeRefresh(schedule.data?.lessons, schedule.data?.serverNow, schedule.refetch);
 
   const assignments = homeworks.data?.assignments ?? [];
-  const { upcoming, more } = upcomingHomeworks(assignments, now);
+  const withTeacher = useLeftToTeacher(assignments);
+  const { upcoming, more } = upcomingHomeworks(assignments, now, withTeacher);
   // As the clock has them: without a connection a lesson that is over went on being «Идёт сейчас».
   const lessons = asOfNow(schedule.data?.lessons ?? [], now);
   const { own } = splitStudentSchedule(lessons);
@@ -106,18 +109,20 @@ export function StudentHomeScreen() {
   const title = firstName ? format(m.student.home.greeting, { name: firstName }) : m.student.home.greetingNoName;
   const header = <ShellAppBar title={title} />;
 
-  // A newcomer — no homework, no marks, no streak — gets the next step instead of zeros (owner, 09.12.2026).
-  // Decided once all three reads have answered, so the page does not switch under the eye.
-  const starter =
+  // A newcomer — no homework, no marks, no streak — gets the next step instead of zeros (owner, 09.12.2026); one who has a homework and no
+  // mark gets it in place of the two cards of zeros. Decided once all three reads have answered, so the page does not switch under the eye.
+  const unmarked =
     homeworks.data && progress.data && streak.data
       ? showStudentStarter({
-          homeworkCount: assignments.length,
+          homeworkCount: 0,
           progressTopicCount: progress.data.topics.length,
           currentStreak: streak.data.currentStreak,
           solvedThisWeek: streak.data.solvedThisWeek,
         })
       : false;
-  const settled = Boolean(homeworks.data) && !progress.isPending && !streak.isPending;
+  const starter = unmarked && assignments.length === 0;
+  // What a page without a homework calls to is in the schedule: its first button would become another one under the finger.
+  const settled = Boolean(homeworks.data) && !progress.isPending && !streak.isPending && !(assignments.length === 0 && schedule.isPending);
 
   const openLesson = () => navigation.open({ screen: 'student.lesson' });
   const openHomework = (homework: HomeworkSummaryDto) => navigation.open({ screen: 'student.homework', assignmentId: homework.id });
@@ -125,31 +130,49 @@ export function StudentHomeScreen() {
   const showLesson = (lesson: ScheduleLessonDto) => lessonSheet.open(lesson.id);
   const nextUp = (
     <>
-      <ScheduleRequests lessons={lessons} now={now} onOpenLesson={showLesson} />
+      <ScheduleRequests
+        requests={waitingRequests(lessons).map((lesson) => ({ lessonId: lesson.id, name: lesson.nameNearTime, when: lessonWhen(lesson, now, locale, zone, dict.schedule.nextUp) }))}
+        onOpenLesson={lessonSheet.open}
+        testID="home-requests"
+        rowTestID="home-request"
+      />
       <ScheduleNextUp variant="lesson" lessons={own} now={now} onEnterLesson={openLesson} onOpenLesson={showLesson} />
     </>
   );
   const openLessonCount = countUpcomingOpenLessons(lessons);
   const hasLesson = pickNextLesson(own, now) !== null;
+  const signUp = () => navigation.open({ screen: 'student.deadlines', signUp: true });
   const starterCard = (
     <StarterCard
       openLessonCount={openLessonCount}
       hasLesson={hasLesson}
+      onSignUp={signUp}
       // Today: the calendar keeps the day that was picked in it, and «Открыть расписание» showed an empty 13 December (Вера).
-      onOpenSchedule={() => navigation.open(openLessonCount > 0 && !hasLesson ? { screen: 'student.deadlines', signUp: true } : { screen: 'student.deadlines', day: zonedDayKey(now, zone), top: true })}
+      onOpenSchedule={() => navigation.open({ screen: 'student.deadlines', day: zonedDayKey(now, zone), top: true })}
       onOpenTheory={() => navigation.open({ screen: 'student.theory' })}
       testID="home-starter"
     />
   );
 
+  // He has had none yet. With his first mark, got on a lesson, «С чего начать» is over: the step it called to is not, while nothing is ahead
+  // (Тимур, round 8).
+  const homeworksEmpty = (
+    <EmptyState
+      title={m.studentWork.list.empty}
+      action={!hasLesson && openLessonCount > 0 ? <Button label={m.student.home.starterSignUp} leftIcon="calendarPlus" onPress={signUp} testID="home-sign-up" /> : undefined}
+      testID="home-upcoming-none"
+    />
+  );
   const homeworkRows = (inset?: number) =>
     upcoming.length === 0 ? (
-      // «Пока нет назначенных ДЗ» is for one who has never had any; who has done them all is told so, as in «дз».
       <ListRow
-        title={assignments.length > 0 ? dict.student.submissions.allDone : dict.student.upcoming.empty}
+        title={dict.student.submissions.allDone}
         titleLines={2}
         inset={inset}
         divider={false}
+        // It stands where the homework was, and was pressed for it (Вера, round 8).
+        chevron
+        onPress={() => navigation.open({ screen: 'student.homeworks' })}
         testID="home-upcoming-empty"
       />
     ) : (
@@ -205,6 +228,14 @@ export function StudentHomeScreen() {
       testID="home-progress-error"
     />
   ) : null;
+  const marks = unmarked ? (
+    <IgniteCard hasHomework={upcoming.length > 0} testID="home-ignite" />
+  ) : (
+    <>
+      {weekCard}
+      {progressCard}
+    </>
+  );
   const refreshFailure = staleDataFailure([homeworks]);
   const refreshError = refreshFailure ? <RefreshError error={refreshFailure.error} testID="home-refresh-error" /> : null;
 
@@ -246,14 +277,17 @@ export function StudentHomeScreen() {
           <Panels>
             <Panel refreshing={refreshing} onRefresh={refresh} contentStyle={styles.panel} testID="home-left-panel">
               {nextUp}
-              <View accessibilityLabel={dict.student.upcoming.title} testID="home-upcoming">
-                {homeworkRows(0)}
-                {allHomeworks(0)}
-              </View>
+              {assignments.length === 0 ? (
+                homeworksEmpty
+              ) : (
+                <View accessibilityLabel={dict.student.upcoming.title} testID="home-upcoming">
+                  {homeworkRows(0)}
+                  {allHomeworks(0)}
+                </View>
+              )}
             </Panel>
             <Panel contentStyle={styles.panel} testID="home-right-panel">
-              {weekCard}
-              {progressCard}
+              {marks}
             </Panel>
           </Panels>
         )}
@@ -266,12 +300,15 @@ export function StudentHomeScreen() {
           starterCard
         ) : (
           <>
-            <ListCard accessibilityLabel={dict.student.upcoming.title} testID="home-upcoming">
-              {homeworkRows()}
-              {allHomeworks()}
-            </ListCard>
-            {weekCard}
-            {progressCard}
+            {assignments.length === 0 ? (
+              homeworksEmpty
+            ) : (
+              <ListCard accessibilityLabel={dict.student.upcoming.title} testID="home-upcoming">
+                {homeworkRows()}
+                {allHomeworks()}
+              </ListCard>
+            )}
+            {marks}
           </>
         )}
       </Screen>

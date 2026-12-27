@@ -233,18 +233,24 @@ export function draftTotalTime(dailyMinutes: number, deadlineAt: string, now: nu
 export function formPickerTopics(
   form: Pick<HomeworkPlanNewModel, 'topics' | 'members'>,
   solvedBlocked: string,
-  facts: { noteOf: (homeworkNumberId: string) => string | null; isOnLesson: (homeworkNumberId: string) => boolean } | null = null,
+  facts: {
+    noteOf: (homeworkNumberId: string) => string | null;
+    isOnLesson: (homeworkNumberId: string) => boolean;
+    isOnLessonAhead?: (homeworkNumberId: string) => boolean;
+  } | null = null,
 ): PickerTopic[] {
   const solo = form.members.length === 1;
   return form.topics.map((topic) => ({
     ...topic,
     numbers: topic.numbers.map((number) => {
       if (!solo) return { ...number, status: undefined, lessonMark: null, inHomeworkUntil: null };
+      // «Уже был на занятии · на занятии сегодня, ещё без отметки» says one lesson twice, and so does «Есть в запланированном занятии · на
+      // занятии завтра, 19:00». A note about a homework takes nothing away.
+      const isNoted = number.lessonMark === 'past' ? facts?.isOnLesson(number.id) : facts?.isOnLessonAhead?.(number.id);
       return {
         ...number,
         note: facts?.noteOf(number.id) ?? null,
-        // «Уже был на занятии · на занятии сегодня, ещё без отметки» says one lesson twice. A note about a homework takes nothing away.
-        lessonMark: number.lessonMark === 'past' && facts?.isOnLesson(number.id) ? null : number.lessonMark,
+        lessonMark: isNoted ? null : number.lessonMark,
         blockedReason: isCountedAsSolved(number.status) ? solvedBlocked : null,
       };
     }),

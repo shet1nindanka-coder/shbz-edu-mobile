@@ -52,14 +52,15 @@ const FIRST_ROWS = 3;
 
 /**
  * The overdue homeworks stand last (owner 09.12.2026), so on a phone they may lie past the edge: then a red line over the list
- * says how many there are and leads to them. Null — none, or one is among the first rows.
+ * says how many there are and leads to them. Null — none, or one is among the first rows. `withTeacher` — the homeworks with nothing left of his
+ * own (`useLeftToTeacher`): there is nothing to come for.
  */
-export function hiddenOverdue<T extends { id: string; deadlineAt: string | null }>(active: readonly T[], nowMs: number): [T, ...T[]] | null {
-  const [first, ...rest] = active.filter((homework) => isHomeworkOverdue(homework.deadlineAt, false, nowMs));
+export function hiddenOverdue<T extends { id: string; deadlineAt: string | null }>(active: readonly T[], nowMs: number, withTeacher: ReadonlySet<string>): [T, ...T[]] | null {
+  const [first, ...rest] = active.filter((homework) => isHomeworkOverdue(homework.deadlineAt, false, nowMs) && !withTeacher.has(homework.id));
   return first && active.indexOf(first) >= FIRST_ROWS ? [first, ...rest] : null;
 }
 
-export type HomeworkRowState = 'running' | 'unsent' | 'changed' | 'redo' | 'checked' | 'new' | null;
+export type HomeworkRowState = 'running' | 'unsent' | 'changed' | 'teacher' | 'redo' | 'checked' | 'new' | 'stillOpen' | null;
 
 /**
  * What a row of the list says before its deadline, one thing at a time: the check runs; photos were taken and forgotten — «0/2»
@@ -68,8 +69,9 @@ export type HomeworkRowState = 'running' | 'unsent' | 'changed' | 'redo' | 'chec
  * wrong one three times (Даша, round 7); a check has ended and he has not seen what of it: «Проверяется…» just went out, and the row
  * looked as before the hand-in (Вера); the homework has not been opened yet. A photo in a homework that is done waits for nothing:
  * nobody has forgotten it. And one that has been checked is not new, whatever the bell still has unread. «Проверено» is said when
- * nothing in it is red: in bold it sounded as if all were well (Артём). `news` — `useHomeworkNews().get(id)`. `isOlder` — the red mark of a
- * number is of other work, and it has not been handed in here yet: there is nothing to do «again» (Даша).
+ * nothing in it is red: in bold it sounded as if all were well (Артём). Everything unsolved is with the teacher — that, and nothing of a
+ * deadline (Вера, round 8). With no other word an overdue one says that it is still taken: red alone, it was given up for lost (Кирилл).
+ * `news` — `useHomeworkNews().get(id)`.
  */
 export function homeworkRowState(
   homework: {
@@ -80,18 +82,32 @@ export function homeworkRowState(
     numbers: readonly { homeworkNumberId: string; status: HomeworkNumberStatus | null }[];
   },
   news?: { isNew: boolean; isChanged: boolean; isChecked?: boolean },
-  onPhone = false,
-  isOlder: (homeworkNumberId: string) => boolean = () => false,
+  known: {
+    /** A photo of it is on this phone alone. */
+    onPhone?: boolean;
+    /** Every unsolved number waits for the teacher (`leftToTeacher`). */
+    withTeacher?: boolean;
+    /**
+     * There is nothing to do «again» by this red mark: it is of other work, and the number has not been handed in here yet (Даша), or the
+     * teacher is still to look at it.
+     */
+    notRedo?: (homeworkNumberId: string) => boolean;
+    isOverdue?: boolean;
+  } = {},
 ): HomeworkRowState {
   if (isCheckRunning(homework.latestCheckStatus)) return 'running';
-  if ((homework.photosCount > 0 || onPhone) && !isHomeworkCompleted(homework)) return 'unsent';
+  const completed = isHomeworkCompleted(homework);
+  if ((homework.photosCount > 0 || known.onPhone) && !completed) return 'unsent';
   // Never opened, it is new in whatever set the teacher has left it.
   if (news?.isNew && homework.latestCheckStatus === null) return 'new';
   if (news?.isChanged) return 'changed';
+  if (known.withTeacher && !completed) return 'teacher';
   // A check that broke off has checked nothing.
-  if (homework.latestCheckStatus !== 'DONE') return null;
-  if (homework.numbers.some((number) => number.status === 'RED' && !isOlder(number.homeworkNumberId))) return 'redo';
-  return news?.isChecked ? 'checked' : null;
+  if (homework.latestCheckStatus === 'DONE') {
+    if (homework.numbers.some((number) => number.status === 'RED' && !known.notRedo?.(number.homeworkNumberId))) return 'redo';
+    if (news?.isChecked) return 'checked';
+  }
+  return known.isOverdue && !completed ? 'stillOpen' : null;
 }
 
 /** A hand-in was accepted: the row in the list says so at once, not after the list has been read again. */
@@ -185,9 +201,7 @@ export function applyLatestCheck(detail: GetHomeworkResponse, latest: LatestHome
 export type LessonParts = {
   main: LessonItemDto[];
   extra: LessonItemDto[];
-  closedMain: number;
-  closedExtra: number;
-  /** Main items not passed yet — the count of the "N more" hint on the locked extra part. */
+  /** Main items not passed yet; how the lock says it is `lockHolds`. */
   remainingMain: number;
   /**
    * `isExtraPartUnlocked`: every main item is passed (or there is none). Passed is closed, or handed in without an AI
@@ -200,10 +214,48 @@ export function lessonParts(items: readonly LessonItemDto[]): LessonParts {
   const sorted = [...items].sort((left, right) => left.order - right.order);
   const main = sorted.filter((item) => !item.isExtra);
   const extra = sorted.filter((item) => item.isExtra);
-  const closedMain = main.filter((item) => item.closed).length;
-  const closedExtra = extra.filter((item) => item.closed).length;
   const remainingMain = main.filter((item) => !item.passed).length;
-  return { main, extra, closedMain, closedExtra, remainingMain, extraUnlocked: remainingMain === 0 };
+  return { main, extra, remainingMain, extraUnlocked: remainingMain === 0 };
+}
+
+/** Up to so many numbers the lock of the extra part names. */
+const LOCK_NAMES = 2;
+
+/**
+ * What still holds the extra part, as the lock says it. One or two numbers by name; more — how many, and `of` how many that are not counted
+ * yet when the two are not the same: a solution accepted without a check waits for the teacher and holds nothing, so «ещё 4» stood over
+ * «2/7» (Полина, round 8). Null — nothing holds it.
+ */
+export function lockHolds({ main }: Pick<LessonParts, 'main'>): { names: string[] } | { left: number; of: number | null } | null {
+  const holding = main.filter((item) => !item.passed);
+  if (holding.length === 0) return null;
+  if (holding.length <= LOCK_NAMES) return { names: holding.map((item) => item.number) };
+  const uncounted = main.filter((item) => !isCounted(item)).length;
+  return { left: holding.length, of: uncounted === holding.length ? null : uncounted };
+}
+
+/**
+ * Its result counts: solved, or solved with mistakes; without a result, a check that has said «верно». A number the teacher has marked «не
+ * решено» stays closed for the site once a check had found it right, and «Все номера решены» stood over its red tile.
+ */
+function isCounted(item: Pick<LessonItemDto, 'closed' | 'result'>): boolean {
+  return item.closed && item.result !== 'SKIPPED' && item.result !== 'NOT_SOLVED';
+}
+
+export type LessonProgress = {
+  /** Counted numbers of the main part: the figure of the page. One he had no time for is closed, but not counted. */
+  done: number;
+  total: number;
+  /** In place of the figure: every number of the lesson is counted — all green, or some with mistakes —, or the main ones are and extra ones are left. */
+  said: 'solved' | 'done' | 'mainDone' | null;
+};
+
+export function lessonProgress({ main, extra }: Pick<LessonParts, 'main' | 'extra'>): LessonProgress {
+  const part = main.length > 0 ? main : extra;
+  const done = part.filter(isCounted).length;
+  const all = [...main, ...extra];
+  const said = part.length === 0 || done < part.length ? null : !all.every(isCounted) ? 'mainDone' : all.some((item) => item.result === 'PARTIAL') ? 'done' : 'solved';
+  return { done, total: part.length, said };
 }
 
 export type LessonOutcomeTexts = {
@@ -291,6 +343,15 @@ export function waitsForTeacher(item: Pick<LessonItemDto, 'result' | 'submission
 }
 
 /**
+ * Nothing is left for him in the lesson: every number he sees is closed or waits for the teacher. Then its end is no alarm — in yellow
+ * «Доделать и сдать решения можно до 20:05» stood over a lesson where all had been handed in (Тимур, round 8). `notSent` — solutions that
+ * have not arrived.
+ */
+export function isAllHandedIn(items: readonly Pick<LessonItemDto, 'result' | 'submission' | 'closed'>[], notSent: number): boolean {
+  return notSent === 0 && items.every((item) => (item.closed && item.result !== 'NOT_SOLVED') || waitsForTeacher(item));
+}
+
+/**
  * Colour of an item's tile in the strip of the live lesson: the teacher's / the check's result as a number
  * status (solved → green, with mistakes → yellow, not solved → red), a wrong latest submission without a
  * result → red, everything else → no mark. A student never sets it.
@@ -313,6 +374,22 @@ export function visibleLessonItems(parts: LessonParts): LessonItemDto[] {
 export function liveItemOf(lesson: Pick<ActiveLessonDto, 'items' | 'closesAt'> | null | undefined, homeworkNumberId: string | undefined, nowMs: number): LessonItemDto | null {
   if (!lesson || homeworkNumberId === undefined || isoMs(lesson.closesAt) <= nowMs) return null;
   return visibleLessonItems(lessonParts(lesson.items)).find((item) => item.homeworkNumberId === homeworkNumberId) ?? null;
+}
+
+/** An average letter of the 13-pt line over the numbers, in points. */
+const BAR_LETTER = 6.6;
+/** The two glyphs with their gaps, and the air between the parts of that line. */
+const BAR_GLYPHS = 34;
+const BAR_GAPS = 24;
+
+/**
+ * Whether the figures stand beside the time over the numbers of a lesson, on a phone. Asked of the longest they may get, not of what stands
+ * there now: «In progress until 18:20 · 50 min left» left room for «0/3» alone, and the first number that waited for the teacher moved the
+ * tiles down a line. Where they do not all fit they have a line of their own from the start. `room` — the width of the page's column.
+ */
+export function figuresBesideTime(texts: { time: string; waits: string; figure: string }, room: number, scale: number): boolean {
+  const letters = texts.time.length + texts.waits.length + texts.figure.length;
+  return letters * BAR_LETTER * scale + BAR_GLYPHS + BAR_GAPS <= room;
 }
 
 /** From this width a phone has four tiles in a row, on a narrower one three. */

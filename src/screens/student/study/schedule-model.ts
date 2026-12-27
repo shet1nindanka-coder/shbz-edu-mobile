@@ -12,7 +12,7 @@ import { buildMonthWeeks, countdownParts, dayKeyOf, dayOffset, lessonPhase, pick
 import { rowTopicFact, type TopicFactTexts } from "@/domain/student-lesson-name";
 import { capitalized } from "@/domain/text";
 import { nextZonedMidnight, zonedDayKey, zonedParts, type DisplayZone } from "@/domain/time-zone";
-import { WHITEBOARD_KEEP_AFTER_MS, whiteboardPdfExpiresAt } from "@/domain/whiteboard";
+import { WHITEBOARD_KEEP_AFTER_MS, whiteboardPdfExpiresAt, whiteboardPhase, whiteboardWindow } from "@/domain/whiteboard";
 import { format, type Locale } from "@/lib/i18n";
 
 // What a lesson is called: shared with the bell.
@@ -156,6 +156,19 @@ export function studentScheduleLayout(
   };
 }
 
+/** A row of a lesson in a panel of a tablet, with its two or three lines. */
+const PANEL_ROW = 78;
+/** All that a panel leaves for its rows: the header and the dock, its own edges, the next lesson and the homework over «Мои занятия». */
+const PANEL_REST = 510;
+
+/**
+ * Beside the month of a tablet «Можно записаться» is seen by itself, under so many lessons of his own: the button that leads there moved
+ * the panel by five points, and Марк thought it was broken (round 8). `windowHeight` — an iPad on its side has half as much room.
+ */
+export function signUpInSight(own: number, windowHeight: number): boolean {
+  return PANEL_REST + (own + 1) * PANEL_ROW <= windowHeight;
+}
+
 /** No lesson of one's own ahead, and there is something to sign up for. */
 export function opensFirst(sections: Pick<StudentScheduleSections, "mine" | "open">): boolean {
   return sections.mine.length === 0 && sections.open.length > 0;
@@ -191,23 +204,43 @@ export function clashingLessons(lesson: Pick<ScheduleLessonDto, "id" | "startsAt
 
 /**
  * Which of two lessons at one hour the page «Занятие» will open, the one that begins first — a key of `m.student.schedule.opens`: «откроется
- * то, что началось раньше» left the student to compare 15:50 with 16:05 himself (Кирилл). `startsAt` — when the earlier of them begins: «это»
- * after the name of the other one was read as that one (Мария), a time is taken for no other. `clashing` — `clashingLessons` of this lesson,
- * not empty. His own ones decide while there are any; one he waits to be let into only when there are none. Of two that begin together
- * nothing is promised.
+ * то, что началось раньше» left the student to compare 15:50 with 16:05 himself (Кирилл). This one before his own takes two answers:
+ * `thenYours` — his own takes the tab over when this one ends —, and `notYours`: it is over by then and never opens there, which nobody was
+ * told (Даша, round 8). «Это» was read as his own both times it was written, so the lessons are called by their hours: `startsAt`, `endsAt` —
+ * of the earlier of the two, `ownStartsAt` — of his own. `clashing` — `clashingLessons` of this lesson, not empty. His own ones decide while
+ * there are any; one he waits to be let into only when there are none. Of two that begin together nothing is promised.
+ * `overYours` — his own is open already: over its numbers «твоё не откроется» was untrue, and nobody could tell what becomes of what has
+ * been handed in there (Даша).
  */
 export function opensInsteadOf(
-  lesson: Pick<ScheduleLessonDto, "startsAt">,
-  clashing: readonly Pick<ScheduleLessonDto, "startsAt" | "enrolled">[],
-): { key: "this" | "yours" | "theirs" | "either"; startsAt: string } {
+  lesson: Pick<ScheduleLessonDto, "startsAt" | "durationMinutes">,
+  clashing: readonly Pick<ScheduleLessonDto, "startsAt" | "durationMinutes" | "enrolled">[],
+  now: number,
+): { key: "thenYours" | "notYours" | "overYours" | "yours" | "theirs" | "either"; startsAt: string; endsAt: string; ownStartsAt: string } {
   const own = clashing.filter((other) => other.enrolled);
   const isOwn = own.length > 0;
-  const first = Math.min(...(isOwn ? own : clashing).map((other) => Date.parse(other.startsAt)));
-  const at = Date.parse(lesson.startsAt);
-  const startsAt = new Date(Math.min(at, first)).toISOString();
-  if (at === first) return { key: "either", startsAt };
-  if (!isOwn) return { key: "theirs", startsAt };
-  return { key: at < first ? "this" : "yours", startsAt };
+  const other = (isOwn ? own : [...clashing]).reduce((first, next) => (Date.parse(next.startsAt) < Date.parse(first.startsAt) ? next : first));
+  const lead = Date.parse(other.startsAt) - Date.parse(lesson.startsAt);
+  const earlier = lead < 0 ? other : lesson;
+  const times = { startsAt: earlier.startsAt, endsAt: lessonEnd(earlier).toISOString(), ownStartsAt: other.startsAt };
+  if (lead === 0) return { key: "either", ...times };
+  if (!isOwn) return { key: "theirs", ...times };
+  if (lead < 0) return { key: "yours", ...times };
+  if (now >= lessonOpensAt(other.startsAt).getTime()) return { key: "overYours", ...times };
+  return { key: lessonEnd(other).getTime() > lessonEnd(lesson).getTime() ? "thenYours" : "notYours", ...times };
+}
+
+/**
+ * Another lesson of his own that goes on from before this one until after it: «Занятие» shows that one all the time and this one never, and
+ * its window promised «Вход — во вкладке «Занятие», с 16:35». Null — this one has its minute there. `clashing` — `clashingLessons` of it.
+ */
+export function hidesFromTab<T extends Pick<ScheduleLessonDto, "startsAt" | "durationMinutes" | "enrolled">>(
+  lesson: Pick<ScheduleLessonDto, "startsAt" | "durationMinutes" | "enrolled">,
+  clashing: readonly T[],
+): T | null {
+  if (!lesson.enrolled) return null;
+  const covers = (other: T) => other.enrolled && Date.parse(other.startsAt) < Date.parse(lesson.startsAt) && lessonEnd(other).getTime() >= lessonEnd(lesson).getTime();
+  return clashing.find(covers) ?? null;
 }
 
 /**
@@ -324,6 +357,17 @@ export function opensInTab(lesson: ScheduleLessonDto, lessons: readonly Schedule
 }
 
 /**
+ * What the window of a lesson he is not in says of where it takes place — a key of `m.student.schedule`. Before a sign-up nothing did, and
+ * a newcomer asked where he has to come (Марк, round 8); one that is on opens for him only when he is let in, before the request as after it.
+ * Null — it is his, it is over, or he can do nothing about it any more.
+ */
+export function placeOfOthers(lesson: Pick<ScheduleLessonDto, "enrolled" | "signup" | "status">): "place" | "ifLetIn" | null {
+  if (lesson.enrolled || lesson.status === "FINISHED") return null;
+  if (lesson.signup === "request" || lesson.signup === "requested") return "ifLetIn";
+  return lesson.status === "PLANNED" && (lesson.signup === "available" || lesson.signup === "full") ? "place" : null;
+}
+
+/**
  * What an own lesson that is over says of its whiteboard when there is no PDF to open: «later» — the board closes an hour after
  * the end, and only then its PDF is made; «empty» — it is closed, and a sheet with nothing on it gives none; «expired» — the PDF is
  * kept for a week. «PDF доски нет» alone was read as a fault. Null: there is one, or the lesson is not over or not his. `readAt` — when
@@ -339,6 +383,15 @@ export function boardPdfNote(
   if (now < closesAt.getTime()) return "later";
   if (now >= whiteboardPdfExpiresAt(closesAt).getTime()) return "expired";
   return readAt < closesAt.getTime() ? null : "empty";
+}
+
+/**
+ * Until when the whiteboard of an own lesson that is over can still be opened: an hour after the end. «Занятие» shows the next lesson by
+ * then, and nothing led to the drawing of the last one (Софья, round 8). Null — it is closed, or the lesson is not over or not his.
+ */
+export function boardOpenUntil(lesson: Pick<ScheduleLessonDto, "enrolled" | "status" | "startsAt" | "durationMinutes">, now: number): Date | null {
+  if (!lesson.enrolled || lesson.status !== "FINISHED" || whiteboardPhase(lesson, now) !== "open") return null;
+  return whiteboardWindow(lesson)?.closesAt ?? null;
 }
 
 /**
@@ -644,8 +697,10 @@ export type ScheduleDayCell = {
   /** An own lesson that day (solid mark); other lessons draw a ring. */
   ownLesson: boolean;
   deadlines: number;
-  /** A homework due that day is not done (red diamond; all done → the calm one). */
+  /** A homework due that day is not done (red diamond; all done, or with the teacher → the calm one). */
   incomplete: boolean;
+  /** Nothing that is left of that day is the student's to do: the teacher will look. */
+  withTeacher: boolean;
   /** The day is over: a lesson of it can be looked at, not signed up for (Вера took them for ones she had missed). */
   past: boolean;
 };
@@ -654,11 +709,12 @@ export type ScheduleDayCell = {
  * The weeks of a month, Monday first, with `null` where the site draws no neighbour-month day. Lessons
  * and deadlines are already bucketed by device-zone day.
  */
-export function buildScheduleWeeks(
+export function buildScheduleWeeks<T extends { status: string }>(
   month: ScheduleMonth,
   lessonsByDay: ReadonlyMap<string, readonly Pick<ScheduleLessonDto, "enrolled">[]>,
-  deadlinesByDay: ReadonlyMap<string, readonly { status: string }[]>,
+  deadlinesByDay: ReadonlyMap<string, readonly T[]>,
   todayKey: string,
+  isWithTeacher: (homework: T) => boolean = () => false,
 ): (ScheduleDayCell | null)[][] {
   return buildMonthWeeks(month.year, month.monthIndex).map((week) =>
     week.map((day) => {
@@ -666,6 +722,8 @@ export function buildScheduleWeeks(
       const key = dayKeyOf(month.year, month.monthIndex, day);
       const lessons = lessonsByDay.get(key) ?? [];
       const deadlines = deadlinesByDay.get(key) ?? [];
+      const open = deadlines.filter((item) => item.status !== "DONE");
+      const incomplete = open.some((item) => !isWithTeacher(item));
       return {
         key,
         day,
@@ -673,7 +731,8 @@ export function buildScheduleWeeks(
         lessons: lessons.length,
         ownLesson: lessons.some((lesson) => lesson.enrolled),
         deadlines: deadlines.length,
-        incomplete: deadlines.some((item) => item.status !== "DONE"),
+        incomplete,
+        withTeacher: open.length > 0 && !incomplete,
         past: key < todayKey,
       };
     }),

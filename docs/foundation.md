@@ -3,7 +3,7 @@
 Public API of the shared layers, as reported by the agents that built them. Area screens and mock members build on these; read the section you need before writing code. The code is the final authority — if a signature here disagrees with the source, trust the source and fix this file.
 
 The section **«After the first walk of the test people»** right below lists the small shared pieces of the rounds (`docs/qa/`), among them
-**«The seventh walk»** — what is known of a number for one student —, **«The sixth walk»** — a tablet that is turned or split — and **«The
+**«The eighth walk»** — the one look of an empty place, the teacher's contact —, **«The seventh walk»** — what is known of a number for one student —, **«The sixth walk»** — a tablet that is turned or split — and **«The
 fifth walk»** — what survives a lost connection and a closed app;
 **«Sync of 24.12.2026 (99)»** — what the latest sync (`docs/spec/99-sync-contract.md`) added to the shared layers; **«Sync of 23.12.2026, evening (98)»** after it, the sync before it; **«Sync of 23.12.2026 (96)»**, the video call's engine, provider and
 host, `ctx.submissions`, `ctx.lessonCalls`, the personal AI shares; **«December sync (94)»**, what the sync of 21.12.2026 did.
@@ -96,6 +96,8 @@ Where an older line further down disagrees with one of them, the newer section w
 - `useHomeworkNews()`, `useHomeworkChange(assignmentId)`, `useReadHomeworkNews(assignmentId, looking)` (`@/screens/shell`) — what the bell knows of the
   homeworks, for their rows and pages: «новое» / «изменено», what the teacher has changed within a day, and its rows marked read while
   the homework is open and in front. They read nothing themselves: the shell owns the read of the bell.
+- `<TeacherContact variant="signIn" | "row" | "button" />` (`@/screens/shell`) — whom a student writes to: reads `getMeta().loginHelpContact` itself, copies
+  it at a press, keeps its place while it is being read, draws nothing when the school has set none.
 - `BottomSheet scrollKey?` — what the sheet is about now: another key begins at the top («Дальше: № 305»); with a `footer` the window of a wide
   screen has one height for every key.
 - `breakAtDot(text, fits)` (`@/domain/keep-together`) — «Открытое занятие» / «Логарифмические уравнения»: a title too long for a line breaks where
@@ -278,7 +280,7 @@ A tablet: held upright, on its side, sharing its screen. The rule of a window th
 ### The seventh walk (27.12.2026)
 
 - **`useStudentNumberFacts(studentId | null, enabled)`** (`@/components/student-number-facts`) → `{ settled, statusOf(id), inHomeworkUntil(id), noteOf(id),
-  isOnLesson(id), openingTopicId }` — what the platform knows of every number for ONE student, for a sheet that offers him the bank (the bank knows no student). It
+  isOnLesson(id), isOnLessonAhead(id), openingTopicId }` — what the platform knows of every number for ONE student, for a sheet that offers him the bank (the bank knows no student). It
   reads what his card reads (`getAssignBoard`, `getStudentOverview`, `listStudentLessons`, `getStudentHomeworks`, the same keys), each read may fail in
   silence, and `settled` comes after 1.5 s at the latest: draw the cards then, or they change places under the finger. What has not answered by then stays unknown until the
   next opening. `studentId` null — nothing is
@@ -313,6 +315,37 @@ A tablet: held upright, on its side, sharing its screen. The rule of a window th
 - **`useStudentNextLessonRead`** — `useStudentNextLesson` with `reading`, for a card that must not move when the answer comes.
 - **`StatBox hintBeside`** — another box of the group has a note: the figure stays under its caption. **`student.deadlines ?top=1`** — the page from its beginning
   («Открыть расписание» of a newcomer); a link with `?day` alone brings the day into sight, also today.
+
+### The eighth walk (27.12.2026)
+
+- **`EmptyState`** has one look: at the left edge, `{ title, hint?, action?, variant?: 'panel' | 'plain', inset?, icon? }`. `panel` — a card with the usual padding, dashed inside
+  another card. `plain` — a muted line without a side padding of its own, for a panel, a list or a sheet; where the container has none (`<Panel padded={false}>`, `<BottomSheet
+  padded={false}>`) pass `inset={theme.space.card}`, as to its rows. With an `icon` it is the state of a whole page and stands in the middle (the board, the call). `hint` is a second line
+  that the caller hides with the hints off. What the title says is in design doc §1a.
+- **`BottomSheet`** with `scroll` lays a hairline over the upper edge of its body while something is hidden above it (test id `sheet-line-title`); another `scrollKey` begins without
+  it. `useHiddenEdges()` is exported from `@/ui` for a scroller of one's own.
+- **`TeacherContact`** (its props are in the list of the first walk) stands under the form of the sign-in, in a student's profile and on an empty «дз».
+- **`useFirstHandIn()`** (`student/work/use-first-hand-in`) — no homework of his has ever had a check: «Реши в тетради и сфотографируй» is then said plainly on the card of an unsolved number, later
+  it is a hint. False while the homeworks have not been read.
+- **`useStudentNumberFacts`** also knows the lessons ahead: `noteOf` says «На занятии завтра, 19:00» of a prepared one — one that has begun within 7 days wins, else the nearest —, `isOnLesson(id)` is true
+  of a begun lesson alone and `isOnLessonAhead(id)` of one ahead; each takes the bank's own mark away (`lessonMark` `past` / `planned`), or a card says one lesson twice.
+- **`AllNumbersSheet`** with `apart` heads the unmarked numbers left in the list «Заданы · 2» (`m.common.statuses.none.set`).
+- **`m.common.actions.pickNumbers`** («Выбрать номера», the live main button of a form without numbers), **`m.common.speedForAi`** (the one name of the field of the speed).
+- **`useStudentRowRead(student)`** (`@/components/student-next-lesson`) — the row of the students list of one student, `{ row, reading }`: the star and the nearest lesson with anybody.
+- **`useLessonCall().left`** — the call he has just hung up, for 8 s (`CALL_LEFT_OFFER_MS`); `hangUp(inWindow)` — the red handset, `close()` says nothing of it.
+- **`checkSummary`** lines carry `opens?` — the first number of a line that is the student's move, for a press on it; `missingNumbers` is its rule of «Ещё сдать» / «На фото не нашли», shared with the card.
+- `ListRow titleColor?` — a title that is a state in the colour of that state («Ждём ответа учителя»).
+- **`NumbersOverview` / `AllNumbersSheet` `waitingIds?`** — the numbers whose last solution waits for the teacher: outlined, and said so (`useNumberTile`). `waitingSaid?: 'aside' | 'caption'` puts
+  the small outlined tile (`WaitingGlyph`, `@/components/numbers`) before the words that count them; the line of a lesson has the same one.
+- **`useLeftToTeacher(homeworks)`** (`student/work/use-homework-row-state`) — the ids of the homeworks with nothing left of the student's own. Whatever counts or colours overdue ones asks it: the line
+  «Просрочено: 1», «Все ДЗ» of «Обзор»; the month and the top of «Расписание» have it as `HomeworkRowWords.withTeacher`.
+- **`ScheduleRequests`** (`student/study`) — the one look of «Ждём ответа учителя»; **`AskTeacherRow`** — the question of a number before it is opened, in a homework and on the page of the number: the page
+  keeps which one is open, a tablet that is split draws the field anew.
+- **`Select status?`** — what has become of the last choice («Сохранено»), in the box before the arrow, so that nothing moves.
+- **`FormNotice`** (`planner/shared`) — what stands over the main button of a form: `error`, or `ask` — a missing step in grey (`m.common.actions.tickNumbers`). **`m.common.aiWish`** — the one placeholder of the
+  wish for the AI, in its three forms.
+- **`useTeacherScheduleRead()`** — the teacher's schedule, null when it did not come: who waits for it waits no longer. `useStudentRowRead().reading` is false then as well.
+- **`LessonCallButtonProps.leaderName?`** — of a student's lesson: a tablet keeps the room for «· Анна +1» in the button (`callButtonRoom`).
 
 ## Sync of 24.12.2026 (99)
 
@@ -602,7 +635,7 @@ Changed rules every caller meets: `progress-policy` returns a cleared lesson res
   others are photos of `assets/mock-files/call-*.jpg`; `node scripts/build-mock-files.mjs --only call`). LiveKit replaces `demo/`, not the
   base. `createCallDeviceStore(storage)` keeps the switches and the tag of this device between calls.
 - **`<LessonCallProvider>`** (`src/providers/call-provider.tsx`, mounted in `src/app/_layout.tsx` around the navigator, R4) and
-  `useLessonCall()` → `{ call, live, resumable, open(lesson, options?), close, forget, setStage(lessonId | null), stageLessonId }`. One
+  `useLessonCall()` → `{ call, live, resumable, left, open(lesson, options?), close, hangUp(inWindow), forget, setStage(lessonId | null), stageLessonId }`. One
   call at a time; its rules are pure (`src/services/call/call-session.ts`): `open` of the same lesson goes on with its call, a
   sign-out ends it, the camera leaves with the background and comes back after the lock, a call the app was closed in can be resumed
   for 20 minutes (`shbz-call`).
@@ -867,7 +900,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 
 - **`@/ui`** — `ListRow` `subtitleTone: "warning"` (the status yellow, only for the student's urgent deadline,
   94 R25) and `subtitleNode` (a caption that is a shape, e.g. a status bar; say it in the row's
-  `accessibilityLabel`); `EmptyState` `icon?: IconName` (a muted 24-pt glyph above the title — the board's
+  `accessibilityLabel`); `EmptyState` `icon?: IconName` (a muted 24-pt glyph above the title, everything in the middle — the board's
   not-open states pass `pen`).
 - **`@/components`** — `ActionSheet` `note?: ReactNode` (a line under the actions, usually a `<Hint>`);
   `PhotoSourceSheet` `cameraAccessibilityLabel` / `libraryAccessibilityLabel`; `NumbersOverview` `asideTone:
@@ -900,7 +933,7 @@ Shared pieces the areas added while porting their screens (each small and additi
   `native-tests/support/fakes.ts` answers React Native's `ImageLoader` the way RN 0.88 calls it (`getSize`
   resolves; the photo crop measures every picked photo) and lets the Android date / time dialogs accept what
   they show (`device().dateDialogs = 'accept'`). Steps: `keepPickedPhotosWhole(app)` (`support/student.ts`) —
-  «Без обрезки» for every photo of the crop queue, after a pick; `pickLessonStartToday(app, '#…-starts-at')`
+  «Готово» for every photo of the crop queue, after a pick, the photo whole; `pickLessonStartToday(app, '#…-starts-at')`
   (`support/planner.ts`) — every lesson start needs a time since the December sync.
 
 ## API contract and navigation registry
@@ -1204,7 +1237,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `CopyRow` — `<CopyRow value copiedLabel copiedAnnouncement hint label variant="field|plain" mono />`. `useCopyFeedback(holdMs?)` → `{ copied, copy(id, text) }` — the one place that writes to the clipboard (`CopyRow` and every "copy" button use it).
 - `Spinner`, `Skeleton` (`height`, `width`, `radius`, `index`).
 - `LoadingState` — `variant="cards|list|spinner"`, `tabs`, `count`.
-- `EmptyState` — `<EmptyState title hint action variant="panel|plain" />`.
+- `EmptyState` — `<EmptyState title hint action variant="panel|plain" inset icon />`; the look and the rule for its words: «The eighth walk», design doc §1a.
 - `ErrorState` — `<ErrorState title description retryLabel onRetry secondaryLabel onSecondary numeral="404" icon? tone? />`; `tone="neutral"` — nothing is broken: a grey sign, an outline button.
 
 **Overlays**

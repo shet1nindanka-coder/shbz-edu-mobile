@@ -62,7 +62,7 @@ export function CallSetup({ lessonId, title, role, engine, snapshot, layout, rem
     if (key === 'mic') return [words.mic.name, snapshot.micOn ? words.mic.on : words.mic.off];
     return key === 'camera' ? [words.camera.name, snapshot.cameraOn || snapshot.cameraBusy ? words.camera.on : words.camera.off] : undefined;
   };
-  const items = useDeviceItems(engine, snapshot, theme.tablet).map((item): CallBarItem => ({ ...item, words: wordsOf(item.key) }));
+  const items = useDeviceItems(engine, snapshot, { captions: theme.tablet }).map((item): CallBarItem => ({ ...item, words: wordsOf(item.key) }));
   const { data } = useCallPageQuery(lessonId, { enabled: true });
   const problem = callProblem(snapshot);
   const press = joinButton(snapshot);
@@ -156,7 +156,7 @@ export function CallSetup({ lessonId, title, role, engine, snapshot, layout, rem
       )}
 
       <View style={[styles.over, at(free)]} pointerEvents="box-none">
-        {problem ? <CallProblemCard problem={problem} engine={engine} /> : snapshot.notice ? <CallMessageLine message={{ kind: 'notice', notice: snapshot.notice.kind }} room={preview.width - 2 * theme.space.sm} /> : null}
+        {problem ? <CallProblemCard problem={problem} engine={engine} /> : snapshot.notice ? <CallMessageLine message={{ kind: 'notice', notice: snapshot.notice.kind }} student={role === 'student'} room={preview.width - 2 * theme.space.sm} /> : null}
       </View>
       <View style={[styles.bar, at(bar)]} pointerEvents="box-none">
         <CallBar items={items} size={BAR_BUTTON} surface="glass" />

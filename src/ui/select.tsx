@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
@@ -38,6 +38,8 @@ export type SelectProps<T extends string | number> = {
   helper?: string;
   /** Trigger size: `md` 50 (default) · `sm` 46 · `xs` 38. */
   size?: 'md' | 'sm' | 'xs';
+  /** What has become of the last choice («Сохранено»): in the box, before the arrow, so that it moves nothing. The caller speaks it. */
+  status?: ReactNode;
   disabled?: boolean;
   /** Required when there is no `label`. */
   accessibilityLabel?: string;
@@ -66,6 +68,7 @@ export function Select<T extends string | number>({
   error,
   helper,
   size = 'md',
+  status,
   disabled = false,
   accessibilityLabel,
   testID,
@@ -110,6 +113,7 @@ export function Select<T extends string | number>({
         <Text variant={spec.text} numberOfLines={1} color={selected ? 'textStrong' : 'placeholder'} style={styles.value}>
           {selected ? (selected.shortLabel ?? selected.label) : placeholder}
         </Text>
+        {status}
         <Animated.View style={chevronStyle}>
           <Icon name="chevronDown" size={16} color="textMuted" />
         </Animated.View>

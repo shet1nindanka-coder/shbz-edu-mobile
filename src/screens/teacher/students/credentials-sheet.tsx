@@ -14,8 +14,6 @@ export type CreatedCredentials = { name: string; login: string; password: string
 export type CredentialsSheetProps = {
   /** The new account, or the one with a new password; `null` closes the sheet. */
   credentials: CreatedCredentials | null;
-  /** Heading of a new account, e.g. `dict.students.createForm.createdTitle`; a new password is headed by whose it is. */
-  title: string;
   /**
    * «Готово»: the only way the sheet ends. Leaving the screen (a reminder tap) only hides the sheet's
    * window; the owner keeps `credentials` and the sheet comes back when the screen is focused again.
@@ -35,15 +33,16 @@ function canShare(): boolean {
 }
 
 /**
- * Shown once after an account is created (docs/spec/04-teacher-students.md D1) or has got a new password: site, login and password
- * as the message the teacher passes on. [MOBILE] The site shows nothing after a password was replaced, and «Передайте учителю новый
- * пароль» came when it was gone from the screen (разработчик). Each line copies its own value; «Скопировать» copies the whole
+ * Shown once after an account is created (docs/spec/04-teacher-students.md D1) or has got a new password: whose it is, then site, login
+ * and password as the message the teacher passes on; what is sent begins with a line that says what it is from (`credentialsMessage`).
+ * [MOBILE] The site shows nothing after a password was replaced, and «Передайте учителю новый пароль» came when it was gone from the
+ * screen (разработчик). Each line copies its own value; «Скопировать» copies the whole
  * message; «Поделиться» hands it to a messenger. After «Готово» the password cannot be shown again —
  * only replaced — so the sheet ignores the backdrop, the drag and the back button, and says so in one line
  * (the site's paragraph and the «Сообщение для передачи» caption are cut, docs/design/glass-over-paper.md
  * §1a).
  */
-export function CredentialsSheet({ credentials, title, onDone }: CredentialsSheetProps) {
+export function CredentialsSheet({ credentials, onDone }: CredentialsSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.students.credentials;
@@ -59,7 +58,7 @@ export function CredentialsSheet({ credentials, title, onDone }: CredentialsShee
         { host: SITE_HOST, login: shown.login, password: shown.password },
       )
     : [];
-  const message = credentialsMessage(lines);
+  const message = credentialsMessage(lines, format(m.teacher.students.messageHead, { name: shown?.name ?? '' }));
 
   const copyLine = async (line: CredentialLine) => {
     if (await copy(line.id, line.value)) announce(format(t.copiedLine, { label: line.label }));
@@ -118,7 +117,7 @@ export function CredentialsSheet({ credentials, title, onDone }: CredentialsShee
         <View style={styles.content}>
           <View style={styles.intro}>
             <Text variant="dialogTitle" accessibilityRole="header">
-              {shown.changed ? format(m.teacher.students.newPasswordOf, { name: shown.name }) : title}
+              {format(shown.changed ? m.teacher.students.newPasswordOf : m.teacher.students.accountOf, { name: shown.name })}
             </Text>
             {/* The one thing that cannot be undone here: said once, in one line. */}
             <Text variant="small" color="textMuted" accessibilityLabel={shown.changed ? undefined : format(t.intro, { name: shown.name })}>

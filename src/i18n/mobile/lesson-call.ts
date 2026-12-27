@@ -1,8 +1,9 @@
 // Mobile-only strings of the lesson video call (docs/spec/95-sync-lesson-call.md §3.6). The site texts stay in
 // `dict.call` and `dict.apiCommon.lessonCall`; this file holds only what exists in the app: the demo participants,
 // where a phone allows the camera, the sheet actions. As on the site, no sentence of the call says «ты» or «вы»: the
-// same screen is a student's and a teacher's. Two texts are the exception, each in two forms by the role: the label of one's own
-// picture (`you`; the site's «Вы» stays for the staff) and the line over the check before the call (`setup.unseen…`).
+// same screen is a student's and a teacher's. The exceptions have two forms by the role: the label of one's own
+// picture (`you`; the site's «Вы» stays for the staff), the line over the check before the call (`setup.unseen…`), the one right after
+// joining without the devices (`said.unseen…`) and the one after the red handset (`left…`).
 // The lesson-call area owns this file and adds its keys here.
 const ru = {
   // On the check before the call while the other participants are simulated; a real connection has no such line.
@@ -20,6 +21,23 @@ const ru = {
     withoutMic: "Войти без микрофона",
     withoutBoth: "Войти без камеры и микрофона"
   },
+  // Over the picture for a moment: what is on right after joining, and what a press has done. The marks of the buttons alone left people
+  // guessing, and of the last two they thought that everybody sees them so.
+  said: {
+    unseenStudent: "Тебя не видно и не слышно",
+    unseen: "Вас не видно и не слышно",
+    micOn: "Микрофон включён",
+    micOff: "Микрофон выключен",
+    cameraOn: "Камера включена",
+    cameraOff: "Камера выключена",
+    rotated: "Повёрнуто только на этом экране",
+    enlarged: "Крупно только на этом экране"
+  },
+  // A leader shares his screen while another picture is pinned over it; the link takes the pin off.
+  sharing: { text: "{name} показывает экран", open: "Открыть" },
+  // Over «Вернуться в звонок», for a few seconds after the red handset.
+  leftStudent: "Тебя больше не видно и не слышно",
+  left: "Вас больше не видно и не слышно",
   // Under «Звонок ещё не открыт»; the site's «Страница обновится сама.» after it is a hint.
   opens: "Откроется {time}",
   // Instead of `dict.call.help.denied_*`, which explain Safari and Chrome.
@@ -54,6 +72,19 @@ const en: typeof ru = {
     withoutMic: "Enter without a microphone",
     withoutBoth: "Enter without camera or microphone"
   },
+  said: {
+    unseenStudent: "Nobody sees or hears you",
+    unseen: "Nobody sees or hears you",
+    micOn: "Microphone is on",
+    micOff: "Microphone is off",
+    cameraOn: "Camera is on",
+    cameraOff: "Camera is off",
+    rotated: "Rotated on this screen only",
+    enlarged: "Enlarged on this screen only"
+  },
+  sharing: { text: "{name} is sharing the screen", open: "Open" },
+  leftStudent: "Nobody sees or hears you now",
+  left: "Nobody sees or hears you now",
   opens: "Opens on {time}",
   help: {
     deniedCamera: "Allow the camera in the phone's settings.",

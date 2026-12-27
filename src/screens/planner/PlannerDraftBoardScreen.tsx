@@ -10,7 +10,7 @@ import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
 import { RetryWaitLine, useWaitText } from '@/components/retry-wait';
 import { useStudentNumberFacts } from '@/components/student-number-facts';
 import { UndoToast } from '@/components/undo-toast';
-import { uncapitalized } from '@/domain/text';
+import { capitalized, uncapitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, type ScreenParams } from '@/navigation';
 import { DetailAppBar, NotFoundScreen, useBackTitle } from '@/screens/shell';
@@ -406,7 +406,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
       {participant.items.length > 0 ? null : views.get(participant.id)?.planState.pending ? (
         <DraftItemSkeleton testID={`draft-item-loading-${participant.id}`} />
       ) : (
-        <EmptyState variant="plain" title={dict.planner.common.noTasksYet} testID={`draft-participant-empty-${participant.id}`} />
+        <EmptyState variant="plain" title={capitalized(m.common.lesson.noNumbers)} testID={`draft-participant-empty-${participant.id}`} />
       )}
       {cardOf(participant)}
     </Panel>

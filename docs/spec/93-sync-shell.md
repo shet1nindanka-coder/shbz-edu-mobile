@@ -484,7 +484,7 @@ answers JSON `404 { code: "apiNotFound" }` with `dict.apiCommon.apiNotFound` (`a
    | `eraser` | `eraser` | `eraser` |
    | `hand` | `hand` | `hand` |
    | `select` | `mouse-pointer-2` | `pointer` (select arrow) |
-   | `laser` | `wand` — **[DECISION] here:** Lucide has no laser pointer; `wand` (stick + rays) is the nearest shape | `laser` |
+   | `laser` | `wand` — **[DECISION] here:** Lucide has no laser pointer; `wand` (stick + rays) is the nearest shape. **CORRECTION (test people, round 8): `laser`** — the installed `lucide-static` has it (a point with rays and a beam), and seven of them took the wand for magic | `laser` |
    | `type` | `type` | `type` |
    | `undo` | `undo-2` | `undo` |
    | `redo` | `redo-2` | `redo` |

@@ -11,7 +11,7 @@ import { useOpenCall } from '@/screens/calls/use-open-call';
 import { Skeleton, Text } from '@/ui';
 
 import { joinFacts, unbrokenFacts } from '../facts-line';
-import { daysAgoText, homeworkPace, lastCalls, lateHomeworks } from './about-logic';
+import { daysAgoText, daysAtSchool, homeworkPace, lastCalls, lateHomeworks } from './about-logic';
 import { AboutBlock, AboutRow, Fact, FactValue, Muted } from './about-parts';
 
 export type AboutDisciplineProps = {
@@ -19,19 +19,23 @@ export type AboutDisciplineProps = {
   discipline: StudentOverviewDto['discipline'];
   /** The homework of the card; undefined — not read, then nothing is said of late ones. */
   assignments: readonly TeacherHomeworkAssignment[] | undefined;
+  /** Since when he is at the school; undefined — not read. */
+  createdAt: string | undefined;
   now: number;
 };
 
 /** What a parent asks first: does he do his homework, does he come, when did we talk. */
-export function AboutDiscipline({ studentId, discipline, assignments, now }: AboutDisciplineProps) {
+export function AboutDiscipline({ studentId, discipline, assignments, createdAt, now }: AboutDisciplineProps) {
   const { dict, m, locale, zone } = useI18n();
   const t = dict.students.about;
   const mt = m.teacher.card;
   const pace = homeworkPace(discipline.homework, t, mt);
   const late = assignments ? lateHomeworks(assignments, now) : 0;
+  // Here for less than a month: a month is not counted to him. The days of work are the school's, and may be one more than those here.
+  const total = daysAtSchool(createdAt, now, zone);
   return (
     <AboutBlock title={t.discipline.title} testID="about-discipline">
-      <Fact label={t.discipline.homework}>
+      <Fact label={total === null ? t.discipline.homework : mt.newLabels.homework}>
         {discipline.homework.total > 0 ? (
           <FactValue testID="about-homework-pace">
             {unbrokenFacts(pace.calm)}
@@ -47,7 +51,7 @@ export function AboutDiscipline({ studentId, discipline, assignments, now }: Abo
         )}
         {late > 0 ? <Muted testID="about-homework-late">{format(mt.sentLateCount, { n: late })}</Muted> : null}
       </Fact>
-      <Fact label={t.discipline.attendance}>
+      <Fact label={total === null ? t.discipline.attendance : mt.newLabels.attendance}>
         {discipline.attendance.total > 0 ? (
           <FactValue>
             {unbrokenFacts(
@@ -67,7 +71,11 @@ export function AboutDiscipline({ studentId, discipline, assignments, now }: Abo
       <Fact label={t.discipline.activity}>
         {discipline.lastActivityAt ? (
           <>
-            <FactValue>{format(t.discipline.activeDays, { n: discipline.activeDays30 })}</FactValue>
+            <FactValue testID="about-active-days">
+              {total === null
+                ? format(t.discipline.activeDays, { n: discipline.activeDays30 })
+                : format(mt.activeDaysSince, { n: Math.min(discipline.activeDays30, total), total })}
+            </FactValue>
             <Muted>{format(t.discipline.lastActivity, { when: daysAgoText(discipline.lastActivityAt, now, zone, t, locale) })}</Muted>
           </>
         ) : (
@@ -99,7 +107,7 @@ function ParentCallFact({ studentId, now }: { studentId: string; now: number }) 
   const talked = read?.talkedAt
     ? joinFacts([shortDay(read.talkedAt, locale, zone, now), agoLabel(calendarDaysBetweenMsk(read.talkedAt, now), dict.planner.calls, locale)])
     : read
-      ? m.calls.row.never
+      ? mt.neverCalled
       : null;
   const tried = read?.triedAt ? format(mt.callTried, { date: shortDay(read.triedAt, locale, zone, now) }) : null;
   return (

@@ -52,7 +52,8 @@ describe('the pieces by themselves', () => {
       const view = await sheet({ apart: { title: 'Ещё не задавали', ids: new Set(['n303', 'n304', 'n305']) }, note: 'Нажми номер' });
       expect(groups(view)).toEqual([
         ['RED', 'Не решено · 1', ['301']],
-        ['none', 'Не отмечено · 1', ['302']],
+        // What is left of the unmarked ones is his homework, and says so (round 8, Глеб).
+        ['none', 'Заданы · 1', ['302']],
         ['GREEN', 'Решено · 1', ['305']],
         ['apart', 'Ещё не задавали · 2', ['303', '304']],
       ]);
@@ -69,7 +70,8 @@ describe('the pieces by themselves', () => {
       expect(groups(view)).toEqual(before);
       expect(view.queryByTestId('sheet-note')).toBeNull();
       await view.rerender(wrap(<AllNumbersSheet visible onClose={noop} numbers={set} onSelect={noop} testID="sheet" apart={{ title: 'Ещё не задавали', ids: new Set(['n305']) }} />));
-      expect(groups(view)).toEqual(before);
+      // Known of each, and every one was given: no group of their own, and the unmarked are named by it.
+      expect(groups(view)).toEqual(before.map((group) => (group[0] === 'none' ? ['none', 'Заданы · 3', group[2]] : group)));
     });
   });
 
@@ -259,6 +261,15 @@ describe('what is known of a number for one student (Игорь)', () => {
     expect([now().noteOf('n4'), now().inHomeworkUntil('n4')]).toEqual([null, at(48)]);
     expect(now().openingTopicId).toBe('now');
     expect(asked.sort()).toEqual(['getAssignBoard ilya', 'getStudentHomeworks ilya', 'getStudentOverview ilya', 'listStudentLessons ilya']);
+  });
+
+  // Round 8: a lesson prepared for tomorrow.
+  it('a lesson ahead is named with its hour, and is no lesson the number has been on', async () => {
+    const lessons = [{ startsAt: at(28), items: [{ homeworkNumberId: 'n1', result: null }, { homeworkNumberId: 'n2', result: null }] }, ...answers.listStudentLessons.lessons];
+    const { now, wait } = await facts({ listStudentLessons: () => Promise.resolve({ lessons }), getStudentHomeworks: () => Promise.resolve({ assignments: [] }) });
+    await wait(10);
+    expect(['n1', 'n2', 'n3'].map((id) => now().noteOf(id))).toEqual(['На занятии завтра,\u00a016:00', 'На занятии сегодня, ещё без отметки', null]);
+    expect(['n1', 'n2', 'n3'].map((id) => [now().isOnLesson(id), now().isOnLessonAhead(id)])).toEqual([[false, true], [true, false], [false, false]]);
   });
 
   it('a read that fails is silent, and one that does not come is not waited for longer than a second and a half', async () => {

@@ -1,19 +1,23 @@
-import { useMemo, type Ref } from 'react';
+import { useMemo, useState, type Ref } from 'react';
 import { View, type ViewInstance } from 'react-native';
 
 import type { LessonItemDto, StudentHomeworkNumberDto } from '@/api/types';
 import { MathContent, MathInlineText, findBrokenFormulas } from '@/components/math';
 import { NumberStatusMark, statusLabel } from '@/components/numbers';
 import { RetryWaitLine } from '@/components/retry-wait';
+import { keepEnd } from '@/domain/keep-together';
 import { homeworkStatusLabel } from '@/domain/statuses';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
+import { Hint } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, Icon, Notice, PressableScale, Text, TextArea, TextButton, useInsideSurface } from '@/ui';
 
+import { AskTeacherRow } from '../study/ask-teacher-row';
 import { NoteFooter } from '../study/note-footer';
+import { isUntouchedNote } from '../study/note-model';
 import { useNoteEditor } from '../study/use-note-editor';
-import { isOlderMark, numberVerdict, type KeptVerdict } from './check-model';
+import { isOlderMark, numberVerdict, type KeptVerdict, type MissingKind } from './check-model';
 import { NumberCheckLines } from './number-check-lines';
 import { OutcomeLine } from './outcome-line';
 import { conditionInPdf } from './sync-model';
@@ -31,8 +35,10 @@ export type HomeworkNumberCardProps = {
   earlier?: boolean;
   /** The check had left it to the teacher, and he has marked it since (`isLookedAt`). */
   looked?: boolean;
-  /** The last check has not found it in the photos (`isMissingIn`): when they were handed in. Null — nothing of the kind. */
-  missingAt?: string | null;
+  /** The photos of the last check had nothing about it: what is said of that (`missingKind`), and when they were handed in. */
+  missing?: { kind: MissingKind; at: string } | null;
+  /** New photos wait on the page, or are on their way: what the last ones had is not said over them. */
+  newPhotos?: boolean;
   /** Every check of this homework was seen on this phone (`hasSeenChecks`) … */
   seenAll?: boolean;
   /** … and none of them, nor anybody since, has set its mark (`isMarkOfOtherWork`). */
@@ -49,6 +55,13 @@ export type HomeworkNumberCardProps = {
   nowMs: number;
   /** He has begun to write a question under it. */
   onNoteFocus?: () => void;
+  /** The field of the question stands open: he has pressed its row, or written in it, on this visit. */
+  noteOpen: boolean;
+  onOpenNote: () => void;
+  /** «Реши в тетради и сфотографируй»: `said` — always, `hint` — with the hints on. Null — there is nothing to do in this homework. */
+  notebook: 'said' | 'hint' | null;
+  /** The homework has other numbers: they need not come in one photo. */
+  oneByOne: boolean;
 };
 
 /**
@@ -67,8 +80,12 @@ export type HomeworkNumberCardProps = {
  * (Полина), and the homework knew nothing of a number handed in an hour ago (Софья). A number with a mistake in its statement
  * has «Спроси учителя» for all that is to be done: «перерешай» under it blamed him for it (Илья). Where «перерешай» stands in red under the
  * statement, the label «не решено» beside the number is left out: one red number said it four times (Даша).
+ *
+ * The question is a row, «Спросить учителя», until it is pressed or there is something in the field: an empty box right under an equation,
+ * the only one of the page, was taken for the place of the answer by every newcomer of round 8, whatever its placeholder said. Where the
+ * answer goes stands in its place — «Реши в тетради и сфотографируй, можно по одному номеру».
  */
-export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, kept, earlier = false, looked = false, missingAt = null, seenAll = false, ofOtherWork = false, lessonItem = null, statementRef, onStatementLayout, topicTitle, nowMs, onNoteFocus }: HomeworkNumberCardProps) {
+export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, kept, earlier = false, looked = false, missing = null, newPhotos = false, seenAll = false, ofOtherWork = false, lessonItem = null, statementRef, onStatementLayout, topicTitle, nowMs, onNoteFocus, noteOpen, onOpenNote, notebook, oneByOne }: HomeworkNumberCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
@@ -83,11 +100,10 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, kept, 
   // No statement but the topic's tasks PDF holds it; with no file there is no phrase at all.
   const tasksFile = conditionInPdf(number) ? number.topicTasksFile : null;
   const conditionInPdfText = format(t.conditionInPdf, { link: t.conditionPdfLink });
-  const notFound = missingAt !== null;
   const broken = useMemo(() => findBrokenFormulas(number.conditionLatex ?? '').length > 0, [number.conditionLatex]);
   const unsolved = number.status === null || number.status === 'RED';
   const { homeworkNumberId } = number;
-  const ofLesson = useLessonWord({ id: homeworkNumberId, status: number.status }, { item: lessonItem, checkedAt: missingAt ?? kept?.at ?? null, inHomework: true, nowMs });
+  const ofLesson = useLessonWord({ id: homeworkNumberId, status: number.status }, { item: lessonItem, checkedAt: missing?.at ?? kept?.at ?? null, inHomework: true, nowMs });
   useHearLessonWord(ofLesson, lessonItem);
   const spoken = useHasLessonSpoken(homeworkNumberId, lessonItem);
   // The mark of a solved number says it all: «Принято» of the lesson under «Автопроверка: верно» would be one word too many. And what is of
@@ -99,6 +115,15 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, kept, 
   // What the line under the statement says is not said beside the number as well: neither the red word, nor the yellow one — nor its dot
   // alone, which was taken for something not read yet (Мария).
   const markSaid = said === 'correctLater' || lessonSays?.tone === 'RED' || (!earlier && (said === 'redo' || said === 'teacherRedo'));
+  // Solved, with the teacher, or with a mistake in its statement — there is nothing to take a photo of.
+  const toSolve = notebook !== null && unsolved && !broken && said !== 'teacher' && lessonSays?.tone !== 'waiting';
+  const how = toSolve ? (
+    <Text variant="small" color={notebook === 'said' ? 'label' : 'textMuted'} testID={`number-notebook-${number.number}`}>
+      {keepEnd(oneByOne ? m.studentWork.homework.notebookOneByOne : m.studentWork.homework.notebook)}
+    </Text>
+  ) : null;
+  const [pressed, setPressed] = useState(false);
+  const writes = noteOpen || !isUntouchedNote(note);
 
   return (
     <Card style={styles.card} testID={`number-card-${number.number}`}>
@@ -191,8 +216,8 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, kept, 
           verdict={said}
           result={kept?.result}
           earlier={earlier}
-          notFound={notFound}
-          markIsOlder={isOlderMark({ ofOtherWork, notFound, kept, spoken, seenAll })}
+          missing={newPhotos ? null : (missing?.kind ?? null)}
+          markIsOlder={isOlderMark({ ofOtherWork, notFound: missing !== null, kept, spoken, seenAll })}
           wrong={broken ? undefined : kept?.wrong}
         />
       )}
@@ -203,10 +228,22 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, kept, 
         </View>
       ) : null}
 
-      {notesEnabled && !note.disabledByServer ? (
+      {notebook === 'said' ? how : <Hint>{how}</Hint>}
+
+      {!notesEnabled || note.disabledByServer ? null : !writes ? (
+        <AskTeacherRow
+          number={number.number}
+          onPress={() => {
+            setPressed(true);
+            onOpenNote();
+          }}
+        />
+      ) : (
         <View style={styles.note}>
           <TextArea
             variant="note"
+            // The cursor goes where he has pressed. A field that stood open does not take it.
+            autoFocus={pressed}
             // The counter stands in the line under the field, with the save state.
             labelAside={false}
             placeholder={m.student.note.placeholder}
@@ -220,7 +257,7 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, kept, 
           />
           <NoteFooter text={note.text} maxLength={noteMaxLength} status={note.status} undo={note} testID={`number-note-status-${number.number}`} />
         </View>
-      ) : null}
+      )}
     </Card>
   );
 }

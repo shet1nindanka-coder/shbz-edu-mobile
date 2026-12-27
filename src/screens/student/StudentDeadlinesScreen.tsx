@@ -16,7 +16,7 @@ import { ShellAppBar, screenTitle } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Icon, ListCard, ListRow, Panel, Panels, PressableScale, Screen, Text, useDockInset, useEventAnnouncement, useRowInset } from '@/ui';
+import { Button, ListCard, ListRow, Panel, Panels, Screen, useDockInset, useEventAnnouncement, useRowInset } from '@/ui';
 
 import { CalendarSkeleton } from './study/calendar-skeleton';
 import { toDeadlineItems, type DeadlineItem } from './study/deadline-model';
@@ -32,6 +32,7 @@ import {
   opensFirst,
   ownDays,
   shiftScheduleMonth,
+  signUpInSight,
   splitStudentSchedule,
   studentScheduleLayout,
   type ScheduleMonth,
@@ -67,8 +68,9 @@ export type StudentDeadlinesScreenProps = NonNullable<ScreenParams['student.dead
  * With no lessons of one's own ahead the open ones stand above the month, whole (owner, 09.12.2026; a tablet has them in the
  * right panel anyway) — and stay there for the visit: signing up for one must not turn the page over under the finger. That nothing is ahead is said once: by the card on top or, without one, by one line under the month.
  *
- * With a lesson of his own the list goes under the month, and one line over it leads there: «Можно записаться · 9» — all there are, whatever
- * day is picked, as «Мои прошедшие занятия (5)»; the line of the day that is left out of a list says how many of them are there.
+ * With a lesson of his own the list goes under the month, and a button over it leads there: «Можно записаться · 9» — all there are, whatever
+ * day is picked, as «Мои прошедшие занятия (5)»; the line of the day that is left out of a list says how many of them are there. On a tablet
+ * only where the list begins past the edge of its panel (`signUpInSight`).
  *
  * There is deliberately no «Календарь | Занятия» switch: the design allows one segment row per screen and
  * the site shows everything on one page. A tablet puts the month and the day on the left and the rest on
@@ -94,9 +96,6 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
     queryKey: qk('studentStudy', 'getHomeworkDeadlines'),
     queryFn: () => api.studentStudy.getHomeworkDeadlines(),
   });
-  const { query: homeworks, states: homeworkStates } = useHomeworkStates();
-  const { refreshing, refresh } = usePullRefresh([schedule, deadlines, homeworks]);
-  useRefetchOnFocus([schedule, deadlines, homeworks]);
   // At a lesson's start «Записаться» turns into «Попроситься», at its end «Идёт» into «Прошло» (R-RT1).
   useScheduleChangeRefresh(schedule.data?.lessons, schedule.data?.serverNow, schedule.refetch);
   const { open: openLesson, sheet } = useLessonSheet();
@@ -106,6 +105,9 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
   const now = schedule.data
     ? correctedNow(schedule.data.serverNow, schedule.dataUpdatedAt, deviceNow)
     : correctedNow(deadlines.data?.serverNow, deadlines.dataUpdatedAt, deviceNow);
+  const { query: homeworks, states: homeworkStates } = useHomeworkStates(now);
+  const { refreshing, refresh } = usePullRefresh([schedule, deadlines, homeworks]);
+  useRefetchOnFocus([schedule, deadlines, homeworks]);
   const todayKey = zonedDayKey(now, zone);
   const todayMonth = monthOf(now, zone);
 
@@ -217,6 +219,8 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
   const listsRef = useRef<ScrollViewInstance>(null);
   const openRef = useRef<ViewInstance>(null);
   const pastRef = useRef<ViewInstance>(null);
+  // «Прошедшие занятия» of today, in the panel of the day.
+  const overRef = useRef<ViewInstance>(null);
   const scrollListsTo = useScrollTo(listsRef, { underStatusBar: false });
   const announce = useEventAnnouncement();
   const canSignUp = layout.parts.other;
@@ -246,7 +250,7 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
   // The list is not at the top of the page: with a lesson of his own it is his next one that stands there (owner 09.12.2026).
   // All there are: without those of the picked day it was 7, 9 and 8 while one pressed the days (six people, round 7). What was missing
   // from the rows then — «· 5» over four of them (Артём, Кирилл) — the line of that day says itself.
-  const isListLower = theme.tablet ? sections.mine.length > 0 : !layout.openFirst;
+  const isListLower = theme.tablet ? !signUpInSight(sections.mine.length, windowSize.height) : !layout.openFirst;
   const toSignUp =
     canSignUp && isListLower && sections.open.length > 0 ? (
       <ToSignUp text={format(m.student.schedule.toSignUp, { title: canSignUp, n: sections.open.length })} inPanel={theme.tablet} onPress={showSignUp} />
@@ -299,6 +303,7 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
       bare={bare}
       lessonsByDay={lessonsByDay}
       deadlinesByDay={deadlinesByDay}
+      homeworkStates={homeworkStates}
       month={month}
       todayKey={todayKey}
       selectedKey={selectedKey}
@@ -332,6 +337,7 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
             onJump={jumpToDay}
             onOpenLesson={pressLesson}
             onOpenHomework={openHomework}
+            overRef={overRef}
             overOpen={overOpen}
             onToggleOver={() => setOverOpen(!overOpen)}
             onUnfoldOver={(rows, toggle) => showOver(rows, toggle, theme.tablet ? 0 : dockInset)}
@@ -350,6 +356,12 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
     onShowDay: theme.tablet ? undefined : () => scrollTo(dayPanelRef.current),
     now,
   } as const;
+  // «Сегодня — под календарём · 2» of the lessons that are over leads to them, not to the head of a day that begins with the ones ahead
+  // and has these folded at its end (Софья, round 8). Another day is whole and by time: its head.
+  const showPastOfDay = () => {
+    if (overRef.current) setOverOpen(true);
+    scrollTo(overRef.current ?? dayPanelRef.current);
+  };
   const list = layout.list ? (
     <ScheduleLessonList {...rowsProps} rows={layout.list} parts={layout.parts} noneOwn={layout.noneOwn} otherRef={openRef} testID="schedule-list" />
   ) : layout.empty ? (
@@ -358,6 +370,7 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
   const past = (
     <SchedulePastLessons
       {...rowsProps}
+      onShowDay={theme.tablet ? undefined : showPastOfDay}
       rows={layout.past}
       total={sections.past.length}
       shown={pastShown}
@@ -386,8 +399,8 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
             {calendar(true)}
           </Panel>
           <Panel contentStyle={styles.lists} scrollRef={listsRef} testID="schedule-lists-panel">
-            {toSignUp}
             {nextUp}
+            {toSignUp}
             {list}
             {past}
           </Panel>
@@ -433,22 +446,24 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
   );
 }
 
-/** «Можно записаться · 9», over the month: the list stands under it, and nothing said that it is there (Тимур, Софья). */
+/**
+ * «Можно записаться · 9», over the month: the list stands under it, and nothing said that it is there (Тимур, Софья). A button, as wide as
+ * the cards: small bold words with an arrow were read as a caption (Марк, round 8). In a panel it is as wide as its words.
+ */
 function ToSignUp({ text, inPanel, onPress }: { text: string; inPanel: boolean; onPress: () => void }) {
-  const theme = useTheme();
   const styles = useStyles();
   return (
-    <PressableScale
-      accessibilityRole="button"
+    <Button
+      label={text}
+      variant="outline"
+      size="sm"
+      leftIcon="calendarPlus"
+      rightIcon="chevronDown"
+      fullWidth={!inPanel}
+      style={inPanel ? styles.toSignUpInPanel : undefined}
       onPress={onPress}
-      scaleTo={1}
-      style={[styles.toSignUp, inPanel ? styles.toSignUpInPanel : null]}
-      pressedStyle={styles.pressed}
       testID="schedule-to-sign-up"
-    >
-      <Text variant="smallStrong">{text}</Text>
-      <Icon name="chevronDown" size={theme.sizes.icon.sm} color="textStrong" />
-    </PressableScale>
+    />
   );
 }
 
@@ -466,8 +481,5 @@ const useStyles = makeStyles((t) => ({
   month: { paddingBottom: 0 },
   // The cards on top and the flat list under them stand as far apart as the cards themselves.
   lists: { gap: t.space.block },
-  // A line of information over the card, level with the text of its rows, as «Просрочено: 1» of «дз».
-  toSignUp: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: t.space.xxs, minHeight: t.sizes.minTouch, paddingHorizontal: t.space.card, marginBottom: -t.space.sm },
-  toSignUpInPanel: { paddingHorizontal: 0, marginTop: -t.space.md, marginBottom: -t.space.md },
-  pressed: { opacity: 0.6 },
+  toSignUpInPanel: { alignSelf: 'flex-start' },
 }));

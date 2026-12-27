@@ -53,13 +53,15 @@ const ru = {
     languageAria: "Язык интерфейса",
     sessionNoticeDismiss: "Скрыть сообщение",
     tokenNotRemoved: "Вы вышли, но сохранённый вход не удалось стереть с этого устройства.",
-    // One field alone is empty; both — the site's «Введите логин и пароль.»
+    // Both fields are empty, or one alone; the site has one text, with a full stop.
+    empty: "Введите логин и пароль",
     emptyLogin: "Введите логин",
     emptyPassword: "Введите пароль",
-    // The site says «преподавателю»; the word is «Учитель» (owner 09.12.2026).
-    help: "Не получается войти? Напишите учителю:",
-    copyHint: "Скопировать",
-    copied: "Скопировано",
+    // The second line of «Неверный логин или пароль.»: what to look at. Nobody is addressed: a pupil and a teacher read it.
+    hadEdgeSpace: "В пароле был пробел в начале или в конце.",
+    hadCyrillic: "Пароль был набран русскими буквами.",
+    lockNear: "Ещё несколько ошибок — и вход закроется на 10 минут.",
+    loginWas: "Логин был «{login}».",
     demoTitle: "Демо-аккаунты",
     demoShow: "Показать",
     demoHide: "Скрыть",
@@ -68,7 +70,19 @@ const ru = {
     demoNoAccount: "Без аккаунта",
     demoData: "Демо-данные и переключатели"
   },
+  // The contact the school has set (`TeacherContact`): on the page of the sign-in, in a student's profile, on a page with nothing to do.
+  contact: {
+    // The site says «преподавателю»; the word is «Учитель» (owner 09.12.2026).
+    signInHelp: "Не получается войти? Напишите учителю:",
+    write: "Написать учителю",
+    copyHint: "Скопировать",
+    copied: "Скопировано",
+    // On a button, in the place of its label.
+    copiedContact: "Скопировано: {contact}"
+  },
   settings: {
+    // The switch of the hints: the site's «Подсказки» stood alone, without the line that says of what (Мария, Марк).
+    hints: "Подсказки на страницах",
     // rows of the profile screen
     // Under one's own name «Баллы ЕГЭ и ОГЭ» was opened as «my points» (Вера).
     scores: "Таблица баллов ЕГЭ и ОГЭ",
@@ -82,11 +96,20 @@ const ru = {
     nameSaved: "Имя сохранено",
     // Under «Новый пароль», before it is typed: the rules came one by one, a press each.
     passwordRules: "От 8 символов, буквы и цифры, без имени и простых слов",
+    // The form is of a pupil and of a teacher alike: its words address nobody, where the site says «Повторите», «выберите другой».
+    passwordRepeat: "Новый пароль ещё раз",
     // Which field is empty: the site's one text for all three speaks of the new password.
-    passwordCurrentEmpty: "Впишите текущий пароль",
-    passwordRepeatEmpty: "Повторите новый пароль",
+    passwordCurrentEmpty: "Нужен текущий пароль",
+    passwordRepeatEmpty: "Нужен новый пароль ещё раз",
     // The site calls such a password «слишком распространён».
+    passwordCommon: "Этот пароль слишком простой, нужен другой",
     passwordFromName: "В пароле есть имя или логин, нужен другой",
+    // It would be saved with it, and nobody can see it.
+    passwordEdgeSpace: "В начале или в конце пароля пробел, он лишний",
+    passwordSame: "Новый пароль совпадает с текущим, нужен другой",
+    // The refusal after five attempts; {time} counts down.
+    passwordWait: "Слишком много попыток. Сменить пароль можно через {time}",
+    passwordUpdated: "Пароль обновлён",
     // A save that did not go through; what is typed stays.
     nameNotSaved: "Имя не сохранено",
     passwordNotChanged: "Пароль не изменён",
@@ -116,14 +139,18 @@ const ru = {
     ],
     clearCache: "Освободить место",
     // In the place of the button. «Сохранённые данные удалены» was read as the work being gone.
-    cacheCleared: "Удалены только копии на этом устройстве",
+    cacheCleared: "Готово, место освобождено",
     clearCacheTitle: "Освободить место?",
-    clearCacheBody: "Удалятся только копии на этом устройстве.",
+    // What goes and what stays: «только копии» did not say of what (Полина, with ten photos that were not sent). The staff has no photos.
+    clearCacheBody: "Скачанные файлы и сохранённые страницы загрузятся снова. Фото к ДЗ и записи останутся.",
+    clearCacheStaffBody: "Скачанные файлы и сохранённые страницы загрузятся снова. Записи останутся.",
     clearCacheConfirm: "Освободить",
     clearCacheOfflineTitle: "Освободить место без подключения?",
     clearCacheOfflineBody:
       "Сейчас нет подключения, и сохранённые данные — всё, что может показать приложение. После этого разделы останутся пустыми, пока связь не вернётся.",
     signOutTitle: "Выйти из аккаунта?",
+    // While a video call is on: it ends with the session.
+    signOutCall: "Звонок закончится.",
     signOutBody: "Чтобы войти снова, понадобятся логин {login} и пароль.",
     signOutPendingTitle: "Выйти без отправки изменений?",
     signOutPendingBodyForms: [
@@ -145,9 +172,13 @@ const ru = {
   numberSearch: {
     offlineOpened: "Без интернета — только номера, которые уже открывали",
     offlineWaits: "Нет интернета. Найдём, когда появится",
-    // A student, before he types. The site's `studentFormat` says «Номер из ДЗ — … 283005»: one without a homework decided that the
+    // The field of a student: the site's «Найти номер» was taken for the place of a phone number.
+    placeholder: "Номер задачи",
+    // Under it, before he types. The site's `studentFormat` says «Номер из ДЗ — … 283005»: one without a homework decided that the
     // search was not for her (Вера).
-    start: "Набери первые цифры номера",
+    start: "Набери первые цифры, например 2",
+    // … and when he types letters.
+    digitsOnly: "Только цифры: ищем по номеру задачи",
     // In place of the site's «Номеров, которые начинаются на 210, нет. Похожие:»: 021001… under 210 were taken for it.
     notThere: "№ {query} нет",
     notThereNear: "№ {query} нет. Похожие:"
@@ -178,6 +209,9 @@ const ru = {
     until: "до {when}",
     newDeadline: "новый срок — до {when}",
     pdfUntil: "PDF доски можно скачать до {when}",
+    // The board of a lesson the schedule knows: which one, then when it was.
+    boardSaved: "Доска сохранена: {name}",
+    boardPdfUntil: "PDF до {when}",
     // A lesson: which one, then when it is, who leads it and what it is about.
     lessonNew: "Назначено занятие: {name}",
     lessonMoved: "Перенесено: {name}",
@@ -277,11 +311,13 @@ const en: typeof ru = {
     languageAria: "Interface language",
     sessionNoticeDismiss: "Hide the message",
     tokenNotRemoved: "You are signed out, but the saved sign-in could not be removed from this device.",
+    empty: "Enter the login and the password",
     emptyLogin: "Enter the login",
     emptyPassword: "Enter the password",
-    help: "Can't sign in? Write to your teacher:",
-    copyHint: "Copy",
-    copied: "Copied",
+    hadEdgeSpace: "The password had a space at the start or end.",
+    hadCyrillic: "The password was typed in Russian letters.",
+    lockNear: "A few more mistakes and sign-in locks for 10 minutes.",
+    loginWas: "The login was “{login}”.",
     demoTitle: "Demo accounts",
     demoShow: "Show",
     demoHide: "Hide",
@@ -290,7 +326,15 @@ const en: typeof ru = {
     demoNoAccount: "No account",
     demoData: "Demo data and switches"
   },
+  contact: {
+    signInHelp: "Can't sign in? Write to your teacher:",
+    write: "Write to your teacher",
+    copyHint: "Copy",
+    copied: "Copied",
+    copiedContact: "Copied: {contact}"
+  },
   settings: {
+    hints: "Hints on the pages",
     scores: "EGE and OGE score tables",
     account: "Name and password",
     roleStudentFemale: "student",
@@ -298,9 +342,15 @@ const en: typeof ru = {
     saveName: "Save name",
     nameSaved: "Name saved",
     passwordRules: "At least 8 characters, letters and digits, not your name or a common word",
-    passwordCurrentEmpty: "Enter your current password",
-    passwordRepeatEmpty: "Repeat the new password",
+    passwordRepeat: "New password again",
+    passwordCurrentEmpty: "The current password is needed",
+    passwordRepeatEmpty: "The new password is needed again",
+    passwordCommon: "This password is too simple, choose another one",
     passwordFromName: "The password contains your name or login, choose another one",
+    passwordEdgeSpace: "There is a space at the start or end of the password",
+    passwordSame: "The new password is the same as the current one",
+    passwordWait: "Too many attempts. You can change the password in {time}",
+    passwordUpdated: "Password updated",
     nameNotSaved: "Name not saved",
     passwordNotChanged: "Password not changed",
     passwordUnknown: "No answer: the password may have changed",
@@ -324,14 +374,16 @@ const en: typeof ru = {
       "{n} changes were not saved: the server did not accept them. Open the students’ cards to try again."
     ],
     clearCache: "Free up space",
-    cacheCleared: "Only the copies on this device were removed",
+    cacheCleared: "Done, space freed",
     clearCacheTitle: "Free up space?",
-    clearCacheBody: "Only the copies on this device are removed.",
+    clearCacheBody: "Downloaded files and saved pages will load again. Homework photos and notes stay.",
+    clearCacheStaffBody: "Downloaded files and saved pages will load again. Notes stay.",
     clearCacheConfirm: "Free up space",
     clearCacheOfflineTitle: "Free up space while offline?",
     clearCacheOfflineBody:
       "There is no connection right now, and saved data is all the app can show. After that, sections stay empty until the connection returns.",
     signOutTitle: "Log out?",
+    signOutCall: "The call will end.",
     signOutBody: "To sign in again you will need the login {login} and the password.",
     signOutPendingTitle: "Log out without sending your changes?",
     signOutPendingBodyForms: [
@@ -349,7 +401,9 @@ const en: typeof ru = {
   numberSearch: {
     offlineOpened: "Offline: only the problems opened before",
     offlineWaits: "No internet. We will find it once you are back online",
-    start: "Type the first digits of a number",
+    placeholder: "Problem number",
+    start: "Type the first digits, for example 2",
+    digitsOnly: "Digits only: the search goes by problem number",
     notThere: "There is no No. {query}",
     notThereNear: "There is no No. {query}. Similar:"
   },
@@ -372,6 +426,8 @@ const en: typeof ru = {
     until: "due {when}",
     newDeadline: "new deadline: {when}",
     pdfUntil: "You can download the whiteboard PDF until {when}",
+    boardSaved: "Board saved: {name}",
+    boardPdfUntil: "PDF until {when}",
     lessonNew: "Lesson scheduled: {name}",
     lessonMoved: "Moved: {name}",
     lessonCancelled: "Cancelled: {name}",

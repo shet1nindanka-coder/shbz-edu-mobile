@@ -6,7 +6,8 @@ import { isPasswordFromName, validatePasswordStrength, type PasswordProblem } fr
 export type StudentFormValues = { name: string; login: string; password: string };
 
 /**
- * The line under a password field: nothing while empty, the first policy problem, or "looks good". `fromName` — the site's `common`, when
+ * The line under a password field: nothing while empty, the first policy problem — of the three plain rules it shows all, whichever is
+ * broken (`PasswordFeedback`) —, or "looks good". `fromName` — the site's `common`, when
  * the reason is the name or the login: «слишком распространён» of «roman2026» did not say what to change (разработчик).
  */
 export type PasswordFeedback = { kind: 'empty' } | { kind: 'ok' } | { kind: 'problem'; problem: PasswordProblem | 'fromName' };

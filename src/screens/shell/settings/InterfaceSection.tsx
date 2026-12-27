@@ -20,7 +20,7 @@ export function InterfaceSection() {
   // On the page the rows are padded like a card; inside a tablet panel, which pads its content, they are not.
   const inset = useRowInset();
   const edge = inset === undefined ? null : { marginHorizontal: inset };
-  const { dict, zone } = useI18n();
+  const { dict, m, zone } = useI18n();
   const t = dict.interface;
   const { preferences, localePending, setLocale, setThemeMode, setHints } = usePreferences();
 
@@ -64,18 +64,19 @@ export function InterfaceSection() {
       <View style={[styles.row, edge]}>
         <Switch
           trailing
-          label={t.hints.label}
+          label={m.shell.settings.hints}
           value={preferences.hints === 'on'}
           onValueChange={(value) => setHints(value ? 'on' : 'off')}
-          accessibilityLabel={t.hints.label}
           testID="settings-hints"
           style={styles.switch}
         />
       </View>
       <Hint>
-        <Text variant="hint" style={[styles.zone, edge]} testID="settings-time-zone">
-          {format(t.timeZone, { zone: zoneOffsetLabel(zone) })}
-        </Text>
+        <View style={[styles.zone, edge]}>
+          <Text variant="hint" testID="settings-time-zone">
+            {format(t.timeZone, { zone: zoneOffsetLabel(zone) })}
+          </Text>
+        </View>
       </Hint>
     </ListCard>
   );
@@ -83,7 +84,8 @@ export function InterfaceSection() {
 
 const useStyles = makeStyles((t) => ({
   // The last line of the card: under it, between two cards, it read as the name of the next one.
-  zone: { marginHorizontal: t.space.card, paddingBottom: t.space.md },
+  // A hairline of its own: come up under the switch «Подсказки», it was taken for the hint itself (Полина, round 8).
+  zone: { marginHorizontal: t.space.card, paddingVertical: t.space.md, borderTopWidth: t.borders.hairline, borderTopColor: t.colors.line },
   row: {
     minHeight: t.sizes.row,
     flexDirection: 'row',

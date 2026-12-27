@@ -40,7 +40,7 @@ describe('the search of a number (Даша, Саша, Артём, Игорь)', 
 
   it('says that 210 is not there, and «Найти» opens nothing in its place; the typed one it opens', async () => {
     const app = await visit({ as: 'dasha@example.com', url: '/number-search' });
-    expect(textIn(app, 'number-search-format')).toBe('Набери первые цифры номера');
+    expect(textIn(app, 'number-search-format')).toBe('Набери первые цифры, например 2');
     await type(app, '210');
     expect(textIn(app, 'number-search-none')).toBe('№ 210 нет. Похожие:');
     expect(rows(app)).toEqual(['021001', '021002', '021003']);
@@ -142,7 +142,7 @@ describe('the page of a number (Полина, Артём, Мария, Кирил
         store.homeworkPhotos.insert({ ...file!, id: 'hwp_test', assignmentId: id, createdAt: new Date(Date.now() - 60_000).toISOString() });
       },
     });
-    expect(textIn(attached, 'number-card-hint')).toMatch(/^Отметки ставит автопроверка/);
+    expect(textIn(attached, 'number-card-hint')).toBe('Отметка — с прошлой работы или от учителя');
   });
 
   it('the row of the theory has its place before the library is read: the field under it went down from under the finger (Саша)', async () => {
@@ -316,7 +316,16 @@ describe('«Расписание», «Теория» and «Баллы» (Вер�
   });
 
   it('«Открыть расписание» of a newcomer shows today, whatever day was picked in the calendar before', async () => {
-    const app = await visit({ as: 'vera.g@example.com', url: '/student/deadlines' });
+    const app = await visit({
+      as: 'vera.g@example.com',
+      url: '/student/deadlines',
+      arrange: ({ mock }) => {
+        // The button is there while neither a lesson of hers nor an open one is ahead (round 8).
+        const { store } = mock.backend;
+        store.participants.deleteWhere((row) => row.studentId === 'usr_vera');
+        store.lessons.deleteWhere((row) => row.isOpen && Date.parse(row.startsAt ?? '') + row.durationMinutes * 60_000 > Date.now());
+      },
+    });
     const picked = () => idsOf(app, 'schedule-calendar', /^calendar-day-/).filter((id) => (byTestId(app, id)?.props.accessibilityState as { selected?: boolean } | undefined)?.selected);
     const [today] = picked();
     const other = idsOf(app, 'schedule-calendar', /^calendar-day-/).find((id) => id < (today as string) && !(byTestId(app, id)?.props.accessibilityState as { disabled?: boolean } | undefined)?.disabled) as string;

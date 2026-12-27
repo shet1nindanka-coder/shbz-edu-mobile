@@ -10,7 +10,7 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Icon, NumberTile, PressableScale, STATUS_ICONS, Text, useSheetWide } from '@/ui';
 
-import { freshestVerdicts, nextToMark, numberPhotos, numberWaits, saysMissing, type LostHere, type MarkedHere, type OpenDoubts } from './review-logic';
+import { freshestVerdicts, missingWord, nextToMark, notSentYet, numberPhotos, numberWaits, type LostHere, type MarkedHere, type OpenDoubts } from './review-logic';
 import { ReviewNumberCard } from './review-number-card';
 import { ReviewNumberFooter } from './review-number-footer';
 import { viewerPhotos } from './viewer-photos';
@@ -23,6 +23,8 @@ export type ReviewNumbersSheetProps = {
   doubts: OpenDoubts;
   /** «На фото не нашли» (`missingNumbers`). */
   missing: readonly string[];
+  /** «Сейчас» of the deadline: until it passes, such a number is «ещё не сдано». */
+  now: number;
   /** The numbers the teacher has marked while the page is open. */
   marked: MarkedHere;
   /** The number whose details are shown; `null` — the grid of all numbers. */
@@ -63,7 +65,8 @@ export function ReviewNumbersSheet({
   visible,
   assignment,
   doubts,
-  missing,
+  missing: notFound,
+  now,
   marked,
   numberId,
   viaAll,
@@ -99,7 +102,9 @@ export function ReviewNumbersSheet({
   let footer = undefined;
   if (assignment && number) {
     const doubt = number.status !== null && waits(number);
-    const { pending } = assignment.photoGallery;
+    // A photo that came after the check may hold the number.
+    const missing = assignment.photoGallery.pending.length > 0 ? [] : notFound;
+    const notSent = notSentYet(assignment, missing, now);
     body = (
       <View style={styles.body}>
         {viaAll ? (
@@ -125,7 +130,7 @@ export function ReviewNumbersSheet({
           number={number}
           result={verdicts.get(number.number)}
           doubt={doubt}
-          missing={pending.length === 0 && saysMissing(number, missing, marked)}
+          missing={missingWord(number, { missing, notSent, marked })}
           photos={photos}
           lessonMode={lessonMode}
           onOpenPhoto={setPhoto}
@@ -143,7 +148,7 @@ export function ReviewNumbersSheet({
         error={numberErrors[number.homeworkNumberId]}
         lost={lost.get(number.homeworkNumberId)}
         onRetry={() => onRetryLost(number.homeworkNumberId)}
-        next={nextToMark(assignment, number.homeworkNumberId, doubts, { unseen, done })}
+        next={nextToMark(assignment, number.homeworkNumberId, doubts, { unseen, done, notSent })}
         onStatus={(status) => onStatus(number.homeworkNumberId, status)}
         onNext={onNext}
         onDone={onClose}

@@ -4,7 +4,7 @@ import { lessonNameNearTime } from '@/domain/auto-title';
 import { checkedHomeworkIds, recordOfRow, type CheckRecord } from '@/domain/check-record';
 import { checkSummary, type CheckSummaryTexts } from '@/domain/check-summary';
 import { formatInZone, formatNotificationTime } from '@/domain/dates';
-import { breakQuotes, factsOf, keepDashes, keepDots, keepTimes } from '@/domain/keep-together';
+import { breakQuotes, factsOf, keepDashes, keepDots, keepTimes, keepTogether } from '@/domain/keep-together';
 import { leftLessonOfNotice, lessonOfNotice, rowsOfLesson, startBefore, type LessonMove } from '@/domain/lesson-move';
 import { pastMomentInWords, type NearDayTexts } from '@/domain/lesson-when';
 import { DAY_MS, HOUR_MS } from '@/domain/moscow-time';
@@ -54,11 +54,12 @@ export function rowTime(
 
 /**
  * The title of a row, a sentence: the dot of a name in it («Доска занятия «Открытое занятие · Производная» сохранена») ends no line, and
- * on a phone (`narrow`) the name breaks there, as in every list.
+ * on a phone (`narrow`) the name breaks there, as in every list. After a colon its first part stays whole: «Доска сохранена: Открытое» /
+ * «занятие · Производная» read as torn.
  */
 export function heldTitle(title: string, narrow: boolean): string {
   const held = heldText(title);
-  return keepDots(narrow ? breakQuotes(held) : held);
+  return keepDots(narrow ? breakQuotes(held).replace(/: ([^:·]{1,22}?)(?=[ \u00a0]·)/, (_, kind: string) => `: ${keepTogether(kind)}`) : held);
 }
 
 /** The facts of the line under it, «Верно: 113» and «На фото не нашли: 121», for `FactLine`; «ДЗ 2 · Логарифмы» of a teacher's row is one. */
@@ -87,6 +88,8 @@ export type StudentRowTexts = {
   until: string;
   newDeadline: string;
   pdfUntil: string;
+  boardSaved: string;
+  boardPdfUntil: string;
   lessonNew: string;
   lessonMoved: string;
   lessonCancelled: string;
@@ -314,8 +317,15 @@ export function studentRowText(item: StudentRow, context: StudentRowContext): { 
   if (item.type === NOTIFICATION_TYPES.lessonScheduled || item.type === NOTIFICATION_TYPES.lessonCancelled) return lessonText(item, context) ?? asWritten;
   if (item.type === NOTIFICATION_TYPES.whiteboardPdf) {
     const until = bellMoment(item.params?.until, locale, zone);
+    if (!until) return asWritten;
+    // The name of the lesson everywhere else: the server's «Доска занятия «Математика, воскресенье 19:00» сохранена» stood under a row that
+    // calls the same one «Индивидуальное · Математика» (Кирилл, Тимур, round 8).
+    const { target } = item;
+    const lesson = target?.screen === 'board.pdf' ? context.lessons?.find(({ id }) => id === target.lessonId) : undefined;
+    const when = lesson && bellMoment(lesson.startsAt, locale, zone);
+    if (lesson && when) return { title: format(t.boardSaved, { name: studentLessonName(lesson, t.individual) }), body: capitalized([when, format(t.boardPdfUntil, { when: until })].join(' · ')) };
     // Where to press for it is what the press shows.
-    return until ? { title: item.title, body: format(t.pdfUntil, { when: until }) } : asWritten;
+    return { title: item.title, body: format(t.pdfUntil, { when: until }) };
   }
   if (isCancelledHomework(item, context)) return { title: item.title, body: t.homeworkCancelled, over: true };
   const id = studentHomeworkIdOf(item);

@@ -12,6 +12,7 @@ import { Icon, ListRow, Skeleton, Text, type IconName } from '@/ui';
 import type { LessonOutcome } from '../work/logic';
 import { NumberCheckLines, type NumberCheckLinesProps } from '../work/number-check-lines';
 import { OutcomeLine } from '../work/outcome-line';
+import type { MarksOrigin } from '../work/sync-model';
 import { NoteField } from './note-field';
 import type { NumberPlace } from './number-model';
 
@@ -38,10 +39,16 @@ export type NumberBodyProps = {
   status: HomeworkNumberStatus | null;
   /** The line under the statement says it (`outcomeSaysMark`): no mark and no word of it over the statement. */
   markIsSaid: boolean;
-  /** Nothing has been handed in for its homework yet, and neither a check nor a lesson has spoken of it: the mark is of earlier work. */
-  markIsOld: boolean;
+  /**
+   * Neither a check of its homework nor a lesson has spoken of it: the mark is of earlier work — or, with photos on the page of the homework
+   * that were never handed in, perhaps the teacher's, who sees them (`marksOrigin`). Null — nothing is known of that.
+   */
+  markOrigin: MarksOrigin;
   /** The note field got the focus. */
   onNoteFocus?: () => void;
+  /** The field of the question stands open (`NoteField`): the page keeps it, a tablet that is split draws the card anew. */
+  noteOpen: boolean;
+  onOpenNote: () => void;
   /** «Условие — в PDF заданий темы» was pressed: open the topic's tasks file. */
   onOpenTasks?: () => void;
   /** What the checks have said about it, the words of its card in the homework. */
@@ -52,6 +59,8 @@ export type NumberBodyProps = {
   lessonWord?: LessonOutcome | null;
   /** Set nowhere now (`NumberPlace.nowhere`). */
   nowhere?: NumberPlace['nowhere'];
+  /** The phone remembers it from a lesson (`useHasLessonSpoken`): then it does not guess where the mark has come from. */
+  wasAtLesson?: boolean;
   /** The rows of its places (`NumberPlaceRows`), between what was said of it and the note; a tablet has them in a panel of their own. */
   places?: ReactNode;
   /** It is a number of the lesson that is on: there the teacher can be asked. */
@@ -82,13 +91,16 @@ export function NumberBody({
   detail,
   status,
   markIsSaid,
-  markIsOld,
+  markOrigin,
   onNoteFocus,
+  noteOpen,
+  onOpenNote,
   onOpenTasks,
   check,
   checkReading = false,
   lessonWord = null,
   nowhere = null,
+  wasAtLesson = false,
   places,
   atLesson,
   noteReaches,
@@ -101,11 +113,17 @@ export function NumberBody({
   const isBroken = useMemo(() => findBrokenFormulas(number.conditionLatex ?? '').length > 0, [number.conditionLatex]);
   const hasMark = status !== null && !markIsSaid;
 
+  // A marked number that is set nowhere: where its mark has come from, one line, and at the mark. Under «Отметки ставит автопроверка» a second
+  // one, «Отметка — с занятия или от учителя», asked which of the two was true, and stood elsewhere than the same line of another number
+  // (Полина, Тимур, round 8).
+  const copy = m.student.number;
+  const nowhereText = nowhere === null || lessonWord ? null : nowhere === 'solved' ? (wasAtLesson ? copy.markedAtLesson : copy.neverSet) : nowhere === 'red' ? copy.nowhereMarked : copy.nowhere;
+  const originText = nowhere === 'unset' ? null : nowhereText;
   // Who sets the marks: always seen, as over the numbers of a homework (owner 09.12.2026). Of a red number of a homework nothing was handed
   // in for it was no explanation: «по фото», and there was no photo (Кирилл).
   const hint = (
-    <Text variant="small" color="textMuted" testID="number-card-hint">
-      {markIsOld ? m.common.numbers.oldMark : t.statusHint}
+    <Text variant="small" color="textMuted" testID={originText ? 'number-nowhere' : 'number-card-hint'}>
+      {originText ?? (markOrigin === 'old' ? m.common.numbers.oldMark : markOrigin === 'unsent' ? copy.oldMarkUnsent : t.statusHint)}
     </Text>
   );
 
@@ -162,9 +180,9 @@ export function NumberBody({
         <CheckReading />
       ) : null}
 
-      {nowhere && !lessonWord ? (
+      {nowhereText && !originText ? (
         <Text variant="small" color="textMuted" testID="number-nowhere">
-          {nowhere === 'solved' ? m.student.number.neverSet : nowhere === 'red' ? m.student.number.nowhereMarked : m.student.number.nowhere}
+          {nowhereText}
         </Text>
       ) : null}
       {places}
@@ -178,6 +196,8 @@ export function NumberBody({
           serverNote={number.note}
           reaches={noteReaches}
           atLesson={atLesson}
+          open={noteOpen}
+          onOpen={onOpenNote}
           onFocus={onNoteFocus}
         />
       ) : null}

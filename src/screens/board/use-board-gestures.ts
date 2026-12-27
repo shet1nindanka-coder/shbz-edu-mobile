@@ -19,7 +19,8 @@ function pointerTypeOf(type: PointerType): BoardPointerType {
   return 'touch';
 }
 
-export function useBoardGestures(pointer: BoardPointer) {
+/** `onTouch` — a finger, a stylus or a mouse has come down on the sheet; a stable function. */
+export function useBoardGestures(pointer: BoardPointer, onTouch: () => void) {
   const manual = useManualGesture({
     runOnJS: true,
     onTouchesDown: (event: GestureTouchEvent) => {
@@ -29,6 +30,7 @@ export function useBoardGestures(pointer: BoardPointer) {
       } catch {
         // Not every runtime can set a state from the JS thread; the touches arrive either way.
       }
+      onTouch();
       const type = pointerTypeOf(event.pointerType);
       for (const touch of event.changedTouches) pointer.down(touch.id, touch.x, touch.y, type);
     },

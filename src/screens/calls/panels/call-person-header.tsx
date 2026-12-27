@@ -5,16 +5,22 @@ import { useAppNavigation } from '@/navigation';
 import { makeStyles, useTheme } from '@/theme';
 import { Icon, PressableScale, Text } from '@/ui';
 
-import { LoginLine } from '../list/login-line';
+import { ParentCallLine } from '../list/parent-call-line';
 
-export type CallPersonHeaderProps = { studentId: string; name: string; login: string | null };
+export type CallPersonHeaderProps = {
+  studentId: string;
+  name: string;
+  login: string | null;
+  /** The calls are only read here. */
+  many?: boolean;
+};
 
 /**
- * Whose calls a tablet panel is about: the name, and the login under it for one of two namesakes. The name leads to his «Сводка»: what a
+ * Whose calls a tablet panel is about: the name, and under it that the call is to his parents (`ParentCallLine`). The name leads to his «Сводка»: what a
  * parent is to be told stands there, and he had to be looked for in «Ученики» while the phone was ringing (Анна, Игорь). What is
  * typed about the call waits.
  */
-export function CallPersonHeader({ studentId, name, login }: CallPersonHeaderProps) {
+export function CallPersonHeader({ studentId, name, login, many }: CallPersonHeaderProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
@@ -35,7 +41,7 @@ export function CallPersonHeader({ studentId, name, login }: CallPersonHeaderPro
         </Text>
         <Icon name="chevronRight" size={theme.sizes.icon.sm} color="textMuted" />
       </PressableScale>
-      <LoginLine login={login} />
+      <ParentCallLine login={login} many={many} />
     </View>
   );
 }

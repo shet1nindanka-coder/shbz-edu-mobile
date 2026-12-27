@@ -16,6 +16,8 @@ import type { CallEngine, CreateCallEngine } from "./types";
 export const CALL_ABANDON_MS = 800;
 /** The room notices a departure with a delay: who is inside is read again this much later (95 §7.1). */
 export const CALL_LEFT_REFRESH_MS = 4_000;
+/** So long after the viewer has hung up the way back stands where the call was. */
+export const CALL_LEFT_OFFER_MS = 8_000;
 /** How often a running call is written down: the OS may close the app at any moment. */
 const ALIVE_MARK_MS = 60_000;
 
@@ -31,6 +33,8 @@ export type CallSessionState = {
   live: boolean;
   /** A call the app was closed in, not older than `CALL_RESUME_WINDOW_MS`. */
   resumable: CallLesson | null;
+  /** The call the viewer has just hung up himself, for a moment (`CALL_LEFT_OFFER_MS`); `inWindow` — it was a window over another screen. */
+  left: (CallLesson & { inWindow: boolean }) | null;
   /** The lesson whose call page is in front; null = no full place, the call lives in its window. */
   stageLessonId: string | null;
 };
@@ -45,6 +49,11 @@ export interface CallSession {
   open(lesson: CallLesson, options?: OpenCallOptions): void;
   /** Ends and forgets the call. */
   close(): void;
+  /**
+   * The red handset: ends the call, and one the viewer was in is offered for a moment more — he sees that he has left it, and a press by
+   * mistake costs one more press (Даша, Софья, round 8). The check before a call and one that has ended are only closed.
+   */
+  hangUp(inWindow: boolean): void;
   /** «Не возвращаться». */
   forget(): void;
   setStage(lessonId: string | null): void;
@@ -65,7 +74,7 @@ export type CallSessionDeps = {
   onLeft(lessonId: string, userId: string): void;
 };
 
-const EMPTY: CallSessionState = { call: null, live: false, resumable: null, stageLessonId: null };
+const EMPTY: CallSessionState = { call: null, live: false, resumable: null, left: null, stageLessonId: null };
 
 export function createCallSession({ createEngine, storage, onLeft }: CallSessionDeps): CallSession {
   let state = EMPTY;
@@ -76,6 +85,7 @@ export function createCallSession({ createEngine, storage, onLeft }: CallSession
   let unsubscribeEngine: (() => void) | null = null;
   let abandonTimer: ReturnType<typeof setTimeout> | undefined;
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+  let leftTimer: ReturnType<typeof setTimeout> | undefined;
   let aliveTimer: ReturnType<typeof setInterval> | undefined;
   /** Bumped by everything that makes a read of the stored call, still on its way, out of date. */
   let reading = 0;
@@ -108,7 +118,8 @@ export function createCallSession({ createEngine, storage, onLeft }: CallSession
   function withdrawOffer(): void {
     reading += 1;
     clearTimeout(expiryTimer);
-    set({ resumable: null });
+    clearTimeout(leftTimer);
+    set({ resumable: null, left: null });
   }
 
   function forget(): void {
@@ -229,6 +240,15 @@ export function createCallSession({ createEngine, storage, onLeft }: CallSession
     forget();
   }
 
+  function hangUp(inWindow: boolean): void {
+    const { call, live } = state;
+    close();
+    if (!call || !live) return;
+    const { lessonId, title, role } = call;
+    set({ left: { lessonId, title, role, inWindow } });
+    leftTimer = setTimeout(() => set({ left: null }), CALL_LEFT_OFFER_MS);
+  }
+
   return {
     subscribe(listener) {
       listeners.add(listener);
@@ -239,6 +259,7 @@ export function createCallSession({ createEngine, storage, onLeft }: CallSession
     getState: () => state,
     open,
     close,
+    hangUp,
     forget,
     setStage(lessonId) {
       set({ stageLessonId: lessonId });

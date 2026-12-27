@@ -70,6 +70,7 @@ export {
   type TodayInput,
 } from './internal/date-time';
 export { FactLine, type FactLineProps } from './fact-line';
+export { useHiddenEdges } from './internal/use-hidden-edges';
 export { hitSlopFor, PressableScale, type PressableScaleProps, type PressableState } from './internal/pressable-scale';
 export { markNoEnter } from './internal/no-enter';
 export { ListCard, ListCardTitle, useRowInset, type ListCardProps, type ListCardTitleProps } from './list-card';

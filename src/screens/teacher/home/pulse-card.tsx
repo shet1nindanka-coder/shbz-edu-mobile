@@ -4,7 +4,7 @@ import type { TeacherHomeSummary } from '@/api/types';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, Icon, ListCard, ListCardTitle, ListRow, SectionCard, STATUS_ICONS, Text, TextButton } from '@/ui';
+import { Avatar, Icon, ListCard, ListCardTitle, ListRow, STATUS_ICONS, Text } from '@/ui';
 
 import { useShowAllStudents } from '../students/list-memory';
 import { pulseRest, pulseRowView } from './overview-model';
@@ -24,7 +24,7 @@ export type PulseCardProps = {
 /**
  * «Ученики» of the overview (99 §7.2): the focus students, eight at first — «Показать ещё 1» unfolds the rest in place — and «Список
  * учеников», which opens on everybody. A tablet lays the rows in two columns inside the
- * card, in the order of reading; an odd last one leaves the right half empty. Nobody in focus yet — how to get someone there.
+ * card, in the order of reading; an odd last one leaves the right half empty. With nobody in focus yet the page has an `InviteCard` in its place.
  */
 export function PulseCard({ pulse, now, loading, failure, onMore }: PulseCardProps) {
   const styles = useStyles();
@@ -34,20 +34,6 @@ export function PulseCard({ pulse, now, loading, failure, onMore }: PulseCardPro
   const navigation = useAppNavigation();
   const showAll = useShowAllStudents();
   const openList = () => navigation.open({ screen: 'teacher.students' });
-
-  if (pulse.total === 0) {
-    return (
-      <SectionCard title={t.title} card={{ testID: 'teacher-home-pulse' }}>
-        <View style={styles.empty} testID="teacher-home-pulse-empty">
-          {/* Why the list is empty is not a hint: it stays with the hints off (96 R22). */}
-          <Text variant="small" color="textMuted">
-            {t.empty}
-          </Text>
-          <TextButton label={t.addStudent} onPress={openList} testID="teacher-home-pulse-add" />
-        </View>
-      </SectionCard>
-    );
-  }
 
   // The cells of a tablet lie on the padding of the grid.
   const inset = theme.tablet ? 0 : undefined;
@@ -132,7 +118,6 @@ export function PulseCard({ pulse, now, loading, failure, onMore }: PulseCardPro
 }
 
 const useStyles = makeStyles((t) => ({
-  empty: { gap: t.space.xs, alignItems: 'flex-start' },
   red: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
   grid: { paddingHorizontal: t.space.card },
   line: { flexDirection: 'row', gap: t.space.xl },

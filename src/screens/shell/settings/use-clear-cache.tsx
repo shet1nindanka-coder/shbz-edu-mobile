@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactElement } from 'react';
 
 import { useI18n } from '@/i18n';
+import { useCurrentUser } from '@/providers';
 import { clearFileCache } from '@/services/files';
 import { useIsOnline } from '@/services/network';
 import { clearServerAnswers } from '@/services/query';
@@ -17,7 +18,7 @@ export type ClearCache = {
 
 /**
  * «Освободить место» of the profile. It asks first, always: that only copies go was read after they had gone (Саша). What was not sent
- * is no copy and stays. Offline the copies are all the app can show, and the question says that. Asked with one connection, it is not
+ * is no copy and stays, and the question says so. Offline the copies are all the app can show, and the question says that. Asked with one connection, it is not
  * reworded by the other.
  */
 export function useClearCache(): ClearCache {
@@ -26,6 +27,7 @@ export function useClearCache(): ClearCache {
   const queryClient = useQueryClient();
   const announce = useEventAnnouncement();
   const online = useIsOnline();
+  const isStudent = useCurrentUser().role === 'STUDENT';
   const [cleared, setCleared] = useState(false);
   const [question, setQuestion] = useState({ open: false, online: true });
   const close = () => setQuestion((current) => ({ ...current, open: false }));
@@ -49,7 +51,7 @@ export function useClearCache(): ClearCache {
       <Dialog
         visible={question.open}
         title={question.online ? t.clearCacheTitle : t.clearCacheOfflineTitle}
-        description={question.online ? t.clearCacheBody : t.clearCacheOfflineBody}
+        description={!question.online ? t.clearCacheOfflineBody : isStudent ? t.clearCacheBody : t.clearCacheStaffBody}
         confirmLabel={question.online ? t.clearCacheConfirm : t.clearCache}
         cancelLabel={m.common.actions.cancel}
         tone={question.online ? 'neutral' : undefined}

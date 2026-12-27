@@ -1,1 +1,1 @@
-export { useStudentNextLesson, useStudentNextLessonRead } from './use-student-next-lesson';
+export { useStudentNextLesson, useStudentNextLessonRead, useStudentRowRead } from './use-student-next-lesson';

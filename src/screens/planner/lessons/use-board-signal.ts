@@ -33,14 +33,15 @@ export type ClassRowView = {
    */
   facts: string[];
   /**
-   * «номеров пока нет», in place of the topic: the signal of the row speaks of something else — «не в классе 10 мин» —, and who was let in
-   * late looked like a student with his work before him. Null — he has numbers, or the signal says it.
+   * «номеров пока нет», in place of the topic, of every lesson that is not over: who has signed up by himself was a bare name the day before
+   * the lesson, among «7 номеров» of the others, and while it runs the signal of the row speaks of something else — «не в классе 10 мин».
+   * Null — he has numbers, or the signal says it.
    */
   noNumbers: string | null;
-  /** The figure on the right: marked / solved of all; null — no numbers, or the lesson is still ahead. */
+  /** The figure on the right: marked / counted of all; null — no numbers, or the lesson is still ahead. */
   figure: string | null;
-  /** The figure counts solved numbers (a finished lesson): the check of «решено» stands before it. */
-  solved: boolean;
+  /** The figure counts what counts as done (a finished lesson), and there is something: the check stands before it. «✓ 0/2» read as done. */
+  counted: boolean;
   signal: SignalView | null;
   /** Everything the row shows and does not show, in words. */
   label: string[];
@@ -133,8 +134,10 @@ export function useBoardSignals() {
       lostMarks.length === 0 ? null : { text: plural(locale, lostMarks.length, forms), color: 'redText', urgent: false, drawn: true, tellsAbsence: false };
     // «Открытое занятие · Логарифмические уравнения» in the header, and the same topic under every name of the class.
     const topics = topicIsLessons(row.topics, lesson.nameNearTime) ? null : formatLessonTopics(row.topics, t.topicMore);
-    // Who never came: «входа не было» stands before the topic.
-    const absentNote = finished && !row.present ? overview.notOpenedFinished : null;
+    // Who was not there, before the topic: in the words of the mark the teacher, or the end of the lesson, has set; without one «входа не
+    // было». «Не был» of who came in after it is out of date (`markedAway` of the class overview).
+    const away = row.attendance === 'EXCUSED' || (row.attendance === 'ABSENT' && row.joinedAt === null) ? row.attendance : null;
+    const absentNote = !finished ? null : away ? attendanceLabelFor(dict.planner.attendance.labels[away], row.studentName) : row.present ? null : overview.notOpenedFinished;
     const size = row.total > 0 ? plural(locale, row.total, dict.planner.homeworkPlans.list.numberForms) : null;
     const beside = live || finished ? [absentNote, topics] : [topics, size];
     const facts = beside.flatMap((fact) => (fact === null ? [] : [typeof fact === 'string' ? fact : [fact.topic, fact.more].filter(Boolean).join(' ')]));
@@ -143,14 +146,14 @@ export function useBoardSignals() {
 
     // Nothing to give to who the teacher has marked as absent, and while the AI selects the row spins.
     const saysNumbers = signal?.kind === 'noNumbers' || signal?.kind === 'planFailed' || signal?.kind === 'planPending' || signal?.kind === 'away';
-    const noNumbers = live && row.total === 0 && !saysNumbers ? overview.noNumbers : null;
+    const noNumbers = !finished && row.total === 0 && !saysNumbers ? overview.noNumbers : null;
 
     const solved = [...row.main, ...row.extra].filter((segment) => segment === 'SOLVED' || segment === 'PARTIAL').length;
     const done = live ? row.marked : solved;
     const figure = row.total > 0 && (live || finished) ? `${done}/${row.total}` : null;
     const count = format(overview.count, { done, total: row.total });
     // In words: the «3/7» the eye reads would be spoken as a fraction.
-    const figureText = row.total > 0 && (live || finished) ? format(live ? overview.marked : overview.solved, { count }) : size;
+    const figureText = row.total > 0 && (live || finished) ? format(live ? overview.marked : m.planner.lessonBoard.countedTotal, { count }) : size;
     const presence = live
       ? row.joinedAt
         ? format(t.inClassSince, { time: formatClockTime(row.joinedAt, locale, zone) })
@@ -166,7 +169,7 @@ export function useBoardSignals() {
       facts: alone ? [] : facts,
       noNumbers,
       figure,
-      solved: finished && figure !== null,
+      counted: finished && figure !== null && done > 0,
       signal: lost ?? view,
       label: [
         row.studentName,

@@ -4,6 +4,7 @@ import { View, type ViewInstance } from 'react-native';
 import type { DerivedLessonStatus, LessonBoardItem, LessonBoardParticipant } from '@/api/types';
 import type { LessonResultNames } from '@/components/lessons';
 import { TileGrid } from '@/components/numbers';
+import { capitalized } from '@/domain/text';
 import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { EmptyState, NumberTile, Text, accessibilityLabelOf } from '@/ui';
@@ -70,8 +71,8 @@ export type ParticipantDetailProps = {
  * One student of the lesson (docs/spec/05-teacher-lessons-plans.md §1.3 "Participant cards"; layout: mockups `PT-board` — a
  * sheet, `T-board` — the panel next to the class). Test people, 26.12.2026: what comes and goes stands in one row — the attendance
  * chip and beside it «в классе с 17:02» with the signal of the class row under it — and the tiles are right under it, coloured by
- * the lesson result, a handed-in one without a mark outlined, one nobody handed in with a dash; the extra part stands apart by a
- * wider gap. Then ONE card, of the picked number, the two buttons that change the set, and at the very end the AI's summary folded
+ * the lesson result, a handed-in one without a mark outlined, one nobody handed in with a dash; the extra part stands apart under
+ * its word. Then ONE card, of the picked number, the two buttons that change the set, and at the very end the AI's summary folded
  * to a line. What the AI answers to an edit is the first thing over the numbers (`PlanEditAnswer`): the sheet comes back scrolled to
  * its top. The result buttons are the footer of the sheet / panel (`ItemResultBar`).
  */
@@ -134,7 +135,7 @@ export function ParticipantDetail({
     </RevealTile>
   );
 
-  // «Повторить» of the notice is the way on: under it neither «Подобрать ИИ» nor «Задач пока нет…».
+  // «Повторить» of the notice is the way on: under it neither «Подобрать ИИ» nor «Номеров пока нет».
   const retryOffered = empty && planRetryOffered(planState, participant.planError, aiAvailable);
   const retrying = busy === 'regenerate';
   const retryDisabled = busy !== undefined || planBlocked;
@@ -192,13 +193,21 @@ export function ParticipantDetail({
       )}
 
       {!empty ? (
-        // No captions of the parts: the extra numbers stand apart as in the scale of the row, and their card says «дополнительный».
+        // The extra numbers stand apart as in the scale of the row, under their one word: bare figures say nothing of themselves (design doc
+        // §1b), and a gap alone was taken for a mistake of the app.
         <View style={styles.sets}>
           {main.length > 0 ? <TileGrid columns={columns} dense={dense}>{main.map(tile)}</TileGrid> : null}
-          {extra.length > 0 ? <TileGrid columns={columns} dense={dense}>{extra.map(tile)}</TileGrid> : null}
+          {extra.length > 0 ? (
+            <View style={styles.extra}>
+              <Text variant="small" color="textMuted" testID={`lesson-extra-numbers-${participant.id}`}>
+                {m.planner.lessonBoard.extraNumbers}
+              </Text>
+              <TileGrid columns={columns} dense={dense}>{extra.map(tile)}</TileGrid>
+            </View>
+          ) : null}
         </View>
       ) : !split && !planState.pending && !retryOffered ? (
-        <EmptyState variant="plain" title={lessonStatus === 'FINISHED' ? common.noTasksFinished : common.noTasksYet} testID={`lesson-participant-empty-${participant.id}`} />
+        <EmptyState variant="plain" title={lessonStatus === 'FINISHED' ? common.noTasksFinished : capitalized(m.common.lesson.noNumbers)} testID={`lesson-participant-empty-${participant.id}`} />
       ) : null}
 
       {card ? <View ref={cardRef}>{card}</View> : null}
@@ -236,4 +245,5 @@ const useStyles = makeStyles((t) => ({
   head: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, minHeight: t.sizes.control.sm },
   state: { flex: 1, minWidth: 0 },
   sets: { gap: t.space.lg },
+  extra: { gap: t.space.xxs },
 }));

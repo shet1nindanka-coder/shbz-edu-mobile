@@ -82,7 +82,7 @@ describe("homeworks of the overview (S1)", () => {
     summary({ id: "e", deadlineAt: "2026-11-30T17:00:00.000Z" }),
   ];
   const now = Date.parse("2026-11-16T09:00:00.000Z");
-  const ids = (at: number, limit?: number) => upcomingHomeworks(items, at, limit).upcoming.map((item) => item.id);
+  const ids = (at: number, limit?: number) => upcomingHomeworks(items, at, new Set(), limit).upcoming.map((item) => item.id);
 
   it("takes the four to hand in next; the overdue one stands after them, a done one never appears", () => {
     assert.deepEqual(ids(now), ["a", "b", "c", "d"]);
@@ -94,16 +94,18 @@ describe("homeworks of the overview (S1)", () => {
   });
 
   it("keeps the order of «дз»: of two with one deadline the newer first", () => {
-    assert.deepEqual(upcomingHomeworks([summary({ id: "older" }, 1), summary({ id: "newer" }, 2)], now).upcoming.map((item) => item.id), ["newer", "older"]);
+    assert.deepEqual(upcomingHomeworks([summary({ id: "older" }, 1), summary({ id: "newer" }, 2)], now, new Set()).upcoming.map((item) => item.id), ["newer", "older"]);
   });
 
   it("«Все ДЗ»: only when not every one fits, with the overdue ones of the whole list", () => {
-    const more = (list: HomeworkSummaryDto[], at = now, limit?: number) => upcomingHomeworks(list, at, limit).more;
+    const more = (list: HomeworkSummaryDto[], at = now, limit?: number, withTeacher: string[] = []) => upcomingHomeworks(list, at, new Set(withTeacher), limit).more;
     assert.deepEqual(more(items), { overdue: 1 });
     assert.deepEqual(more(items, Date.parse("2026-11-22T00:00:00.000Z")), { overdue: 3 });
     assert.equal(more(items, now, 6), null);
     assert.equal(more([]), null);
     assert.deepEqual(more(items.filter((item) => item.id !== "late")), { overdue: 0 });
+    // The review of round 8: all that is left of it waits for the teacher, and the row called to him in red.
+    assert.deepEqual(more(items, now, undefined, ["late"]), { overdue: 0 });
   });
 });
 

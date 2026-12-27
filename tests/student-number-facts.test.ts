@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { AssignBoardTopic, HomeworkNumberStatus, TeacherHomeworkAssignment, TeacherStudentLesson } from "@/api/types";
-import { numberNote, openingTopicId, unfinishedHomeworkNumbers, unmarkedLessonNumbers, type NumberFacts } from "@/components/student-number-facts/logic";
+import { factsInLine, numberNote, openingTopicId, unfinishedHomeworkNumbers, unmarkedLessonNumbers, type NumberFacts } from "@/components/student-number-facts/logic";
 import { fixedOffsetZone } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
 
@@ -33,20 +33,33 @@ describe("the topic to open on", () => {
 });
 
 describe("where a number stands already", () => {
+  const lesson = (startsAt: string | null, items: Record<string, string | null>) =>
+    ({ startsAt, items: Object.entries(items).map(([homeworkNumberId, result]) => ({ homeworkNumberId, result })) }) as unknown as TeacherStudentLesson;
+
   it("a lesson of the last week that has begun and has no result for it; the latest of several", () => {
-    const lesson = (startsAt: string | null, items: Record<string, string | null>) =>
-      ({ startsAt, items: Object.entries(items).map(([homeworkNumberId, result]) => ({ homeworkNumberId, result })) }) as unknown as TeacherStudentLesson;
     const found = unmarkedLessonNumbers(
       [
         lesson("2026-12-25T10:00:00.000Z", { n1: null, n3: null }),
         lesson("2026-12-27T13:00:00.000Z", { n1: null, n2: "SOLVED" }),
-        lesson("2026-12-27T17:00:00.000Z", { n4: null }),
         lesson("2026-12-19T10:00:00.000Z", { n5: null }),
         lesson(null, { n6: null }),
       ],
       NOW,
     );
     assert.deepEqual([...found].sort(), [["n1", "2026-12-27T13:00:00.000Z"], ["n3", "2026-12-25T10:00:00.000Z"]]);
+  });
+
+  // Round 8 (Анна, Ольга): the lesson for tomorrow was prepared, and «Выдать» offered its numbers as if nobody had touched them.
+  it("else the nearest lesson ahead, in whatever order the lessons come", () => {
+    const lessons = [
+      lesson("2027-01-03T16:00:00.000Z", { ahead: null, both: null }),
+      lesson("2026-12-28T16:00:00.000Z", { ahead: null, marked: "SOLVED" }),
+      lesson("2026-12-27T13:00:00.000Z", { both: null }),
+      lesson("2026-12-30T16:00:00.000Z", { ahead: null, both: null }),
+    ];
+    for (const rows of [lessons, [...lessons].reverse()]) {
+      assert.deepEqual([...unmarkedLessonNumbers(rows, NOW)].sort(), [["ahead", "2026-12-28T16:00:00.000Z"], ["both", "2026-12-27T13:00:00.000Z"]]);
+    }
   });
 
   it("a homework that is over and not done; one that is ahead or done is not of this list", () => {
@@ -74,8 +87,21 @@ describe("the line of a card", () => {
     assert.equal(note({ lessonAt: "2026-12-24T13:00:00.000Z" }), "На занятии 24 дек., ещё без отметки");
     assert.equal(note({ unfinishedUntil: "2026-12-25T17:00:00.000Z" }), "Уже в ДЗ до 25 дек., просрочено");
     assert.equal(note({ unfinishedUntil: null }), "Уже в ДЗ");
+    // The page «Выдать» puts the deadline that is ahead after it (Анна, round 8: «…19:00 · Уже в ДЗ до 30 дек.»).
+    assert.deepEqual(factsInLine(["На занятии завтра, 19:00", "Уже в ДЗ до 30 дек."]), ["На занятии завтра, 19:00", "уже в ДЗ до 30 дек."]);
+    assert.deepEqual([factsInLine([null, "Уже в ДЗ до 30 дек."]), factsInLine([null, null])], [["Уже в ДЗ до 30 дек."], []]);
     assert.equal(note({ lessonAt: "2026-12-27T13:00:00.000Z", unfinishedUntil: "2026-12-25T17:00:00.000Z" }), "На занятии сегодня, ещё без отметки · уже в ДЗ до 25 дек., просрочено");
     assert.equal(note({ lessonAt: "2026-12-27T13:00:00.000Z", unfinishedUntil: null }, "en"), "At the lesson today, not marked yet · already in homework");
+  });
+
+  it("of a lesson ahead it says when, to the hour, and nothing of a mark; held together", () => {
+    assert.equal(note({ lessonAt: "2026-12-28T16:00:00.000Z" }), "На занятии завтра,\u00a019:00");
+    assert.equal(note({ lessonAt: "2026-12-27T16:00:00.000Z" }), "На занятии сегодня,\u00a019:00");
+    assert.equal(note({ lessonAt: "2026-12-30T09:00:00.000Z" }), "На занятии 30\u00a0дек.,\u00a012:00");
+    assert.equal(note({ lessonAt: "2026-12-28T16:00:00.000Z", unfinishedUntil: "2026-12-25T17:00:00.000Z" }), "На занятии завтра,\u00a019:00 · уже в ДЗ до 25 дек., просрочено");
+    assert.equal(note({ lessonAt: "2026-12-28T16:00:00.000Z" }, "en"), "At the lesson tomorrow,\u00a019:00");
+    // The moment it begins it waits for its marks.
+    assert.equal(note({ lessonAt: new Date(NOW).toISOString() }), "На занятии сегодня, ещё без отметки");
   });
 
   it("the day is the one of the device", () => {

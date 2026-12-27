@@ -7,31 +7,36 @@ import { keepDots, keepTimes, keepTogether } from '@/domain/keep-together';
 import { formatLessonWhen } from '@/domain/lesson-when';
 import { lessonPhase } from '@/domain/schedule-view';
 import { studentLessonName } from '@/domain/student-lesson-name';
+import { capitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { useScreenFocused } from '@/navigation';
 import { useLessonMove } from '@/providers';
 import { LESSON_LEAD_TIME_MS } from '@/services/notifications';
 import { makeStyles, useTheme } from '@/theme';
-import { Badge, BottomSheet, Button, Dialog, FactLine, Icon, ListRow, Notice, Text, accessibilityLabelOf, useEventAnnouncement } from '@/ui';
+import { Badge, BottomSheet, Button, Dialog, FactLine, Icon, ListRow, Notice, Skeleton, Text, accessibilityLabelOf, useEventAnnouncement } from '@/ui';
 
 import { theoryOfLesson } from '../work/sync-model';
 import { LessonReminder } from './lesson-reminder';
 import {
   behindOther,
+  boardOpenUntil,
   boardPdfNote,
   cancelBlockedReason,
   clashLine,
   clashingLessons,
   entryWhen,
+  hidesFromTab,
   isActionDone,
   isGreenBadge,
   lessonActions,
   lessonBadge,
+  lessonEnd,
   lessonMeta,
   lessonRange,
   lessonWhen,
   opensInTab,
   opensInsteadOf,
+  placeOfOthers,
   topicsLine,
   type ScheduleMutation,
 } from './schedule-model';
@@ -52,8 +57,12 @@ export type ScheduleLessonSheetProps = {
   inLessonTab?: boolean;
   /** The topics that have a theory file; undefined — not read. */
   library?: TheoryLibraryResponse['topics'];
+  /** That is on its way: the topics keep the place of its rows, or the window grew under the finger (Тимур, round 8). */
+  libraryReading?: boolean;
   onClose: () => void;
   onEnterLesson: () => void;
+  /** The whiteboard of an own lesson that is over, while it is open: closes the sheet and opens it. */
+  onOpenBoard: (lessonId: string) => void;
   /** «PDF доски» of a past lesson: closes the sheet and opens the document's screen. */
   onOpenBoardPdf: (lessonId: string) => void;
   /** The theory of a topic of a lesson that is ahead: the same with its file. */
@@ -78,20 +87,21 @@ const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
  * A lesson of the schedule unfolded: when, who leads it, the seats, its topics, the student's state and the one action
  * the site's row offers — «Записаться», «Отменить запись», «Попроситься на занятие», «Отозвать просьбу» — plus «Перейти
  * к занятию» while an own lesson can be entered. An own lesson that is ahead says where and from when one goes in, and whether the
- * phone will remind of it; one the teacher has moved, where it stood. Another lesson of his at the same time, or one he waits to be
+ * phone will remind of it; one he is not in — that it takes place in the app, and in which tab: nobody had told a newcomer (Марк, round 8). One the teacher has moved says where it stood. Another lesson of his at the same time, or one he waits to be
  * let into, is named over the button: nothing is forbidden. Under its topics — the theory of each that has a file, as on «Занятие»: the only
  * thing to press in the window of a lesson the teacher had set was a grey «Отменить запись» (Вера).
  *
  * What the press will come to is said before it (test people, round 4; consequences, not hints: 98 O10): a sign-up can be cancelled
  * until the start, a full lesson gets its button back when a place becomes free, of two lessons at one hour it says which one «Занятие»
- * will open (`opensInsteadOf`). One line of it per state.
+ * will open and what becomes of the other (`opensInsteadOf`) — before a request, and as long as it waits. One line of it per state.
  *
  * Every accepted press answers in the sheet, with the new state in it: a sign-up, a request, a request taken back, a sign-up
  * cancelled — the sheet that simply went away was taken for a fault by seven people. A failed one says how things stand, «Запись не
  * отменена, ты в списке», and under it the server's reason, when it gave one; it goes with the next press, with the window, and when
  * the schedule shows that the request had gone through after all. The window can be closed while its request runs: what has worked is
  * in the row, what has not opens the window again. A past lesson of the student's own offers «PDF доски · до 31 декабря» for the week the
- * document is kept (95-sync-student §2.6), or says why there is none; one of others says that he was not on its list.
+ * document is kept (95-sync-student §2.6), or says why there is none; until the board closes, an hour after the end, it opens the board itself,
+ * «Доска · до 18:20». One of others says that he was not on its list.
  *
  * The rare action — cancel, withdraw — is the quiet button under the main one: a student can do one thing with a lesson, and
  * a menu of one row is not made (96 R21, 99 §6). «Отменить запись» stands at every own lesson that is not over; where it
@@ -112,8 +122,10 @@ export function ScheduleLessonSheet({
   action,
   inLessonTab = false,
   library,
+  libraryReading = false,
   onClose,
   onEnterLesson,
+  onOpenBoard,
   onOpenBoardPdf,
   onOpenTheory,
   onOpenProfile,
@@ -175,6 +187,8 @@ export function ScheduleLessonSheet({
 
   const offers = lesson ? { ...lessonActions(lesson, now), blocked: cancelBlockedReason(lesson) } : null;
   const behind = lesson ? behindOther(lesson, lessons, now) : null;
+  const timeOf = (value: Date | string) => formatInZone(value, 'time', locale, zone) ?? '';
+  const boardUntil = lesson && boardOpenUntil(lesson, now);
   const isSettling = useSettling(visible ? (lesson?.id ?? null) : null, offers ? `${offers.goToLesson} ${offers.mutation ?? ''} ${offers.blocked ?? ''}` : '');
   // The promise of a request goes on to the button: it takes no second press until that is over.
   const settled = (press: () => unknown) => (isSettling() ? undefined : press());
@@ -185,7 +199,7 @@ export function ScheduleLessonSheet({
     const { boardPdfUntil } = lesson;
     // «Занятие» shows another lesson of his: the way in would lead to that one.
     const goToLesson = offers.goToLesson && behind === null;
-    const opensAt = behind?.opensAt ? format(copy.opensAfter, { time: formatInZone(behind.opensAt, 'time', locale, zone) ?? '' }) : null;
+    const opensAt = behind?.opensAt ? format(copy.opensAfter, { time: timeOf(behind.opensAt) }) : null;
     // Over the main button, or alone where there is none: the answer to the last press, else what this one will come to.
     const line =
       answer ??
@@ -197,7 +211,7 @@ export function ScheduleLessonSheet({
           : lesson.signup === 'full'
             ? format(copy.fullWait, { action: lesson.status === 'ACTIVE' ? copy.requestJoin : t.signUp })
             : null);
-    if (!mutation && !blocked && !goToLesson && !boardPdfUntil && !line) return null;
+    if (!mutation && !blocked && !goToLesson && !boardUntil && !boardPdfUntil && !line) return null;
     const run = (kind: Exclude<ScheduleMutation, 'cancel'>) => async () => {
       // «Запись отменена» over «Записываем…» was the answer to another press.
       setUndone(null);
@@ -290,6 +304,16 @@ export function ScheduleLessonSheet({
             </Text>
           </View>
         ) : null}
+        {boardUntil ? (
+          <Button
+            label={format(copy.boardButton, { time: timeOf(boardUntil) })}
+            leftIcon="pen"
+            variant="outline"
+            fullWidth
+            onPress={() => onOpenBoard(lesson.id)}
+            testID="schedule-sheet-board"
+          />
+        ) : null}
         {boardPdfUntil ? (
           <Button
             // Until when it is kept: she would have come for it in January (Полина).
@@ -308,9 +332,11 @@ export function ScheduleLessonSheet({
 
   const body = (() => {
     if (!lesson) return null;
-    const theory = lesson.enrolled && lesson.status !== 'FINISHED' ? theoryOfLesson(lesson.topicTitles, library ?? []) : [];
+    const isAhead = lesson.enrolled && lesson.status !== 'FINISHED';
+    const theory = isAhead ? theoryOfLesson(lesson.topicTitles, library ?? []) : [];
+    const theoryReading = isAhead && libraryReading;
     // Each of them is named in a row of its own then.
-    const topics = lesson.topicTitles.every((title) => theory.some((topic) => topic.title === title)) ? null : topicsLine(lesson, next);
+    const topics = theoryReading || lesson.topicTitles.every((title) => theory.some((topic) => topic.title === title)) ? null : topicsLine(lesson, next);
     const move = moveOf(lesson);
     const moved =
       move &&
@@ -318,8 +344,6 @@ export function ScheduleLessonSheet({
         ? m.common.lessonMove.byTeacher
         : format(m.common.lessonMove.was, { when: formatLessonWhen(move.from, now, locale, dict.planner.common.days, zone) }));
     const ahead = lesson.enrolled && lessonPhase(lesson, now) === 'upcoming';
-    const entryTexts = { today: copy.entryToday, tomorrow: copy.entryTomorrow, date: copy.entryDate };
-    const entry = ahead ? format(inLessonTab ? copy.entryHere : copy.entry, { when: entryWhen(lesson.startsAt, now, locale, zone, entryTexts, opensInTab(lesson, lessons)) }) : null;
     const reminds = ahead && new Date(lesson.startsAt).getTime() - now > LESSON_LEAD_TIME_MS;
     const pdfNote = boardPdfNote(lesson, now, readAt);
     // Another lesson at the same time matters while something can still be done about this one.
@@ -333,12 +357,28 @@ export function ScheduleLessonSheet({
       const sentence = clash.enrolled ? copy.busy : lesson.signup === 'requested' ? copy.askedToo : copy.busyAsked;
       const one = clashLine(format(sentence, { title: name, time: lessonRange(clash, locale, zone) }), name);
       const all = more.length > 0 ? format(copy.busyMore, { busy: one, n: more.length }) : one;
-      const before = offers?.mutation === 'signUp' || offers?.mutation === 'requestJoin';
-      if (!before) return all;
-      const { key, startsAt } = opensInsteadOf(lesson, clashing);
-      return `${all}.\n${keepTimes(format(copy.opens[key], { time: formatInZone(startsAt, 'time', locale, zone) ?? '' }))}`;
+      const asks = offers?.mutation === 'requestJoin' || lesson.signup === 'requested';
+      // Two of his own at one hour: said where this one never comes up in «Занятие».
+      const hidden = hidesFromTab(lesson, clashing);
+      const opens = hidden
+        ? ({ key: 'notYours', startsAt: hidden.startsAt, endsAt: lessonEnd(hidden), ownStartsAt: lesson.startsAt } as const)
+        : asks || offers?.mutation === 'signUp'
+          ? opensInsteadOf(lesson, clashing, now)
+          : null;
+      if (!opens) return all;
+      const said = format(copy.opens[opens.key], { place: inLessonTab ? copy.opensHere : copy.opensTab, time: timeOf(opens.startsAt), end: timeOf(opens.endsAt), own: timeOf(opens.ownStartsAt) });
+      const onlyIf = asks && (opens.key === 'thenYours' || opens.key === 'notYours' || opens.key === 'overYours');
+      return `${all}.\n${keepTimes(onlyIf ? format(copy.opensIfLetIn, { text: said.charAt(0).toLocaleLowerCase() + said.slice(1) }) : capitalized(said))}`;
     })();
+    // Where it takes place, one line under its state. Beside another lesson of his at that hour the warning says it.
+    const entryTexts = { today: copy.entryToday, tomorrow: copy.entryTomorrow, date: copy.entryDate };
+    const place = clashText ? null : placeOfOthers(lesson);
+    const entry =
+      ahead && !hidesFromTab(lesson, clashing)
+        ? format(inLessonTab ? copy.entryHere : copy.entry, { when: entryWhen(lesson.startsAt, now, locale, zone, entryTexts, opensInTab(lesson, lessons)) })
+        : place && { place: copy.place, ifLetIn: inLessonTab ? copy.ifLetInHere : copy.ifLetIn }[place];
     const badge = lessonBadge(lesson);
+    const badgeText = badge && (badge === 'statusFinished' ? (lesson.enrolled ? copy.pastOwn : copy.pastOther) : badge === 'statusActive' && !lesson.enrolled ? copy.activeOther : t[badge]);
     return (
       <View style={styles.body}>
         {/* Both hours are in it; how many minutes that is, is only spoken. */}
@@ -361,10 +401,11 @@ export function ScheduleLessonSheet({
             {topics}
           </Text>
         ) : null}
-        {badge ? (
+        {badge && badgeText ? (
           <View style={styles.badge}>
-            {/* «Прошло» alone did not say whose it was: led by her teacher, a lesson of others looked like one she had missed (Вера). */}
-            <Badge label={badge === 'statusFinished' ? (lesson.enrolled ? copy.pastOwn : copy.pastOther) : t[badge]} tone={isGreenBadge(badge, lesson) ? 'GREEN' : 'none'} />
+            {/* «Прошло» alone did not say whose it was: led by her teacher, a lesson of others looked like one she had missed (Вера); «Идёт
+                сейчас» of the same name and the same teacher as his own — like his (Тимур). */}
+            <Badge label={badgeText} tone={isGreenBadge(badge, lesson) ? 'GREEN' : 'none'} />
           </View>
         ) : null}
         {entry ? (
@@ -372,6 +413,13 @@ export function ScheduleLessonSheet({
             {keepTimes(entry)}
           </Text>
         ) : null}
+        {theoryReading
+          ? lesson.topicTitles.map((title, index) => (
+              <View key={title} style={styles.theoryReading} testID="schedule-sheet-theory-reading">
+                <Skeleton width="55%" index={index} />
+              </View>
+            ))
+          : null}
         {theory.map((topic) => (
           <ListRow
             key={topic.id}
@@ -388,7 +436,7 @@ export function ScheduleLessonSheet({
         {reminds ? <LessonReminder onOpenProfile={onOpenProfile} /> : null}
         {pdfNote ? (
           <Text variant="small" color="textMuted" testID="schedule-sheet-pdf-note">
-            {{ later: t.boardPdfLater, empty: copy.pdfEmpty, expired: copy.pdfExpired }[pdfNote]}
+            {{ later: keepTimes(format(copy.pdfLater, { time: boardUntil ? timeOf(boardUntil) : '' })), empty: copy.pdfEmpty, expired: copy.pdfExpired }[pdfNote]}
           </Text>
         ) : null}
         {clashText ? <Notice tone="warning" text={clashText} testID="schedule-sheet-clash" /> : null}
@@ -479,4 +527,6 @@ const useStyles = makeStyles((t) => ({
   badge: { flexDirection: 'row' },
   footer: { gap: t.space.xs },
   blocked: { gap: t.space.xxs },
+  // As high as a row of one line.
+  theoryReading: { minHeight: t.sizes.row, justifyContent: 'center' },
 }));

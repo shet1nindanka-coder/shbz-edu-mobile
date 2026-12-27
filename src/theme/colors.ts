@@ -129,6 +129,8 @@ export const lightColors = {
 
   // ── misc ──
   overlay: 'rgba(10, 12, 14, 0.38)',
+  /** The shadow the title of a scrolled sheet casts on what goes under it. */
+  edgeShade: 'rgba(10, 12, 14, 0.22)',
   menuOverlay: 'rgba(10, 12, 14, 0.2)',
   skeleton: 'rgba(95, 100, 107, 0.12)',
   skeletonShine: 'rgba(255, 255, 255, 0.6)',
@@ -248,6 +250,7 @@ export const darkColors: ThemeColors = {
   weekDotOff: '#363a41',
 
   overlay: 'rgba(0, 0, 0, 0.55)',
+  edgeShade: 'rgba(0, 0, 0, 0.75)',
   menuOverlay: 'rgba(0, 0, 0, 0.3)',
   skeleton: 'rgba(255, 255, 255, 0.07)',
   skeletonShine: 'rgba(255, 255, 255, 0.08)',

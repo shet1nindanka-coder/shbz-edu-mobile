@@ -19,10 +19,11 @@ import { SmallTile, SpeakingRing, TileAvatar, TileLabel, TileOverlay, useTileNam
 import { ZoomableVideo, type WindowDrag } from './call-video';
 import { CallCapsule, CallWindowChrome } from './call-window';
 import { callLayout, windowHasStrip, type Rect, type Size } from './layout';
-import { callMessage, callProblem, callShape, canModerate, fitsLine, mainTileOf, windowTileOf, type CallShape } from './logic';
+import { callMessage, callProblem, callShape, canModerate, fitsLine, mainTileOf, shortNames, windowTileOf, type CallShape } from './logic';
 import { MorphBox, useMorph } from './morph-box';
 import { useCallActions } from './use-call-actions';
 import { useAppInFront, useCallSurroundings, useWindowPrefs } from './use-call-area';
+import { useCallSaid, useSharedBehindPin } from './use-call-said';
 import { useCallQuality } from './use-call-stage';
 import { useSmallTiles } from './use-small-tiles';
 import { useZoomView } from './use-zoom-view';
@@ -56,7 +57,7 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
   const styles = useStyles();
   const { dict } = useI18n();
   const navigation = useAppNavigation();
-  const { close, live } = useLessonCall();
+  const { close, hangUp, live } = useLessonCall();
   const snapshot = useSyncExternalStore(engine.subscribe, engine.getSnapshot, engine.getSnapshot);
   const { tiles } = snapshot;
   const inFront = useAppInFront();
@@ -186,7 +187,20 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
     mainWidth: mainBox.width,
     tileWidth: grid ? (layout.cells?.[0]?.width ?? 0) : (layout.strip?.tile.width ?? 0),
   });
-  const message = callMessage({ snapshot, online, failed: actions.failed, link: actions.link, frozen: quality.frozen, weak: quality.weak });
+  const { said, say, onDevice } = useCallSaid(snapshot);
+  // In the window the row of tiles shows it, and the picture there has no room for a button.
+  const sharedKey = useSharedBehindPin(snapshot);
+  const sharer = full ? tiles.find((tile) => tile.key === sharedKey) : undefined;
+  const message = callMessage({
+    snapshot,
+    online,
+    failed: actions.failed,
+    link: actions.link,
+    frozen: quality.frozen,
+    weak: quality.weak,
+    sharing: sharer ? { key: sharer.key, name: shortNames(tiles).get(sharer.userId) ?? sharer.name } : null,
+    said,
+  });
 
   // «✕» of the advice about the own link holds until the link is good again.
   const [adviceHidden, setAdviceHidden] = useState(false);
@@ -208,7 +222,7 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
 
   const leave = () => {
     if (full) callPage()?.leave();
-    close();
+    hangUp(!full);
   };
   // In the place of the page of the call, so «back» of the whiteboard leads to the lesson; opened from that whiteboard, the page just goes.
   const toBoard = () => {
@@ -233,7 +247,16 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
     pressedInWindow.current = true;
     void engine.join();
   };
-  const pin = (tile: CallTile) => engine.setPinned(tile.key);
+  const pin = (tile: CallTile) => {
+    engine.setPinned(tile.key);
+    // His own picture, large: people took fright that it is so for everybody (Даша, round 8).
+    if (tile.self && full) say('enlarged');
+  };
+  /** The pin goes, and the shared screen is the large one by the rule; not the grid, if he had that before. */
+  const openShared = () => {
+    engine.setGrid(false);
+    engine.setPinned(null);
+  };
   const menuOf = (tile: CallTile) => (full && canModerate(role, tile) ? { label: dict.call.tile.menu.replace('{name}', tile.name), onPress: () => setMenuTile(tile) } : null);
 
   const radius = window ? theme.radii.xl : 0;
@@ -331,6 +354,9 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
               mainName={mainName}
               zoom={zoom}
               message={message}
+              onOpenShared={openShared}
+              onDevice={onDevice}
+              onRotated={() => say('rotated')}
               problem={problem}
               onHideProblem={() => (problem?.source === 'weak' ? setAdviceHidden(true) : engine.dismissDeviceProblems())}
               onMinimize={() => callPage()?.minimize()}
@@ -363,6 +389,7 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
               side={side}
               drag={drag}
               message={message}
+              onDevice={onDevice}
               settling={settling}
               onCollapse={() => setCollapsed(true)}
               onExpand={expand}

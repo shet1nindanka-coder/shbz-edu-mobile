@@ -125,8 +125,9 @@ describe("credentials message", () => {
     assert.equal(credentialLineText(lines[1]!), "Логин: maria2@example.com");
   });
 
-  it("joins the three lines exactly as they are displayed", () => {
-    assert.equal(credentialsMessage(lines), "Сайт: shbz-edu.ru\nЛогин: maria2@example.com\nПароль: Smirnova-beku4725");
+  it("joins the three lines exactly as they are displayed, under one that says what they are from", () => {
+    const head = "ШБЗ Школа, приложение и сайт. Вход: Мария Смирнова";
+    assert.equal(credentialsMessage(lines, head), `${head}\nСайт: shbz-edu.ru\nЛогин: maria2@example.com\nПароль: Smirnova-beku4725`);
   });
 
   it("copies a single line as the bare value", () => {

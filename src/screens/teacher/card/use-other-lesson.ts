@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 
 import { qk, useApi } from '@/api';
 import type { ScheduleLessonDto, TeacherStudentLesson } from '@/api/types';
+import { loadFailureOf } from '@/components/load-failure';
 import { keepWhen } from '@/domain/keep-together';
 import { formatLessonWhen } from '@/domain/lesson-when';
 import { capitalized } from '@/domain/text';
@@ -17,6 +18,11 @@ import { otherTeacherLessonAt } from './lessons-logic';
  * one. A developer reads the calendar of the whole platform by months instead, so for him it is never there.
  */
 export function useTeacherSchedule(): readonly ScheduleLessonDto[] | undefined {
+  return useTeacherScheduleRead() ?? undefined;
+}
+
+/** The same, and null when it did not come: whoever waits for it waits no longer. */
+export function useTeacherScheduleRead(): readonly ScheduleLessonDto[] | null | undefined {
   const api = useApi();
   const isTeacher = useCurrentUser().role === 'TEACHER';
   const schedule = useQuery({
@@ -24,7 +30,8 @@ export function useTeacherSchedule(): readonly ScheduleLessonDto[] | undefined {
     queryFn: ({ signal }) => api.planner.getSchedule({ signal }),
     enabled: isTeacher,
   });
-  return isTeacher ? schedule.data?.lessons : undefined;
+  if (!isTeacher) return undefined;
+  return schedule.data?.lessons ?? (loadFailureOf(schedule) ? null : undefined);
 }
 
 /** The longest the list of lessons waits for the line about another teacher's lesson. */

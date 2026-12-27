@@ -23,7 +23,7 @@ import {
   joinAnswer,
   homeworkTitles,
   leadersLabel,
-  marksAreOld,
+  marksOrigin,
   mistakesOutOfSight,
   newestDraftId,
   lessonHeaderLine,
@@ -36,6 +36,7 @@ import {
   theoryTopics,
   topicCount,
   requestRows,
+  requestsBeside,
 } from "../src/screens/student/work/sync-model";
 
 const ru = getDictionary("ru");
@@ -83,19 +84,19 @@ describe("homework detail", () => {
   ];
 
   it("one line about the marks: overdue, else where they are from, else how they are set", () => {
-    assert.deepEqual(homeworkHints(true, false), ["overdue"]);
-    assert.deepEqual(homeworkHints(false, true), ["oldMarks"]);
-    assert.deepEqual(homeworkHints(false, false), ["status"]);
+    assert.deepEqual(homeworkHints(true, null), ["overdue"]);
+    assert.deepEqual(homeworkHints(false, "old"), ["oldMarks"]);
+    assert.deepEqual(homeworkHints(false, null), ["status"]);
   });
 
   // Кирилл and his father, round 7: a homework he had not touched was overdue and red, and nothing said where the red had come from.
   it("an overdue one with marks of earlier work says both, the deadline first", () => {
-    assert.deepEqual(homeworkHints(true, true), ["overdue", "oldMarksToo"]);
+    assert.deepEqual(homeworkHints(true, "old"), ["overdue", "oldMarksToo"]);
   });
 
   // Даша, round 2: the bell brought her to a homework with one more number, and nothing on the page said which.
   it("one fact under the bar: changed since the hand-in, solved before it, counted with mistakes", () => {
-    const quiet = { changedAt: null, handedInAt: null, completed: false, untouched: true, attached: 0, mistakes: 0 };
+    const quiet = { changedAt: null, handedInAt: null, completed: false, untouched: true, attached: 0, withTeacher: 0, mistakes: 0 };
     const at = (hour: number) => `2026-12-26T${hour}:00:00.000Z`;
     assert.equal(homeworkFact(quiet), null);
     assert.equal(homeworkFact({ ...quiet, changedAt: at(12), mistakes: 2, completed: true }), "changed");
@@ -107,6 +108,8 @@ describe("homework detail", () => {
     assert.equal(homeworkFact({ ...quiet, completed: true, attached: 10 }), null);
     assert.equal(homeworkFact({ ...quiet, completed: true, untouched: false, handedInAt: at(11), mistakes: 1 }), "withMistakes");
     assert.equal(homeworkFact({ ...quiet, completed: true, untouched: false, handedInAt: at(11) }), null);
+    // Вера, round 8: «Осталось 2 из 3» does not say that one of the two is not hers.
+    assert.equal(homeworkFact({ ...quiet, untouched: false, handedInAt: at(11), withTeacher: 1, mistakes: 1 }), "withTeacher");
   });
 
   it("the change breaks between its parts, not inside one, and no dot hangs at the end of a line", () => {
@@ -117,12 +120,20 @@ describe("homework detail", () => {
   // Кирилл, 26.12.2026: a homework nobody has touched was red the moment it was set.
   it("marks from before the homework say so until something is handed in", () => {
     const fresh = { numbers: [{ status: "RED" as const }, { status: null }], latestCheckStatus: null, photosCount: 0 };
-    assert.equal(marksAreOld(fresh), true);
-    assert.equal(marksAreOld({ ...fresh, numbers: [{ status: "GREEN" }] }), true);
-    assert.equal(marksAreOld({ ...fresh, numbers: [{ status: null }] }), false);
-    assert.equal(marksAreOld({ ...fresh, latestCheckStatus: "DONE" }), false);
-    // Attached and never checked — the check is switched off: the teacher sees the photo and marks by it.
-    assert.equal(marksAreOld({ ...fresh, photosCount: 2 }), false);
+    assert.equal(marksOrigin(fresh), "old");
+    assert.equal(marksOrigin({ ...fresh, numbers: [{ status: "GREEN" }] }), "old");
+    assert.equal(marksOrigin({ ...fresh, numbers: [{ status: null }] }), null);
+    assert.equal(marksOrigin({ ...fresh, latestCheckStatus: "DONE" }), null);
+  });
+
+  // Полина, round 8: ten photos attached and not handed in, and the red tiles read as the verdict on them.
+  it("marks over photos that were never checked are not of those photos", () => {
+    const attached = { numbers: [{ status: "RED" as const }], latestCheckStatus: null, photosCount: 10 };
+    assert.equal(marksOrigin(attached), "unsent");
+    assert.equal(marksOrigin({ ...attached, numbers: [{ status: null }] }), null);
+    assert.equal(marksOrigin({ ...attached, latestCheckStatus: "CHECKING" }), null);
+    assert.deepEqual(homeworkHints(false, "unsent"), ["oldMarksUnsent"]);
+    assert.deepEqual(homeworkHints(true, "unsent"), ["overdue", "oldMarksUnsent"]);
   });
 
   it("orders numbers main topic first, then by appearance", () => {
@@ -221,13 +232,13 @@ describe("«Занятие» texts", () => {
       const texts = studentWork[locale].lesson;
       return texts.entry.replace("{when}", entryWhen(startsAt, now, locale, zone, texts.entryWhen));
     };
-    assert.equal(line("2026-11-16T14:00:00Z"), "В 16:55 здесь сами откроются номера");
-    assert.equal(line("2026-11-17T14:00:00Z"), "Завтра в 16:55 здесь сами откроются номера");
-    assert.equal(line("2026-11-21T09:00:00Z"), "21 ноября в 11:55 здесь сами откроются номера");
+    assert.equal(line("2026-11-16T14:00:00Z"), "В 16:55 здесь сами откроются задачи");
+    assert.equal(line("2026-11-17T14:00:00Z"), "Завтра в 16:55 здесь сами откроются задачи");
+    assert.equal(line("2026-11-21T09:00:00Z"), "21 ноября в 11:55 здесь сами откроются задачи");
     assert.equal(line("2026-11-17T14:00:00Z", "en"), "Tomorrow at 16:55 the problems will open here automatically");
     assert.equal(line("2026-11-21T09:00:00Z", "en"), "On 21 November at 11:55 the problems will open here automatically");
     // The days are those of the device: at one in the morning the lesson of the evening is today's.
-    assert.equal(line("2026-11-17T14:00:00Z", "ru", Date.parse("2026-11-16T22:00:00Z")), "В 16:55 здесь сами откроются номера");
+    assert.equal(line("2026-11-17T14:00:00Z", "ru", Date.parse("2026-11-16T22:00:00Z")), "В 16:55 здесь сами откроются задачи");
   });
 
   it("only the requests that can still be answered, the earliest first (Даша, round 4)", () => {
@@ -258,6 +269,22 @@ describe("«Занятие» texts", () => {
     const end = Date.parse("2026-11-16T10:00:00Z");
     assert.deepEqual(rows([lesson("b", "2026-11-16T08:30:00Z", "closed", "FINISHED")], newest, end + 5 * 60_000), ["b Математика Сегодня, 11:30–13:00"]);
     assert.deepEqual(rows([lesson("b", "2026-11-16T08:30:00Z", "closed", "FINISHED")], null, end + 25 * 60_000), []);
+  });
+
+  // Мария, round 8: the lesson was over, «Обзор» said so, and the tab went on spinning «Ждём ответа учителя».
+  it("a request nobody has answered by the end is told to be over; beside one that still waits it is left out", () => {
+    const lesson = (id: string, startsAt: string) => ({ id, startsAt, durationMinutes: 90, signup: "requested" as const, status: "ACTIVE" as const, enrolled: false, nameNearTime: "Математика" });
+    const rows = (lessons: ReturnType<typeof lesson>[], now: number) =>
+      requestRows(lessons, null, now, { locale: "ru", zone, days: ru.planner.common.days }).map(({ lessonId, over }) => [lessonId, over]);
+    const [first, second] = [lesson("first", "2026-11-16T08:00:00Z"), lesson("second", "2026-11-16T08:30:00Z")];
+    assert.deepEqual(rows([first, second], NOW), [["first", false], ["second", false]]);
+    assert.deepEqual(rows([first, second], Date.parse("2026-11-16T09:30:00Z")), [["second", false]]);
+    assert.deepEqual(rows([first, second], Date.parse("2026-11-16T09:49:00Z")), [["second", false]]);
+    assert.deepEqual(rows([first], Date.parse("2026-11-16T09:30:00Z")), [["first", true]]);
+    assert.deepEqual(rows([first], Date.parse("2026-11-16T09:50:00Z")), []);
+    // Over his own lesson that is on: of lessons that are still on alone.
+    assert.deepEqual(requestsBeside([first, second], "own", Date.parse("2026-11-16T09:30:00Z")).map(({ id }) => id), ["second"]);
+    assert.deepEqual(requestsBeside([first, second], "second", NOW).map(({ id }) => id), ["first"]);
   });
 
   it("the topics of the next lesson that have a theory file, at most four", () => {

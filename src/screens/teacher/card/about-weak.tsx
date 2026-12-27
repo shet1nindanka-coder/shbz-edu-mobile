@@ -11,6 +11,8 @@ import { AboutBlock, Fact, FactValue, Muted } from './about-parts';
 
 export type AboutWeakProps = {
   weak: StudentOverviewDto['weak'];
+  /** He is at the school for less than a month (`daysAtSchool`): the thirty days of the label are longer than that. */
+  isNew: boolean;
   /** Whether anything was handed in is read there; `null` — it could not be read, undefined — not yet. */
   assignments: readonly TeacherHomeworkAssignment[] | null | undefined;
   /** «Выдать» of this student: the marks of every number; `null` and undefined as above. */
@@ -25,19 +27,19 @@ export type AboutWeakProps = {
  * решено» leads to «Выдать» on it: the fact asked for that very step, and the topic had to be found there again. The API sends no
  * mistake of a single number, and none is shown.
  */
-export function AboutWeak({ weak, assignments, topics, now, onUnsolvedTopic }: AboutWeakProps) {
+export function AboutWeak({ weak, isNew, assignments, topics, now, onUnsolvedTopic }: AboutWeakProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m } = useI18n();
   const t = dict.students.about;
   const mt = m.teacher.card;
   const mistakes = overviewMistakes(weak.mistakes, t);
-  const none = { notIssued: t.discipline.noHomework, nothingSent: mt.errorsNothingSent, unnamed: mt.errorsUnnamed, none: mt.errorsNoneFound };
+  const none = { notIssued: t.discipline.noHomework, notDue: mt.errorsNotDue, nothingSent: mt.errorsNothingSent, unnamed: mt.errorsUnnamed, none: mt.errorsNoneFound };
   // «— 1» does not go down to a line of its own.
   const count = (topic: string, n: number) => format(t.weak.topicCount, { topic, n }).replace(/ — (?=\d+$)/, '\u00a0—\u00a0');
   return (
     <AboutBlock title={t.weak.title} testID="about-weak">
-      <Fact label={t.weak.errors}>
+      <Fact label={isNew ? mt.newLabels.errors : t.weak.errors}>
         {mistakes.length > 0 ? (
           mistakes.map((mistake) => <FactValue key={mistake.label}>{count(mistake.label, mistake.n)}</FactValue>)
         ) : weak.errorTopics.length > 0 ? null : assignments === undefined ? (

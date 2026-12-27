@@ -2,12 +2,13 @@ import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshControl, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import { errorText, failedActionText, hasErrorCode, isNetworkError, qk, useApi } from '@/api';
 import type { IssueHomeworkRequest } from '@/api/types';
 import { useDateTimeLabels, useDeadlineSuggestion } from '@/components/date-time';
 import { DisclosureRow } from '@/components/disclosure-row';
-import { TopicConditionsNotice } from '@/components/lesson-number-picker';
+import { TopicConditionsNotice, topicOptionLabel } from '@/components/lesson-number-picker';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { NumberSelectCard } from '@/components/number-select-card';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
@@ -27,7 +28,6 @@ import {
   DateTimeField,
   EmptyState,
   Icon,
-  IconButton,
   LoadingState,
   Notice,
   PressableScale,
@@ -46,6 +46,7 @@ import {
   assignRows,
   buildIssueRequest,
   canAssign,
+  factsInLine,
   isAssignForm,
   isAssignFormEmpty,
   issuedDeadline,
@@ -72,8 +73,11 @@ import { useStudentGone } from './use-student-gone';
 
 export type AssignTabProps = { studentId: string; chrome: CardChrome };
 
-/** `assignmentId`: the homework just issued — the success notice opens it («Открыть ДЗ»). */
-type BarNotice = { tone: 'success' | 'error'; text: string; assignmentId?: string };
+/**
+ * `assignmentId`: the homework just issued — the success notice opens it («Открыть ДЗ»). `passing` — it goes with the next number that is
+ * chosen: «ДЗ выдано», «Отметьте номера галочкой» — grey: it answers the button that asked for them, and nothing is wrong.
+ */
+type BarNotice = { tone: 'success' | 'error' | 'neutral'; text: string; assignmentId?: string; passing?: boolean };
 
 const NO_NUMBERS: readonly AssignNumber[] = [];
 /** The numbers are laid out anew before the list is moved to the one that stood on top. */
@@ -84,7 +88,8 @@ const LAID_OUT_MS = 60;
  * a deadline + an optional title. The topic is picked in a sheet, the numbers are a list of selectable
  * cards with their statements (two columns on a tablet), and the deadline, the title
  * and «Выдать · N» — the button carries the count of selected numbers — stay in a bar under the list. The title is a field of the bar on
- * a tablet; on a phone it is typed in a sheet behind a pencil, and what is typed is read over the row of the deadline.
+ * a tablet; on a phone it is typed in a sheet behind «Название ДЗ» over the numbers — a pencil beside the deadline was read as «edit the
+ * deadline» (Анна) —, and what is typed is read over the row of the deadline.
  * The site's three-step instruction, the field captions and «Время московское (МСК)» are not shown: the
  * bar is the instruction (docs/design/glass-over-paper.md §1a), and it is where the answer comes: «ДЗ выдано: 3 номера, до пн,
  * 28 декабря, 20:00» stands over the emptied form at once — in the head of the list it was above the fold — and so does the
@@ -92,9 +97,10 @@ const LAID_OUT_MS = 60;
  * number that already counts as done (solved, or with mistakes) cannot be chosen — a homework with it would be born half
  * done, and the server refuses it (98 O4): such numbers are folded after the others, their cards say why.
  *
- * The page opens on the topic the student works on (`openingTopicId`), or on the one pressed in «Не решено» of «Сводка». The button at the bottom always names the next step: with
- * numbers and no deadline it is «Поставить срок» and opens the date sheet, whose first line is the deadline of the last homework
- * given; what is set here goes with «Подобрать ИИ» into «Новое ДЗ».
+ * The page opens on the topic the student works on (`openingTopicId`), or on the one pressed in «Не решено» of «Сводка». The button at the
+ * bottom always names the next step and is never grey without a word: with nothing chosen it is «Выбрать номера» and brings the topic and
+ * the first numbers into sight, as in a new lesson; with numbers and no deadline it is «Поставить срок» and opens the date sheet, whose
+ * first line is the deadline of the last homework given; what is set here goes with «Подобрать ИИ» into «Новое ДЗ».
  *
  * What is chosen waits for this student until it is issued — behind another segment, another page, a closed app (`AssignForm`).
  */
@@ -219,6 +225,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
         tone: 'success',
         text: format(plural(locale, request.homeworkNumberIds.length, forms), { when, title: request.title ?? '' }),
         assignmentId: result.assignmentId,
+        passing: true,
       });
       invalidateStudentData(queryClient);
     },
@@ -259,8 +266,8 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
 
   const toggle = (id: string) => {
     form.change((current) => ({ ...current, topicId, selected: toggleSelection(current.selected, id) }));
-    // The next homework has begun.
-    if (notice?.tone === 'success') setNotice(null);
+    // The next homework has begun, or the number that was asked for is here.
+    if (notice?.passing) setNotice(null);
   };
 
   // A list measured for one column stood on itself in two: another number of columns is another list, opened where the last one stood.
@@ -283,10 +290,29 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
     return () => clearTimeout(timer);
   }, [columns]);
 
+  // «Выбрать номера»: the topic and the numbers under it, wherever the list has been scrolled to; what is missing is said over the button.
+  const topicTop = useRef(0);
+  const reducedMotion = useReducedMotion();
+  const askNumbers = () => {
+    listRef.current?.scrollToOffset({ offset: topicTop.current, animated: !reducedMotion });
+    setNotice({ tone: 'neutral', text: m.common.actions.tickNumbers, passing: true });
+  };
+
+  const typedTitle = title.trim();
   const refreshFailure = data ? refreshFailureOf(board) : null;
-  const pickAndClear = (
+  const links = (
     <>
       <TextButton label={t.pickWithAi} onPress={pickWithAi} testID="assign-pick-ai" />
+      {/* A tablet has a field for it in the bar. */}
+      {theme.tablet ? null : (
+        <TextButton
+          label={m.teacher.assign.titleLink}
+          accessibilityLabel={typedTitle ? format(m.teacher.assign.titleSheetOf, { title: typedTitle }) : m.teacher.assign.titleSheet}
+          disabled={issue.isPending}
+          onPress={() => setTitleOpen(true)}
+          testID="assign-title-open"
+        />
+      )}
       {/* Always there: appearing with the first number it moved the grid under the finger (95 §2.8 item 4). */}
       <TextButton
         label={t.clearSelection}
@@ -306,7 +332,12 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
       {topic && topics ? (
         <>
           {/* On an iPad that lies on its side the two links stand beside the field: its window is the lowest. The same boxes in both. */}
-          <View style={wide ? styles.topicRow : styles.topicColumn}>
+          <View
+            style={wide ? styles.topicRow : styles.topicColumn}
+            onLayout={(event) => {
+              topicTop.current = event.nativeEvent.layout.y;
+            }}
+          >
             <View style={wide ? styles.grow : null}>
               <Select
                 // The value is a topic's title: the field needs no caption; the sheet and screen readers name it.
@@ -315,13 +346,14 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
                 options={topics.map((entry) => {
                   const n = pickedByTopic.get(entry.id) ?? 0;
                   const unsolved = unsolvedCount(entry);
-                  const label = n > 0 ? format(t.topicOptionSelected, { label: entry.title, n }) : entry.title;
+                  // «Текстовые задачи · 40 номеров · выбрано 2», as in the topics of a new lesson.
+                  const label = topicOptionLabel(entry, n, dict.planner.lessonCompose, locale);
                   return {
                     value: entry.id,
-                    // Where there is something to give again; how much of the chosen topic, its cards show.
+                    // And where there is something to give again; how much of the chosen topic, its cards show.
                     label: unsolved > 0 ? format(m.teacher.assign.unsolved, { label, n: unsolved }) : label,
                     // With a long title a phone's field would cut the count that has just changed; the button below says it.
-                    shortLabel: theme.tablet ? label : entry.title,
+                    shortLabel: theme.tablet && n > 0 ? format(t.topicOptionSelected, { label: entry.title, n }) : entry.title,
                   };
                 })}
                 value={topic.id}
@@ -332,7 +364,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
                 testID="assign-topic"
               />
             </View>
-            <View style={wide ? styles.linksBeside : styles.links}>{pickAndClear}</View>
+            <View style={wide ? styles.linksBeside : styles.links}>{links}</View>
           </View>
           {needsConditions && conditions.isError ? (
             <TopicConditionsNotice onRetry={() => void conditions.refetch()} retrying={conditions.isFetching} testID="assign-conditions-error" />
@@ -359,7 +391,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   /** Why this number may not be a new one for the student: his lesson holds it, a homework does. */
   const footnoteOf = (item: AssignNumber): string | null => {
     const until = item.inHomeworkUntil;
-    const facts = [
+    const facts = factsInLine([
       numberNote(
         { lessonAt: onLessons.get(item.id), unfinishedUntil: until === null ? unfinished.get(item.id) : undefined },
         { days: dict.planner.common.days, facts: m.common.numberFacts },
@@ -369,16 +401,19 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
       ),
       // «Уже в ДЗ до 9 дек.» (`inHomeworkUntil`, 94 R13; day numeric + month short, device zone; 93 §2.9.1).
       until === null ? null : format(t.alreadyAssigned, { date: shortDay(until, locale, zone) }),
-    ].filter((fact) => fact !== null);
+    ]);
     return facts.length > 0 ? joinFacts(facts) : null;
   };
 
   // The step that is left: numbers without a deadline ask for it, a grey «Выдать» did not say what was missing.
   const asksDeadline = picked.length > 0 && !canAssign(picked.length, deadline);
-  const typedTitle = title.trim();
-  // «Выдать · 3»: the count of selected numbers lives in the button it unlocks.
-  const submitLabel =
-    picked.length > 0 ? format(m.common.statuses.groupCount, { label: dict.students.detail.tabAssignShort, n: picked.length }) : dict.students.detail.tabAssignShort;
+  const nextStep =
+    picked.length === 0
+      ? m.common.actions.pickNumbers
+      : asksDeadline
+        ? m.common.deadline.set
+        : // «Выдать · 3»: the count of selected numbers lives in the button it unlocks.
+          format(m.common.statuses.groupCount, { label: dict.students.detail.tabAssignShort, n: picked.length });
   const footer = topic ? (
     <View style={styles.bar} testID="assign-bar">
       {notice ? (
@@ -399,12 +434,12 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
               />
             ) : undefined
           }
-          onDismiss={() => setNotice(null)}
+          onDismiss={notice.tone === 'neutral' ? undefined : () => setNotice(null)}
           dismissLabel={m.common.actions.close}
           testID="assign-notice"
         />
       ) : null}
-      {/* What is typed is read, not only a lit pencil: a wrong title was given to the student. */}
+      {/* What is typed is read: a wrong title was given to the student. */}
       {!theme.tablet && typedTitle ? (
         <PressableScale
           accessibilityRole="button"
@@ -449,37 +484,25 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
               onChangeText={(next) => change({ title: next })}
               placeholder={m.teacher.assign.titleField}
               accessibilityLabel={m.teacher.assign.titleSheet}
+              accessibilityHint={m.teacher.assign.titleOptional}
               maxLength={ASSIGN_TITLE_MAX}
               returnKeyType="done"
               disabled={issue.isPending}
               testID="assign-title-field"
               containerStyle={styles.grow}
             />
-          ) : (
-            // The optional title: a pencil, lit once a title is typed.
-            <IconButton
-              icon="edit"
-              accessibilityLabel={typedTitle ? format(m.teacher.assign.titleSheetOf, { title: typedTitle }) : m.teacher.assign.titleSheet}
-              active={typedTitle !== ''}
-              disabled={issue.isPending}
-              onPress={() => setTitleOpen(true)}
-              testID="assign-title-open"
-            />
-          )}
+          ) : null}
         </View>
         <Button
-          label={issue.isPending ? t.assigning : asksDeadline ? m.common.deadline.set : submitLabel}
+          label={issue.isPending ? t.assigning : nextStep}
           leftIcon={asksDeadline && !issue.isPending ? 'calendar' : undefined}
-          // With a count the name starts with the visible words (voice control, WCAG 2.5.3): «Выдать · 3.
-          // Выбрано: 3»; without one it is the site's «Выдать ДЗ».
-          accessibilityLabel={
-            issue.isPending ? t.assigning : `${asksDeadline ? m.common.deadline.set : picked.length > 0 ? submitLabel : t.assign}. ${format(t.selected, { n: picked.length })}`
-          }
+          // The name starts with the visible words (voice control, WCAG 2.5.3): «Выдать · 3. Выбрано: 3».
+          accessibilityLabel={issue.isPending ? t.assigning : `${nextStep}. ${format(t.selected, { n: picked.length })}`}
           // In the tablet's one row the button is as high as the field next to it.
           size={theme.tablet ? 'md' : 'lg'}
           loading={issue.isPending}
-          disabled={picked.length === 0 || wait.waiting}
-          onPress={asksDeadline ? () => setDeadlineOpen(true) : submit}
+          disabled={picked.length > 0 && wait.waiting}
+          onPress={picked.length === 0 ? askNumbers : asksDeadline ? () => setDeadlineOpen(true) : submit}
           testID="assign-submit"
           style={theme.tablet ? styles.submitWide : null}
         />
@@ -573,6 +596,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
           value={title}
           onChangeText={(next) => change({ title: next })}
           accessibilityLabel={t.titlePlaceholder}
+          placeholder={m.teacher.assign.titleOptional}
           maxLength={ASSIGN_TITLE_MAX}
           returnKeyType="done"
           onSubmitEditing={() => setTitleOpen(false)}

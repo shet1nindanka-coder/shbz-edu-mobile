@@ -25,7 +25,8 @@ describe('«Занятие» before the lesson (Илья, Вера)', () => {
     await tap(app, '#dock-lesson');
     await app.settle();
     for (const lesson of running) expect(hasTestId(app, `lesson-join-pending-${lesson.id}`)).toBe(true);
-    expect(textIn(app, 'lesson-join-pending-text')).toBe('Как только пустят, занятие откроется здесь');
+    // Over his own next lesson: no time of another one beside the time of his (Даша, round 8).
+    expect(textIn(app, 'lesson-join-pending')).not.toMatch(/\d\d:\d\d/);
 
     await tap(app, `#lesson-join-pending-${running[0].id}`);
     expect(visibleText(app)).toContain('Отозвать просьбу');
@@ -38,7 +39,7 @@ describe('«Занятие» before the lesson (Илья, Вера)', () => {
 
   it('the next lesson opens its window, says what will be here, and leads to the theory of its topic', async () => {
     const app = await visit({ as: 'vera.g@example.com', url: '/student/lesson' });
-    expect(textIn(app, 'lesson-entry-line')).toMatch(/^19 ноября в \d\d:55 здесь сами откроются номера и видеозвонок$/);
+    expect(textIn(app, 'lesson-entry-line')).toMatch(/^19 ноября в \d\d:55 здесь сами откроются задачи и видеозвонок$/);
     expect(hasTestId(app, 'lesson-open-schedule')).toBe(false);
     // In two lines, and no dash at the end of the first one.
     expect(textIn(app, 'lesson-waiting-text')).toMatch(/^Следующее занятие\n[А-Я]/);
@@ -55,7 +56,7 @@ describe('a lesson that is on (Полина, Кирилл)', () => {
     const app = await visit({ as: 'polina@example.com', url: '/student/lesson' });
     expect(textIn(app, 'lesson-summary-progress')).toContain('у учителя');
     await tap(app, '#lesson-extra-locked');
-    expect(textIn(app, 'lesson-extra-locked-line')).toBe('Откроются, когда закроешь основные');
+    expect(textIn(app, 'lesson-extra-locked-line')).toBe('2 номера откроются, когда решишь ещё 4 из 5');
     await wait(app, 7_000, 'the words have gone');
     expect(hasTestId(app, 'lesson-extra-locked-line')).toBe(false);
   });

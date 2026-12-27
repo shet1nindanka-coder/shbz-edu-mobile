@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { qk, useApi } from '@/api';
-import type { StudentListQuery, TeacherStudentsPage } from '@/api/types';
+import type { StudentListQuery, TeacherStudentRow, TeacherStudentsPage } from '@/api/types';
+import { loadFailureOf } from '@/components/load-failure';
 import { useRole } from '@/providers';
 
 /** As much of a query as the server reads (`parseStudentListParams`). */
 const QUERY_MAX = 80;
 
-const NOT_ASKED = { at: null, reading: false } as const;
+const NOT_ASKED = { row: null, reading: false } as const;
 
 const hasRow = (page: TeacherStudentsPage | undefined, id: string) => page?.students.some((row) => row.id === id) === true;
 
@@ -25,6 +26,12 @@ export function useStudentNextLesson(student: { id: string; name: string } | nul
 
 /** The same, and whether it is still being asked: a page that would move under the finger when the answer comes waits for it. */
 export function useStudentNextLessonRead(student: { id: string; name: string } | null, enabled = true): { at: string | null; reading: boolean } {
+  const { row, reading } = useStudentRowRead(student, enabled);
+  return { at: row?.nextLessonAt ?? null, reading };
+}
+
+/** That row itself: what only the list of students knows of him — the nearest lesson with anybody, the star of this teacher. */
+export function useStudentRowRead(student: { id: string; name: string } | null, enabled = true): { row: TeacherStudentRow | null; reading: boolean } {
   const api = useApi();
   const queryClient = useQueryClient();
   const teacher = useRole() === 'TEACHER';
@@ -41,5 +48,5 @@ export function useStudentNextLessonRead(student: { id: string; name: string } |
         .find((page) => hasRow(page, id)),
   });
   if (!enabled || !teacher) return NOT_ASKED;
-  return { at: found.data?.students.find((row) => row.id === id)?.nextLessonAt ?? null, reading: found.isLoading || found.isPlaceholderData };
+  return { row: found.data?.students.find((row) => row.id === id) ?? null, reading: loadFailureOf(found) === null && (found.isLoading || found.isPlaceholderData) };
 }

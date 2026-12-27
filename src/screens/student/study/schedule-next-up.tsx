@@ -1,21 +1,21 @@
-import { Fragment } from 'react';
 import { View } from 'react-native';
 
 import type { ScheduleLessonDto } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { deadlineCaption } from '@/domain/deadline-caption';
-import { factsOf, keepLead, keepTimes, nameLines } from '@/domain/keep-together';
+import { keepLead, keepNames, keepTimes, nameLines } from '@/domain/keep-together';
 import { LESSON_OPEN_AFTER_MS, LESSON_OPEN_BEFORE_MS } from '@/domain/lesson-status';
 import { dayOffset, pickFollowingLesson, pickNextDeadline, pickNextLesson } from '@/domain/schedule-view';
 import { studentLessonName } from '@/domain/student-lesson-name';
 import { format, plural, useI18n } from '@/i18n';
 import { Hint, useLessonMove } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Card, CardPressArea, Divider, FactLine, Icon, ListRow, PressableScale, Text, accessibilityLabelOf, useInsideSurface } from '@/ui';
+import { Button, Card, CardPressArea, Divider, FactLine, Icon, ListRow, Text, accessibilityLabelOf, useInsideSurface } from '@/ui';
 
 import { alsoPending, type DeadlineItem } from './deadline-model';
 import { HomeworkTopics } from './homework-topics';
-import { clashingLessons, countdownText, lessonEnd, lessonWhen, teachersLine, topicsLine } from './schedule-model';
+import { FollowingLesson } from './following-lesson';
+import { countdownText, lessonEnd, lessonWhen, teachersLine, topicsLine } from './schedule-model';
 import type { HomeworkStates } from './use-homework-states';
 import { useLessonCardTexts } from './use-lesson-card-texts';
 
@@ -29,7 +29,7 @@ export type ScheduleNextUpProps = {
   variant?: 'full' | 'lesson';
   /** The deadline half (`full` only). */
   deadlines?: readonly DeadlineItem[];
-  /** «фото не сдано», «новое» of the homeworks (`useHomeworkStates`). */
+  /** «фото не сдано», «можно сдать» of the homeworks (`useHomeworkStates`). */
   homeworkStates?: HomeworkStates;
   /** There are open lessons on the page: a student without a lesson is told to sign up, not promised that some will appear. */
   canSignUp?: boolean;
@@ -50,10 +50,10 @@ export function hasNextUp(lessons: readonly ScheduleLessonDto[], deadlines: read
  * The next lesson and, in «Расписание», the nearest homework deadline (site `components/schedule-next-up.tsx`,
  * after Preply / italki). The lesson card is its title on the full width, when it is — in the last day before it with the
  * countdown in the same line, as the card of the deadline under it says «до 16 декабря · сегодня»; further away the day says it
- * already — and its topics, unless the title names them. The countdown gives way to «Перейти к занятию» when the lesson opens
+ * already —, who leads it, and its topics, unless the title names them. The countdown gives way to «Перейти к занятию» when the lesson opens
  * (5 minutes before the start, through the 20 minutes after the end). The whole card then opens the «Занятие» tab; before that
  * it opens the window of this very lesson, and so does «Потом: …»: the tab had nothing but the same three lines. Both have the chevron
- * for it. Leaders and the phase note are in the card's accessible name (design §1a: one fact per line). A lesson set up for the student
+ * for it. The phase note is in the card's accessible name. A lesson set up for the student
  * alone says «Индивидуальное» in both places: «Потом: Математика» under «Математика» was taken for the same lesson. One the teacher has
  * moved says «перенесено» before its time until it begins: here the time is looked at, not in the bell (Саша came an hour late).
  *
@@ -78,7 +78,9 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
   const pad = nested ? styles.padNested : styles.pad;
 
   const next = pickNextLesson(lessons, now);
-  const deadline = variant === 'full' ? pickNextDeadline(deadlines, now) : null;
+  // One with nothing of his own left in it calls to nobody: another one stands here while there is any.
+  const asking = deadlines.filter((item) => homeworkStates?.get(item.assignmentId)?.withTeacher !== true);
+  const deadline = variant === 'full' ? (pickNextDeadline(asking, now) ?? pickNextDeadline(deadlines, now)) : null;
   // Neither a lesson nor a pending homework: empty cards on top would only be in the way (site).
   if (!next && !deadline) return null;
 
@@ -116,15 +118,13 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
           ? format(t.noteOvertime, { time: time(new Date(end.getTime() + LESSON_OPEN_AFTER_MS)) })
           : null;
     const leaders = teachersLine(lesson, { ...cardTexts, noTeacher: '' }) || null;
+    const { teacherNames } = lesson;
+    // With whom: all that a newcomer asked of «Знакомство» (Глеб, round 8). Without «Ведёт», the last fact of the line of its time.
+    const names = teacherNames.length > 2 ? format(copy.leadersMore, { name: teacherNames[0] ?? '', n: teacherNames.length - 1 }) : teacherNames.join(', ');
     const topics = topicsLine(lesson, t);
     const name = studentLessonName(lesson, copy.individual);
     const moved = moveOf(lesson) ? copy.moved : null;
     const following = variant === 'lesson' ? pickFollowingLesson(lessons, lesson, now) : null;
-    // Two lessons at one hour are two lessons: the line names one of them.
-    const beside = following ? clashingLessons(following, lessons).filter((other) => other.id !== lesson.id).length : 0;
-    const followingMoved = following && moveOf(following) ? copy.moved : null;
-    const followingWhen = following ? [whenOf(following), beside > 0 ? format(copy.followingMore, { n: beside }) : null].filter(Boolean).join(' ') : '';
-    const followingName = following ? studentLessonName(following, copy.individual) : '';
 
     return (
       <Card padded={false} testID="schedule-next-lesson">
@@ -160,6 +160,7 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
                     {countdown}
                   </Text>
                 ),
+                names === '' ? null : keepNames(names, teacherNames),
               ]}
               testID="schedule-next-lesson-when"
             />
@@ -186,43 +187,15 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
         {following ? (
           <>
             <Divider color="rowBorder" style={nested ? styles.hairlineNested : styles.hairline} />
-            {/* The lesson after it: its name, then when — short lines instead of one that breaks inside «18:00–19:00». */}
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel={`${t.followingLabel} ${format(t.following, { title: followingName, when: [followingMoved, followingWhen].filter(Boolean).join(', ') })}`}
-              onPress={() => onOpenLesson(following)}
-              scaleTo={1}
-              pressedStyle={styles.pressed}
+            <FollowingLesson
+              lesson={following}
+              nextId={lesson.id}
+              lessons={lessons}
+              now={now}
+              onOpen={onOpenLesson}
               style={[styles.following, nested ? styles.areaNested : null]}
               testID="schedule-next-following"
-            >
-              <View style={styles.followingTexts}>
-                <FactLine
-                  factLines={2}
-                  facts={factsOf(followingName).map((part, index) => (
-                    <Fragment key={index}>
-                      {index === 0 ? `${t.followingLabel} ` : null}
-                      <Text variant="smallStrong" color="label">
-                        {part}
-                      </Text>
-                    </Fragment>
-                  ))}
-                  testID="schedule-next-following-name"
-                />
-                <FactLine
-                  facts={[
-                    followingMoved === null ? null : (
-                      <Text key="moved" variant="smallStrong" color="label">
-                        {followingMoved}
-                      </Text>
-                    ),
-                    followingWhen,
-                  ]}
-                  testID="schedule-next-following-when"
-                />
-              </View>
-              <Icon name="chevronRight" size={theme.sizes.icon.sm} color="textMuted" />
-            </PressableScale>
+            />
           </>
         ) : null}
       </Card>
@@ -257,7 +230,7 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
     const dueDate = overdue ? format(t.deadlineDue, { date: formatInZone(item.deadlineAt, 'dayMonth', locale, zone) ?? '' }) : null;
     // One of them is shown: how many more there are, of that day or overdue. «Просрочено 3 дня · всего просрочено: 2» had two figures in a
     // row and no word what the second one counts (Кирилл).
-    const also = alsoPending(deadlines, item, overdue, now, zone);
+    const also = alsoPending(asking, item, overdue, now, zone);
     const more = also === 0 ? null : format(copy.deadlineMore, { n: also });
     const state = homeworkStates?.get(item.assignmentId) ?? null;
     const running = state?.running === true;
@@ -326,8 +299,6 @@ const useStyles = makeStyles((t) => ({
   padNested: { paddingHorizontal: t.space.lg, paddingBottom: t.space.lg },
   hairline: { marginHorizontal: t.space.card },
   hairlineNested: { marginHorizontal: t.space.lg },
-  following: { minHeight: t.sizes.minTouch, flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.card },
-  followingTexts: { flex: 1, minWidth: 0, gap: t.space.xxs },
-  pressed: { opacity: 0.6 },
+  following: { padding: t.space.card },
   gapTop: { marginTop: t.space.xxs },
 }));

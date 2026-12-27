@@ -104,5 +104,5 @@ export function useLessonCallButton(lesson: LessonCallButtonProps | null, { size
     else if (state.kind === 'open' && startsAnew(ended || null)) close();
     navigation.open({ screen: 'lessonCall.main', lessonId });
   };
-  return <LessonCallButton state={state} size={size} beside={beside} onPress={onPress} />;
+  return <LessonCallButton state={state} size={size} beside={beside} leaderName={call.role === 'student' ? lesson.leaderName : undefined} onPress={onPress} />;
 }

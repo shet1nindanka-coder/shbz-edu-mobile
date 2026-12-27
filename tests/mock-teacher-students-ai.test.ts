@@ -140,6 +140,30 @@ describe("teacherStudents: the AI summary of a student", () => {
     assert.match(old, /ни одного ДЗ не сдано/);
   });
 
+  it("counts no month to a student who is at the school for less (test people, round 8)", async () => {
+    const mock = createTestMock();
+    await mock.signIn(ANNA);
+    const api = mock.api.teacherStudents;
+    const { student } = await api.createStudent({ name: "Глеб Орлов", login: "gleb.orlov", password: "Orlov-beku4725" });
+    const number = (await api.getAssignBoard(student.id)).topics[0]!.numbers[0]!;
+    await api.setNumberStatus(student.id, number.id, "GREEN");
+    const summaryOf = async (locale: "ru" | "en") => {
+      mock.setLocale(locale);
+      await api.requestStudentPortrait(student.id, true);
+      mock.clock.advance(MODEL_MS);
+      return (await api.getStudentPortrait(student.id)).portrait!;
+    };
+    const text = await summaryOf("ru");
+    assert.doesNotMatch(text, /30|месяц/);
+    assert.match(text, /В школе с \d+ \S+, дней с активностью: 1\.$/);
+    assert.match(text, /Ни одного ДЗ пока не сдано\./);
+    assert.match(await summaryOf("en"), /At the school since .+, days with work: 1\.$/);
+    // A month later he is one of the others.
+    mock.clock.advance(31 * DAY_MS);
+    await mock.signIn(ANNA);
+    assert.match(await summaryOf("ru"), /последних 30/);
+  });
+
   it("refreshes only a summary older than a day with new data since, unless forced", async () => {
     const mock = createTestMock();
     await mock.signIn(ANNA);

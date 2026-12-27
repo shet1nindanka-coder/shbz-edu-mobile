@@ -181,6 +181,22 @@ describe("student list: what a filter was asked for (test people, round 7)", () 
     assert.match(read(row({ name: "Вера Гришина", lastActiveAt: null }), "activity").details, /ещё не занималась$/);
   });
 
+  it("a lesson with another teacher is said to be so, and only where the lesson is what is shown (round 8)", () => {
+    const withOther = (asked: ReturnType<typeof askedOf>, patch: Parameters<typeof row>[0] = {}, namesake = false, locale: "ru" | "en" = "ru") => {
+      const { caption, details } = studentRowTexts(row(patch), { asked, namesake, withOther: true, now, locale, zone: SCHOOL_ZONE }, getDictionary(locale), getMobileDictionary(locale));
+      return [caption?.replace(/\u00a0/g, " "), details];
+    };
+    assert.equal(withOther(null)[0], "занятие завтра в 17:00, не у вас");
+    assert.match(withOther(null)[1]!, /^занятие завтра в 17:00, с другим учителем · ДЗ до 31 дек\./);
+    assert.equal(withOther(null, {}, false, "en")[0], "lesson tomorrow at 17:00, not yours");
+    // The answer of a filter, the login of a namesake; the ear has it all the same.
+    assert.equal(withOther("homework")[0], "ДЗ до 31 дек.");
+    assert.equal(withOther(null, {}, true)[0], "zahar@example.com");
+    assert.match(withOther(null, {}, true)[1]!, /с другим учителем/);
+    // No lesson: the first fact is another one.
+    assert.equal(withOther(null, { nextLessonAt: null })[0], "ДЗ до 31 дек.");
+  });
+
   it("«Нет ДЗ в работе» asks nothing a row could answer", () => {
     assert.equal(askedOf({ activity: null, hw: "none" }), null);
     assert.equal(askedOf({ activity: null, hw: "has" }), "homework");

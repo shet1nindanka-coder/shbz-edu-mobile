@@ -18,8 +18,8 @@ const TICK_MS = 20_000;
 /**
  * The window of a lesson over whichever page of the student it was pressed on — «Обзор», «Занятие», «Расписание»: its cross leaves
  * him where the press was (Илья ended up in the middle of the schedule). The page draws `sheet` once, anywhere, and calls
- * `open(lessonId)`; everything else — the lesson from the shared schedule, the requests of its buttons, the ways to the lesson and
- * to the PDF of its whiteboard — is in here. An id the schedule does not have opens nothing. `inLessonTab` — the page is «Занятие»
+ * `open(lessonId)`; everything else — the lesson from the shared schedule, the requests of its buttons, the ways to the lesson, to
+ * its whiteboard and to the PDF of that — is in here. An id the schedule does not have opens nothing. `inLessonTab` — the page is «Занятие»
  * itself: the way in is here, not «во вкладке «Занятие»».
  */
 export function useLessonSheet({ inLessonTab = false }: { inLessonTab?: boolean } = {}): { open: (lessonId: string) => void; sheet: ReactElement | null } {
@@ -68,10 +68,15 @@ function LessonSheet({ lessonId, visible, inLessonTab, onOpen, onClose }: Lesson
       action={action}
       inLessonTab={inLessonTab}
       library={library.data?.topics}
+      libraryReading={library.isLoading}
       onClose={onClose}
       onEnterLesson={() => {
         onClose();
         navigation.open({ screen: 'student.lesson' });
+      }}
+      onOpenBoard={(id) => {
+        onClose();
+        navigation.open({ screen: 'board.main', lessonId: id });
       }}
       onOpenBoardPdf={(id) => {
         onClose();

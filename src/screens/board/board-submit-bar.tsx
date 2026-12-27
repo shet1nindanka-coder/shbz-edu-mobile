@@ -2,19 +2,20 @@
 // the number before anything is sent — «Сдать как № 010206?» — or says why the framed one cannot be handed in, and then the main button
 // is «Выбрать номер»; «Сдать обведённое?» when the number is not known. On a phone the question stands above the buttons: in one row it
 // would break there as soon as «Сдать» turns into «Отправляю…», and the buttons would jump under the finger. Under «Сдать как № 010206?»
-// stand two lines of its statement: whoever has solved three numbers on one sheet knows them by the statement, not by the number.
-import { View } from 'react-native';
+// stands its statement: whoever has solved three numbers on one sheet knows them by the statement, not by the number. A long one scrolls
+// between the question and the buttons, a hairline under it while something of it is hidden: cut after two lines, a formula had no end.
+import { ScrollView, View } from 'react-native';
 
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Text, useStatusAnnouncement } from '@/ui';
+import { Button, Text, useHiddenEdges, useStatusAnnouncement } from '@/ui';
 
 import { BoardIsland } from './board-controls';
 import type { HandInQuestion } from './board-hand-in';
 import { BoardStatement } from './board-statement';
 
-/** Of the statement: enough to know the number by, and the frame under the bar is not covered. */
-const STATEMENT_LINES = 2;
+/** Of the statement, four lines of it with the air round a formula: enough to know the number by, and the frame under the bar is not covered. */
+const STATEMENT_HEIGHT = 132;
 const STATEMENT_WIDTH = 360;
 
 const useStyles = makeStyles((t) => ({
@@ -23,6 +24,10 @@ const useStyles = makeStyles((t) => ({
   stack: { alignItems: 'flex-start' },
   asked: { flexShrink: 1, minWidth: 0 },
   statement: { paddingHorizontal: t.space.xs, paddingBottom: t.space.xs },
+  scroller: { flexGrow: 0, maxHeight: STATEMENT_HEIGHT },
+  // There always: a line that comes and goes would move the buttons.
+  edge: { height: t.borders.hairline, backgroundColor: 'transparent' },
+  cut: { backgroundColor: t.colors.line2 },
   question: { paddingHorizontal: t.space.xs, paddingVertical: t.space.xxs },
   buttons: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
 }));
@@ -32,6 +37,8 @@ export type BoardSubmitBarProps = {
   /** The statement of the number in question; null — not known. */
   condition: string | null;
   busy: boolean;
+  /** … and the server is looking which number it is. */
+  finding: boolean;
   onSend: () => void;
   onChoose: () => void;
   onCancel: () => void;
@@ -41,7 +48,7 @@ export type BoardSubmitBarProps = {
   width: number;
 };
 
-export function BoardSubmitBar({ question, condition, busy, onSend, onChoose, onCancel, stacked, width }: BoardSubmitBarProps) {
+export function BoardSubmitBar({ question, condition, busy, finding, onSend, onChoose, onCancel, stacked, width }: BoardSubmitBarProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m } = useI18n();
@@ -58,10 +65,14 @@ export function BoardSubmitBar({ question, condition, busy, onSend, onChoose, on
       {text}
     </Text>
   );
+  const { below, handlers } = useHiddenEdges();
   // A formula needs a width that is known; on a phone the bar is as wide as the window, less the padding of the island.
   const statement = condition ? (
     <View style={[styles.statement, { width: Math.min(STATEMENT_WIDTH, width - 2 * theme.space.xxs) }]} testID="board-submit-condition">
-      <BoardStatement value={condition} lines={STATEMENT_LINES} />
+      <ScrollView {...handlers} style={styles.scroller} testID="board-submit-statement">
+        <BoardStatement value={condition} />
+      </ScrollView>
+      <View style={[styles.edge, below ? styles.cut : null]} />
     </View>
   ) : null;
   const buttons = (
@@ -69,7 +80,7 @@ export function BoardSubmitBar({ question, condition, busy, onSend, onChoose, on
       {refused ? (
         <Button label={own.choose} onPress={onChoose} testID="board-submit-choose" />
       ) : (
-        <Button label={busy ? t.sending : t.send} leftIcon="send" loading={busy} onPress={onSend} testID="board-submit-send" />
+        <Button label={finding ? own.finding : busy ? t.sending : t.send} leftIcon="send" loading={busy} onPress={onSend} testID="board-submit-send" />
       )}
       <Button label={t.cancel} variant="outline" disabled={busy} onPress={onCancel} testID="board-submit-cancel" />
     </View>

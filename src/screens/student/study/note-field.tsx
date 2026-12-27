@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { View } from 'react-native';
 
 import { RetryWaitLine } from '@/components/retry-wait';
@@ -5,8 +6,9 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { Notice, TextArea, TextButton } from '@/ui';
 
+import { AskTeacherRow } from './ask-teacher-row';
 import { NoteFooter } from './note-footer';
-import { NOTE_MAX_LENGTH } from './note-model';
+import { NOTE_MAX_LENGTH, isUntouchedNote } from './note-model';
 import { useNoteEditor } from './use-note-editor';
 
 export type NoteFieldProps = {
@@ -19,6 +21,9 @@ export type NoteFieldProps = {
   reaches: boolean | null;
   /** It is a number of the lesson that is on: there the teacher can be asked. */
   atLesson?: boolean;
+  /** He has pressed «Спросить учителя», or written in the field, on this visit. */
+  open: boolean;
+  onOpen: () => void;
   /** The field got the focus: the screen scrolls it above the keyboard. */
   onFocus?: () => void;
 };
@@ -28,11 +33,13 @@ export type NoteFieldProps = {
  * saved by itself — on a typing pause, on blur and when the screen goes away. Clearing the text deletes the note, and «Вернуть» brings
  * it back. The field has one name: the placeholder while it is empty, «Учитель видит этот вопрос» under it (`NoteFooter`) once its text
  * is saved.
+ * A question is a row, «Спросить учителя», until it is pressed or something is written, as on the card of the number in its homework: right
+ * under a statement an empty box was taken for the place of the answer, here as there (Глеб, round 8).
  * A number that stands in no homework has a note that nobody else reads: the field says so before a word is typed, and under what
  * has been written — at the lesson that is on also where to ask instead.
  * Mount it with `key={homeworkNumberId}`: the draft belongs to one problem.
  */
-export function NoteField({ homeworkNumberId, number, serverNote, reaches, atLesson = false, onFocus }: NoteFieldProps) {
+export function NoteField({ homeworkNumberId, number, serverNote, reaches, atLesson = false, open, onOpen, onFocus }: NoteFieldProps) {
   const styles = useStyles();
   const { m } = useI18n();
   const t = m.student.note;
@@ -42,7 +49,19 @@ export function NoteField({ homeworkNumberId, number, serverNote, reaches, atLes
   // «Повторить» appears exactly when it can send.
   const wait = editor.error ? editor.waitSeconds : 0;
 
+  const [pressed, setPressed] = useState(false);
   if (editor.disabledByServer) return null;
+  if (!own && !open && isUntouchedNote(editor)) {
+    return (
+      <AskTeacherRow
+        number={number}
+        onPress={() => {
+          setPressed(true);
+          onOpen();
+        }}
+      />
+    );
+  }
 
   return (
     <View style={styles.root} testID="number-note">
@@ -64,6 +83,8 @@ export function NoteField({ homeworkNumberId, number, serverNote, reaches, atLes
       <View style={styles.field}>
         <TextArea
           variant="note"
+          // The cursor goes where he has pressed. A field that stood open does not take it.
+          autoFocus={pressed}
           // The counter stands in the line under the field, with the save state.
           labelAside={false}
           placeholder={own ? t.own : t.placeholder}

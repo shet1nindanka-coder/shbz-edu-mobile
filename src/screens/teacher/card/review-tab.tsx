@@ -529,7 +529,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
                     </View>
                   );
                 }
-                const summary = reviewSummary(row.assignment, now, locale, dict, m, zone, { doubts: review.doubts.get(row.assignment.id), marked: review.markedHere, read, lost: lostHere(review.lost, row.assignment.id).size });
+                const summary = reviewSummary(row.assignment, now, locale, dict, m, zone, { doubts: review.doubts.get(row.assignment.id), marked: review.markedHere, read, lost: lostHere(review.lost, row.assignment.id).size, missing: missingOf(row.assignment) });
                 return (
                   <View key={row.key} onLayout={(event) => rowTops.current.set(row.assignment.id, event.nativeEvent.layout.y)}>
                     <ListRow
@@ -596,6 +596,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
           assignment={numbersAssignment}
           doubts={(numbersAssignment && review.doubts.get(numbersAssignment.id)) ?? NO_DOUBTS}
           missing={numbersAssignment ? missingOf(numbersAssignment) : NO_NUMBERS}
+          now={now}
           marked={review.markedHere}
           numberId={shownNumbers?.numberId ?? null}
           viaAll={shownNumbers?.viaAll ?? false}

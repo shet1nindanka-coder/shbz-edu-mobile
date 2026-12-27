@@ -12,6 +12,7 @@ import { CallMessageLine, useMessageText } from './call-message';
 import { CallProblemCard } from './call-problem';
 import { BAR_BUTTON, type CallLayout, type Size } from './layout';
 import { canModerate, fitsLine, type CallMessage, type CallProblemView } from './logic';
+import type { CallDevice } from './use-call-said';
 import { ZOOM_STEP, type ZoomView } from './use-zoom-view';
 
 export type CallStageChromeProps = {
@@ -25,6 +26,11 @@ export type CallStageChromeProps = {
   mainName: string;
   zoom: ZoomView;
   message: CallMessage | null;
+  /** «Открыть» of the message about a shared screen. */
+  onOpenShared: () => void;
+  onDevice: (device: CallDevice) => void;
+  /** The picture has been turned: `useCallSaid` says for whom. */
+  onRotated: () => void;
   problem: CallProblemView | null;
   onHideProblem: () => void;
   onMinimize: () => void;
@@ -39,10 +45,10 @@ export type CallStageChromeProps = {
 const BOARD_WIDTH = 100;
 
 /** Everything over and under the pictures of a running call (95 §3.9.2). */
-export function CallStageChrome({ engine, role, snapshot, layout, field, main, mainName, zoom, message, problem, onHideProblem, onMinimize, onBoard, onMore, onTileMenu, onLeave }: CallStageChromeProps) {
+export function CallStageChrome({ engine, role, snapshot, layout, field, main, mainName, zoom, message, onOpenShared, onDevice, onRotated, problem, onHideProblem, onMinimize, onBoard, onMore, onTileMenu, onLeave }: CallStageChromeProps) {
   const theme = useTheme();
   const styles = useStyles();
-  const { dict } = useI18n();
+  const { dict, m } = useI18n();
   const t = dict.call;
   const { topRow, bar } = layout;
   const canGrid = snapshot.tiles.length > 2;
@@ -56,14 +62,21 @@ export function CallStageChrome({ engine, role, snapshot, layout, field, main, m
   const leave: CallBarItem = { key: 'leave', icon: 'phoneOff', label: t.controls.leaveAria, caption: theme.tablet ? t.controls.leave : undefined, tone: 'leave', onPress: onLeave };
   // A new array every time: the hook's own one stays the same while the microphone does, and pushed into it, the button of the view
   // kept its first icon and its first press. A menu of one item is a button: a student has at most one rare action.
-  const items: CallBarItem[] = [...useDeviceItems(engine, snapshot, theme.tablet), ...(role === 'leader' ? [more] : canGrid ? [view] : []), leave];
+  const items: CallBarItem[] = [...useDeviceItems(engine, snapshot, { captions: theme.tablet, onDevice }), ...(role === 'leader' ? [more] : canGrid ? [view] : []), leave];
 
+  const rotate = () => {
+    if (!main) return;
+    engine.rotate(main.key);
+    onRotated();
+  };
   const pinned = main !== null && main.key === snapshot.pinnedKey;
   const floor = layout.main ?? layout.body;
   const side = topRow.height + theme.space.sm;
   const [boardWidth, setBoardWidth] = useState(BOARD_WIDTH);
   // Between the two buttons and the rail, in the middle; a long one goes under the buttons, where there is more room.
-  const text = useMessageText(line);
+  const student = role === 'student';
+  const said = useMessageText(line, student);
+  const text = said !== null && line?.kind === 'sharing' ? `${said} ${m.lessonCall.sharing.open}` : said;
   const across = floor.width - 2 * theme.space.sm;
   const before = side + boardWidth + theme.space.sm;
   const middle = across - before - side;
@@ -89,13 +102,13 @@ export function CallStageChrome({ engine, role, snapshot, layout, field, main, m
       </View>
 
       <View style={[styles.message, linePlace]} pointerEvents="box-none">
-        <CallMessageLine message={line} room={linePlace.width} />
+        <CallMessageLine message={line} student={student} room={linePlace.width} onOpen={onOpenShared} />
       </View>
 
       {main ? (
         <View style={[styles.corner, { left: floor.x + floor.width - theme.space.sm - topRow.height, top: topRow.y }]}>
           <Glass variant="regular" radius={theme.sizes.control.md / 2}>
-            {main.video ? <RailButton icon="rotateCw" label={t.tile.rotate} onPress={() => engine.rotate(main.key)} testID="call-rotate" /> : null}
+            {main.video ? <RailButton icon="rotateCw" label={t.tile.rotate} onPress={rotate} testID="call-rotate" /> : null}
             {pinned || snapshot.tiles.length > 2 ? (
               <RailButton
                 icon="pin"

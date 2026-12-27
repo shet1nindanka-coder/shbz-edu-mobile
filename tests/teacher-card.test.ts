@@ -45,6 +45,7 @@ import {
   buildLessonRows,
   lessonCardTexts,
   otherTeacherLessonAt,
+  isOtherTeachersLesson,
   lessonSetInOrder,
   lessonsForSummary,
   lessonGroup,
@@ -78,9 +79,11 @@ import {
   checkedNumbers,
   contestedMarks,
   missingNumbers,
+  missingWord,
   nextCardVisit,
   NOTHING_SEEN,
   nextToMark,
+  notSentYet,
   numberPhotos,
   numberWord,
   rowNumberIds,
@@ -276,6 +279,45 @@ describe("review: derived flags of a homework", () => {
     assert.equal(nextToMark(hw, "n4")?.number, "1");
     assert.equal(nextToMark(assignment("a", { "1": null, "2": "GREEN" }, photos), "n1"), null, "the last one leads nowhere");
     assert.equal(nextToMark(assignment("a", { "1": null, "2": null }), "n1"), null);
+  });
+
+  // Глеб had sent one page of three two days before the deadline (round 8).
+  it("a number that may still be sent is «ещё не сдано», and nothing leads to it", () => {
+    const now = Date.parse("2026-11-12T09:00:00.000Z");
+    const hw = (extra: Partial<TeacherHomeworkAssignment> = {}) =>
+      assignment("a", { "118": "GREEN", "121": null, "127": "RED" }, { deadlineAt: "2026-11-14T17:00:00.000Z", checks: [check("c", "DONE", { "118": "CORRECT" })], photoGallery: gallery({ checked: { c: ["f1"] } }), ...extra });
+    const missing = missingNumbers(hw(), checkedNumbers(undefined, hw()));
+    assert.deepEqual(missing, ["121", "127"]);
+    assert.deepEqual(notSentYet(hw(), missing, now), missing);
+    assert.deepEqual(notSentYet(hw({ deadlineAt: null }), missing, now), missing);
+    // The deadline is over, or a newer photo may hold them.
+    assert.deepEqual(notSentYet(hw({ deadlineAt: "2026-11-12T08:00:00.000Z" }), missing, now), []);
+    assert.deepEqual(notSentYet(hw({ photoGallery: gallery({ pending: ["f2"], checked: { c: ["f1"] } }) }), missing, now), []);
+
+    const [, open, red] = hw().numbers;
+    const word = (number: (typeof red) | undefined, notSent: readonly string[], marked: readonly string[] = []) => missingWord(number!, { missing, notSent, marked: new Set(marked) });
+    assert.equal(word(open, missing), "notSentYet");
+    assert.equal(word(red, missing), "notSentYet");
+    assert.equal(word(open, []), "notOnPhoto");
+    assert.equal(word(red, missing, ["n127"]), null, "marked just now: his word");
+
+    assert.equal(nextToMark(hw(), "n118", undefined, { notSent: missing }), null);
+    assert.equal(nextToMark(hw(), "n118", undefined, { notSent: missing, unseen: true }), null);
+    assert.equal(nextToMark(hw(), "n118", new Set(["n127"]), { notSent: missing })?.number, "127", "a doubt of the AI is open there");
+    assert.equal(nextToMark(hw(), "n118")?.number, "121");
+  });
+
+  it("the chip counts what waits for a mark, not what has not been sent", () => {
+    const now = Date.parse("2026-11-10T12:00:00.000Z");
+    const zone = fixedOffsetZone(180);
+    const aside = (deadlineAt: string, missing: readonly string[], statuses: Record<string, HomeworkNumberStatus | null> = { "118": "GREEN", "121": null, "127": null }) =>
+      reviewSummary(assignment("a", statuses, { deadlineAt, checks: [check("c", "DONE", { "118": "CORRECT" })], photoGallery: gallery({ checked: { c: ["f1"] } }) }), now, "ru", getDictionary("ru"), getMobileDictionary("ru"), zone, { missing }).aside;
+    const ahead = "2026-11-14T17:00:00.000Z";
+    assert.deepEqual(aside(ahead, ["121", "127"]), { kind: "photos", text: "фото сегодня, 12:00" });
+    assert.deepEqual(aside("2026-11-10T08:00:00.000Z", ["121", "127"]), { kind: "unmarked", text: "без отметки · 2 номера" });
+    // Marked in part without a check: as before.
+    assert.deepEqual(aside(ahead, []), { kind: "unmarked", text: "без отметки · 2 номера" });
+    assert.deepEqual(aside(ahead, ["121"]), { kind: "unmarked", text: "без отметки · 1 номер" });
   });
 
   it("shows a number on the photos attached now and those of the check that read it; else on all of them", () => {
@@ -543,7 +585,7 @@ describe("assign board", () => {
     assert.equal(openingTopicId([], null), null);
   });
 
-  it("knows the numbers a lesson of the last week still holds without a result", () => {
+  it("knows the numbers a lesson of the last week, or one ahead, still holds without a result", () => {
     const now = Date.parse("2026-11-16T12:00:00.000Z");
     const lesson = (startsAt: string | null, items: Record<string, string | null>) =>
       ({ startsAt, items: Object.entries(items).map(([homeworkNumberId, result]) => ({ homeworkNumberId, result })) }) as unknown as TeacherStudentLesson;
@@ -557,7 +599,8 @@ describe("assign board", () => {
       ],
       now,
     );
-    assert.deepEqual([...found], [["n1", "2026-11-16T10:00:00.000Z"], ["n3", "2026-11-14T10:00:00.000Z"]]);
+    // n4 — of the lesson that is still ahead (round 8).
+    assert.deepEqual([...found], [["n1", "2026-11-16T10:00:00.000Z"], ["n3", "2026-11-14T10:00:00.000Z"], ["n4", "2026-11-16T15:00:00.000Z"]]);
   });
 
   it("toggles a number and keeps the tap order", () => {
@@ -703,6 +746,26 @@ describe("lessons segment", () => {
     // An open lesson of that hour that nobody leads may be the one: «с другим учителем» could be untrue.
     assert.equal(otherTeacherLessonAt(at, [], [open(at, false)], now), null);
     assert.equal(otherTeacherLessonAt(at, [], [open(at, true), open("2026-11-16T15:00:00.000Z", false)], now), at);
+  });
+
+  // «Илья Смирнов — занятие завтра в 16:00»: Ольга went to look for it among her own (round 8).
+  it("a row of the list says «не у вас» only of a lesson that is surely somebody else's", () => {
+    const now = Date.parse("2026-11-16T09:00:00.000Z");
+    const at = "2026-11-17T13:00:00.000Z";
+    const row = { name: "Илья Смирнов", nextLessonAt: at };
+    const entry = (patch: Partial<Parameters<typeof isOtherTeachersLesson>[1] extends readonly (infer L)[] | undefined ? L : never> = {}) => ({ startsAt: at, isOpen: false, hasTeacher: true, canOpenBoard: true, studentNames: ["Глеб Орлов"], ...patch });
+    assert.equal(isOtherTeachersLesson(row, [], now), true);
+    // His own lesson of that hour is with another pupil, or an open one is a colleague's.
+    assert.equal(isOtherTeachersLesson(row, [entry()], now), true);
+    assert.equal(isOtherTeachersLesson(row, [entry({ isOpen: true, canOpenBoard: false, studentNames: [] })], now), true);
+    // It is his own — also written in another way —, or he may be signed up for his open one.
+    assert.equal(isOtherTeachersLesson(row, [entry({ startsAt: "2026-11-17T13:00:00Z", studentNames: ["Глеб Орлов", "Илья Смирнов"] })], now), false);
+    assert.equal(isOtherTeachersLesson(row, [entry({ isOpen: true, studentNames: [] })], now), false);
+    // Nobody leads the open lesson of that hour; the schedule is not read; it has begun; there is none.
+    assert.equal(isOtherTeachersLesson(row, [entry({ isOpen: true, hasTeacher: false, canOpenBoard: false, studentNames: [] })], now), false);
+    assert.equal(isOtherTeachersLesson(row, undefined, now), false);
+    assert.equal(isOtherTeachersLesson(row, [], Date.parse(at)), false);
+    assert.equal(isOtherTeachersLesson({ ...row, nextLessonAt: null }, [], now), false);
   });
 
   it("stands in order of time: without a time first, then the nearest; what is over goes back from the latest", () => {

@@ -15,15 +15,19 @@ import {
   aboutLessonFacts,
   aboutLessonResult,
   aboutLessons,
+  daysAtSchool,
   homeworkPace,
+  isNewcomer,
   isPortraitStale,
   lastCalls,
   lateHomeworks,
   latestChange,
+  newcomerHomeworks,
   newcomerLesson,
   noMistakesNamed,
   unsolvedNumbers,
   weekSpan,
+  weeksAtSchool,
 } from "@/screens/teacher/card/about-logic";
 import { asksAttendance, attendanceOutcome, lessonMarks, lessonOutcome, type LessonMarks } from "@/screens/teacher/card/lesson-outcome";
 import { reviewSummary, sentLate, sentToday } from "@/screens/teacher/card/review-summary";
@@ -243,8 +247,9 @@ describe("homework, as «ДЗ» names it", () => {
 
   it("does not praise a boy who has sent nothing", () => {
     assert.equal(noMistakesNamed([], NOW), "notIssued");
-    assert.equal(noMistakesNamed([homework("a", { redCount: 2 })], NOW), "nothingSent");
-    assert.equal(noMistakesNamed([homework("a", {}, { batches: ["2026-11-20T10:00:00.000Z"] })], NOW), "nothingSent");
+    const over = { deadlineAt: "2026-12-26T20:59:00.000Z" };
+    assert.equal(noMistakesNamed([homework("a", { redCount: 2, ...over })], NOW), "nothingSent");
+    assert.equal(noMistakesNamed([homework("a", over, { batches: ["2026-11-20T10:00:00.000Z"] })], NOW), "nothingSent");
     assert.equal(noMistakesNamed([homework("a"), homework("b", {}, { attachedAt: "2026-12-20T10:00:00.000Z" })], NOW), "none");
     // Мария: «ошибок не нашла» stood beside «с ошибками 3».
     assert.equal(noMistakesNamed([homework("a", { yellowCount: 1 }, { batches: ["2026-12-20T10:00:00.000Z"] })], NOW), "unnamed");
@@ -252,6 +257,14 @@ describe("homework, as «ДЗ» names it", () => {
     const checked = { checks: [{ id: "c1", status: "DONE", error: null, createdAt: "2026-12-07T10:00:00.000Z", checkedAt: "2026-12-07T10:01:00.000Z", photos: [], results: [] }] } satisfies Partial<TeacherHomeworkAssignment>;
     assert.equal(noMistakesNamed([homework("a", checked)], NOW), "none");
     assert.equal(aboutHomeworks([], [homework("a", { ...checked, deadlineAt: "2026-12-20T20:59:00.000Z", redCount: 1 })], NOW, "ru", ru)[0]?.photos, null);
+  });
+
+  it("does not reproach one whose first deadline is still ahead (round 8: Глеб is here since this morning)", () => {
+    assert.equal(noMistakesNamed([homework("a", { redCount: 2 })], NOW), "notDue");
+    assert.equal(noMistakesNamed([homework("a", { deadlineAt: null })], NOW), "notDue");
+    assert.equal(noMistakesNamed([homework("a"), homework("b", { deadlineAt: "2026-12-26T20:59:00.000Z" })], NOW), "nothingSent");
+    // Marked by hand and done: nothing is «в работе».
+    assert.equal(noMistakesNamed([homework("a", done)], NOW), "nothingSent");
   });
 
   it("«ДЗ»: what came today is said beside the marks that are missing, and a finished one says that it was late", () => {
@@ -311,12 +324,68 @@ describe("figures and moments", () => {
 
   it("names the first lesson of a newcomer, the teacher's own or the sooner one with somebody else", () => {
     const mine = own("a", "2026-12-30T09:00:00.000Z", { status: "PLANNED" });
-    assert.deepEqual(newcomerLesson([mine], "2026-12-30T09:00:00Z", [], NOW), { at: "2026-12-30T09:00:00.000Z", lessonId: "a", withOther: false });
-    assert.deepEqual(newcomerLesson([mine], "2026-12-29T09:00:00.000Z", [], NOW), { at: "2026-12-29T09:00:00.000Z", lessonId: null, withOther: true });
+    assert.deepEqual(newcomerLesson([mine], "2026-12-30T09:00:00Z", [], NOW), { at: "2026-12-30T09:00:00.000Z", lessonId: "a", name: null, withOther: false });
+    assert.deepEqual(newcomerLesson([mine], "2026-12-29T09:00:00.000Z", [], NOW), { at: "2026-12-29T09:00:00.000Z", lessonId: null, name: null, withOther: true });
+    // A title of its own is said, an auto-title only repeats the time under it.
+    const named = own("b", "2026-12-30T09:00:00.000Z", { status: "PLANNED", autoTitle: false, title: "Открытое занятие Производная", nameNearTime: "Открытое занятие Производная" });
+    assert.equal(newcomerLesson([named], null, [], NOW)?.name, "Открытое занятие Производная");
     // An open lesson nobody leads: «с другим учителем» would be untrue.
-    assert.deepEqual(newcomerLesson([], "2026-12-29T09:00:00.000Z", [{ startsAt: "2026-12-29T09:00:00.000Z", isOpen: true, hasTeacher: false }], NOW), { at: "2026-12-29T09:00:00.000Z", lessonId: null, withOther: false });
+    assert.deepEqual(newcomerLesson([], "2026-12-29T09:00:00.000Z", [{ startsAt: "2026-12-29T09:00:00.000Z", isOpen: true, hasTeacher: false }], NOW), { at: "2026-12-29T09:00:00.000Z", lessonId: null, name: null, withOther: false });
     assert.equal(newcomerLesson([own("over", "2026-12-20T09:00:00.000Z")], null, [], NOW), null);
     // His lessons are not read: nobody knows whose it is.
     assert.equal(newcomerLesson(undefined, "2026-12-29T09:00:00.000Z", [], NOW), null);
+  });
+});
+
+// ───────────────────────────── round 8: the first days of a student ─────────────────────────────
+
+describe("a student who has just come", () => {
+  const overview = (patch: Partial<StudentOverviewDto> = {}, lastActivityAt: string | null = null): StudentOverviewDto =>
+    ({ isEmpty: false, hasWorkFacts: false, current: { topics: [], lessons: [], homeworks: [] }, discipline: { lastActivityAt }, ...patch }) as unknown as StudentOverviewDto;
+
+  it("keeps the short page until he has begun: a homework that is given is no fact about him", () => {
+    assert.equal(isNewcomer(overview({ isEmpty: true }), undefined), true);
+    assert.equal(isNewcomer(overview(), []), true);
+    assert.equal(isNewcomer(overview(), [own("ahead", "2026-12-29T09:00:00.000Z", { status: "PLANNED" })]), true);
+    // Marked, was there, began a homework, or let one go overdue.
+    assert.equal(isNewcomer(overview({ hasWorkFacts: true }), []), false);
+    // Photos nobody has checked yet; a lesson that is over and not marked.
+    assert.equal(isNewcomer(overview({}, "2026-12-27T10:00:00.000Z"), []), false);
+    assert.equal(isNewcomer(overview(), [own("over", "2026-12-26T09:00:00.000Z")]), false);
+    assert.equal(isNewcomer(overview({ current: { topics: [], lessons: [seen("2026-12-26T09:00:00.000Z")], homeworks: [] } }), null), false);
+  });
+
+  it("names what he has been given, the newest first and three at the most", () => {
+    const rows = newcomerHomeworks(
+      [1, 2, 3, 4].map((n) => homework(`h${n}`, { orderInTopic: n, createdAt: `2026-12-2${n}T09:00:00.000Z`, deadlineAt: n === 4 ? null : "2026-12-29T17:00:00.000Z" })),
+      NOW,
+      "ru",
+      SCHOOL_ZONE,
+      ru,
+    );
+    assert.deepEqual(rows.map(({ id }) => id), ["h4", "h3", "h2"]);
+    assert.deepEqual(rows.map(({ facts }) => facts), [["фото нет"], ["до 29 дек.", "фото нет"], ["до 29 дек.", "фото нет"]]);
+    assert.equal(rows[0]?.title, "ДЗ 4 · Линейные уравнения");
+  });
+
+  it("counts his days by those he is here for, in the zone of the device, up to a month", () => {
+    assert.equal(daysAtSchool("2026-12-27T08:00:00.000Z", NOW, SCHOOL_ZONE), 1);
+    // Came yesterday at 23:30.
+    assert.equal(daysAtSchool("2026-12-26T20:30:00.000Z", NOW, SCHOOL_ZONE), 2);
+    assert.equal(daysAtSchool("2026-11-29T09:00:00.000Z", NOW, SCHOOL_ZONE), 29);
+    assert.equal(daysAtSchool("2026-11-28T09:00:00.000Z", NOW, SCHOOL_ZONE), null);
+    assert.equal(daysAtSchool(undefined, NOW, SCHOOL_ZONE), null);
+    // A clock that is behind the server's.
+    assert.equal(daysAtSchool("2026-12-28T09:00:00.000Z", NOW, SCHOOL_ZONE), 1);
+  });
+
+  it("leaves out the weeks that had ended before he came", () => {
+    const level = { solvedByWeek: [0, 0, 4, 3], weekStarts: ["2026-11-29T21:00:00.000Z", "2026-12-06T21:00:00.000Z", "2026-12-13T21:00:00.000Z", "2026-12-20T21:00:00.000Z"] };
+    const counts = (createdAt?: string) => weeksAtSchool(level, createdAt).map(({ count }) => count);
+    assert.deepEqual(counts(), [0, 0, 4, 3]);
+    assert.deepEqual(counts("2026-09-01T09:00:00.000Z"), [0, 0, 4, 3]);
+    assert.deepEqual(counts("2026-12-18T09:00:00.000Z"), [4, 3]);
+    assert.deepEqual(counts("2026-12-27T09:00:00.000Z"), [3]);
+    assert.deepEqual(counts("2027-01-05T09:00:00.000Z"), [3], "the present one stays, whatever the clock says");
   });
 });

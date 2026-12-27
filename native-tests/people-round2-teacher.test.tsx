@@ -315,7 +315,8 @@ describe('«Выдать»', () => {
     expect(textAt(app, 'assign-topic')).toContain('Квадратные функции');
     // The number of today's lesson, still without a result.
     expect(textAt(app, 'assign-number-207')).toContain('На занятии сегодня, ещё без отметки');
-    expect(isDisabled(byTestId(app, 'assign-submit'))).toBe(true);
+    // Never grey without a word: with nothing chosen it leads to the numbers (round 8).
+    expect(textAt(app, 'assign-submit')).toBe('Выбрать номера');
     await tap(app, '#assign-number-211');
     await app.settle();
     expect(textAt(app, 'assign-submit')).toBe('Поставить срок');
