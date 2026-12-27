@@ -2,10 +2,12 @@
 //
 //   RootNavigator
 //   ├─ AuthStack ……… `index` (auth.launch) → `login` (auth.login)      no session
+//   ├─ `consent` ………… the rules of the platform (auth.terms)            a teacher or a developer who has not accepted them: instead of RoleRoot
 //   └─ RoleRoot ………… `(student)` | `(teacher)` | `(developer)`          chosen by user.role, never mixed
 //      + root-level screens above the role's tree: `settings`, `notifications` (sheet),
 //        `number-search` (modal), `file-viewer`, `board/[lessonId]` (the lesson whiteboard),
 //        `board/[lessonId]/pdf`, `call/[lessonId]` (full screen, no dock), `demo` (mock builds)
+//      + `legal`, `legal/[slug]` — the legal documents, outside every guard: signed out and before the rules are accepted too
 //   <CallHost> …………… the lesson video call, above every screen and the dock, under the lock cover
 //
 // The full-screen routes are cards, not iOS modals (96 R28): a modal is a window of its own above the root one, and
@@ -22,7 +24,7 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationThemeProvide
 import { useEffect, useMemo } from 'react';
 
 import { DockHost, useRootStackKeeper } from '@/navigation';
-import { AppProviders, IS_MOCK_BUILD, LessonCallProvider, markLaunchReady, useSession } from '@/providers';
+import { AppProviders, IS_MOCK_BUILD, LessonCallProvider, markLaunchReady, useOpenRole, useSession } from '@/providers';
 import { CallHost } from '@/screens/lesson-call';
 import { LaunchScreen, LockGate, ReminderOpener } from '@/screens/shell';
 import { RootErrorBoundary } from '@/screens/shell/RouteErrorBoundary';
@@ -70,11 +72,13 @@ export default function RootLayout() {
 
 function RootNavigator() {
   const theme = useTheme();
-  const { status, user } = useSession();
-  const role = status === 'signedIn' ? (user?.role ?? null) : null;
+  const { status, user, legal } = useSession();
+  const signedInRole = status === 'signedIn' ? (user?.role ?? null) : null;
+  // Before the rules of the platform are accepted no route of the role exists (100 §8.1).
+  const role = useOpenRole();
   // The role tree (or the login form) is the bottom of this stack: the launch route never stays under it,
   // so back / the edge swipe on a tab root leaves the app instead of rebuilding the role tree.
-  useRootStackKeeper(role, status === 'signedIn' || status === 'signedOut');
+  useRootStackKeeper(signedInRole, legal.gate, status === 'signedIn' || status === 'signedOut');
 
   // The first screen (or «could not open») is mounted: the launch picture may leave.
   useEffect(() => {
@@ -102,7 +106,8 @@ function RootNavigator() {
   // evaluated with the final role, so a deep entry (web reload, reminder tap) lands on its own screen.
   if (status === 'restoring' || status === 'restoreFailed') return <LaunchScreen />;
 
-  const signedIn = role !== null;
+  const signedIn = signedInRole !== null;
+  const open = role !== null;
 
   return (
     <NavigationThemeProvider value={navigationTheme}>
@@ -117,6 +122,10 @@ function RootNavigator() {
               <Stack.Screen name="login" options={{ animation: 'fade', gestureEnabled: false }} />
             </Stack.Protected>
 
+            <Stack.Protected guard={signedIn && !open}>
+              <Stack.Screen name="consent" options={{ animation: 'fade', gestureEnabled: false }} />
+            </Stack.Protected>
+
             <Stack.Protected guard={role === 'STUDENT'}>
               <Stack.Screen name="(student)" options={{ animation: 'fade', gestureEnabled: false }} />
             </Stack.Protected>
@@ -127,7 +136,7 @@ function RootNavigator() {
               <Stack.Screen name="(developer)" options={{ animation: 'fade', gestureEnabled: false }} />
             </Stack.Protected>
 
-            <Stack.Protected guard={signedIn}>
+            <Stack.Protected guard={open}>
               <Stack.Screen name="settings" />
               {/* The sheet animates itself; its route only keeps the tabs visible underneath. */}
               <Stack.Screen
@@ -144,6 +153,10 @@ function RootNavigator() {
               <Stack.Screen name="board/[lessonId]/pdf" options={{ presentation: 'card', animation: 'fade' }} />
               <Stack.Screen name="call/[lessonId]" options={FULL_SCREEN} />
             </Stack.Protected>
+
+            {/* Read by everybody: from the login form, from the rules, from the settings. */}
+            <Stack.Screen name="legal/index" />
+            <Stack.Screen name="legal/[slug]" />
 
             <Stack.Protected guard={IS_MOCK_BUILD}>
               <Stack.Screen name="demo" />

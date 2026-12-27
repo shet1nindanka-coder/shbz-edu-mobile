@@ -13,9 +13,12 @@ import {
   checkSignature,
   endedCheckId,
   handInStep,
+  hasResultLine,
   isEarlierVerdict,
+  isWithoutConsent,
   leftToTeacher,
   missingKind,
+  isSentInTime,
   isSettling,
   hasSeenChecks,
   isOlderMark,
@@ -69,8 +72,37 @@ describe("photos a running check has taken", () => {
     assert.equal(isSettling(null, 0, true), false);
   });
 
+  // 100 §5.4: attached without the AI, a homework may have 25 photos when it is allowed, and a check takes ten, the oldest first.
+  it("a check takes no more than the limit; what it has the server says", () => {
+    const many = Array.from({ length: 25 }, (_, index) => ({ ...photo(`p${index}`, 10 + index), fileId: `f${index}` }));
+    const oldest = many.slice(0, 10).map((entry) => entry.id);
+    const started = splitBatch(many, check("c", "PENDING", 40), { limit: 10 });
+    assert.deepEqual([ids(started.sent), started.waiting.length], [oldest, 15]);
+    // Read since: the photos of the batch, whatever the limit of the settings has become.
+    const files = new Set(many.slice(0, 10).map((entry) => entry.fileId));
+    assert.deepEqual(ids(splitBatch(many, check("c", "CHECKING", 40), { files, limit: 20 }).sent), oldest);
+    // Done and read again: the ten are gone, and the fifteen of before it can be handed in — by the time alone they were taken for its own.
+    const rest = splitBatch(many.slice(10), check("c", "DONE", 40), { files, limit: 10 });
+    assert.deepEqual([rest.sent.length, rest.waiting.length], [0, 15]);
+  });
+
+  it("a photo attached on this visit before the deadline is in time, before the homework has been read again", () => {
+    const deadlineAt = "2026-12-26T13:36:00.000Z";
+    const unread = { handedIn: false, photosReviewed: false, deadlineAt };
+    const [early, , late] = photos.map((entry) => ({ ...entry, fileId: `file_${entry.id}` }));
+    assert.equal(isSentInTime(unread, [early!], { file_before: {} }), true);
+    assert.equal(isSentInTime(unread, [late!], { file_after: {} }), false);
+    assert.equal(isSentInTime({ ...unread, deadlineAt: null }, [late!], { file_after: {} }), true);
+    // Of the photos it has read the server knows better, and so it does once a teacher has looked.
+    assert.equal(isSentInTime(unread, [early!], {}), false);
+    assert.equal(isSentInTime({ ...unread, photosReviewed: true }, [early!], { file_before: {} }), false);
+    assert.equal(isSentInTime({ ...unread, handedIn: true }, [], {}), true);
+  });
+
   it("the counter comes near the limit", () => {
     assert.deepEqual([0, 7, 8, 10].map((count) => photoCounterShown(count, 10)), [false, false, true, true]);
+    // «25 из 10» is no fraction.
+    assert.equal(photoCounterShown(25, 10), false);
     assert.equal(photoCounterShown(0, 0), false);
   });
 });
@@ -86,13 +118,46 @@ describe("the one button of a homework", () => {
     assert.equal(handInStep({ running: true, attached: 1, completed: true }), "checking");
   });
 
+  it("without the AI an attached photo is handed in: one more is his own wish, until the teacher has looked", () => {
+    const off = { running: false, completed: false, aiChecks: false };
+    assert.equal(handInStep({ ...off, attached: 0, onPhone: 0 }), "photo");
+    // It has not gone up yet: the same button as ever.
+    assert.equal(handInStep({ ...off, attached: 2, onPhone: 2 }), "check");
+    assert.equal(handInStep({ ...off, attached: 3, onPhone: 1 }), "check");
+    assert.equal(handInStep({ ...off, attached: 2, onPhone: 0 }), "add");
+    assert.equal(handInStep({ ...off, attached: 2, onPhone: 0, reviewed: true }), "photo");
+    assert.equal(handInStep({ ...off, completed: true, attached: 2, onPhone: 0 }), null);
+    assert.equal(handInStep({ ...off, completed: true, attached: 1, onPhone: 1 }), "optional");
+    // A check that waited when the AI was switched off.
+    assert.equal(handInStep({ ...off, running: true, attached: 2, onPhone: 0 }), "checking");
+    // With the AI a photo the teacher has looked at was not seen by it.
+    assert.equal(handInStep({ running: false, completed: false, attached: 2, onPhone: 0, reviewed: true }), "check");
+  });
+
   // One more photo while the check runs: neither the button nor the plus said that it was being prepared.
   it("tells who says that a photo is being prepared", () => {
-    assert.deepEqual((["photo", "check", "optional", "checking", null] as const).map(saysPreparing), [true, true, true, false, false]);
+    assert.deepEqual((["photo", "check", "optional", "add", "checking", null] as const).map(saysPreparing), [true, true, true, true, false, false]);
   });
 });
 
 describe("the line when a check has ended (its words: domain-check-summary)", () => {
+  it("has none when the AI is not allowed any more; without the AI an earlier result is told to one who came for it", () => {
+    const refused = { ...check("c", "FAILED", 36), errorCode: "noConsent" as const };
+    const withAi = { aiChecks: true, cameFor: false };
+    const without = { aiChecks: false, cameFor: true };
+    assert.equal(isWithoutConsent(refused), true);
+    assert.equal(isWithoutConsent(check("c", "FAILED", 36)), false);
+    // Nothing has failed: also when it is allowed again, and he comes for it.
+    assert.equal(hasResultLine(refused, { aiChecks: true, cameFor: true }), false);
+    assert.equal(hasResultLine(check("c", "FAILED", 36), withAi), true);
+    assert.equal(hasResultLine(check("c", "DONE", 36), withAi), true);
+    assert.equal(hasResultLine(check("c", "FAILED", 36), without), false);
+    assert.equal(hasResultLine(check("c", "DONE", 36), without), false);
+    const found = check("c", "DONE", 36, [result("211", "INCORRECT")]);
+    assert.equal(hasResultLine(found, without), true);
+    assert.equal(hasResultLine(found, { ...without, cameFor: false }), false);
+  });
+
   const visit = { closedHere: false, closedBefore: false, news: false, cameFor: false, failedWaiting: false, completed: false };
 
   // Кирилл, Вера and five more, round 2: seen by one who waited for it, gone for one who came back.

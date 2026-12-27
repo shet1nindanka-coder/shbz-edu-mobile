@@ -52,6 +52,9 @@ const browser = await chromium.launch();
 const started = Date.now();
 const results = [];
 
+/** He is in: the dock of a section — or the rules of the platform, which stand without one until they are accepted (100 §8.1). */
+const SIGNED_IN = '[data-testid="dock"], [data-testid="terms-screen"]';
+
 async function visit(account, device) {
   const screens = account.screens.filter(([name]) => !only || name.includes(only));
   if (screens.length === 0) return;
@@ -96,12 +99,12 @@ async function visit(account, device) {
     await page.goto(base);
     await settled();
     // The first try may have got in after its time was over.
-    if ((await page.locator('[data-testid="dock"]').count()) > 0) return;
+    if ((await page.locator(SIGNED_IN).count()) > 0) return;
     if (device.locale === 'en') await page.getByText('EN', { exact: true }).first().click();
     await page.fill('[data-testid="login-input"]', account.login);
     await page.fill('[data-testid="password-input"]', account.password);
     await page.click('[data-testid="login-submit"]');
-    await page.waitForSelector('[data-testid="dock"]', { timeout: 20000 });
+    await page.waitForSelector(SIGNED_IN, { timeout: 20000 });
   };
   try {
     // A busy machine is slow once: the second try gets in, and one account that does not never stops the others.

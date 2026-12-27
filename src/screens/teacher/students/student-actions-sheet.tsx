@@ -32,7 +32,7 @@ export type StudentActionsSheetProps = {
 export function StudentActionsSheet({ student, onClose, onAssign, onCall, onResetPassword, onClosed }: StudentActionsSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
-  const loginLabel = dict.students.list.loginLabel;
+  const loginLabel = dict.students.credentials.login;
   const copy = dict.topics.widgets.copy;
   const shown = useLatched(student);
 

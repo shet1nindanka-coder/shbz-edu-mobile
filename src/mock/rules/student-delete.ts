@@ -5,8 +5,13 @@
  * Two rules about lessons. Those that have started stay: the hours of a teacher are counted from the attendance marks
  * (he is paid for them), so the student's mark moves into the lesson itself (`Lesson.goneAttendance`). The upcoming
  * one-to-one lessons are deleted: without their only student they would just take up time in the schedule.
+ *
+ * With him go the drafts of his homework and what a teacher wrote about him in the lessons that stay (owner 26.12.2026, 100 O14): a lesson nobody
+ * else takes part in loses its own title and the wish of its AI pick — both are often about him. An open lesson and one of several keep theirs.
  */
 import type { Lesson, StudentDeletionFacts } from "@/api/types";
+
+import { getDictionary } from "@/i18n/get-dictionary";
 
 import type { MockStore } from "../store/store";
 
@@ -61,11 +66,17 @@ export function deleteStudentAccount(
     deleteStudent: (studentId: string) => void;
     deleteLesson: (lessonId: string) => void;
     removeFileIfUnreferenced: (fileId: string) => void;
+    /** His answers about the AI end today: the first step, they outlive him. */
+    endConsent: (studentId: string) => void;
   },
   studentId: string,
   now: number,
 ): DeletedLesson[] {
+  deps.endConsent(studentId);
   const lessons = lessonsOf(store, studentId);
+  /** With this student alone. */
+  const alone = lessons.filter(({ lesson }) => store.participants.by("lessonId", lesson.id).every((participant) => participant.studentId === studentId));
+  const draftIds = alone.filter(({ lesson }) => lesson.kind === "HOMEWORK").map(({ lesson }) => lesson.id);
   const upcoming: DeletedLesson[] = lessons
     .filter(({ lesson }) => isUpcomingOneToOne(store, lesson, studentId, now))
     .map(({ lesson }) => ({ id: lesson.id, leaderIds: deps.leaderIds(lesson) }));
@@ -79,6 +90,13 @@ export function deleteStudentAccount(
   // profile, parent calls and sessions go with the account.
   deps.deleteStudent(studentId);
   for (const lesson of upcoming) deps.deleteLesson(lesson.id);
+  for (const draftId of draftIds) deps.deleteLesson(draftId);
+  for (const { lesson } of alone) {
+    if (lesson.kind !== "LESSON" || lesson.isOpen || !store.lessons.has(lesson.id)) continue;
+    // «Математика» with `autoTitle`: what is shown is made anew from the subject and the start (`lessonDisplayTitle`).
+    const title = lesson.autoTitle ? {} : { title: getDictionary("ru").lessonTitle.subjects[lesson.subject], autoTitle: true };
+    store.lessons.update(lesson.id, { ...title, planParams: null });
+  }
   // The files he uploaded that nothing references any more.
   for (const fileId of fileIds) deps.removeFileIfUnreferenced(fileId);
   return upcoming;

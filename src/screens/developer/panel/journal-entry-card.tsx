@@ -33,7 +33,7 @@ export function JournalEntryCard({ entry, now, divider, selected, onOpen }: Jour
   const failed = entry.outcome === 'failed';
   const action = entry.actionLabel ?? entry.action;
   const actor = entryActor(entry, t);
-  const subline = entrySubline(entry, m.developer);
+  const subline = entrySubline(entry, m.developer, dict.common.numberSign);
   const moment = formatPastMoment(entry.createdAt, now, locale, dict.planner.common.days, zone);
   const cost = costText(entry.costRub, locale);
   const section = entrySectionLabel(entry, t);
@@ -45,7 +45,7 @@ export function JournalEntryCard({ entry, now, divider, selected, onOpen }: Jour
       // lines on a narrow phone, and a title is never cut.
       titleLines={3}
       // A failure without an error text or an object still shows that it failed.
-      subtitle={entryRowLine(entry, m) || (failed ? t.failed : undefined)}
+      subtitle={entryRowLine(entry, m, dict.common.numberSign) || (failed ? t.failed : undefined)}
       // What to do about a failure ends its line («… пополните счёт»): on a small phone it takes a third.
       subtitleLines={failed ? 3 : 2}
       subtitleTone={failed ? 'attention' : 'muted'}

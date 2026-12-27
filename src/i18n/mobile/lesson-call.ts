@@ -69,8 +69,8 @@ const en: typeof ru = {
     unseen: "Nobody sees or hears you yet",
     mic: { name: "mic", on: "on", off: "off" },
     camera: { name: "camera", on: "on", off: "off" },
-    withoutMic: "Enter without a microphone",
-    withoutBoth: "Enter without camera or microphone"
+    withoutMic: "Join without a microphone",
+    withoutBoth: "Join without camera or microphone"
   },
   said: {
     unseenStudent: "Nobody sees or hears you",

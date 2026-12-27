@@ -107,7 +107,7 @@ describe("studentWork.getLiveLesson", () => {
 
     assert.equal(response.serverNow, TEST_T0);
     assert.deepEqual(response.limits, { maxPhotosPerSubmission: 3 });
-    assert.equal(response.lessonCheckAvailable, true);
+    assert.equal(response.aiMode, "on");
     assert.deepEqual(response.upcoming, {
       lessonId: "les_tomorrow_group",
       title: "Открытое занятие · Системы уравнений",
@@ -286,14 +286,14 @@ describe("studentWork.getLiveLesson", () => {
     assert.equal(statusOf(mock, "usr_polina", "302"), "RED");
   });
 
-  it("reports whether lesson checks are available right now", async () => {
+  it("reports whether the AI checks solutions of a lesson right now", async () => {
     const mock = await signedIn("polina@example.com");
     mock.store.patchSettings({ lessonCheckEnabled: false });
-    assert.equal((await mock.api.studentWork.getLiveLesson()).lessonCheckAvailable, false);
+    assert.equal((await mock.api.studentWork.getLiveLesson()).aiMode, "off");
     mock.store.patchSettings({ lessonCheckEnabled: true, aiEnabled: false });
-    assert.equal((await mock.api.studentWork.getLiveLesson()).lessonCheckAvailable, false);
+    assert.equal((await mock.api.studentWork.getLiveLesson()).aiMode, "off");
     mock.store.patchSettings({ aiEnabled: true });
-    assert.equal((await mock.api.studentWork.getLiveLesson()).lessonCheckAvailable, true);
+    assert.equal((await mock.api.studentWork.getLiveLesson()).aiMode, "on");
   });
 
   it("ignores lessons that started more than 24 hours ago, drafts and lessons without a time", async () => {
@@ -709,7 +709,7 @@ describe("studentWork.submitLessonItem", () => {
     assert.equal(mock.store.submissions.count((row) => row.submittedAt === TEST_T0), 0);
   });
 
-  it("refuses in the site's order: queue, hourly limit, switch — all before the upload is looked at", async () => {
+  it("refuses in the site's order: queue, hourly limit — before the upload is looked at; without the AI there is no queue", async () => {
     const mock = await dashaInLesson();
     const submit = () => mock.api.studentWork.submitLessonItem(SOON, "li_missing", []);
     const hourly = () => mock.store.limiterBuckets.get("api:lesson-checks|usr_dasha")?.hits ?? 0;
@@ -721,10 +721,11 @@ describe("studentWork.submitLessonItem", () => {
     mock.api.controls.set("checkQueueFull", false);
 
     mock.store.patchSettings({ lessonCheckEnabled: false });
-    const disabled = await rejects(submit(), "checkDisabled", 503);
-    assert.deepEqual([disabled.retryAfterSeconds, disabled.message], [undefined, "Проверка классной работы сейчас отключена. Покажи решение учителю."]);
+    await rejects(submit(), "uploadInvalid", 400);
     mock.store.patchSettings({ lessonCheckEnabled: true, aiEnabled: false });
-    await rejects(submit(), "checkDisabled", 503);
+    mock.api.controls.set("checkQueueFull", true);
+    await rejects(submit(), "uploadInvalid", 400);
+    mock.api.controls.set("checkQueueFull", false);
     mock.store.patchSettings({ aiEnabled: true });
     assert.equal(hourly(), 2);
 
@@ -733,10 +734,10 @@ describe("studentWork.submitLessonItem", () => {
     await rejects(submit(), "uploadInvalid", 400);
     const limited = await rejects(submit(), "rateLimited", 429);
     assert.deepEqual([limited.retryAfterSeconds, limited.message], [50 * 60, "Слишком много запросов. Подождите немного и попробуйте снова."]);
-    mock.store.patchSettings({ lessonCheckEnabled: false });
-    await rejects(submit(), "rateLimited", 429);
     mock.api.controls.set("checkQueueFull", true);
     await rejects(submit(), "queueFull", 503);
+    mock.store.patchSettings({ lessonCheckEnabled: false });
+    await rejects(submit(), "rateLimited", 429);
   });
 
   it("accepts the solution without a check when the school's daily budget is over (owner 22.12.2026)", async () => {
@@ -752,7 +753,7 @@ describe("studentWork.submitLessonItem", () => {
       itemId: dashaItem("401"),
       status: "DONE",
       verdict: "UNCERTAIN",
-      comment: "Решение отправлено. Автопроверки на сегодня закончились, поэтому его посмотрит учитель.",
+      comment: "Решение отправлено без автопроверки, его посмотрит учитель.",
       errorCode: null,
       submittedAt: now,
       checkedAt: now,

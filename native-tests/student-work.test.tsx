@@ -180,7 +180,8 @@ describe('live lesson', () => {
   it('a refusal that a repeat cannot fix has a ✕, and the shots stay with their number', async () => {
     const app = await visit({ as: 'polina@example.com', url: '/student/lesson' });
     const [number] = shownCards(app, 'lesson-item-');
-    await app.rntl.act(async () => app.mock.backend.store.patchSettings({ lessonCheckEnabled: false }));
+    // Not the switched-off check: without the AI the solution is taken (100 O7).
+    await app.rntl.act(async () => app.mock.controls.set('forceNextError', { method: 'studentWork.submitLessonItem', error: 'notFound', times: 1 }));
     await handIn(app, number);
     await app.advance(2000);
     await app.settle();
@@ -190,7 +191,6 @@ describe('live lesson', () => {
     await app.settle();
     expect(byTestId(app, `lesson-submit-error-${number}`)).toBeNull();
     // Not «Отправить ещё раз»: it would be refused once more. The shots are there, in their window.
-    await app.rntl.act(async () => app.mock.backend.store.patchSettings({ lessonCheckEnabled: true }));
     await app.rntl.act(async () => void app.queryClient.invalidateQueries({ queryKey: ['studentWork', 'getLiveLesson'] }));
     await app.advance(1000);
     expect(textOf(byTestId(app, `lesson-submit-${number}`) as HostNode)).toBe('Сдать фото · 1');
@@ -298,7 +298,8 @@ describe('live lesson', () => {
     await app.advance(3000);
     await app.settle();
     expect(shownCards(app, 'lesson-item-')).toEqual([number]);
-    expect(textOf(byTestId(app, `lesson-item-${number}`) as HostNode)).toContain('Автопроверки на занятиях на сегодня закончились. В\u00a0ДЗ они считаются отдельно');
+    // Who looks at it, and nothing of why: the reason may be any of three (100 §3.1).
+    expect(textOf(byTestId(app, `lesson-item-${number}`) as HostNode)).not.toMatch(/закончились/);
   });
 
   it('a number handed in over the tab (on the whiteboard) is the one the student comes back to', async () => {

@@ -104,14 +104,14 @@ export function readStatistics(ctx: Pick<MockContext, "store" | "q">, now: Date)
     return activity;
   };
 
-  /** Homework with a deadline of the last 30 days that is over and not all numbers solved. */
+  /** Homework with a deadline of the last 30 days that is over and not all numbers solved. Sent in time and waiting for the teacher is overdue nowhere (100 R22). */
   const overdueByStudent = () => {
     const result = new Map<string, Date[]>();
     for (const assignment of store.homeworks.all()) {
       if (!within(toMs(assignment.deadlineAt), nowMs - RISK_OVERDUE_WINDOW_DAYS * DAY_MS, nowMs)) continue;
       const links = store.homeworkNumbers.by("assignmentId", assignment.id);
       const solved = links.filter((link) => isSolved(q.status(assignment.studentId, link.homeworkNumberId)?.status)).length;
-      if (links.length > 0 && solved < links.length) {
+      if (links.length > 0 && solved < links.length && !q.isHandedIn(assignment.id)) {
         const list = result.get(assignment.studentId) ?? [];
         list.push(new Date(assignment.deadlineAt as string));
         result.set(assignment.studentId, list);

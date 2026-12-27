@@ -525,12 +525,18 @@ export class BoardEngine {
           this.retryTimer = null;
           void this.flush();
         }, saveRetryDelay(this.saveFailures));
+        // Counted with the retry it makes wait: a line drawn meanwhile tries at once, and must not make the pause after it longer.
+        this.saveFailures += 1;
       }
-      this.saveFailures += 1;
       return;
     }
 
     this.saveFailures = 0;
+    // Through before the retry (with a new line, or once the connection is back): left there, the next failure would wait for its old long pause.
+    if (this.retryTimer !== null) {
+      this.timers.clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
     created.forEach((id) => this.pendingCreate.delete(id));
     removed.forEach((id) => this.pendingRemove.delete(id));
     // The update went through; unless a newer one replaced it, the snapshot no longer needs patching.

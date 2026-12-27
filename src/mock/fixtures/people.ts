@@ -1,5 +1,5 @@
 /**
- * Users (19), student profiles, favorites and portraits — docs/spec/09-data-i18n-math.md §2.3, 90-addendum-6 §6.6,
+ * Users (20), student profiles, favorites and portraits — docs/spec/09-data-i18n-math.md §2.3, 90-addendum-6 §6.6,
  * 91-sync-teacher-students §3.4, 93-sync-teacher-students §3.5, 93-sync-developer §3.4 and 96 WP-5. Students are shared:
  * there is no owner teacher and there are no groups; a staff member's starting list is his favorites (the
  * students he created or starred — the developer has them too since 93).
@@ -109,6 +109,8 @@ const USERS: UserSpec[] = [
     id: USER.vera, name: "Вера Гришина", login: "vera.g@example.com", password: student, role: "STUDENT", createdDaysAgo: 3,
     profile: { speed: null, aiNote: null },
   },
+  // ── 100 sync. A teacher created this morning who has not accepted the rules yet: signing in leads to `auth.terms`.
+  { id: USER.svetlana, name: "Светлана Громова", login: "teacher4@example.com", password: teacher, role: "TEACHER", createdDaysAgo: "today" },
   // ── 95 sync. The full namesake of Егор: wherever a student is chosen by name, both rows show the login. Created by
   // Анна, starred by nobody on purpose (the favorites counts do not move); no profile, homework, lessons or calls.
   { id: USER.egor2, name: "Егор Лебедев", login: "lebedev.egor2@example.com", password: student, role: "STUDENT", createdDaysAgo: 12 },

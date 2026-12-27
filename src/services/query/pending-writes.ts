@@ -157,7 +157,10 @@ export type PendingWritesOptions<C> = {
   getUserId: () => string | null;
   /** True when a failure means "no response" and the write should wait; anything else is a final refusal. */
   isRetryable: (error: unknown) => boolean;
-  /** True when the failure means "this session may not send" (it expired): kept, the flush stops, no backoff. */
+  /**
+   * True when the failure means "this session may not send" (it expired, or the rules of the platform are not accepted yet): kept, the flush stops, no
+   * backoff — whoever owns the session asks for a flush once it may.
+   */
   isHeld?: (error: unknown) => boolean;
   /**
    * A refusal to keep with the entry (state REFUSED) so the UI can show it later, or null to drop the entry.

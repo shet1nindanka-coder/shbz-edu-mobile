@@ -106,6 +106,53 @@ describe("board engine outbox", () => {
     assert.equal(api.applied.length, sent + 1);
   });
 
+  // Site 66ab6fd8: every line drawn without a connection counted as one more failure, and the next pause was fifteen seconds.
+  it("lines drawn while a retry waits try at once and do not make its pause, or the next one, longer", async () => {
+    const { clock, api, engine } = setup();
+    const down = () => {
+      api.failWith = apiError("network", 0);
+    };
+    down();
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    for (let line = 0; line < 10; line += 1) {
+      down();
+      engine.create("STROKE", 0, PEN);
+      await clock.advance(10);
+    }
+    const sent = api.applied.length;
+    assert.equal(sent, 11);
+    down();
+    await clock.advance(1900);
+    assert.equal(api.applied.length, sent + 1, "the one retry, two seconds after the first failure");
+    down();
+    await clock.advance(3999);
+    assert.equal(api.applied.length, sent + 1);
+    await clock.advance(1);
+    assert.equal(api.applied.length, sent + 2, "the second pause is four seconds, not fifteen");
+  });
+
+  // Site 465cffcd: a line went through before the retry, the old timer stayed, and the next failure waited for it.
+  it("a success before the retry takes its timer away", async () => {
+    const { clock, api, engine } = setup();
+    for (const pause of [0, 2000, 4000]) {
+      api.failWith = apiError("network", 0);
+      if (pause === 0) engine.create("STROKE", 0, PEN);
+      await clock.advance(pause);
+    }
+    // The next retry is eight seconds away; a new line goes through now.
+    api.failWith = null;
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    assert.equal(engine.queued.length, 0);
+    api.failWith = apiError("network", 0);
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    const sent = api.applied.length;
+    await clock.advance(2000);
+    assert.equal(api.applied.length, sent + 1, "two seconds, not what was left of the eight");
+  });
+
   it("a hung save counts as no connection after its limit — 10 s and a millisecond per point — and is sent again", async () => {
     const { clock, api, engine, toasts } = setup();
     api.hang = true;

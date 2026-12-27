@@ -8,8 +8,9 @@
  * file: rights, "the lesson is open", closed / locked, storage, the presence, the AI slots and the two deferred steps
  * of the check (PENDING → CHECKING at +1 s, the verdict at +8 s, `rules/jobs.ts`).
  *
- * No AI left today (the student's share or the school's budget) is not an error: the solution is accepted WITHOUT a check
- * (`CHECK_SKIPPED`) and waits for the teacher, also after the lesson (owner, 22.12.2026).
+ * No AI left today (the student's share or the school's budget), the AI switched off or not allowed for this student is not an error: the
+ * solution is accepted WITHOUT a check (`CHECK_SKIPPED`) and waits for the teacher, also after the lesson (owner, 22.12.2026; 100 §3).
+ * The consent is read twice more, before the model and between its attempts: gone — accepted without a check as well.
  *
  * A new hand-in after «не решил» that the site could not judge itself — no AI, «не распознано», a failed check — takes
  * «не решил» off, so the number waits for the teacher again. The colour of the number stays red until the next mark.
@@ -31,11 +32,13 @@ import {
 import type { ReferenceAnswer } from "@/domain/reference-answer-leak";
 import { classifySolutionCheckError } from "@/domain/solution-check-error-text";
 import { toStudentFacingResult } from "@/domain/solution-check-student-view";
+import { clippedText } from "@/domain/storable";
 
 import type { MockControls } from "../controls";
 import type { MockJob, MockUser, ScriptedResult } from "../store/schema";
 import { MOCK_MODEL_NAME, failedCheckError, failureRefundsBudget, scriptLessonSubmission, settleScriptedResults } from "../verdict-script";
 import type { MockAudit } from "./audit";
+import type { MockAi } from "./consent";
 import type { MockCore } from "./core";
 import type { MockFiles } from "./files";
 import { MOCK_TIMINGS, type MockJobs } from "./jobs";
@@ -65,6 +68,11 @@ const RAW_ERRORS = {
 
 export interface MockLessonSubmissions {
   /**
+   * May the AI check what this student hands in on a lesson (`ctx.ai.mode(id, "lesson") === "on"`)? The callers ask it before the queue: without
+   * the AI nothing waits in it, and give the answer to the acceptance.
+   */
+  aiCheckOf(studentId: string): boolean;
+  /**
    * Accepts a solution of one number, in the site's order: the item is the student's own (`404 itemNotFound`) → the
    * lesson is open (`409 lessonNotActive`) → lost checks are dropped → `409 alreadyAccepted` → `409 extraPartLocked` →
    * `beforeStore` → `409 alreadyRunning` → the row with its photos and the presence → the AI slots.
@@ -77,11 +85,16 @@ export interface MockLessonSubmissions {
     /** Checked files (name, type, size); their rows are created here. */
     photos: readonly FileUpload[];
     /**
+     * `aiCheckOf` as the request began (the site's `aiCheck`): the photos were made ready by it — a picture of the board that was drawn whole, for the
+     * teacher, never goes to the AI, though it was allowed meanwhile. It is asked again here, and both have to say yes.
+     */
+    aiCheck: boolean;
+    /**
      * The caller's content check; runs where the site stores the files: after the item's rules, before «one active
      * submission». It throws to refuse.
      */
     beforeStore?: () => void;
-  }): { submission: LessonItemSubmission; number: string; /** False: no AI left, the solution waits for the teacher. */ checked: boolean };
+  }): { submission: LessonItemSubmission; number: string; /** False: no AI for him (off, not allowed, its limit is over), the solution waits for the teacher. */ checked: boolean };
   /**
    * Takes «не решил» off a number that was handed in again and could not be judged. Not when the leader marked it after
    * this hand-in (he has seen the new photo), and — unless `unchecked`: nobody has looked at it at all — not after the
@@ -141,13 +154,14 @@ export function createSubmissions(
     progress: MockProgress;
     jobs: MockJobs;
     lessons: MockLessons;
+    ai: MockAi;
     settings: () => Readonly<SiteSettings>;
     takeNextCheckOutcome: () => MockControls["nextCheckOutcome"];
     emit: (event: RealtimeEventInput) => void;
   },
 ): MockLessonSubmissions {
   const { store, errors } = core;
-  const { q, limits, files, audit, progress, jobs, lessons, settings, emit } = deps;
+  const { q, limits, files, audit, progress, jobs, lessons, ai, settings, emit } = deps;
 
   /** The rows a submission's item belongs to; undefined when one of them is gone. */
   const scopeOf = (itemId: string): SubmissionScope | undefined => {
@@ -206,7 +220,7 @@ export function createSubmissions(
     if (!submission || !isInFlight(submission)) return undefined;
     const beforeModel = submission.status === "PENDING" || failureRefundsBudget(classifySolutionCheckError(error));
     return store.transaction(() => {
-      store.submissions.update(submission.id, { status: "FAILED", activeSlot: null, error: error.slice(0, 500), checkedAt: core.nowIso() });
+      store.submissions.update(submission.id, { status: "FAILED", activeSlot: null, error: clippedText(error, 500), checkedAt: core.nowIso() });
       jobs.cancel(submission.id);
       store.rowScripts.delete(submission.id);
       if (beforeModel) {
@@ -245,12 +259,45 @@ export function createSubmissions(
     announce(scope);
   };
 
+  /**
+   * Accepted without a check (the site's `acceptWithoutCheck`): the AI is off or not allowed, or its limit is over. «Не решил» of the leader is
+   * taken off: the number waits for him again.
+   */
+  const acceptWithoutCheck = (submissionId: string): LessonItemSubmission =>
+    store.transaction(() => {
+      const row = store.submissions.update(submissionId, {
+        status: "DONE",
+        activeSlot: null,
+        verdict: "UNCERTAIN",
+        error: CHECK_SKIPPED,
+        modelUsed: null,
+        checkedAt: core.nowIso(),
+      });
+      jobs.cancel(submissionId);
+      store.rowScripts.delete(submissionId);
+      reopenResubmittedItem({ itemId: row.itemId, submittedAt: row.submittedAt, unchecked: true });
+      return row;
+    });
+
+  /** The consent has gone while the solution waited or was being read: it stays accepted, the teacher will look at it. */
+  const skipWithoutConsent = (submission: LessonItemSubmission, scope: SubmissionScope): void => {
+    // Nobody has called the model yet: both daily slots go back.
+    if (submission.status === "PENDING") {
+      limits.releaseBudget(LESSON_BUDGET);
+      limits.releaseStudentAiSlot("lesson", scope.participant.studentId);
+    }
+    acceptWithoutCheck(submission.id);
+    announce(scope);
+  };
+
   /** PENDING → CHECKING — the worker picks the task up; a check that cannot run fails here, before the model. */
   const begin = (submissionId: string): void => {
     const submission = store.submissions.get(submissionId);
     if (!submission || submission.status !== "PENDING" || submission.activeSlot !== 1) return;
     if (!settings().aiEnabled || !settings().lessonCheckEnabled) return failSubmission(submission.id, RAW_ERRORS.disabled);
     if (q.submissionPhotos(submission.id).length === 0) return failSubmission(submission.id, RAW_ERRORS.noPhotos);
+    const scope = scopeOf(submission.itemId);
+    if (scope && !ai.hasConsent(scope.participant.studentId)) return skipWithoutConsent(submission, scope);
     store.submissions.update(submission.id, { status: "CHECKING", modelUsed: MOCK_MODEL_NAME });
   };
 
@@ -262,6 +309,7 @@ export function createSubmissions(
     const scope = scopeOf(submission.itemId);
     if (!scope) return;
     const { item, participant, lesson, number } = scope;
+    if (!ai.hasConsent(participant.studentId)) return skipWithoutConsent(submission, scope);
     const others = q.submissions(item.id).filter((row) => row.id !== submission.id);
 
     // Precedence: the armed one-shot control, the script of a seeded in-flight row, rule V-L.
@@ -379,7 +427,9 @@ export function createSubmissions(
     return false;
   };
 
-  const acceptLessonItemSubmission: MockLessonSubmissions["acceptLessonItemSubmission"] = ({ user, lessonId, itemId, photos, beforeStore }) => {
+  const aiCheckOf = (studentId: string): boolean => ai.mode(studentId, "lesson") === "on";
+
+  const acceptLessonItemSubmission: MockLessonSubmissions["acceptLessonItemSubmission"] = ({ user, lessonId, itemId, photos, aiCheck, beforeStore }) => {
     // The item must belong to THIS student's participation in a LESSON; a foreign set is indistinguishable from a
     // missing one.
     const scope = scopeOf(itemId);
@@ -437,8 +487,8 @@ export function createSubmissions(
       return row;
     });
 
-    // The slots are taken last, when the solution is stored: without them it is accepted all the same.
-    const checked = takeAiSlots(user);
+    // The slots are taken last, when the solution is stored: without them it is accepted all the same. Without the AI they are not touched.
+    const checked = aiCheck && aiCheckOf(user.id) && takeAiSlots(user);
     let submission = accepted;
     if (checked) {
       // The queue task carries the request language: the model writes its comment in it.
@@ -446,11 +496,7 @@ export function createSubmissions(
       jobs.schedule(JOBS.begin, accepted.id, MOCK_TIMINGS.checkBeginMs, payload);
       jobs.schedule(JOBS.finish, accepted.id, MOCK_TIMINGS.checkFinishMs, payload);
     } else {
-      submission = store.transaction(() => {
-        const row = store.submissions.update(accepted.id, { status: "DONE", activeSlot: null, verdict: "UNCERTAIN", error: CHECK_SKIPPED, checkedAt: core.nowIso() });
-        reopenResubmittedItem({ itemId, submittedAt: row.submittedAt, unchecked: true });
-        return row;
-      });
+      submission = acceptWithoutCheck(accepted.id);
     }
     // The first presence mark has announced this very activity already (one event, delivered after this call).
     if (!joinsNow) announce(scope);
@@ -459,6 +505,7 @@ export function createSubmissions(
   };
 
   return {
+    aiCheckOf,
     acceptLessonItemSubmission,
     reopenResubmittedItem,
     wasMarkedAfterSubmission,

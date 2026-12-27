@@ -30,7 +30,7 @@ export type CancelHomeworkDialogProps = {
 
 /**
  * "Cancel this homework?" (docs/spec/04-teacher-students.md S4, §3.5). The question names the homework and its deadline — two
- * cards of one topic look alike — and its buttons are «Оставить» and «Отменить ДЗ»: «Отмена» beside «Да, отменить» were two
+ * cards of one topic look alike — and its buttons are «Не отменять» and «Отменить ДЗ»: «Отмена» beside «Да, отменить» were two
  * cancels. The text names what goes with it: the deadline and — when the student has sent anything — the solution photos and
  * the AI check results, which cannot be downloaded afterwards. Statuses already set are kept.
  */
@@ -85,7 +85,7 @@ export function CancelHomeworkDialog({ studentId, assignment, onClose, onCancell
       title={shown ? format(mt.title, { title: homeworkAssignmentLabel(shown, locale) }) : t.cancelTitle}
       confirmLabel={t.cancelLabel}
       pendingLabel={t.cancelPending}
-      cancelLabel={mt.keep}
+      cancelLabel={t.cancelKeep}
       pending={cancel.isPending}
       // A refusal that named a wait: «Отменить ДЗ» stays locked until it is over (90-addendum-1 A.3 rule 3).
       confirmDisabled={wait.waiting}

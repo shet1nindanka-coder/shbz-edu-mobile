@@ -55,7 +55,7 @@ const resultOf = (mock: TestMock, label: string) => mock.store.lessonItems.get(i
 const colourOf = (mock: TestMock, label: string) => mock.ctx.q.status(DASHA, `num_${label}`)?.status ?? null;
 
 const accept = (mock: TestMock, label: string, extra: Partial<Parameters<TestMock["ctx"]["submissions"]["acceptLessonItemSubmission"]>[0]> = {}) =>
-  mock.ctx.submissions.acceptLessonItemSubmission({ user: user(mock, DASHA), itemId: itemId(label), photos: [photo()], ...extra });
+  mock.ctx.submissions.acceptLessonItemSubmission({ user: user(mock, DASHA), itemId: itemId(label), photos: [photo()], aiCheck: true, ...extra });
 
 /** Lets the check of an accepted solution end with this verdict. */
 function finishWith(mock: TestMock, verdict: SolutionVerdict): void {

@@ -5,6 +5,7 @@
 import type { ScheduleLessonDto, ScheduleResponse } from "@/api/types";
 import { formatInZone } from "@/domain/dates";
 import { keepNames, keepTimes } from "@/domain/keep-together";
+import { LESSON_CALL_MAX_STUDENTS } from "@/domain/lesson-call";
 import { LESSON_OPEN_AFTER_MS, lessonOpensAt } from "@/domain/lesson-status";
 import { resolveSignupState, scheduleListParts, type ScheduleListParts, type SignupState } from "@/domain/open-lesson";
 import { todayOrder, withDayFolded, type DayFoldedRow, type TodayOrder } from "@/domain/schedule-days";
@@ -13,7 +14,7 @@ import { rowTopicFact, type TopicFactTexts } from "@/domain/student-lesson-name"
 import { capitalized } from "@/domain/text";
 import { nextZonedMidnight, zonedDayKey, zonedParts, type DisplayZone } from "@/domain/time-zone";
 import { WHITEBOARD_KEEP_AFTER_MS, whiteboardPdfExpiresAt, whiteboardPhase, whiteboardWindow } from "@/domain/whiteboard";
-import { format, type Locale } from "@/lib/i18n";
+import { format, plural, type Locale } from "@/lib/i18n";
 
 // What a lesson is called: shared with the bell.
 export { studentLessonName } from "@/domain/student-lesson-name";
@@ -135,8 +136,8 @@ export function studentScheduleLayout(
     openFirst?: boolean;
     /** The day stands in sight beside the list (a tablet): it is left out of the list wherever that begins. */
     beside?: boolean;
-    /** `dict.schedule.sections`. */
-    texts: { mine: string; open: string; canSignUp: string; canLead: string };
+    /** `dict.schedule.sections`. `canSignUpHint` — under the title of what can be signed up for, with the hints on. */
+    texts: { mine: string; open: string; canSignUp: string; canLead: string; canSignUpHint?: string };
   },
 ): StudentScheduleLayout {
   const ahead = [...sections.mine, ...sections.open];
@@ -475,6 +476,8 @@ export type LessonMetaTexts = {
   seatsFree: string;
   /** … nobody has signed up for: «Мест хватит всем». */
   seatsFreeNone: string;
+  /** … whose video call has fewer places than that: «Записано: 2», and the places of the call are a line of their own (`callSeatsShort`). */
+  seatsUnlimited: string;
 };
 
 /** Who leads it: «Ведёт …», «Ведут: …», «Ведущий пока не назначен», or nothing. A lesson that is over does not wait for one. */
@@ -496,10 +499,23 @@ export function lessonMeta(lesson: ScheduleLessonDto, texts: LessonMetaTexts): s
  * The seats of an open lesson, always in one way: how many of how many are taken (test people, round 4: «3/10», «Осталось мест: 1» and
  * «Записано: 2» stood in neighbouring rows, and the last two mean the opposite). Of a lesson that is over nobody counts the places.
  */
-function seatsLine(lesson: Pick<ScheduleLessonDto, "isOpen" | "status" | "capacity" | "taken">, texts: Pick<LessonMetaTexts, "seats" | "seatsFree" | "seatsFreeNone">): string | null {
+function seatsLine(
+  lesson: Pick<ScheduleLessonDto, "isOpen" | "status" | "capacity" | "taken" | "callSeatsShort">,
+  texts: Pick<LessonMetaTexts, "seats" | "seatsFree" | "seatsFreeNone" | "seatsUnlimited">,
+): string | null {
   if (!lesson.isOpen || lesson.status === "FINISHED") return null;
+  // «Мест хватит всем» over «В видеозвонок помещаются 11» would be two answers to one question.
+  if (lesson.capacity === null && lesson.callSeatsShort) return lesson.taken > 0 ? format(texts.seatsUnlimited, { taken: lesson.taken }) : null;
   if (lesson.capacity === null) return format(lesson.taken > 0 ? texts.seatsFree : texts.seatsFreeNone, { taken: lesson.taken });
   return format(texts.seats, { taken: lesson.taken, capacity: lesson.capacity });
+}
+
+/**
+ * «В видеозвонок помещаются 11 учеников, место занимает тот, кто вошёл раньше»: of an open lesson that takes more people than its call
+ * (the site, 26.12.2026: he should know it before he signs up, not at the door). Null — there is room, or the lesson is over.
+ */
+export function callSeatsLine(lesson: Pick<ScheduleLessonDto, "callSeatsShort" | "status">, locale: Locale, forms: readonly string[]): string | null {
+  return lesson.callSeatsShort && lesson.status !== "FINISHED" ? plural(locale, LESSON_CALL_MAX_STUDENTS, forms) : null;
 }
 
 /** Facts in one text that is spoken, or known to stay in its line: the dot stays with the fact before it. What may wrap is a `FactLine`. */
@@ -697,9 +713,9 @@ export type ScheduleDayCell = {
   /** An own lesson that day (solid mark); other lessons draw a ring. */
   ownLesson: boolean;
   deadlines: number;
-  /** A homework due that day is not done (red diamond; all done, or with the teacher → the calm one). */
+  /** A homework due that day is the student's to do (red diamond; all done → the calm one). */
   incomplete: boolean;
-  /** Nothing that is left of that day is the student's to do: the teacher will look. */
+  /** What is left of that day was sent and waits for the teacher: the green diamond (100 R5), also on a day that is over. */
   withTeacher: boolean;
   /** The day is over: a lesson of it can be looked at, not signed up for (Вера took them for ones she had missed). */
   past: boolean;

@@ -1,10 +1,10 @@
 /**
  * Student study: deadlines, theory, number detail, note, schedule, «Мой прогресс» (owner spec 02).
- * Source: docs/spec/00-unified-contract.md §1.4.2; changed by 93-sync-student §3.1, 94 §2.2, 96 §2.2 and 99 §3.2.
+ * Source: docs/spec/00-unified-contract.md §1.4.2; changed by 93-sync-student §3.1, 94 §2.2, 96 §2.2 and 99 §3.2 and 100 §7.3.
  *
  * Exam info (`student.info`) has no endpoint: the scale tables and texts are bundled.
  */
-import type { DateKey, DerivedLessonStatus, HomeworkNumberStatus, IsoDateTime } from "./primitives";
+import type { AiMode, DateKey, DerivedLessonStatus, HomeworkNumberStatus, IsoDateTime } from "./primitives";
 import type { LessonManageAccess } from "./planner";
 import type { LessonNaming, StoredFileRef } from "./shared";
 
@@ -29,6 +29,11 @@ export type HomeworkDeadlineSummary = {
   solvedCount: number;
   /** YELLOW numbers of the homework (part of `solvedCount`; 93-sync-student §3.1). */
   mistakesCount: number;
+  /**
+   * Some photo was attached by the deadline and no teacher has marked a number since (site `awaitsTeacherCheck`). Raw: whether the word
+   * «сдано, ждёт проверки» is said depends on the clock and on the AI — `homeworkWait` of `@/domain/homework-wait` (100 §3.2).
+   */
+  handedIn: boolean;
 };
 
 /** `GET /student/homework-deadlines`. `items` sorted by `createdAt` asc. */
@@ -36,6 +41,8 @@ export type HomeworkDeadlinesResponse = {
   serverNow: IsoDateTime;
   /** Moscow calendar day of `serverNow` — a RULE value; screens compute "today" in the device zone. */
   today: DateKey;
+  /** Of homework. */
+  aiMode: AiMode;
   items: HomeworkDeadlineSummary[];
 };
 
@@ -66,6 +73,8 @@ export type StudentNumberDetailResponse = {
   };
   /** false hides the note field (the `note` column is missing on the server). */
   notesEnabled: boolean;
+  /** Of homework. */
+  aiMode: AiMode;
 };
 
 /** `PUT /student/numbers/{homeworkNumberId}/note`. Server trims and cuts to 240; "" clears. A `status` key → `403 statusReadOnly`. */
@@ -104,6 +113,11 @@ export type ScheduleLessonDto = LessonNaming & {
   capacity: number | null;
   /** Participants. */
   taken: number;
+  /**
+   * An open lesson takes more people than its video call has seats, and calls are on for one of its leaders (`seatsExceedCall` of
+   * `@/domain/lesson-call`): said in the sheet of the lesson, never in its row (100 §7.3).
+   */
+  callSeatsShort: boolean;
   /** STUDENT viewer and an open lesson only. */
   signup: SignupState | null;
   /** The viewer is a participant (student). */
@@ -137,6 +151,7 @@ export type ScheduleResponse = { serverNow: IsoDateTime; lessons: ScheduleLesson
 
 /** Counts of one topic's numbers by status (site `lib/student-progress.ts`). `total` = all numbers of the topic. */
 export type StudentProgressCountsDto = { green: number; yellow: number; red: number; none: number; total: number };
+/** [MOBILE] `id` is not sent by the site since 353c6d2b: the app opens the number by it. */
 export type StudentProgressNumberDto = { id: string; number: string; status: HomeworkNumberStatus | null };
 export type StudentProgressTopicDto = {
   id: string;

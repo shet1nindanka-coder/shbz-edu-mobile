@@ -28,6 +28,7 @@ import {
 } from "@/screens/calls/logic";
 import { changedCallDraft, emptyCallDraft, isCallDraftKept, lostSaveArrived, openedCallDraft, CALL_DRAFTS_KEY, type CallDraft } from "@/screens/calls/sheets/call-draft";
 import { fixedOffsetZone } from "@/domain/time-zone";
+import { ru as dictRu } from "@/lib/i18n/dictionaries/ru";
 import { calls as callsStrings } from "@/i18n/mobile/calls";
 import { isPersistableQueryKey } from "@/services/query/persist-policy";
 
@@ -49,6 +50,7 @@ function student(patch: Partial<ParentCallStudentOverview> = {}): ParentCallStud
     studentId: "usr_1",
     studentName: "Кирилл Орлов",
     studentLogin: "kirill@example.com",
+    consentPending: false,
     reminder: { state: "ok", daysSinceAnchor: 0, daysUntilDue: 30, hasReachedCall: true },
     studentCreatedAt: "2026-08-01T09:00:00.000Z",
     lastReachedAt: null,
@@ -345,4 +347,18 @@ test("lostSaveArrived: only a new record of this teacher with the very words tha
   // Something was added after the press: the form is not thrown away with it.
   assert.equal(lostSaveArrived({ ...sent, comment: "Мама обещала помочь" }, journal(mine), "Анна Петрова"), false);
   assert.equal(lostSaveArrived(draft({ comment: "Мама обещала " }), journal(mine), "Анна Петрова"), false);
+});
+
+test("the caption ends with «согласия ещё нет» while the parent has not answered about the AI (100 §6.7)", () => {
+  const consentNote = dictRu.consent.teacher.callsNote;
+  assert.equal(consentNote.replace(/\u00a0/g, " "), "согласия ещё нет");
+  const caption = (row: ParentCallStudentOverview, state: { namesake?: boolean; unsaved?: boolean } = {}) => callRowCaption(row, ru, texts, "ru", { ...state, consentNote });
+  const calm = { state: "ok", daysSinceAnchor: 10, daysUntilDue: 20, hasReachedCall: true } as const;
+  const due = student({ consentPending: true, lastReachedAt: "2026-10-25T10:00:00.000Z", reminder: { state: "due", daysSinceAnchor: 30, daysUntilDue: 0, hasReachedCall: true } });
+  assert.equal(caption(due), `30 дней назад · ${consentNote}`);
+  assert.equal(caption(due, { namesake: true }), `kirill@example.com · ${consentNote}`);
+  assert.equal(caption(due, { unsaved: true }), `звонок не записан · ${consentNote}`);
+  // A calm row has nothing else to say: the note stands alone. The parent has answered — as before.
+  assert.equal(caption(student({ consentPending: true, lastReachedAt: "2026-11-14T10:00:00.000Z", reminder: calm })), consentNote);
+  assert.equal(caption(student({ lastReachedAt: "2026-11-14T10:00:00.000Z", reminder: calm })), undefined);
 });

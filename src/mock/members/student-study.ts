@@ -11,10 +11,12 @@ import type { StudentStudyApi } from "@/api/client";
 import type { HomeworkDeadlineSummary, Lesson, LessonParticipant, ScheduleLessonDto, TheoryLibraryResponse } from "@/api/types";
 import { LIMITS } from "@/api/types";
 import type { AuditTextKey } from "@/domain/audit-text";
+import { seatsExceedCall } from "@/domain/lesson-call";
 import { deriveLessonStatus, deriveScheduledLessonStatus } from "@/domain/lesson-status";
 import { DAY_MS, mskToday } from "@/domain/moscow-time";
 import { resolveSignupState } from "@/domain/open-lesson";
 import { lessonTopicTitles } from "@/domain/schedule-view";
+import { clippedText } from "@/domain/storable";
 import { buildStudentProgressTopics } from "@/domain/student-progress";
 
 import type { MockContext } from "../context";
@@ -150,6 +152,8 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
       otherTeacherNames: teacherNames,
       studentNames: [],
       topicTitles,
+      // More seats than a call holds: he should know it before he signs up. An unlimited lesson, too.
+      callSeatsShort: lesson.isOpen && seatsExceedCall(lesson.capacity ?? Number.POSITIVE_INFINITY, ctx.lessonCalls.isOnFor(q.leaderIds(lesson))),
       // The PDF of the closed board: only of a lesson the student took part in (96 R27).
       boardPdfUntil: enrolled && status === "FINISHED" ? ctx.board.pdfUntil(lesson.id) : null,
       manage: null,
@@ -195,11 +199,12 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
           totalNumbers: links.length,
           solvedCount,
           mistakesCount,
+          handedIn: q.isHandedIn(assignment.id),
         };
       });
 
       const now = ctx.now();
-      return { serverNow: new Date(now).toISOString(), today: mskToday(now), items };
+      return { serverNow: new Date(now).toISOString(), today: mskToday(now), aiMode: ctx.ai.mode(student.id, "homework"), items };
     },
 
     async getTheoryLibrary() {
@@ -248,6 +253,7 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
         },
         // False only on a database without the `note` column; the mock store always has it.
         notesEnabled: true,
+        aiMode: ctx.ai.mode(student.id, "homework"),
       };
     },
 
@@ -274,7 +280,7 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
       // Numbers are shared: any existing number may carry a note; an unknown id is a 404.
       const number = ctx.guard.number(numberId, (dict) => dict.apiStudent.topicStatus.numberNotFound);
 
-      const saved = body.note.trim().slice(0, LIMITS.noteMaxLength);
+      const saved = clippedText(body.note, LIMITS.noteMaxLength);
       ctx.throwIfAborted(signal);
 
       const row = store.transaction(() => {

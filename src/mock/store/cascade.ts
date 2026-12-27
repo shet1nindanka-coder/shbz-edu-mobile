@@ -136,6 +136,9 @@ export function deleteStudent(store: MockStore, studentId: string): void {
   for (const assignment of store.homeworks.by("studentId", studentId)) deleteHomeworkAssignment(store, assignment.id);
   for (const participant of store.participants.by("studentId", studentId)) deleteLessonParticipant(store, participant.id);
   for (const call of store.parentCalls.by("studentId", studentId)) store.parentCalls.delete(call.id);
+  // The answers of a consent are its proof: they outlive him, without the account (100 §4.3); the parent's link goes.
+  for (const answer of store.consentAnswers.by("studentId", studentId)) store.consentAnswers.update(answer.id, { studentId: null });
+  store.consentLinks.delete(studentId);
   detachBoardAuthor(store, studentId);
   deleteUserSessions(store, studentId);
   store.limiterBuckets.deleteWhere((bucket) => bucket.identifier === studentId);
@@ -171,6 +174,8 @@ export function deleteTeacher(store: MockStore, teacherId: string, heirId: strin
   for (const call of store.parentCalls.by("teacherId", teacherId)) store.parentCalls.update(call.id, { teacherId: null });
   for (const row of store.homeworks.by("issuedById", teacherId)) store.homeworks.update(row.id, { issuedById: null, updatedAt: now });
   for (const row of store.notifications.by("userId", teacherId)) store.notifications.delete(row.id);
+  // What he had accepted is a proof, too: it outlives the account.
+  for (const row of store.legalAcceptances.by("userId", teacherId)) store.legalAcceptances.update(row.id, { userId: null, userGoneAt: now });
   detachBoardAuthor(store, teacherId);
   deleteUserSessions(store, teacherId);
   store.limiterBuckets.deleteWhere((bucket) => bucket.identifier === teacherId);

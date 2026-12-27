@@ -109,8 +109,6 @@ describe("dates: the site's formatter with digits", () => {
     assert.equal(formatDateTime(""), "Без даты");
     assert.equal(formatDateTime(null, "en"), "No date");
     assert.equal(formatDateTime("not-a-date"), "Без даты");
-    assert.equal(formatDateTime(null), getDictionary("ru").common.noDate);
-    assert.equal(formatDateTime(null, "en"), getDictionary("en").common.noDate);
   });
 
   it("toIsoDateTimeString normalises to the wire format", () => {

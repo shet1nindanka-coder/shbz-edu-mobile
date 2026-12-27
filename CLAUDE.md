@@ -15,7 +15,12 @@ DEVELOPER. UI is bilingual (ru default, en).
 ## Source of truth
 
 `docs/spec/` is the specification extracted from the site's code. Precedence:
-`99` > `98` > `97-*` > `96` > `95-*` > `94` > `93-*` > `92` > `91-*` > `90-*` > `00`–`09`.
+`100-sync-contract` > `100-sync-*` > `99` > `98` > `97-*` > `96` > `95-*` > `94` > `93-*` > `92` > `91-*` > `90-*` > `00`–`09`.
+
+- `docs/spec/100-sync-contract.md` — the sync to the site of 27.12.2026 (site commits `f8b186bc..353c6d2b`): the pupil's consent to
+  the AI, work without it, the teacher's side of the consent, the legal documents and the platform rules of the staff. **Single
+  source of truth for everything it names** (13 client members, 145 methods, 44 screens);
+  `docs/spec/100-sync-{consent,student,staff}.md` rule on their areas where it is silent.
 
 0. `docs/spec/99-sync-contract.md` — the sync to the site of 24.12.2026 (site commits `47513190..f8b186bc`): number
    suggestions while a number is typed, the teacher's overview as one feed, one definition of a student's last activity,
@@ -23,7 +28,7 @@ DEVELOPER. UI is bilingual (ru default, en).
 1. `docs/spec/98-sync-contract.md` — the sync to the site of 23.12.2026, evening (site commits `437cbe8..47513190`): no
    heading above a card, the homework draft built from the parts of a lesson, the teacher's notice of a sent solution,
    availability from two sources. **Single source of truth for names, shapes, member keys, error codes, routes, params and
-   for what a row, a title and a caption show** (12 client members, 136 methods, 40 screens) where 99 is silent.
+   for what a row, a title and a caption show** where 100 and 99 are silent.
    `docs/spec/97-sync-{staff,student-shell,developer}.md` rule on their areas where 98 is silent.
 2. `docs/spec/96-sync-contract.md` — the sync to the site of 23.12.2026 (site commits `af41b25..437cbe8`): the lesson
    video call, «Сдать» and the PDF of the whiteboard, the third version of the statistics, the live lesson board,
@@ -93,8 +98,8 @@ Path alias: `@/*` → `src/*`.
 ```
 src/app/            expo-router routes ONLY. Route files are thin: they read params and render a screen from
                     src/screens. Layouts (`_layout.tsx`) define navigators. Owned by the shell.
-src/api/            ApiClient contract: `types/` (canonical types), `client.ts` (interface, 12 members,
-                    136 methods: shell, studentStudy, studentWork, teacherStudents, accounts, planner, calls —
+src/api/            ApiClient contract: `types/` (canonical types), `client.ts` (interface, 13 members,
+                    145 methods: shell, consent, studentStudy, studentWork, teacherStudents, accounts, planner, calls —
                     parent calls, stats, content, developer, board, lessonCalls — the video call), `errors.ts`
                     (ApiError), `index.ts` (`useApi()`, client factory).
 src/mock/           MockApiClient: `store` (in-memory rows + persistence), `clock`, `fixtures/`, `members/`
@@ -204,11 +209,13 @@ Every hand-in of a lesson solution goes through `ctx.submissions` (96 R13); the 
 `ctx.limits.takeStudentAiSlot` / `takeTeacherPlanSlots` (96 R14); the only «when was the student last active» is `ctx.q.lastActivityAt`, no member counts it itself (99 §5.1); a
 teacher's mark tells the student through `ctx.notify.teacherMarked`; a student's presence is `ctx.lessons.markPresence` /
 `notePresence` (96 R12). A method not written yet throws `ctx.errors.notImplemented(…)` (501). Fixtures
-(`src/mock/fixtures/**`) change only together with a `FIXTURES_REVISION` bump (10 since the sync of
-24.12.2026; one bump per pushed change). Member tests use `createTestMock()` from `@/mock/testing`.
+(`src/mock/fixtures/**`) change only together with a `FIXTURES_REVISION` bump (11 since the sync of
+27.12.2026; one bump per pushed change). **May the AI see a pupil's work** is asked of `ctx.ai` alone (`mode`, `off`, `hasConsent`: before the slot of a
+limit and again when the job runs); answers are written by `ctx.consent.record` alone; `ctx.q.isHandedIn` is the only «сдано» (100 §4, §3).
+`createTestMock({ consents: "fixtures" })` where the consent itself is tested, else everybody has one. Member tests use `createTestMock()` from `@/mock/testing`.
 
-Generated files (never hand-edit, regenerate with the script): `src/lib/i18n/**` (`npm run sync:i18n --
-<site repo>`), `src/components/math/generated/**` (`scripts/build-katex-assets.mjs`),
+Generated files (never hand-edit, regenerate with the script): `src/lib/i18n/**` and `src/lib/legal/**` but its `facts.ts`, a hand
+port (`npm run sync:i18n -- <site repo>`), `src/components/math/generated/**` (`scripts/build-katex-assets.mjs`),
 `src/services/files/generated/**` + `assets/mock-files/**` (`scripts/build-mock-files.mjs`),
 `assets/images/**` (`scripts/build-icons.mjs`), `src/ui/internal/generated/**` (the Lucide icon set,
 `scripts/build-lucide-icons.mjs`; a new icon is added to that script's table).
@@ -327,7 +334,19 @@ Rules:
 - **Accessibility** — touch targets ≥ 44 pt (the one exception: whiteboard tool buttons on a phone may be 36 pt
   wide, 94 R26, owner 22.12.2026), `accessibilityRole` / `accessibilityLabel` on controls.
 
+- **Consent to the AI** (owner 27.12.2026, 100 §4–§6) — the AI is open from the first day, and the pupil allows it himself when he first gives it
+  a solution: every new place where a solution goes to the AI opens `useAiConsent` (`@/components/ai-consent`), two equal buttons. A «no» of a parent or of the
+  school no pupil can lift. Without the AI a solution is **accepted** and waits for the teacher: «сдано, ждёт проверки» — one word on every list, page,
+  calendar and bell (`homeworkWait`, `src/domain/homework-wait.ts`), overdue nowhere. An AI pick for such a pupil runs on the teacher's wish alone (`<AiByNoteOnly>`).
+- **Legal texts** — the consent window, the four documents, the message to a parent — are verbatim, with their version: never shortened, never a `<Hint>`, never
+  repeated in `m.*`; the text diet does not apply to them.
+- **The rules of the platform** — a teacher or a developer who has not accepted them gets `403 legalRequired`: the gate stands in the place of every page, nobody is
+  signed out, and what waits in the queue waits on.
+
 ## Privacy and safety
+
+- A parent's personal link is the right to answer for him: never logged, never in a title, a notification or a query that goes to the disk. An answer of the server
+  lives on the disk 7 days from the day it was read (the policy promises it).
 
 - Parent-call comments are personal data: visible only to the owning teacher and the developer; never logged,
   never placed in notifications.

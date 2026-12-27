@@ -90,7 +90,7 @@ export function createDeveloperAccounts(ctx: MockContext): DeveloperAccountsApi 
             lastActiveAt: fact.lastActiveAt,
           };
         });
-        const response: AccountListPage = { query: text, filters, scope, counts, show, role, ...result };
+        const response: AccountListPage = { query: text, filters, scope, counts, show, role, consents: ctx.consent.countsFor(developer), ...result };
         return response;
       }
 
@@ -117,8 +117,9 @@ export function createDeveloperAccounts(ctx: MockContext): DeveloperAccountsApi 
         // `Test*` tables exist only in the schema on the site.
         testCount: 0,
         nextLessonAt: nextLessonAt(teacher.id),
+        callsEnabled: ctx.lessonCalls.isOnFor([teacher.id]),
       }));
-      const response: AccountListPage = { query: text, filters, scope: "all", counts, show, role, ...result };
+      const response: AccountListPage = { query: text, filters, scope: "all", counts, show, role, consents: null, ...result };
       return response;
     },
 
@@ -154,6 +155,7 @@ export function createDeveloperAccounts(ctx: MockContext): DeveloperAccountsApi 
         // A student created by the developer lands in his favorites (93-sync-developer §3.3.4).
         if (parsed.role === "STUDENT") {
           store.favorites.insert({ id: `${developer.id}|${created.id}`, teacherId: developer.id, studentId: created.id, createdAt: now });
+          ctx.consent.newLink(created.id);
         }
         return created;
       });
@@ -169,7 +171,8 @@ export function createDeveloperAccounts(ctx: MockContext): DeveloperAccountsApi 
       });
       ctx.emit({ kind: "students-changed" });
 
-      return { account: { id: account.id, name: account.name, email: account.email, role: parsed.role } };
+      const parentLink = parsed.role === "STUDENT" ? ctx.consent.parentLink(account.id) : null;
+      return { account: { id: account.id, name: account.name, email: account.email, role: parsed.role, parentLink } };
     },
 
     async resetTeacherPassword(teacherId, password) {

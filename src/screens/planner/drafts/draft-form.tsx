@@ -1,11 +1,12 @@
 import type { FlashListRef } from '@shopify/flash-list';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { View, type ScrollViewInstance } from 'react-native';
+import { View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 
 import { failedActionText, isNetworkError, qk, useApi } from '@/api';
 import type { CreateHomeworkPlanInput, HomeworkPlanNewModel } from '@/api/types';
 import { LIMITS, META_LIMITS } from '@/api/types/limits';
+import { AiByNoteOnly } from '@/components/ai-by-note-only';
 import { useDateTimeLabels, useDeadlineSuggestion } from '@/components/date-time';
 import { LessonNumberPicker, countSelectedTopics, type PickerRow } from '@/components/lesson-number-picker';
 import { useStudentNumberFacts } from '@/components/student-number-facts';
@@ -65,6 +66,9 @@ export type DraftFormProps = {
  * the one thing that decides whether he is given homework — he has it already, he was not there, how much of his counts as done — and
  * who has it already is not checked at first: two teachers gave the same homework twice. It creates a draft and opens it in place of
  * the form for EVERY `plan` outcome: the draft exists even when the AI pick was refused. The student sees nothing yet.
+ *
+ * Of the chosen students whom the AI may not read about it picks by the wish alone (100 §6.5): they are named over the field, and an empty wish
+ * is asked for by the main button — but not after a lesson, whose topics are known.
  *
  * What has been typed waits for the same student, or the same lesson (`useKeptForm`), as in «Новое занятие»: without a deadline that has
  * passed, and without numbers he cannot be given any more.
@@ -164,7 +168,14 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
   } = useSectionReveal(() => scrollRef.current ?? (listRef.current?.getNativeScrollRef() as ScrollViewInstance | null | undefined) ?? null, mode);
 
   const noNumbers = mode === 'manual' && numberIds.length === 0;
+  const byNoteOnly = mode === 'ai' ? members.filter((member) => member.aiByNoteOnly && studentIds.includes(member.id)) : [];
+  const asksWish = byNoteOnly.length > 0 && !form.sourceLessonId && teacherNote.trim() === '';
+  const noteRef = useRef<TextInputInstance>(null);
   const submit = () => {
+    if (asksWish) {
+      noteRef.current?.focus();
+      return;
+    }
     if (noNumbers) {
       setNotice({ tone: 'ask', text: m.common.actions.tickNumbers });
       showTasks();
@@ -297,17 +308,21 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
         </View>
       ) : null}
       {mode === 'ai' ? (
-        <TextArea
-          label={t.noteLabel}
-          // The «287 / 500» counter near the limit is the field's own (94 R14).
-          // After a lesson an empty wish has a meaning of its own: the topics of that lesson.
-          placeholder={form.sourceLessonId ? m.planner.draftNew.lessonNote : m.common.aiWish}
-          value={teacherNote}
-          onChangeText={(note) => change({ teacherNote: note })}
-          maxLength={META_LIMITS.maxTeacherNoteLength}
-          disabled={busy}
-          testID="draft-new-note"
-        />
+        <View style={styles.wish}>
+          {byNoteOnly.length > 0 ? <AiByNoteOnly names={only ? undefined : byNoteOnly.map((member) => member.name)} testID="draft-new-by-note" /> : null}
+          <TextArea
+            ref={noteRef}
+            label={t.noteLabel}
+            // The «287 / 500» counter near the limit is the field's own (94 R14).
+            // After a lesson an empty wish has a meaning of its own: the topics of that lesson.
+            placeholder={form.sourceLessonId ? m.planner.draftNew.lessonNote : byNoteOnly.length > 0 ? t.notePlaceholder : m.common.aiWish}
+            value={teacherNote}
+            onChangeText={(note) => change({ teacherNote: note })}
+            maxLength={META_LIMITS.maxTeacherNoteLength}
+            disabled={busy}
+            testID="draft-new-note"
+          />
+        </View>
       ) : null}
     </View>
   );
@@ -336,8 +351,8 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
         />
       ) : (
         <Button
-          label={busy ? t.creating : noNumbers ? m.common.actions.pickNumbers : mode === 'ai' ? t.submit : t.submitManual}
-          leftIcon={mode === 'ai' ? 'sparkles' : noNumbers ? undefined : 'plus'}
+          label={busy ? t.creating : noNumbers ? m.common.actions.pickNumbers : asksWish ? m.common.actions.writeWish : mode === 'ai' ? t.submit : t.submitManual}
+          leftIcon={asksWish ? 'edit' : mode === 'ai' ? 'sparkles' : noNumbers ? undefined : 'plus'}
           fullWidth
           size={theme.tablet ? 'md' : 'lg'}
           loading={busy}
@@ -430,6 +445,7 @@ const useStyles = makeStyles((t) => ({
   fields: { gap: t.space.lg },
   // A named control stands under its label as in the fields next to it (`FieldShell`).
   field: { gap: t.space.xxs },
+  wish: { gap: t.space.sm },
   // The first line of the card, on the left edge of its fields: 44 to press, without the air of a list row.
   member: { minHeight: t.sizes.minTouch, paddingVertical: 0, marginTop: -t.space.sm },
   students: { gap: t.space.xs },

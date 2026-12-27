@@ -126,13 +126,12 @@ export function TeacherHomeScreen() {
   const texts = attentionTexts(t, m.teacher);
   /** A row of «Требует внимания»; `divider` — of a half of the wide card, which knows its lines itself. */
   const attentionRow = (item: StudentAttentionItem | CallsAttentionItem, divider?: boolean) => {
-    const row = describeAttentionItem(item, locale, texts.shown);
-    const spoken = describeAttentionItem(item, locale, texts.spoken);
+    const row = describeAttentionItem(item, locale, texts);
     const calls = item.kind === 'calls' ? callsDetails(item, t.attention.andMore, mt) : null;
     const callsSeen = item.kind === 'calls' ? callsShown(item, t.attention.andMore, mt) : null;
-    // The facts of a student stand apart («не решено: 6 · 1 ДЗ в работе»): a comma glued two figures. `FactLine` breaks between them
+    // The facts of a student stand apart («6 номеров не решено · 1 ДЗ в работе»): a comma glued two figures. `FactLine` breaks between them
     // and leaves no dot at the end of a line. The calls have a sentence of their own.
-    const seen = item.kind === 'calls' ? null : attentionFacts(item, row.details, locale, texts.shown, m.teacher.review.toReviewForms);
+    const seen = item.kind === 'calls' ? null : attentionFacts(item, row.details, locale, texts, m.teacher.review.toReviewForms);
     const facts = callsSeen ? [callsSeen.details] : (seen?.facts ?? []).map(keepFact);
     const details = [seen?.toReview, ...facts].filter(Boolean).join(' · ');
     const line = (
@@ -176,7 +175,7 @@ export function TeacherHomeScreen() {
           )
         }
         right={theme.tablet ? chip : undefined}
-        accessibilityLabel={[spoken.title, spoken.chip, calls ?? joinFacts(spoken.details)].filter(Boolean).join('. ')}
+        accessibilityLabel={[row.title, row.chip, calls ?? joinFacts(row.details)].filter(Boolean).join('. ')}
         onPress={() => {
           // The page behind the dock keeps the student picked there last: whoever is due comes first.
           if (item.kind === 'calls') askCall({ kind: 'urgent' });

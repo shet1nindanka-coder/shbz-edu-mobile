@@ -26,8 +26,9 @@ export type NumbersFieldProps = {
  * Numbers field shared by manual create and topic edit (site: `TopicNumbersField`,
  * docs/spec/07-developer-content.md §1.6; text: docs/design/glass-over-paper.md §1a): free text parsed
  * live with `parseNumbersInput`. What the eye gets is the field's name and, next to it, how many numbers
- * the text gives — a bare figure; the count in words and the range are spoken. The format is said by the
- * error when nothing parses; the list compressed back into ranges is the screen's one hint.
+ * the text gives — a bare figure; the count in words and the range are spoken. How the numbers are parted is the hint, and the error when
+ * nothing parses. The list compressed back into ranges is no hint (the site, 26.12.2026): the field replaces the whole set of the topic, and
+ * what will be saved has to be seen before it is.
  */
 export function NumbersField({ value, onChangeText, rows = 4, disabled = false, error = null, inputRef, testID = 'numbers-field' }: NumbersFieldProps) {
   const styles = useStyles();
@@ -70,12 +71,15 @@ export function NumbersField({ value, onChangeText, rows = 4, disabled = false, 
         accessibilityHint={facts}
         testID={testID}
       />
+      <Hint>
+        <Text variant="hint" testID={`${testID}-format`}>
+          {t.description}
+        </Text>
+      </Hint>
       {summary.state === 'ok' && !computing ? (
-        <Hint>
-          <Text variant="hint" numberOfLines={1} testID={`${testID}-summary`}>
-            {format(t.finalList, { list: summary.preview })}
-          </Text>
-        </Hint>
+        <Text variant="small" color="label" numberOfLines={3} testID={`${testID}-summary`}>
+          {format(t.finalList, { list: summary.preview })}
+        </Text>
       ) : null}
     </View>
   );

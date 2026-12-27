@@ -64,7 +64,16 @@ describe('the «⋯» of a student (glass-over-paper §7)', () => {
     const app = await visit({ as: DEV, url: '/developer/students/usr_ilya' });
     await tap(app, '#student-card-menu');
     await app.settle();
-    expect(menuOf(app, 'student-menu-sheet')).toEqual(['Звонок родителям', 'Отчёт: 7 дней', 'Отчёт: 30 дней', 'Отчёт: учебный год', 'Сменить пароль', 'Удалить ученика']);
+    expect(menuOf(app, 'student-menu-sheet')).toEqual([
+      'Звонок родителям',
+      'Выключить нейросеть',
+      'Отменить ответ родителя',
+      'Отчёт: 7 дней',
+      'Отчёт: 30 дней',
+      'Отчёт: учебный год',
+      'Сменить пароль',
+      'Удалить ученика',
+    ]);
     const { lightTheme } = require('@/theme') as typeof import('@/theme'); // eslint-disable-line @typescript-eslint/no-require-imports
     const colours: unknown[] = [];
     walk(node(app, 'student-menu-delete'), (candidate) => {

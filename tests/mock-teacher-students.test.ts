@@ -389,7 +389,8 @@ describe("teacherStudents.createStudent", () => {
     const audits = mock.store.auditLogs.size;
 
     const { student } = await mock.api.teacherStudents.createStudent({ name: "  Мария   Смирнова ", login: " Maria.S@Example.com ", password: valid.password });
-    assert.deepEqual(Object.keys(student).sort(), ["email", "id", "name"]);
+    assert.deepEqual(Object.keys(student).sort(), ["email", "id", "name", "parentLink"]);
+    assert.match(student.parentLink!, /^https:\/\/[^/]+\/s\/[0-9A-Za-z]{12}$/);
     assert.deepEqual([student.name, student.email], ["Мария Смирнова", "maria.s@example.com"]);
 
     const row = mock.store.users.get(student.id)!;
@@ -919,7 +920,7 @@ describe("teacherStudents.getStudentHomeworks", () => {
   it("returns an empty list for a student without homework and 404 for an unknown one", async () => {
     const mock = createTestMock();
     await mock.signIn(ANNA);
-    assert.deepEqual(await mock.api.teacherStudents.getStudentHomeworks("usr_timur"), { assignmentsEnabled: true, notesEnabled: true, aiEditAvailable: true, assignments: [] });
+    assert.deepEqual(await mock.api.teacherStudents.getStudentHomeworks("usr_timur"), { assignmentsEnabled: true, notesEnabled: true, aiEditAvailable: true, aiConsent: true, assignments: [] });
     for (const id of ["usr_igor", "nope"]) await rejects(mock.api.teacherStudents.getStudentHomeworks(id), "studentNotFound", 404);
     // Students are shared: another teacher's student opens too.
     assert.ok((await mock.api.teacherStudents.getStudentHomeworks("usr_sofia")).assignments.length > 0);

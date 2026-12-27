@@ -358,7 +358,7 @@ function OwnTimeLine({ day, week, month }: OwnTime) {
     span
       ? [
           format(text, {
-            lessons: plural(locale, span.lessons, dict.planner.common.lessonForms),
+            lessons: plural(locale, span.lessons, dict.planner.statistics.hours.lessonsForms),
             time: formatDuration(span.minutes, dict.planner.statistics.hours.duration),
           }),
         ]

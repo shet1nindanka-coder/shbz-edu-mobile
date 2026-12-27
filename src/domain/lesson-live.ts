@@ -45,15 +45,9 @@ export function isLessonItemPassed(item: LiveItemState) {
   return isLessonItemClosed(item) || item.checkSkipped === true;
 }
 
-/** Доп. часть открывается, когда пройден каждый номер основной части. */
-export function isExtraPartUnlocked(items: LiveItemState[]) {
-  const mainItems = items.filter((item) => !item.isExtra);
-
-  if (mainItems.length === 0) {
-    return true;
-  }
-
-  return mainItems.every((item) => isLessonItemPassed(item));
+/** Доп. часть открывается, когда пройден каждый номер основной части (нет основной — открыта сразу). */
+export function isExtraPartUnlocked(items: readonly LiveItemState[]) {
+  return items.every((item) => item.isExtra || isLessonItemPassed(item));
 }
 
 /** Сдавать можно, пока номер не закрыт «положительно» (перерешать после NOT_SOLVED — можно). */
@@ -69,7 +63,7 @@ type OpenWorkState = LiveItemState & { submissionStatus: string | null };
  * ученика — простой: решивший всё раньше других не «15 мин без сдач» (22.12.2026).
  */
 export function openLessonWork<T extends OpenWorkState>(items: readonly T[]): T[] {
-  const extraOpen = isExtraPartUnlocked([...items]);
+  const extraOpen = isExtraPartUnlocked(items);
 
   return items.filter((item) => {
     if (isLessonItemClosed(item) || (item.isExtra && !extraOpen)) {

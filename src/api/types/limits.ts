@@ -3,7 +3,7 @@
  * Sources: docs/spec/00-unified-contract.md §1.3 (`MetaResponse.limits`), §2 ("Limit" columns), §2.3, §2.14;
  * docs/spec/09-data-i18n-math.md §1.7; 90-addendum-3 (AI budgets); the table of docs/spec/96-sync-contract.md §2.2.
  *
- * Runtime switches (`aiCheckAvailable`, `lessonCheckAvailable`, `aiAvailable`, `idleWarnMinutes`,
+ * Runtime switches (`aiMode`, `aiAvailable`, `idleWarnMinutes`,
  * `idleAlertMinutes`, `limits.maxPhotosPerAssignment`) are NOT constants: they arrive inside the payload of
  * the screen that needs them.
  */
@@ -62,6 +62,8 @@ export const LIMITS = {
 
   /** `SiteSettings.maxPhotosPerAssignment`: default 10, allowed 1..30 (the live value comes with the screen payload). */
   maxPhotosPerAssignment: { default: 10, min: 1, max: 30 },
+  /** `MAX_HOMEWORK_PHOTOS`: photos of one homework no AI checks (100 §7.4); a check still takes at most the setting above. */
+  homeworkPhotosWithoutAi: 30,
   /** `LESSON_SUBMISSION_MAX_PHOTOS` */
   lessonSubmissionMaxPhotos: 3,
   /** Thumbnail: width 320 px, WebP quality 72. */
@@ -288,6 +290,9 @@ export const RATE_LIMITS = {
   "api:number-suggest": { limit: 240, windowSeconds: 60, window: "fixed", per: "user", methods: ["shell.suggestNumbers"] },
   "api:file-read": { limit: 120, windowSeconds: 60, window: "fixed", per: "user", methods: ["files"] },
   "api:teacher-uploads": { limit: 60, windowSeconds: 600, window: "fixed", per: "user", methods: ["content.uploadFile"] },
+
+  // Only «Разрешаю»: a refusal is never refused, its repeat writes nothing (100 §7.4).
+  "consent:answer-daily": { limit: 30, windowSeconds: 86_400, window: "sliding", per: "user", methods: ["consent.setAiConsent"] },
 
   "api:student-status": { limit: 90, windowSeconds: 60, window: "fixed", per: "user", methods: ["studentStudy.saveNumberNote"] },
 

@@ -17,8 +17,8 @@
 import { router, useIsFocused, useNavigationContainerRef, useRoute, useSegments, type Href } from 'expo-router';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import type { NavTarget, ScreenId, UserRole } from '@/api/types';
-import { useRole } from '@/providers/session-provider';
+import type { LegalStatus, NavTarget, ScreenId, UserRole } from '@/api/types';
+import { useOpenRole } from '@/providers/session-provider';
 import { announceTabAgain } from '@/ui';
 
 import {
@@ -282,15 +282,16 @@ function closeSheet(): void {
  * It also keeps a call link that came while nobody was signed in (`pending-link.ts`): the one other thing the
  * bottom of the app has to know between a sign-out and a sign-in.
  */
-export function useRootStackKeeper(role: UserRole | null, mounted: boolean): void {
-  useCallLinkKeeper(role, mounted);
+export function useRootStackKeeper(role: UserRole | null, gate: LegalStatus['gate'], mounted: boolean): void {
+  // The rules of the platform stand before the call as the login form does: the link waits for both (100 §8.1).
+  useCallLinkKeeper(gate === 'ok' ? role : null, mounted);
   const container = useNavigationContainerRef();
   // Read when the check runs, not when it was scheduled: the state event of a sign-in can arrive before
   // this effect re-subscribes with the new role.
-  const roleRef = useRef(role);
+  const sessionRef = useRef({ role, gate });
   useLayoutEffect(() => {
-    roleRef.current = role;
-  }, [role]);
+    sessionRef.current = { role, gate };
+  }, [role, gate]);
   useEffect(() => {
     if (!mounted) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -301,11 +302,12 @@ export function useRootStackKeeper(role: UserRole | null, mounted: boolean): voi
       if (!stack?.key || !stack.routes) return;
       const next = normalizeRootStack(
         { index: stack.index ?? stack.routes.length - 1, routes: stack.routes as RootStackState['routes'] },
-        roleRef.current,
+        sessionRef.current.role,
+        sessionRef.current.gate,
       );
       if (!next) return;
       // A route without a key is the one put there now, under the overlay the app was opened on.
-      treeUnseen = roleRef.current !== null && next.routes.some((route) => route.key === undefined);
+      treeUnseen = sessionRef.current.role !== null && sessionRef.current.gate === 'ok' && next.routes.some((route) => route.key === undefined);
       container.dispatch({ type: 'RESET', payload: { ...stack, index: next.index, routes: next.routes }, target: stack.key });
     };
     // Not inside the state event itself: the navigator may still be rendering the state that triggered it
@@ -320,21 +322,29 @@ export function useRootStackKeeper(role: UserRole | null, mounted: boolean): voi
       if (timer !== null) clearTimeout(timer);
       unsubscribe();
     };
-  }, [container, role, mounted]);
+  }, [container, role, gate, mounted]);
 }
 
 /**
  * Opens `link` for `role` following its placement rule (see the header of `routes.ts`).
- * Returns false — and does nothing — when the role cannot open it.
+ * Returns false — and does nothing — when the role cannot open it. `role: null` — no role tree is mounted: the legal documents only.
  *
  * expo-router facts this relies on (verified on the web export): calls are applied in order, each against
  * the state the previous one produced; `dismissTo` pops stacks but cannot switch a tab; `navigate` switches
  * a tab but pushes inside a stack; `dismissAll` returns the focused stack to its first screen; a navigator
  * that has never been shown is created from the href alone, so its list must come from `withAnchor`.
  */
-export function navigateTo(link: AppLink, role: UserRole): boolean {
+export function navigateTo(link: AppLink, role: UserRole | null): boolean {
   const plan = planNavigation(link, role);
   if (!plan) return false;
+  if (plan.kind === 'overlay') {
+    waitingDetail = null;
+    replacing = false;
+    closeSheet();
+    router.push(toHref(plan.href));
+    return true;
+  }
+  if (role === null) return false;
   const position = positionOf(currentSegments);
   waitingDetail = null;
   replacing = false;
@@ -382,10 +392,6 @@ export function navigateTo(link: AppLink, role: UserRole): boolean {
       if (!shown) router.push(toHref(plan.href));
       break;
     }
-    case 'overlay':
-      closeSheet();
-      router.push(toHref(plan.href));
-      break;
   }
   return true;
 }
@@ -481,7 +487,7 @@ export function useScreenFocused(): boolean {
  * does not change while it is there.
  */
 export function useOpenedFrom(): ScreenId | null {
-  const role = useRole();
+  const role = useOpenRole();
   const { key } = useRoute();
   const container = useNavigationContainerRef();
   const [found, setFound] = useState(() => (role === null ? { page: null, settled: true } : openedFrom(currentRootStack(), role, key, replacing)));
@@ -504,13 +510,13 @@ export function useOpenedFrom(): ScreenId | null {
   return found.page;
 }
 
-/** Navigation helpers bound to the current role. */
+/** Navigation helpers bound to the current role; without a role tree (signed out, before the rules are accepted) — the legal documents only. */
 export function useAppNavigation(): AppNavigation {
-  const role = useRole();
+  const role = useOpenRole();
 
   return useMemo<AppNavigation>(() => {
     const withHref = (link: AppLink, action: (href: Href) => void): boolean => {
-      if (role === null || !canOpen(link, role)) return false;
+      if (!canOpen(link, role)) return false;
       const href = hrefFor(link, role);
       if (!href) return false;
       action(toHref(href));
@@ -521,8 +527,8 @@ export function useAppNavigation(): AppNavigation {
       else navigateHome(role);
     };
     return {
-      canOpen: (link) => role !== null && canOpen(link, role),
-      open: (link) => role !== null && navigateTo(link, role),
+      canOpen: (link) => canOpen(link, role),
+      open: (link) => navigateTo(link, role),
       push: (link) =>
         withHref(link, (href) => {
           replacing = false;

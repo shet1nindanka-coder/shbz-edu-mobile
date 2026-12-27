@@ -1,6 +1,7 @@
 import { Linking, View } from 'react-native';
 
 import type { ServerMetricKey, ServerMonitorView } from '@/api/types';
+import { availabilityErrorText } from '@/domain/availability-errors';
 import { shortDateTime } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
@@ -148,7 +149,7 @@ function AvailabilityBody({ view }: { view: ServerMonitorView }) {
               )}
             </View>
           ) : null}
-          {oldError ? <Line color="redText">{format(t.availabilityError, { error: oldError })}</Line> : null}
+          {oldError ? <Line color="redText">{format(t.availabilityError, { error: availabilityErrorText(oldError, t.errors) })}</Line> : null}
           {failedNodesText(check, t) ? <Line>{failedNodesText(check, t) ?? ''}</Line> : null}
           <Line>
             {[

@@ -44,7 +44,9 @@ const STUDENT_KEYS: Record<RealtimeEvent["kind"], readonly InvalidationPrefix[]>
     key("studentStudy", "getProgressTopics"),
   ],
   // Issuing / cancelling homework mirrors `deadlineAt` onto the number rows, which the number card shows.
-  "student-deadlines-changed": [...STUDENT_HOMEWORK, key("studentStudy", "getNumberDetail")],
+  // It is also the event of a changed answer about the AI — of the student, his parent, the school (100 R31): everything of his that carries
+  // `aiMode`. Not the whiteboard: it is not read again under a drawing hand, the server decides at the hand-in.
+  "student-deadlines-changed": [...STUDENT_HOMEWORK, key("studentStudy", "getNumberDetail"), key("consent"), key("studentWork", "getLiveLesson")],
   // The home's next-up card reads the schedule (93-sync-student R-RT3).
   "lesson-activity": [key("studentWork", "getLiveLesson"), key("studentWork", "getLiveLessonState"), key("studentStudy", "getSchedule")],
   // The open-lesson schedule changed (91-sync-shell §2.5): only the schedule-bearing screens — the site's
@@ -72,7 +74,7 @@ const STAFF_SCHEDULE_KEYS: readonly InvalidationPrefix[] = [
  * Staff members whose screens show live data. Any other event may reach any staff page, so every staff
  * query is named; the plan of the open page decides whether it is read now or only marked stale.
  */
-const STAFF_MEMBERS: readonly ApiMember[] = ["teacherStudents", "accounts", "planner", "calls", "stats", "content", "developer"];
+const STAFF_MEMBERS: readonly ApiMember[] = ["teacherStudents", "accounts", "planner", "calls", "stats", "content", "developer", "consent"];
 
 /** What one delivered event makes stale, the bell apart. The result never contains duplicates. */
 export function invalidationPrefixesFor(event: RealtimeEvent, role: UserRole): InvalidationPrefix[] {
@@ -84,7 +86,7 @@ export function invalidationPrefixesFor(event: RealtimeEvent, role: UserRole): I
 
 /** Everything that depends on the server, the bell included: read once after a reconnect, when events may have been missed. */
 export function invalidationPrefixesAfterGap(role: UserRole): InvalidationPrefix[] {
-  const members: readonly ApiMember[] = role === "STUDENT" ? ["studentStudy", "studentWork"] : STAFF_MEMBERS;
+  const members: readonly ApiMember[] = role === "STUDENT" ? ["studentStudy", "studentWork", "consent"] : STAFF_MEMBERS;
   const prefixes: InvalidationPrefix[] = [BELL_PREFIX, ...members.map((member) => key(member))];
   if (role === "STUDENT") prefixes.push(key("shell", "getStreak"));
   return prefixes;

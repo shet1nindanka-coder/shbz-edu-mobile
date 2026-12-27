@@ -1,7 +1,7 @@
 // Screens of the visual check, by the demo account that opens them. A new screen is one line here.
 // `[name, path]` or `[name, path, { still }]`; `still: false` — the picture moves by itself (cursors, video), so
 // only its layout is checked and no snapshot is compared.
-const PASSWORDS = { student: 'student123', teacher: 'teacher123', dev: 'developer123' };
+const PASSWORDS = { student: 'student123', weak: 'lev-2026', teacher: 'teacher123', dev: 'developer123' };
 
 export const ACCOUNTS = [
   {
@@ -25,7 +25,42 @@ export const ACCOUNTS = [
       ['student-weak-password', '/settings?passwordWeak=1'],
       ['student-notifications', '/notifications'],
       ['student-number-search', '/number-search'],
+      ['legal', '/legal'],
+      ['legal-privacy', '/legal/privacy'],
+      // The window about the AI, with an answer that never arrives.
+      ['consent-window', '/dev-ui?open=ai-consent'],
     ],
+  },
+  {
+    // The pupil whose solutions the teacher checks: the school has switched the AI off. His homework in every state.
+    login: 'lev@example.com',
+    password: PASSWORDS.weak,
+    screens: [
+      ['no-ai-homeworks', '/student/homeworks'],
+      ['no-ai-homework', '/student/homeworks/hw_orphan_1'],
+      ['no-ai-homework-sent', '/student/homeworks/hw_orphan_sent'],
+      ['no-ai-homework-late', '/student/homeworks/hw_orphan_late'],
+      ['no-ai-homework-checked', '/student/homeworks/hw_orphan_checked'],
+      ['no-ai-home', '/student'],
+      ['no-ai-schedule', '/student/deadlines'],
+      // More people may sign up than its video call holds. Its window slides in.
+      ['no-ai-lesson-seats', '/student/deadlines?lesson=les_open_nobody', { still: false }],
+      // Of the homework that was sent late: who sets the marks, the word and the red deadline.
+      ['no-ai-number', '/student/numbers/301'],
+      ['no-ai-settings', '/settings'],
+    ],
+  },
+  {
+    // Nobody has said anything about the AI yet: he is asked at the first hand-in.
+    login: 'kirill@example.com',
+    password: PASSWORDS.student,
+    screens: [['ask-homework', '/student/homeworks/hw_kirill_overdue1']],
+  },
+  {
+    // He has switched the AI off himself, his parent allows it.
+    login: 'sasha@example.com',
+    password: PASSWORDS.student,
+    screens: [['own-no-homework', '/student/homeworks/hw_sasha_open']],
   },
   {
     login: 'timur@example.com',
@@ -54,6 +89,8 @@ export const ACCOUNTS = [
     screens: [
       ['live-lesson-topics', '/student/lesson'],
       ['live-lesson-schedule', '/student/deadlines'],
+      // Her parent has switched the AI off.
+      ['parent-no-homework', '/student/homeworks/hw_sofia_1'],
     ],
   },
   {
@@ -82,6 +119,12 @@ export const ACCOUNTS = [
       // Lessons without numbers in «Последние занятия».
       ['teacher-student-no-numbers', '/teacher/students/usr_egor'],
       ['teacher-number-search', '/number-search'],
+      ['teacher-consents', '/teacher/students/consents'],
+      ['teacher-student-ask', '/teacher/students/usr_kirill'],
+      ['teacher-student-no-ai', '/teacher/students/usr_orphan'],
+      ['teacher-review-no-ai', '/teacher/students/usr_orphan/review'],
+      ['lesson-new-by-note', '/teacher/lessons/new?studentId=usr_kirill'],
+      ['draft-new-by-note', '/teacher/homework-plans/new?studentId=usr_kirill'],
     ],
   },
   {
@@ -131,6 +174,12 @@ export const ACCOUNTS = [
     ],
   },
   {
+    // Has not accepted the rules of the platform: they stand in the place of every page.
+    login: 'teacher4@example.com',
+    password: PASSWORDS.teacher,
+    screens: [['terms-gate', '/teacher']],
+  },
+  {
     login: 'dev@example.com',
     password: PASSWORDS.dev,
     screens: [
@@ -142,6 +191,7 @@ export const ACCOUNTS = [
       ['dev-calls', '/developer/calls'],
       ['dev-calls-all', '/developer/calls?scope=all'],
       ['dev-student', '/developer/students/usr_kirill'],
+      ['dev-consents', '/developer/students/consents'],
       ['dev-lessons', '/developer/lessons'],
       ['dev-schedule', '/developer/schedule'],
       ['dev-panel', '/developer/panel'],

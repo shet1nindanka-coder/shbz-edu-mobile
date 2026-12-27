@@ -1,5 +1,5 @@
 /**
- * `MockContext` — everything a mock `ApiClient` member needs, built once per client and shared by all twelve
+ * `MockContext` — everything a mock `ApiClient` member needs, built once per client and shared by all thirteen
  * members (one store, one emitter, one limiter — docs/spec/90-addendum-5.md B.6 rule 2).
  *
  * A member is a factory `create<Member>(ctx): <MemberInterface>` in `src/mock/members/`. Its methods are
@@ -36,6 +36,8 @@ import type { MockControls } from "./controls";
 import { cascade } from "./store";
 import type { MockStore } from "./store/store";
 import { createAudit, type MockAudit } from "./rules/audit";
+import { createAi, createConsent, type MockAi, type MockConsent } from "./rules/consent";
+import { createLegal, type MockLegal } from "./rules/legal";
 import { createAuth, type MockAuth } from "./rules/auth";
 import { createBoards, type MockBoards, type RenderBoardRegion } from "./rules/board";
 import { createCore, type MockCore } from "./rules/core";
@@ -163,6 +165,16 @@ export interface MockContext extends MockCore {
   readonly audit: MockAudit;
   /** Names of lessons rendered by the server: `lesson(row)` (94 R1), `lessonNearTime(row)`, `naming(row)` (98 R13). */
   readonly titles: MockTitles;
+  /**
+   * The ONLY «may the AI» of a pupil (100 §4.2): `mode(id, "homework" | "lesson")`, `off(id)` for a check, a hand-in and his screens; `hasConsent(id)` for
+   * a pick, an edit and the summary. No member reads an answer, nor `settings.aiEnabled` for a pupil. Ask it before the slot of a limit is
+   * taken and again when the job runs.
+   */
+  readonly ai: MockAi;
+  /** The only writer of answers about the AI: `record`, `cancel`, `markSent`, `eraseIfDue` (after every result of the AI), `view`, `countsFor`. */
+  readonly consent: MockConsent;
+  /** The rules of the platform a teacher accepts once, and the legal documents by the settings of now (100 §8). */
+  readonly legal: MockLegal;
   /** The lesson whiteboards: per-lesson streams, presence, `forget`, `recheck`, `prune` (93-sync-whiteboard §3.6.5). */
   readonly board: MockBoards;
   /** The lesson video calls: `view` for the DTOs, the rooms, the hooks `close` / `sync` / `removeUser` (96 R6). */
@@ -252,6 +264,9 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
   const progress = createProgress(core, q, audit);
   const jobs = createJobs(core);
   const files = createFiles(core, auth, input.fileHooks);
+  const ai = createAi(core);
+  const legal = createLegal(core);
+  const consent = createConsent(core, { q, jobs, emit: (event) => emit(event), sweepLegal: legal.sweep });
 
   // A stale call (a logout of the previous session) must not close or open the stream of the current one.
   const liveAuth = input.getLiveToken ? createAuth(core, input.getLiveToken) : auth;
@@ -309,6 +324,8 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
     q,
     limits,
     files,
+    aiMode: (studentId) => ai.mode(studentId, "lesson"),
+    hasAiConsent: (studentId) => ai.hasConsent(studentId),
     isOnline: input.isOnline,
     title: (lesson) => titles.lesson(lesson),
     materializeImage: (sample, mimeType, fileName) => input.materializeDocument({ kind: "boardImage", sample, mimeType, fileName }),
@@ -348,6 +365,7 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
     progress,
     jobs,
     lessons,
+    ai,
     settings: () => store.settings,
     takeNextCheckOutcome: () => switches.takeNextCheckOutcome(),
     emit,
@@ -364,6 +382,9 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
     notify,
     audit,
     titles,
+    ai,
+    consent,
+    legal,
     board,
     lessonCalls,
     jobs,

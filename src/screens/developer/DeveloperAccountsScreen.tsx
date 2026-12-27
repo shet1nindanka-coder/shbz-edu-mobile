@@ -5,6 +5,7 @@ import { Platform, RefreshControl, View, type TextInputInstance } from 'react-na
 
 import { errorText, isNetworkError, qk, useApi } from '@/api';
 import type { AccountStudentRow, AccountTeacherRow } from '@/api/types';
+import { ConsentCounterRow } from '@/components/consent-counter';
 import { LIST_PAGE, ListPageHeader, useListPageStyle, useListTop } from '@/components/list-page';
 import { ListToolbar } from '@/components/list-toolbar';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
@@ -310,7 +311,7 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
         search={{
           value: state.q,
           onChange: (q) => setState((current) => withQuery(current, q)),
-          placeholder: state.role === 'teachers' ? d.searchTeachers : d.searchStudents,
+          placeholder: dict.students.toolbar.searchPlaceholder,
           accessibilityLabel: d.searchAria,
           clearLabel: dict.students.scope.reset,
         }}
@@ -331,16 +332,25 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
       />
     );
 
-    // The head of the list: on a phone the banners scroll with it, on a tablet they stand above the panels.
-    const listHeader = (
-      <View style={[styles.listHeader, theme.tablet ? styles.listHeaderPanel : null]}>
-        {theme.tablet ? null : notices}
-        {toolbar}
-      </View>
-    );
-
     // The order is not a filter: a search with «Новые» still says «not found», and only a filter offers the reset.
     const filtered = hasAccountFilters(state);
+
+    // How many parents have answered, over the students alone; a search and a filter are about other people (100 §6.3).
+    const counter =
+      page?.role === 'students' && state.role === 'students' && !state.q.trim() && !filtered ? <ConsentCounterRow consents={page.consents} all={page.counts.students} /> : null;
+
+    // The head of the list: on a phone the banners scroll with it, on a tablet they stand above the panels.
+    const listHeader = (
+      <>
+        <View style={[styles.listHeader, theme.tablet ? styles.listHeaderPanel : null]}>
+          {theme.tablet ? null : notices}
+          {toolbar}
+          {theme.tablet ? null : counter}
+        </View>
+        {/* A row of the panel's list, from edge to edge and with a line under it as the rows below. */}
+        {theme.tablet && counter ? <View style={styles.counterRow}>{counter}</View> : null}
+      </>
+    );
     const empty = page ? accountListEmpty(state, resolvedScope, page.counts[state.role], dict.students) : null;
 
     // Loading and failure live inside the list, under the same toolbar: the search never jumps.
@@ -577,5 +587,6 @@ const useStyles = makeStyles((t) => ({
   panelContent: { paddingBottom: t.space.lg },
   // «Звонки» is one tap away under the same title: the toolbar and the first row stand at the same place there.
   listHeaderPanel: { paddingHorizontal: t.space.card, paddingTop: t.space.card, paddingBottom: t.space.xs },
+  counterRow: { borderBottomWidth: t.borders.hairline, borderBottomColor: t.colors.rowBorder },
   bodyPanel: { paddingHorizontal: t.space.card, paddingTop: t.space.md },
 }));

@@ -24,6 +24,7 @@ import {
   numberFindTarget,
   parseDeveloperPanelTab,
   parseJournalDays,
+  legalTarget,
   resolveHrefTarget,
   targetForRole,
 } from "../src/navigation/targets";
@@ -384,6 +385,15 @@ describe("resolveHrefTarget — rules of A2 B.6", () => {
     }
   });
 
+  it("a link inside a legal document opens that document, for everybody and by an old address too (100 §8.3)", () => {
+    for (const role of ["STUDENT", "TEACHER", "DEVELOPER"] as const) assert.deepEqual(resolveHrefTarget("/legal/privacy", role), { screen: "legal.document", slug: "privacy" });
+    assert.deepEqual(legalTarget("/legal/parent-consent"), { screen: "legal.document", slug: "consent" });
+    assert.deepEqual(legalTarget("/legal/parent-terms#p2"), { screen: "legal.document", slug: "terms" });
+    for (const other of ["/legal", "/legal/cookies", "/legal/privacy/print", "https://example.com/legal/privacy", "mailto:a@b.ru", "/s/abcdefghjkmn"]) assert.equal(legalTarget(other), null, other);
+    // «Согласия родителей» is a page beside the students, not a student.
+    assert.equal(resolveHrefTarget("/teacher/students/consents", "TEACHER"), null);
+  });
+
   it("tolerates a trailing slash and ignores unrelated query parameters", () => {
     assert.deepEqual(resolveHrefTarget("/student/homeworks/", "STUDENT"), { screen: "student.homeworks" });
     assert.deepEqual(resolveHrefTarget("/student/homeworks?from=push", "STUDENT"), { screen: "student.homeworks" });
@@ -395,18 +405,18 @@ describe("resolveHrefTarget — rules of A2 B.6", () => {
 });
 
 describe("screen registry — A2 B.4 – B.5, 00 §3", () => {
-  it("has 40 screens: 9 shared, 8 student, 23 staff (96 §4.1)", () => {
-    assert.equal(SCREEN_IDS.length, 40);
+  it("has 44 screens: 12 shared, 8 student, 24 staff (96 §4.1, 100 §8.3)", () => {
+    assert.equal(SCREEN_IDS.length, 44);
     const byArea = (area: string) => SCREEN_IDS.filter((id) => SCREENS[id].area === area).length;
-    assert.equal(byArea("shared"), 9);
+    assert.equal(byArea("shared"), 12);
     assert.equal(byArea("student"), 8);
-    assert.equal(byArea("staff"), 23);
+    assert.equal(byArea("staff"), 24);
     for (const id of SCREEN_IDS) assert.equal(SCREENS[id].id, id);
   });
 
-  it("registers 17 staff screens for a TEACHER and 21 for a DEVELOPER; student screens for a STUDENT only", () => {
+  it("registers 18 staff screens for a TEACHER and 22 for a DEVELOPER; student screens for a STUDENT only", () => {
     const staff = SCREEN_IDS.filter((id) => SCREENS[id].area === "staff");
-    assert.equal(staff.filter((id) => isScreenRegisteredFor(id, "TEACHER")).length, 17);
+    assert.equal(staff.filter((id) => isScreenRegisteredFor(id, "TEACHER")).length, 18);
     assert.deepEqual(
       staff.filter((id) => isScreenRegisteredFor(id, "DEVELOPER")),
       [
@@ -418,6 +428,7 @@ describe("screen registry — A2 B.4 – B.5, 00 §3", () => {
         "teacher.student.review",
         "teacher.student.assign",
         "teacher.student.lessons",
+        "teacher.consents",
         "planner.lessons",
         "planner.drafts",
         "planner.lessonNew",
@@ -434,9 +445,9 @@ describe("screen registry — A2 B.4 – B.5, 00 §3", () => {
       ],
     );
     assert.equal(staff.some((id) => isScreenRegisteredFor(id, "STUDENT")), false);
-    assert.equal(screensForRole("STUDENT").length, 9 + 8);
-    assert.equal(screensForRole("TEACHER").length, 9 + 17);
-    assert.equal(screensForRole("DEVELOPER").length, 9 + 21);
+    assert.equal(screensForRole("STUDENT").length, 11 + 8);
+    assert.equal(screensForRole("TEACHER").length, 12 + 18);
+    assert.equal(screensForRole("DEVELOPER").length, 12 + 22);
     for (const id of SCREEN_IDS.filter((screenId) => SCREENS[screenId].area === "student")) {
       assert.deepEqual(SCREENS[id].roles, ["STUDENT"]);
     }

@@ -41,15 +41,16 @@ export function AboutContent({ studentId, data, reads, now, scrollRef }: AboutCo
   const profile = useProfileEditor(studentId, { speed: data.speed, aiNote: data.aiNote }, dict.planner.common.error);
   const { cardRef, inputRef, onFocus, onBlur, onChange, onSelect } = useNoteInSight(scrollRef);
 
-  const editor = <AboutProfileEditor editor={profile} cardRef={cardRef} noteRef={inputRef} onNoteFocus={onFocus} onNoteBlur={onBlur} onNoteChange={onChange} onNoteSelect={onSelect} />;
+  const editor = <AboutProfileEditor editor={profile} aiConsent={data.aiConsent} cardRef={cardRef} noteRef={inputRef} onNoteFocus={onFocus} onNoteBlur={onBlur} onNoteChange={onChange} onNoteSelect={onSelect} />;
   const waiting = !data.overview.hasWorkFacts && !data.overview.isEmpty && data.aiAvailable;
   return (
     <View style={styles.stack}>
       {/* The site's rule (93 §2.7.2): a portrait only once there are facts of work to write about, and only
           with the AI on or a summary already written; the portrait keeps its own state (requested once per
-          opening). */}
+          opening). `aiAvailable` is the switch and the consent of this student: without it an old summary stays to be read, and where there
+          is none there is no card (100 R38). */}
       {data.overview.hasWorkFacts && (data.aiAvailable || data.portrait.portrait) ? (
-        <AboutPortrait studentId={studentId} portrait={data.portrait} needsRefresh={data.portraitNeedsRefresh} changedAt={latestChange(data.overview)} now={now} />
+        <AboutPortrait studentId={studentId} aiConsent={data.aiConsent} portrait={data.portrait} needsRefresh={data.portraitNeedsRefresh} changedAt={latestChange(data.overview)} now={now} />
       ) : null}
       {isNewcomer(data.overview, reads.lessons) ? (
         // The note ends the page of facts, on a tablet its second column; with no facts yet it is a card of its own.

@@ -119,7 +119,7 @@ describe("accounts: demo-screen switches", () => {
     mock.api.controls.set("forceNextError", { method: "accounts.deleteTeacher", error: "rateLimited", times: 2 });
     assert.equal((await rejects(mock.api.accounts.deleteTeacher("usr_olga"), "rateLimited", 429)).retryAfterSeconds, 30);
     // Armed for another method: this one is not affected.
-    assert.equal((await mock.api.accounts.listAccounts({ role: "teachers" })).rows.length, 3);
+    assert.equal((await mock.api.accounts.listAccounts({ role: "teachers" })).rows.length, 4);
     await rejects(mock.api.accounts.deleteTeacher("usr_olga"), "rateLimited", 429);
     assert.deepEqual(snapshot(mock), before);
     assert.deepEqual(await mock.api.accounts.deleteTeacher("usr_olga"), { releasedLessons: 0 });
@@ -142,7 +142,7 @@ describe("accounts.listAccounts", () => {
       "",
       { activity: null, homework: null, sort: "name", lessons: null },
       "favorites",
-      { students: 15, teachers: 3, favorites: 2 },
+      { students: 15, teachers: 4, favorites: 2 },
       2,
       30,
       null,
@@ -205,11 +205,12 @@ describe("accounts.listAccounts", () => {
     const mock = await developer();
     const page = await mock.api.accounts.listAccounts({ role: "teachers" });
     assert.equal(page.role, "teachers");
-    assert.deepEqual([page.scope, page.counts], ["all", { students: 15, teachers: 3, favorites: 2 }]);
+    assert.deepEqual([page.scope, page.counts], ["all", { students: 15, teachers: 4, favorites: 2 }]);
     const rows = teacherRows(page);
-    assert.deepEqual(rows.map((row) => row.id), ["usr_anna", "usr_igor", "usr_olga"]);
+    assert.deepEqual(rows.map((row) => row.id), ["usr_anna", "usr_igor", "usr_olga", "usr_svetlana"]);
+    assert.equal(page.consents, null, "the parents of nobody are counted among the teachers");
     for (const row of rows) {
-      assert.deepEqual(Object.keys(row).sort(), ["email", "id", "lessonCount", "name", "nextLessonAt", "testCount"]);
+      assert.deepEqual(Object.keys(row).sort(), ["callsEnabled", "email", "id", "lessonCount", "name", "nextLessonAt", "testCount"]);
       // `_count.lessonsTaught`: every Lesson row whose primary teacher he is, homework drafts included.
       assert.equal(row.lessonCount, mock.store.lessons.by("teacherId", row.id).length, row.id);
       assert.equal(row.testCount, 0);
@@ -250,7 +251,7 @@ describe("accounts.listAccounts", () => {
     assert.equal(page.query.length, 80);
     // Counts are totals of the roles, not of the search.
     const found = await api.listAccounts({ q: "илья" });
-    assert.deepEqual([found.found, found.counts], [1, { students: 15, teachers: 3, favorites: 2 }]);
+    assert.deepEqual([found.found, found.counts], [1, { students: 15, teachers: 4, favorites: 2 }]);
     assert.equal(found.query, "илья");
   });
 
@@ -278,10 +279,10 @@ describe("accounts.listAccounts", () => {
 
     const lessons = await ids({ role: "teachers", lessons: "has" });
     assert.deepEqual(lessons, ["usr_anna", "usr_igor"]);
-    assert.deepEqual(await ids({ role: "teachers", lessons: "none" }), ["usr_olga"]);
+    assert.deepEqual(await ids({ role: "teachers", lessons: "none" }), ["usr_olga", "usr_svetlana"]);
     // Parameters of the other tab are dropped from the echo and do not narrow the list.
     const teachers = await api.listAccounts({ role: "teachers", activity: "active", hw: "has" });
-    assert.deepEqual([teachers.found, teachers.filters], [3, { activity: null, homework: null, sort: "name", lessons: null }]);
+    assert.deepEqual([teachers.found, teachers.filters], [4, { activity: null, homework: null, sort: "name", lessons: null }]);
     const students = await api.listAccounts({ scope: "all", lessons: "has" });
     assert.deepEqual([students.found, students.filters.lessons], [15, null]);
     // Unknown values are the defaults.
@@ -297,7 +298,7 @@ describe("accounts.listAccounts", () => {
     assert.equal(newest.rows[0]!.id, "usr_timur");
     assert.equal(newest.filters.sort, "new");
     const teachers = await mock.api.accounts.listAccounts({ role: "teachers", sort: "new" });
-    assert.deepEqual(teachers.rows.map((row) => row.id), ["usr_olga", "usr_igor", "usr_anna"]);
+    assert.deepEqual(teachers.rows.map((row) => row.id), ["usr_svetlana", "usr_olga", "usr_igor", "usr_anna"]);
   });
 
   it("serves portions of 30 up to 300 with the next portion, counting `found` before the cut", async () => {
@@ -333,7 +334,8 @@ describe("accounts.createAccount", () => {
 
     // A stray `teacherId` (the old contract) is ignored.
     const { account } = await mock.api.accounts.createAccount({ ...teacher, teacherId: "usr_anna", name: "  Пётр   Иванов ", login: " Petr@Example.com " } as AccountCreateInput);
-    assert.deepEqual(Object.keys(account).sort(), ["email", "id", "name", "role"]);
+    assert.deepEqual(Object.keys(account).sort(), ["email", "id", "name", "parentLink", "role"]);
+    assert.equal(account.parentLink, null, "a teacher has no parent to write to");
     assert.deepEqual([account.name, account.email, account.role], ["Пётр Иванов", "petr@example.com", "TEACHER"]);
     const row = mock.store.users.get(account.id)!;
     assert.deepEqual([row.role, row.password, row.createdAt], ["TEACHER", PASSWORD, TEST_T0]);
@@ -348,7 +350,7 @@ describe("accounts.createAccount", () => {
     assert.deepEqual(realtime.kinds(), ["students-changed"]);
 
     const teachers = teacherRows(await mock.api.accounts.listAccounts({ role: "teachers" }));
-    assert.deepEqual(teachers.find((entry) => entry.id === account.id), { id: account.id, name: "Пётр Иванов", email: "petr@example.com", lessonCount: 0, testCount: 0, nextLessonAt: null });
+    assert.deepEqual(teachers.find((entry) => entry.id === account.id), { id: account.id, name: "Пётр Иванов", email: "petr@example.com", lessonCount: 0, testCount: 0, nextLessonAt: null, callsEnabled: true });
 
     const signedIn = await mock.signIn("petr@example.com", PASSWORD);
     assert.deepEqual([signedIn.id, signedIn.role], [account.id, "TEACHER"]);
@@ -541,7 +543,7 @@ describe("accounts.deleteTeacher", () => {
     await settle();
     assert.deepEqual(realtime.kinds().filter((kind) => kind === "students-changed" || kind === "schedule-changed").sort(), ["schedule-changed", "students-changed"]);
 
-    assert.deepEqual((await mock.api.accounts.listAccounts({ role: "teachers" })).rows.map((teacher) => teacher.id), ["usr_anna", "usr_igor"]);
+    assert.deepEqual((await mock.api.accounts.listAccounts({ role: "teachers" })).rows.map((teacher) => teacher.id), ["usr_anna", "usr_igor", "usr_svetlana"]);
     await rejects(mock.api.shell.login({ login: OLGA, password: "teacher123" }), "invalidCredentials", 401);
     // Deleting it again: the teacher is gone.
     assert.equal((await rejects(mock.api.accounts.deleteTeacher("usr_olga"), "teacherNotFound", 404)).message, ru.students.accounts.notices.teacherMissing);
@@ -599,7 +601,7 @@ describe("accounts.deleteTeacher", () => {
     assert.ok(audit.summary!.includes("Анна Петрова"));
 
     const teachers = teacherRows(await mock.api.accounts.listAccounts({ role: "teachers" }));
-    assert.deepEqual(teachers.map((teacher) => [teacher.id, teacher.lessonCount]), [["usr_igor", store.lessons.by("teacherId", "usr_igor").length], ["usr_olga", 0]]);
+    assert.deepEqual(teachers.map((teacher) => [teacher.id, teacher.lessonCount]), [["usr_igor", store.lessons.by("teacherId", "usr_igor").length], ["usr_olga", 0], ["usr_svetlana", 0]]);
     assert.equal(store.lessons.by("teacherId", "usr_igor").length, 15 + coLed.length);
   });
 });

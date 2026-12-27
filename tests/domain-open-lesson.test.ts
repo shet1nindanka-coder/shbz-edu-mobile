@@ -145,7 +145,7 @@ test("leaderNamesExceptViewer: учитель не видит себя в «Ве
 });
 
 test("части расписания: свои и остальные подписаны, когда есть и те и другие", () => {
-  const texts = { mine: "Мои занятия", open: "Открытые занятия", canSignUp: "Можно записаться", canLead: "Можно вести" };
+  const texts = { mine: "Мои занятия", open: "Открытые занятия", canSignUp: "Можно записаться", canLead: "Можно вести", canSignUpHint: "до начала", canLeadHint: "откроется доска" };
   const lesson = (over: Partial<Pick<ScheduleLesson, "enrolled" | "canOpenBoard" | "signup" | "lead">> = {}) => ({
     enrolled: false,
     canOpenBoard: false,
@@ -157,7 +157,8 @@ test("части расписания: свои и остальные подпи
 
   assert.deepEqual(scheduleListParts([mine, lesson({ signup: "available" })], "STUDENT", texts), {
     own: "Мои занятия",
-    other: "Можно записаться"
+    other: "Можно записаться",
+    otherHint: "до начала"
   });
   // Только свои или только чужие — «Мои занятия» подписывать нечего.
   assert.equal(scheduleListParts([mine], "STUDENT", texts).own, null);
@@ -167,6 +168,8 @@ test("части расписания: свои и остальные подпи
   assert.equal(scheduleListParts([lesson({ signup: "full" }), lesson({ signup: "requested" })], "STUDENT", texts).other, "Можно записаться");
 
   const own = lesson({ canOpenBoard: true, lead: "release" });
-  assert.deepEqual(scheduleListParts([own, lesson({ lead: "join" })], "TEACHER", texts), { own: "Мои занятия", other: "Можно вести" });
+  assert.deepEqual(scheduleListParts([own, lesson({ lead: "join" })], "TEACHER", texts), { own: "Мои занятия", other: "Можно вести", otherHint: "откроется доска" });
   assert.equal(scheduleListParts([own, lesson({ lead: "none" })], "TEACHER", texts).other, "Открытые занятия");
+  // Взять или записаться нельзя — подсказка об этом не рассказывает.
+  assert.equal(scheduleListParts([own, lesson({ lead: "none" })], "TEACHER", texts).otherHint, null);
 });

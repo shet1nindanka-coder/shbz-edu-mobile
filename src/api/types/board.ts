@@ -19,7 +19,7 @@ import type {
 } from "@/domain/whiteboard";
 import type { PresenceUpdate as WhiteboardPresenceUpdate } from "@/domain/whiteboard-select";
 
-import type { IsoDateTime } from "./primitives";
+import type { AiMode, IsoDateTime } from "./primitives";
 import type { FileRef, PhotoUpload, RealtimeConnectionState } from "./shared";
 import type { LessonSubmissionDto } from "./student-homework-lesson";
 
@@ -102,8 +102,10 @@ export type BoardView = {
   conditions: WhiteboardConditionGroup[] | null;
   /** How many pages the board may have: student seats + 1 (`whiteboardPageLimit`), never less than it has. */
   pageLimit: number;
-  /** A student: when solutions can be handed in from the board; null — not a student, or the check is off. */
+  /** A student: when solutions can be handed in from the board, with the AI and without it; null — not a student, or the lesson takes none. */
   submitWindow: { opensAt: IsoDateTime; closesAt: IsoDateTime } | null;
+  /** Of lessons; "off" for staff and while there is no `submitWindow`. Not read again under a drawing hand: the server decides at the hand-in (100 R31). */
+  aiMode: AiMode;
 };
 
 /** The frame of «Сдать»: a page of the board and an area in world units (sides 16 … 6000, `parseBoardRegion`). */

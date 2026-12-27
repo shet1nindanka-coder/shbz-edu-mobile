@@ -12,7 +12,7 @@ import type { HomeworkPhotos } from './use-homework-photos';
 export type HomeworkCheckBlockProps = {
   /** `handInStep(…)`. */
   step: Exclude<HandInStep, null>;
-  /** Photos that go with the hand-in, wherever they lie: attached, on their way, on the phone alone. */
+  /** Photos that go with the hand-in: attached, on their way, on the phone alone; without the AI the last two, what is attached is handed in. */
   attached: number;
   /** Photos wait that the running check does not have. */
   others: boolean;
@@ -22,8 +22,14 @@ export type HomeworkCheckBlockProps = {
   uploadsWait: boolean;
   /** Everything that is left is with the teacher: nothing calls to him, and another photo is his own wish. */
   quiet: boolean;
-  /** Runtime switch of the server: with it off the start is refused, so the button is off up front. */
-  available: boolean;
+  /** «сдано, ждёт проверки» stands over the page, and the AI may still look at it: the button starts its check and hands nothing in. */
+  handedIn: boolean;
+  /**
+   * The AI was not allowed any more when he handed in, or while the check waited: the server's words, once and quiet (100 R11). Nothing has failed, so
+   * there is neither «ДЗ не сдано» nor «Повторить».
+   */
+  refusal: string | null;
+  onDismissRefusal: () => void;
   /** «Сдать фото» was pressed. */
   onTakePhoto: () => void;
   /** «Сдать на проверку» was pressed. */
@@ -42,8 +48,14 @@ export type HomeworkCheckBlockProps = {
  *
  * `optional` — the homework is done already: an ordinary button in the card of the photos, and under it that nothing can be lost. `quiet` —
  * there is only the teacher to wait for: the same words and look as at a number of the lesson he is to look at, «Сдать другое фото».
+ *
+ * `add` — no AI checks this homework, and what is attached is with the teacher already: «Добавить фото», nothing calls to him. A photo that has not gone
+ * up yet has the same «Сдать на проверку · 1 фото» as ever: the teacher checks.
+ *
+ * `handedIn` — the page says «сдано, ждёт проверки», and under it «Сдать на проверку» denied it: he sent it once more for fear, or left the check alone
+ * (the review of the sync 100). «Проверить решение» of the site, with the mark of the AI, and quiet: the work is with the teacher already.
  */
-export function HomeworkCheckBlock({ step, attached, others, photos, check, uploadsWait, quiet, available, onTakePhoto, onStart }: HomeworkCheckBlockProps) {
+export function HomeworkCheckBlock({ step, attached, others, photos, check, uploadsWait, quiet, handedIn, refusal, onDismissRefusal, onTakePhoto, onStart }: HomeworkCheckBlockProps) {
   const styles = useStyles();
   const { dict, m, locale } = useI18n();
   const t = dict.student.check;
@@ -65,13 +77,14 @@ export function HomeworkCheckBlock({ step, attached, others, photos, check, uplo
   const { uploading, progress: percent } = photos;
   const { preparing } = photos.source;
   const optional = step === 'optional';
+  const takes = step === 'photo' || step === 'add';
 
   return (
     <View style={styles.block} testID="homework-check">
       {check.failure ? (
         <Notice
           tone="error"
-          title={check.failure.rejected ? copy.failedRejected : copy.failed}
+          title={check.failureTitle ?? undefined}
           text={check.failure.reason ?? undefined}
           // Spoken once, by the hook that keeps it (`useHomeworkCheck`): it stands here at every visit.
           announcement={null}
@@ -81,10 +94,14 @@ export function HomeworkCheckBlock({ step, attached, others, photos, check, uplo
         />
       ) : null}
 
-      {step === 'photo' && !starting ? (
+      {refusal ? (
+        <Notice tone="neutral" text={refusal} announcement={null} onDismiss={onDismissRefusal} dismissLabel={m.common.actions.close} testID="homework-check-refused" />
+      ) : null}
+
+      {takes && !starting ? (
         <Button
-          label={preparing ? m.common.photos.preparing : quiet ? m.studentWork.lesson.resubmitOther : m.studentWork.lesson.submit}
-          variant={quiet ? 'outline' : 'primary'}
+          label={preparing ? m.common.photos.preparing : step === 'add' ? m.common.photos.add : quiet ? m.studentWork.lesson.resubmitOther : m.studentWork.lesson.submit}
+          variant={quiet || step === 'add' ? 'outline' : 'primary'}
           leftIcon="camera"
           size="lg"
           fullWidth
@@ -105,15 +122,17 @@ export function HomeworkCheckBlock({ step, attached, others, photos, check, uplo
                     dict.schedule.card.requestingJoin
                   : preparing
                     ? m.common.photos.preparing
-                    : plural(locale, attached, copy.submitForms)
+                    : handedIn
+                      ? t.start
+                      : plural(locale, attached, copy.submitForms)
           }
           accessibilityLabel={uploading && !running ? format(m.studentWork.photos.uploadProgressA11y, { percent }) : undefined}
-          leftIcon="send"
-          variant={optional ? 'outline' : 'primary'}
+          leftIcon={handedIn ? 'sparkles' : 'send'}
+          variant={optional || handedIn ? 'outline' : 'primary'}
           size={optional ? 'md' : 'lg'}
           fullWidth
           loading={running || starting || uploading || preparing}
-          disabled={!available || check.limit.waiting || uploadsWait}
+          disabled={check.limit.waiting || uploadsWait}
           onPress={onStart}
           testID="homework-check-start"
         />
@@ -122,10 +141,6 @@ export function HomeworkCheckBlock({ step, attached, others, photos, check, uplo
       {step === 'checking' ? (
         <Text variant="small" color="textMuted" align="center" testID="homework-check-leave">
           {others ? copy.othersLater : copy.leave}
-        </Text>
-      ) : step !== 'photo' && !available ? (
-        <Text variant="small" color="textMuted" align="center" testID="homework-check-disabled">
-          {dict.student.checkErrors.disabled}
         </Text>
       ) : optional ? (
         <Text variant="small" color="textMuted" align="center" testID="homework-check-optional">
@@ -137,7 +152,7 @@ export function HomeworkCheckBlock({ step, attached, others, photos, check, uplo
       {step === 'check' || optional ? (
         <RetryWaitLine wait={uploadsWait && !check.limit.waiting ? photos.limit : check.limit} style={styles.wait} testID="homework-check-wait" />
       ) : null}
-      {step === 'photo' ? <RetryWaitLine wait={photos.limit} style={styles.wait} testID="homework-photos-wait" /> : null}
+      {takes ? <RetryWaitLine wait={photos.limit} style={styles.wait} testID="homework-photos-wait" /> : null}
     </View>
   );
 }

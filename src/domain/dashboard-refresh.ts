@@ -71,8 +71,11 @@ function planForStudent(section: string, userId: string, event: RealtimeEvent, r
 }
 
 function planForStaff(section: string, event: RealtimeEvent, isDeveloper: boolean, random: () => number): RefreshPlan | null {
+  // [MOBILE] «Согласия родителей» is a page beside the students, not a student of this name: on the site no event reaches it, and the answer
+  // of a parent who has just been written to never appeared on the open page.
+  const onConsents = section === "/students/consents";
   const lessonId = /^\/lessons\/([^/]+)$/.exec(section)?.[1];
-  const studentId = /^\/students\/([^/]+)/.exec(section)?.[1];
+  const studentId = onConsents ? undefined : /^\/students\/([^/]+)/.exec(section)?.[1];
   // «new» — форма создания: перерисовывать её под руками незачем.
   const onLesson = lessonId !== undefined && lessonId !== "new";
   const live: RefreshPlan = { delayMs: SETTLE_MS, minGapMs: 0 };
@@ -86,7 +89,7 @@ function planForStaff(section: string, event: RealtimeEvent, isDeveloper: boolea
     case "schedule-changed":
       return section === "/schedule" || section === "/lessons" ? overview : null;
     case "students-changed":
-      return /^\/(students|accounts|calls)$/.test(section) || (section === "/" && !isDeveloper) ? overview : null;
+      return onConsents || /^\/(students|accounts|calls)$/.test(section) || (section === "/" && !isDeveloper) ? overview : null; // [MOBILE] onConsents
     case "lesson-activity":
       if (onLesson) {
         return event.lessonId === lessonId ? live : null;
@@ -102,6 +105,11 @@ function planForStaff(section: string, event: RealtimeEvent, isDeveloper: boolea
     case "student-deadlines-changed":
       if (studentId) {
         return event.studentId === studentId ? live : null;
+      }
+
+      // [MOBILE] A changed answer about the AI comes as this event (100 R31); a mark of somebody is not the page's matter.
+      if (onConsents) {
+        return event.kind === "student-deadlines-changed" ? overview : null;
       }
 
       // На доске занятия видны ДЗ и отметки участников; кто участник, браузер не знает — обновляемся реже.

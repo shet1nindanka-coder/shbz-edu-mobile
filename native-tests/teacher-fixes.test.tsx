@@ -96,7 +96,7 @@ describe('a cool-down keeps its reason on screen for as long as the control is l
     expect(hasTestId(app, 'cancel-homework-wait')).toBe(true);
     expect(visibleText(app)).toContain('Отменить ДЗ');
     expect(confirmEnabled()).toBe(false);
-    await tap(app, 'button:Оставить');
+    await tap(app, 'button:Не отменять');
     await openCancel();
     expect(hasTestId(app, 'cancel-homework-wait')).toBe(true);
     expect(visibleText(app)).toContain('Отменить ДЗ');

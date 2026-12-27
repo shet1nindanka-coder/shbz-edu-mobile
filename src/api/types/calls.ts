@@ -39,6 +39,8 @@ export type ParentCallStudentOverview = {
   attemptAfterLastReached: boolean;
   attemptDaysAgo: number | null;
   totalCalls: number;
+  /** His parent has not answered about the AI yet: «согласия ещё нет», the last part of the row's caption (100 §6.7). */
+  consentPending: boolean;
   /** Newest first, ≤ 20. */
   history: ParentCallEntry[];
 };

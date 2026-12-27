@@ -185,7 +185,7 @@ describe("overview: «Требует внимания»", () => {
   });
 
   it("what waits for a mark is the first fact when the chip is taken by something else (Игорь, round 7)", () => {
-    const { shown } = attentionTexts(getDictionary("ru").teacherHome, getMobileDictionary("ru").teacher);
+    const shown = attentionTexts(getDictionary("ru").teacherHome, getMobileDictionary("ru").teacher);
     const forms = getMobileDictionary("ru").teacher.review.toReviewForms;
     const read = (item: StudentAttentionItem) => attentionFacts(item, describeAttentionItem(item, "ru", shown).details, "ru", shown, forms);
     const overdue = { count: 1, days: 3, deadlineAt: "2026-11-13T10:00:00.000Z", topicTitle: "Логарифмы", solved: 0, total: 3 };
@@ -237,7 +237,7 @@ describe("overview: «Ученики»", () => {
     const row = { id: "s", name: "Илья", redCount: 3, lastActiveAt: "2026-11-15T10:00:00.000Z", solved7: 4, streak: 2, lessonAt: null, nextLessonAt: null, homeworkDueAt: null };
     const view = pulseRowView(row, now, "ru", t.pulse, fixedOffsetZone(180));
     assert.equal(view.meta, "4 за 7 дней · вчера");
-    assert.equal(view.redSpoken, "3 красных номера");
+    assert.equal(view.redSpoken, "3 номера не решены");
     const withLesson = pulseRowView({ ...row, lessonAt: "2026-11-16T14:00:00.000Z" }, now, "ru", t.pulse, fixedOffsetZone(180));
     assert.equal(withLesson.meta, "4 за 7 дней · вчера");
     assert.equal(withLesson.metaSpoken, `${view.metaSpoken}. занятие сегодня в 17:00`);

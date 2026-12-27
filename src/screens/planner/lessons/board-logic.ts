@@ -192,7 +192,8 @@ export type ItemAttention = 'injection' | 'notChecked' | 'uncertain' | 'checkFai
 
 /**
  * A submitted number the automatic check could not close: an instruction to the checker was found on the
- * photo, nobody checked it (the day's AI limit was over), the answer was not recognised, or the check failed.
+ * photo, nobody checked it (the AI may not look at his work, it is off, or the day's limit was over), the answer was not recognised, or the
+ * check failed.
  * Once the number has a result it is settled.
  */
 export function itemAttention(item: Pick<LessonBoardItem, 'result' | 'submission'>): ItemAttention | null {

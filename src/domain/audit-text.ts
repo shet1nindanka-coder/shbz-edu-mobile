@@ -3,6 +3,7 @@
 // zone by default) instead of an IANA name.
 import { DEFAULT_LOCALE, format, type Locale } from "@/lib/i18n";
 import { attendanceLabelFor } from "@/domain/attendance";
+import { availabilityErrorText } from "@/domain/availability-errors";
 import { guessNameGender } from "@/domain/person-name";
 import { getDictionary } from "@/i18n/get-dictionary";
 import type { auditRu } from "@/lib/i18n/dictionaries/records";
@@ -28,8 +29,8 @@ export type AuditText = {
 
 export const AUDIT_I18N_META_KEY = "i18n";
 
-function isAuditTextKey(value: unknown, locale: Locale): value is AuditTextKey {
-  return typeof value === "string" && value in getDictionary(locale).audit.templates;
+function isAuditTextKey(value: unknown): value is AuditTextKey {
+  return typeof value === "string" && value in getDictionary(DEFAULT_LOCALE).audit.templates;
 }
 
 function pick<T extends Record<string, string>>(table: T, code: unknown, fallback: string) {
@@ -86,8 +87,8 @@ export function studentNounInGender(template: string, name: unknown) {
   );
 }
 
-/** Собирает строку по ключу и параметрам. Коды статусов/вердиктов подписываются по словарю. */
 /**
+ * Собирает строку по ключу и параметрам. Коды статусов/вердиктов подписываются по словарю.
  * timeZone — пояс читателя журнала: даты из параметров («…At») показываются по его часам.
  * Русский снимок при записи события пишется в поясе по умолчанию.
  */
@@ -125,10 +126,7 @@ export function renderAuditText(text: AuditText, locale: Locale = DEFAULT_LOCALE
   if (text.key === "ai.refused") {
     params.kind = pick(dict.audit.aiKinds, text.params?.kind, String(text.params?.kind ?? ""));
     const reason = text.params?.reason;
-    params.reason =
-      typeof reason === "string" && reason in dict.audit.aiRefusals
-        ? dict.audit.aiRefusals[reason as keyof typeof dict.audit.aiRefusals]
-        : pick(dict.planner.planErrors, reason, String(reason ?? ""));
+    params.reason = pick(dict.audit.aiRefusals, reason, pick(dict.planner.planErrors, reason, String(reason ?? "")));
   }
 
   if (text.key === "lesson.attendance") {
@@ -142,6 +140,16 @@ export function renderAuditText(text: AuditText, locale: Locale = DEFAULT_LOCALE
         : String(status ?? "");
   }
 
+  if (text.key === "server.error" && locale !== DEFAULT_LOCALE) {
+    // В параметрах лежит русское название. На другом языке — из словаря, у незнакомого события — его код.
+    const event = String(text.params?.event ?? "");
+    params.title = pick(dict.audit.eventTitles, event, event || String(text.params?.title ?? ""));
+  }
+
+  if (text.key === "developer.availability_check_failed") {
+    params.reason = availabilityErrorText(String(text.params?.reason ?? ""), dict.planner.devPanel.status.server.errors);
+  }
+
   if (text.key === "topic.file_deleted") {
     params.kind = pick(dict.audit.fileKinds, text.params?.kind, String(text.params?.kind ?? ""));
   }
@@ -152,7 +160,7 @@ export function renderAuditText(text: AuditText, locale: Locale = DEFAULT_LOCALE
 
   if (text.key === "progress.status") {
     const statuses = dict.progress.statuses;
-    const statusLabel = (code: unknown) => (typeof code === "string" && code in statuses ? statuses[code as keyof typeof statuses] : statuses.none);
+    const statusLabel = (code: unknown) => pick(statuses, code, statuses.none);
     params.source = pick(dict.progress.sources, text.params?.source, String(text.params?.source ?? ""));
     params.decision = pick(dict.progress.decisions, text.params?.decision, String(text.params?.decision ?? ""));
     params.previousStatus = statusLabel(text.params?.previousStatus);
@@ -176,7 +184,7 @@ export function resolveAuditText(meta: unknown): AuditText | null {
 
   const { key, params } = raw as { key?: unknown; params?: unknown };
 
-  if (!isAuditTextKey(key, DEFAULT_LOCALE)) {
+  if (!isAuditTextKey(key)) {
     return null;
   }
 

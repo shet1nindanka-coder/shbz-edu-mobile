@@ -23,6 +23,7 @@ import {
   joinAnswer,
   homeworkTitles,
   leadersLabel,
+  laterOf,
   marksOrigin,
   mistakesOutOfSight,
   newestDraftId,
@@ -89,6 +90,13 @@ describe("homework detail", () => {
     assert.deepEqual(homeworkHints(false, null), ["status"]);
   });
 
+  it("without the AI every mark is the teacher's (100 §5.6)", () => {
+    assert.deepEqual(homeworkHints(false, null, false), ["statusTeacher"]);
+    assert.deepEqual(homeworkHints(false, "old", false), ["oldMarksTeacher"]);
+    assert.deepEqual(homeworkHints(true, "old", false), ["overdue", "oldMarksToo"]);
+    assert.deepEqual(homeworkHints(false, "unsent", false), ["oldMarksUnsent"]);
+  });
+
   // Кирилл and his father, round 7: a homework he had not touched was overdue and red, and nothing said where the red had come from.
   it("an overdue one with marks of earlier work says both, the deadline first", () => {
     assert.deepEqual(homeworkHints(true, "old"), ["overdue", "oldMarksToo"]);
@@ -110,6 +118,11 @@ describe("homework detail", () => {
     assert.equal(homeworkFact({ ...quiet, completed: true, untouched: false, handedInAt: at(11) }), null);
     // Вера, round 8: «Осталось 2 из 3» does not say that one of the two is not hers.
     assert.equal(homeworkFact({ ...quiet, untouched: false, handedInAt: at(11), withTeacher: 1, mistakes: 1 }), "withTeacher");
+    // «сдано, ждёт проверки» of the whole homework, its deadline on the right; a change made since is what the bell brought him for.
+    assert.equal(homeworkFact({ ...quiet, attached: 25, waits: true, mistakes: 1 }), "waits");
+    assert.equal(homeworkFact({ ...quiet, attached: 25, waits: true, handedInAt: at(11), changedAt: at(12) }), "changed");
+    // Handed in: by the check, or by the newest photo of one that has no check.
+    assert.deepEqual([laterOf(null, at(12)), laterOf(at(11), at(12)), laterOf(at(12), at(11)), laterOf(at(11), undefined), laterOf(undefined, null)], [at(12), at(12), at(12), at(11), null]);
   });
 
   it("the change breaks between its parts, not inside one, and no dot hangs at the end of a line", () => {
@@ -132,6 +145,8 @@ describe("homework detail", () => {
     assert.equal(marksOrigin(attached), "unsent");
     assert.equal(marksOrigin({ ...attached, numbers: [{ status: null }] }), null);
     assert.equal(marksOrigin({ ...attached, latestCheckStatus: "CHECKING" }), null);
+    // The teacher has marked with all of them before him: the marks are of these photos.
+    assert.equal(marksOrigin({ ...attached, photosReviewed: true }), null);
     assert.deepEqual(homeworkHints(false, "unsent"), ["oldMarksUnsent"]);
     assert.deepEqual(homeworkHints(true, "unsent"), ["overdue", "oldMarksUnsent"]);
   });
@@ -351,7 +366,7 @@ describe("«я в классе» until it arrives (95-sync-student §2.5)", () =
     for (const again of [ApiError.network("нет связи"), refusal(429, "rateLimited", 60), refusal(503, "serverBusy", 60), refusal(503, "queueFull", 120), refusal(409, "alreadyRunning"), refusal(500, "internalError")]) {
       assert.equal(canSendAgain(again), true, again.code);
     }
-    for (const code of ["lessonNotActive", "alreadyAccepted", "itemNotFound", "extraPartLocked", "checkDisabled", "uploadUnsupportedType", "uploadRejected"]) {
+    for (const code of ["lessonNotActive", "alreadyAccepted", "itemNotFound", "extraPartLocked", "noConsent", "uploadUnsupportedType", "uploadRejected"]) {
       assert.equal(canSendAgain(refusal(409, code)), false, code);
     }
   });

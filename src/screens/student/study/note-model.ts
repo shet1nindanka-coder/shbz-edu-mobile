@@ -1,13 +1,17 @@
 // Pure rules of the personal note (docs/spec/02-student-study.md S3 "Note editing behaviour", §4.7). No React.
+import { clippedText, storableText } from "@/domain/storable";
 
 /** Client `maxLength`; the server cuts to the same length after trimming. */
 export const NOTE_MAX_LENGTH = 240;
 /** Typing pause after which the draft is saved. */
 export const NOTE_DEBOUNCE_MS = 650;
 
-/** A save is sent only when the trimmed draft differs from what the server has. Clearing is a valid save. */
+/**
+ * A save is sent only when the trimmed draft differs from what the server has. Clearing is a valid save. Half an emoji, cut by the limit of the
+ * field, is no difference: the server does not keep it, and the note would be sent again and again.
+ */
 export function isNoteDirty(draft: string, saved: string): boolean {
-  return draft.trim() !== saved.trim();
+  return storableText(draft).trim() !== storableText(saved).trim();
 }
 
 /** Spaces are no question: the server keeps nothing of them. */
@@ -26,11 +30,11 @@ export function isSavedNote(text: string, saved: string): boolean {
 }
 
 /**
- * What the server keeps for a draft (trim, cut to 240): used as the "saved" value when a queued write is
+ * What the server keeps for a draft (trim, cut to 240, no emoji in halves): used as the "saved" value when a queued write is
  * delivered later and its response is not at hand.
  */
 export function normalizeNoteDraft(draft: string): string {
-  return draft.trim().slice(0, NOTE_MAX_LENGTH);
+  return clippedText(draft, NOTE_MAX_LENGTH);
 }
 
 /**

@@ -3,6 +3,7 @@
 // keeps that state itself and scripts the text from `buildPortraitFacts`. The prompt is kept for reference.
 import type { NameGender } from "./person-name";
 import { extractJsonObject } from "./solution-check-parse";
+import { clippedText, storableText } from "./storable";
 import { lessonHistoryForModel, type StudentOverview } from "./student-overview";
 
 /*
@@ -77,13 +78,13 @@ export function parsePortraitResponse(content: string): string {
     const payload = extractJsonObject(content) as { portrait?: unknown };
     const text = typeof payload?.portrait === "string" ? payload.portrait : "";
 
-    return text
+    const lines = storableText(text)
       .replace(/\r\n?/g, "\n")
       .split("\n")
       .map((line) => line.trim())
-      .filter(Boolean)
-      .join("\n")
-      .slice(0, MAX_PORTRAIT_LENGTH);
+      .filter(Boolean);
+
+    return clippedText(lines.join("\n"), MAX_PORTRAIT_LENGTH);
   } catch {
     return "";
   }

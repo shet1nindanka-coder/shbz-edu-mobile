@@ -4,6 +4,7 @@
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
+import type { TextData } from "@/api/types";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
@@ -213,7 +214,8 @@ describe("applyOps: rights", () => {
 
   it("a free text is 400 invalidData; one left from an old board can be deleted, not moved", async () => {
     const mock = boardMock();
-    const free = { x: 10, y: 10, text: "x² = 4", color: "#1f2328", size: 22 };
+    // The type has cards alone; the database may still hold a free text of an old board.
+    const free = { x: 10, y: 10, text: "x² = 4", color: "#1f2328", size: 22 } as unknown as TextData;
     const old = mock.store.boardItems.get("wb_live_card_010203");
     assert.ok(old);
     mock.store.boardItems.insert({ ...old, id: "wb_old_free_text", data: free });

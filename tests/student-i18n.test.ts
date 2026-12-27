@@ -109,7 +109,6 @@ describe("student mobile strings", () => {
     "m.student.schedule.card.cancelConfirmKeep",
     "m.student.schedule.cancelConfirm",
     "m.student.schedule.cancelPending",
-    "m.student.schedule.canSignUp",
     "m.studentWork.homework.overdue",
     "m.studentWork.lesson.liveUntil",
   ]);

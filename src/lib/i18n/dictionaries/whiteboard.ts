@@ -130,6 +130,8 @@ export const whiteboardRu = {
   submit: {
     tool: "Сдать решение",
     toolHint: "Сдать решение: обведи его рамкой",
+    // Строкой над инструментами: на касании всплывающей подписи не видно.
+    frameHint: "Обведи решение рамкой",
     confirm: "Сдать обведённое?",
     send: "Сдать",
     sending: "Отправляю…",
@@ -148,7 +150,6 @@ export const whiteboardRu = {
     title: "Условие на доску",
     empty: "В наборе занятия пока нет номеров.",
     noCondition: "Условие не заполнено",
-    put: "На доску",
     putText: "Условие",
     close: "Закрыть"
   },
@@ -184,7 +185,7 @@ export const whiteboardEn: typeof whiteboardRu = {
     closed: {
       expired: "The whiteboard has closed: it was kept for an hour after the lesson.",
       cancelled: "The lesson was cancelled — the whiteboard is gone.",
-      noAccess: "The whiteboard isn't available: the lesson was cancelled or access to it was closed."
+      noAccess: "The whiteboard isn't available: the lesson was cancelled or you no longer have access to it."
     },
     offline: "No connection to the server — changes will be sent once it is back.",
     snapshotFailed: "Couldn't load the whiteboard — trying again."
@@ -229,7 +230,7 @@ export const whiteboardEn: typeof whiteboardRu = {
       shapes: "R — rectangle · O — ellipse · L — line · A — arrow · I — photo",
       undo: "Ctrl+Z — undo · Ctrl+Shift+Z — redo",
       select: "Ctrl+A — select all · Ctrl+C / Ctrl+V — copy and paste · Ctrl+D — duplicate · Delete — delete",
-      shift: "Shift — square, circle, straight angle; Shift-click adds to the selection",
+      shift: "Shift — square, circle, 45° steps; Shift-click adds to the selection",
       follow: "Click a participant's circle at the top to see what they see",
       move: "Space + mouse or two fingers — move the whiteboard · Ctrl + wheel or pinch — zoom",
       marquee: "Select: drag a frame over an empty spot to pick everything it touches; drag the corner to resize"
@@ -279,6 +280,7 @@ export const whiteboardEn: typeof whiteboardRu = {
   submit: {
     tool: "Submit solution",
     toolHint: "Submit a solution: draw a frame around it",
+    frameHint: "Draw a frame around your solution",
     confirm: "Submit the framed part?",
     send: "Submit",
     sending: "Sending…",
@@ -291,10 +293,9 @@ export const whiteboardEn: typeof whiteboardRu = {
     failed: "The solution wasn't sent: {error}"
   },
   conditions: {
-    title: "Problem on the whiteboard",
+    title: "Add a problem to the whiteboard",
     empty: "The lesson set has no problems yet.",
     noCondition: "No problem text",
-    put: "Put on the whiteboard",
     putText: "Problem",
     close: "Close"
   },

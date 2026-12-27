@@ -8,7 +8,6 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 import { formatFileSize } from '@/domain/files';
 import { lineWidth } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
-import { Hint } from '@/providers/preferences-provider';
 import { SHARE_IS_DOWNLOAD } from '@/services/files/file-actions';
 import { useFileService } from '@/services/files/file-service-context';
 import { makeStyles, useTheme } from '@/theme';
@@ -107,12 +106,10 @@ export function FileCard({ title, description, file, onOpen, hideShare = false, 
           </View>
 
           {kind === 'docx' ? (
-            // An explanatory line (`.ui-hint` on the site): hidden when hints are switched off.
-            <Hint>
-              <Text variant="hint" color="textMuted">
-                {m.common.files.docxHint}
-              </Text>
-            </Hint>
+            // Not a hint (the site, 27.12.2026): without these words the card says nothing of a file it cannot show.
+            <Text variant="hint" color="textMuted">
+              {m.common.files.docxHint}
+            </Text>
           ) : null}
 
           {actions.error ? (

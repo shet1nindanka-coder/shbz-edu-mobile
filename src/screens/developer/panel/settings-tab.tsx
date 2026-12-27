@@ -49,7 +49,8 @@ type FieldContext = Pick<SettingsTabProps, 'form' | 'teachers'>;
  * steppers on the right, or, for a text and the effort picker, a field under its label. The switch that
  * turns a whole group on sits in the group's title row. The site's sub-labels are explanations: they are
  * `<Hint>`s, and a range is said when it is broken — as the red line under the name. What the platform loses with the AI
- * switched off is a consequence, not an explanation: it is always there (98 O10). The save controls are in `settings-save.tsx`.
+ * switched off is a consequence, not an explanation: it is always there (98 O10), and so is what a number of the group «Файлы» deletes
+ * (`isConsequence`). The save controls are in `settings-save.tsx`.
  */
 export function SettingsTab({ form, teachers, callsConfigured }: SettingsTabProps) {
   const styles = useStyles();
@@ -300,7 +301,11 @@ function NumberSetting({ field, form }: { field: NumberFieldSpec; form: Settings
   const label = t[field.label];
   const range = { min: field.min, max: field.max };
   const rangeText = format(m.developer.settings.range, range);
-  const caption = [field.hint ? t[field.hint] : null, rangeText].filter(Boolean).join(' · ');
+  const hint = field.hint ? t[field.hint] : null;
+  const caption = [hint, rangeText].filter(Boolean).join(' · ');
+  const hints = useHintsEnabled();
+  // What is deleted is said with the hints off too; how far the number goes is an explanation.
+  const note = hints ? caption : field.isConsequence ? hint : null;
   const error = form.invalid.has(field.key) ? format(m.developer.settings.rangeError, range) : null;
   // The error appears without moving the focus: iOS has no live regions, so it is spoken (in full).
   useAnnounce(error);
@@ -368,12 +373,10 @@ function NumberSetting({ field, form }: { field: NumberFieldSpec; form: Settings
         />
       </View>
       {/* Under the row and not beside the field: half of an upright iPad left it a column of single words. */}
-      {error ? null : (
-        <Hint>
-          <Text variant="small" color="textMuted">
-            {caption}
-          </Text>
-        </Hint>
+      {error || !note ? null : (
+        <Text variant="small" color="textMuted" testID={`setting-${field.key}-hint`}>
+          {note}
+        </Text>
       )}
     </View>
   );

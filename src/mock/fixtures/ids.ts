@@ -25,6 +25,8 @@ export const USER = {
   vera: "usr_vera",
   // 95 sync: a full namesake of Егор (the login tells them apart).
   egor2: "usr_egor2",
+  // 100 sync: a new teacher who has not accepted the rules of the platform yet.
+  svetlana: "usr_svetlana",
 } as const;
 
 export type FixtureUserKey = keyof typeof USER;

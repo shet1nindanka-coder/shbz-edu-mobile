@@ -283,7 +283,7 @@ describe("teacherStudents.issueHomework", () => {
     await mock.signIn(DEV);
     const realtime = await listen(mock);
     const sofia = await issue(mock, { studentId: "usr_sofia", topicId: "top_derivative", homeworkNumberIds: ids("312") });
-    const orphan = await issue(mock, { studentId: "usr_orphan", homeworkNumberIds: ids("118") });
+    const orphan = await issue(mock, { studentId: "usr_orphan", homeworkNumberIds: ids("121") });
     assert.equal(mock.store.homeworks.get(sofia.assignmentId)!.studentId, "usr_sofia");
     assert.equal(mock.store.homeworks.get(orphan.assignmentId)!.studentId, "usr_orphan");
     await settle();

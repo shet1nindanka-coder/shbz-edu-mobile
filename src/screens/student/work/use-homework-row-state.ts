@@ -1,60 +1,104 @@
-import type { HomeworkSummaryDto } from '@/api/types';
+import type { AiMode, HomeworkSummaryDto } from '@/api/types';
 import { isMarkOfOtherWork } from '@/domain/check-record';
+import { homeworkWait, type HomeworkWait } from '@/domain/homework-wait';
+import { isHomeworkOverdue } from '@/domain/statuses';
+import { uncapitalized } from '@/domain/text';
 import { useI18n } from '@/i18n';
 import { useKeptCheckRecords, useLessonRecords, useUnsentHomeworks } from '@/providers';
 import type { HomeworkNews } from '@/screens/shell';
 
 import { leftToTeacher } from './check-model';
-import { homeworkRowState } from './logic';
+import { homeworkRowState, isCheckRunning, isHomeworkCompleted } from './logic';
 
-type RowHomework = Pick<HomeworkSummaryDto, 'id' | 'photosCount' | 'latestCheckStatus' | 'totalNumbers' | 'solvedCount' | 'numbers'>;
+type RowHomework = Pick<
+  HomeworkSummaryDto,
+  'id' | 'photosCount' | 'photosReviewed' | 'sentWithoutAi' | 'handedIn' | 'deadlineAt' | 'latestCheckStatus' | 'totalNumbers' | 'solvedCount' | 'numbers'
+>;
 
-/**
- * What stands before the deadline of a homework: `text` in bold; `running` — in place of the deadline: a check is on, or all of it is with the
- * teacher (`withTeacher`).
- */
-export type HomeworkRowWords = { text: string; running: boolean; withTeacher: boolean };
+/** What stands before the deadline of a homework. */
+export type HomeworkRowWords = {
+  /** In bold — it waits for the student; muted when `waits` is set: it waits for the teacher. */
+  text: string;
+  /** The word stands in place of the deadline: a check runs, or «сдано, ждёт проверки» of one whose deadline has nothing to say any more. */
+  running: boolean;
+  /** «сдано, ждёт проверки»: alone, or beside the deadline (100 §3.2). */
+  waits: 'alone' | 'beside' | null;
+  /** It waits and nothing of it is red: it counts as overdue nowhere and calls to nobody. */
+  settled: boolean;
+};
 
-/**
- * The homeworks with nothing left of the student's own (`leftToTeacher`): their row says «у учителя» and no deadline, and nothing else may
- * call to him about them — a red «Просрочено: 1» over the list led to one (the review of round 8).
- */
-export function useLeftToTeacher(homeworks: readonly Pick<RowHomework, 'id' | 'numbers'>[]): ReadonlySet<string> {
+const isSettled = (wait: HomeworkWait | null): boolean => wait !== null && wait.deadline !== 'red';
+
+/** `homeworkWait` with what the phone knows: photos that are on it alone, and what the AI has left to the teacher (`leftToTeacher`). */
+function useHomeworkWaits(homeworks: readonly Pick<RowHomework, 'id'>[], aiMode: AiMode) {
+  const onPhone = useUnsentHomeworks();
   const records = useKeptCheckRecords(homeworks.map((homework) => homework.id));
-  return new Set(homeworks.filter((homework) => leftToTeacher(homework.numbers, records.get(homework.id) ?? []).all).map((homework) => homework.id));
+  const aiChecks = aiMode !== 'off';
+  return {
+    aiChecks,
+    onPhone,
+    records,
+    waitOf(homework: RowHomework, allLeftToTeacher: boolean, now: number): HomeworkWait | null {
+      return homeworkWait(
+        { ...homework, completed: isHomeworkCompleted(homework) },
+        { aiChecks, allLeftToTeacher, onPhone: onPhone.has(homework.id), running: isCheckRunning(homework.latestCheckStatus) },
+        now,
+      );
+    },
+  };
+}
+
+/**
+ * The homeworks that say «сдано, ждёт проверки» and have nothing red: nothing else may call to him about them — a red «Просрочено: 1» over the
+ * list led to one (the review of round 8).
+ */
+export function useWaitingHomeworks(homeworks: readonly RowHomework[], aiMode: AiMode, now: number): ReadonlySet<string> {
+  const { records, waitOf } = useHomeworkWaits(homeworks, aiMode);
+  return new Set(
+    homeworks
+      .filter((homework) => isSettled(waitOf(homework, leftToTeacher(homework.numbers, records.get(homework.id) ?? []).all, now)))
+      .map((homework) => homework.id),
+  );
 }
 
 /**
  * The state of a homework in words, the same in «дз», on «Обзор» and in «Расписание»; null — the deadline alone. `homeworks` — the ones it is
  * asked about: what the phone remembers of their checks tells whether a red number is to be done again (`isMarkOfOtherWork`) and what waits
- * for the teacher (`leftToTeacher`), as the page of the homework says it. `isOverdue` — the row stands by the clock and may say that the
- * homework is still taken.
+ * for the teacher (`leftToTeacher`), as the page of the homework says it. `aiMode` — of the answer the homeworks came with; `now` — the clock the
+ * row stands by: an overdue one may say that it is still taken.
  */
-export function useHomeworkRowWords(homeworks: readonly Pick<RowHomework, 'id'>[]): (homework: RowHomework, news: HomeworkNews | undefined, isOverdue?: boolean) => HomeworkRowWords | null {
+export function useHomeworkRowWords(
+  homeworks: readonly Pick<RowHomework, 'id'>[],
+  aiMode: AiMode,
+): (homework: RowHomework, news: HomeworkNews | undefined, now: number) => HomeworkRowWords | null {
   const { dict, m } = useI18n();
-  const onPhone = useUnsentHomeworks();
-  const records = useKeptCheckRecords(homeworks.map((homework) => homework.id));
+  const { aiChecks, onPhone, records, waitOf } = useHomeworkWaits(homeworks, aiMode);
   const ofLesson = useLessonRecords();
   const t = m.studentWork.list;
   const words = {
     running: dict.student.check.running,
     unsent: t.unsent,
     changed: t.changed,
-    teacher: t.withTeacher,
+    waits: uncapitalized(dict.student.deadlineList.handedInBadge),
     redo: t.redo,
     checked: t.checked,
     new: t.isNew,
     stillOpen: t.stillOpen,
   };
-  return (homework, news, isOverdue) => {
+  return (homework, news, now) => {
     const known = records.get(homework.id) ?? [];
     const left = leftToTeacher(homework.numbers, known);
     const state = homeworkRowState(homework, news, {
       onPhone: onPhone.has(homework.id),
-      withTeacher: left.all,
+      aiChecks,
+      isSent: waitOf(homework, false, now) !== null,
+      allLeftToTeacher: left.all,
       notRedo: (id) => left.ids.has(id) || (ofLesson(id) === null && isMarkOfOtherWork(known, id, 'RED')),
-      isOverdue,
+      isOverdue: isHomeworkOverdue(homework.deadlineAt, false, now),
     });
-    return state === null ? null : { text: words[state], running: state === 'running' || state === 'teacher', withTeacher: state === 'teacher' };
+    if (state === null) return null;
+    const wait = state === 'waits' ? waitOf(homework, left.all, now) : null;
+    const waits = wait === null ? null : wait.deadline === 'none' ? 'alone' : 'beside';
+    return { text: words[state], running: state === 'running' || waits === 'alone', waits, settled: isSettled(wait) };
   };
 }

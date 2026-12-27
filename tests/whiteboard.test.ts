@@ -12,6 +12,7 @@ import {
   inspectWhiteboardImage,
   isWhiteboardItemId,
   itemBounds,
+  itemsForAi,
   newWhiteboardItemId,
   parseStrokeData,
   parseTextData,
@@ -197,6 +198,29 @@ test("границы элементов для «показать всё»", () 
   });
 });
 
+test("снимок для нейросети: только ученики с согласием, а у ведущего — всё, кроме фото", () => {
+  const item = (id: string, authorId: string | null, kind: "STROKE" | "IMAGE" | "TEXT") => ({
+    id, authorId, kind, page: 0, createdAt: "2026-12-26T12:00:00.000Z", data: { x: 0, y: 0, w: 1, h: 1 }
+  });
+  const items = [
+    item("teacher-line", "teacher", "STROKE"),
+    item("teacher-card", "teacher", "TEXT"),
+    // На фото ведущего бывает работа другого ученика.
+    item("teacher-photo", "teacher", "IMAGE"),
+    item("allowed-line", "allowed", "STROKE"),
+    item("allowed-photo", "allowed", "IMAGE"),
+    item("refused-line", "refused", "STROKE"),
+    item("refused-photo", "refused", "IMAGE"),
+    item("deleted-line", "deleted", "STROKE"),
+    item("nobody-line", null, "STROKE")
+  ];
+
+  assert.deepEqual(
+    itemsForAi(items, { leaders: new Set(["teacher"]), students: new Set(["allowed"]) }).map(({ id }) => id),
+    ["teacher-line", "teacher-card", "allowed-line", "allowed-photo"]
+  );
+});
+
 test("после стилуса палец только двигает доску", () => {
   assert.equal(touchDraws(false), true);
   assert.equal(touchDraws(true), false);
@@ -297,9 +321,10 @@ test("пачка точек дорисовывается за несколько
   assert.ok(frames >= 3 && frames <= 8);
 });
 
-test("whiteboardOpHasCard: карточку условия узнаёт в create и update, обычный текст — нет", () => {
+test("whiteboardOpHasCard: карточку условия узнаёт в create и update, линию — нет", () => {
   const text = { x: 0, y: 0, text: "$\\Huge x$", color: "#111111", size: 24 };
-  assert.equal(whiteboardOpHasCard({ type: "create", items: [{ id: "abcdefgh", page: 0, kind: "TEXT", data: text }] }), false);
+  const stroke = { tool: "pen" as const, color: "#111111", width: 2, points: [0, 0] };
+  assert.equal(whiteboardOpHasCard({ type: "create", items: [{ id: "abcdefgh", page: 0, kind: "STROKE", data: stroke }] }), false);
   assert.equal(
     whiteboardOpHasCard({ type: "create", items: [{ id: "abcdefgh", page: 0, kind: "TEXT", data: { ...text, card: true } }] }),
     true
@@ -385,7 +410,7 @@ test("[MOBILE] границы, масштаб и id по заданному сл
   assert.equal(clampScale(0.01), 0.2);
   assert.equal(clampScale(2), 2);
   assert.equal(newWhiteboardItemId(() => 0), "a".repeat(20));
-  assert.deepEqual(itemBounds({ kind: "TEXT", data: { x: 0, y: 0, text: "ab\ncd", color: "#000000", size: 10 } }), {
+  assert.deepEqual(itemBounds({ kind: "TEXT", data: { x: 0, y: 0, text: "ab\ncd", color: "#000000", size: 10, card: true } }), {
     minX: 0,
     minY: 0,
     maxX: 30,

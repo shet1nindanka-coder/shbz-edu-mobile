@@ -15,7 +15,7 @@ import { homeworkIdFromHash } from "@/domain/homework-anchor";
 import { parseJournalSections } from "@/domain/journal-query";
 
 import { DEVELOPER_PANEL_TABS, isScreenRegisteredFor } from "./registry";
-import { callsScopeParam, journalOutcomeParam, statsPeriodParams, statsSearchParam, teacherSortParam } from "./routes";
+import { callsScopeParam, journalOutcomeParam, legalSlugParam, statsPeriodParams, statsSearchParam, teacherSortParam } from "./routes";
 
 export type { NavTarget };
 
@@ -127,6 +127,9 @@ function staffTarget(rest: readonly string[], query: ReadonlyMap<string, string>
     return { screen: "planner.lessonBoard", lessonId: id };
   }
 
+  // «Согласия родителей» is a page beside the students, not a student.
+  if (section === "students" && id === "consents") return null;
+
   // The card opens on «Об ученике»; homework review moved to `/students/{id}/review` (links «к проверке»).
   if (section === "students" && rest.length === 2 && id) {
     const assignmentId = homeworkIdFromHash(hash);
@@ -150,6 +153,16 @@ function boardTarget(rest: readonly string[]): NavTarget | null {
 function callTarget(rest: readonly string[]): NavTarget | null {
   const [lessonId] = rest;
   return rest.length === 1 && lessonId ? { screen: "lessonCall.main", lessonId } : null;
+}
+
+/**
+ * `/legal/{slug}` — a document named inside the text of another one; for whoever reads, signed in or not. A path without a document — null (the list
+ * has no target: nothing links to it).
+ */
+export function legalTarget(href: string): (NavTarget & { screen: "legal.document" }) | null {
+  const [prefix, slug, ...more] = parseHref(href)?.segments ?? [];
+  const known = prefix === "legal" && more.length === 0 ? legalSlugParam(slug) : null;
+  return known && { screen: "legal.document", slug: known };
 }
 
 /**
@@ -199,7 +212,7 @@ export function targetForRole(target: NavTarget | null, role: UserRole): NavTarg
  * Returns null when nothing may be opened.
  *
  * 1. The first segment picks the rules: `student`, `teacher` / `developer` (the same path, a site rewrite), `board`,
- *    `call`. Path segments are URL-decoded.
+ *    `call`, `legal`. Path segments are URL-decoded.
  * 2. `tab` → `parseDeveloperPanelTab`; `days` → `parseJournalDays`; `outcome` is honoured only when it
  *    equals "failed" or "broken"; `section` → `parseJournalSections`; `period` / `from` / `to` → `statsPeriodParams`, `sort` a
  *    known column but the default; `activity` only "inactive"; `scope` only "all".
@@ -221,6 +234,8 @@ export function resolveHrefTarget(href: string | null, role: UserRole): NavTarge
     target = boardTarget(rest);
   } else if (prefix === "call") {
     target = callTarget(rest);
+  } else if (prefix === "legal") {
+    target = legalTarget(href);
   }
   return targetForRole(target, role);
 }

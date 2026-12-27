@@ -544,6 +544,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
           visible={aiFor !== null}
           hasItems={aiParticipant.items.length > 0}
           target="draft"
+          byNoteOnly={aiParticipant.aiByNoteOnly}
           initialNote={askedNote}
           studentName={aiParticipant.studentName}
           waitSeconds={controller.waits.plan.seconds}

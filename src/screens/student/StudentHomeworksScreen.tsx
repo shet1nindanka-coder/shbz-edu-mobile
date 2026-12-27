@@ -20,7 +20,7 @@ import { HomeworkPage } from './work/homework-page';
 import { HomeworkPanel } from './work/homework-panel';
 import { createHomeworkParts } from './work/homework-parts';
 import { hiddenOverdue, splitHomeworks } from './work/logic';
-import { useLeftToTeacher } from './work/use-homework-row-state';
+import { useWaitingHomeworks } from './work/use-homework-row-state';
 import { useOpenHomework } from './work/use-open-homework';
 import { useOnReturn, useScreenLive } from './work/use-screen-live';
 import { useScrollTo } from './work/use-scroll-to';
@@ -133,7 +133,8 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
 
   const hasHomeworks = Boolean(data && data.available && data.assignments.length > 0);
   const { active, archived } = splitHomeworks(data?.assignments ?? [], nowMs);
-  const withTeacher = useLeftToTeacher(active);
+  const aiMode = data?.aiMode ?? 'on';
+  const waiting = useWaitingHomeworks(active, aiMode, nowMs);
   // Nothing is left to do: the visit begins with what is done, not with an empty half (Вера, round 8). Once per visit: nothing is turned
   // over under his eyes.
   const segment = chosenSegment ?? (active.length === 0 && archived.length > 0 ? 'done' : 'active');
@@ -226,7 +227,7 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
     <Notice tone="error" text={errorText(refreshFailure.error, m.studentWork.list.refreshFailed)} testID="homeworks-refresh-error" />
   ) : null;
 
-  const overdue = hiddenOverdue(active, nowMs, withTeacher);
+  const overdue = hiddenOverdue(active, nowMs, waiting);
   // One is opened by the line; several are led to, and lit for a moment: in a list that fits the screen nothing would move.
   const [lit, setLit] = useState(false);
   const { freshMark } = theme.motion.duration;
@@ -281,6 +282,7 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
         <View key={homework.id} ref={homework.id === overdue?.[0].id ? overdueRef : undefined}>
           <HomeworkCard
             homework={homework}
+            aiMode={aiMode}
             nowMs={nowMs}
             news={news.get(homework.id)}
             onOpen={open}
@@ -395,6 +397,7 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
                   <View key={homework.id} ref={homework.id === overdue?.[0].id ? overdueRef : undefined}>
                     <HomeworkCard
                       homework={homework}
+                      aiMode={aiMode}
                       nowMs={nowMs}
                       news={news.get(homework.id)}
                       onOpen={open}

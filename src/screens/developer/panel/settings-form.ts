@@ -35,6 +35,8 @@ export type NumberFieldSpec = {
   label: SettingsText;
   /** Absent: the caption is the range alone. */
   hint?: SettingsText;
+  /** The hint says what will be deleted: it is there with the hints off too (98 O10; the site's `important`, 26.12.2026). */
+  isConsequence?: boolean;
   min: number;
   max: number;
   step: number;
@@ -136,9 +138,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
     key: 'files',
     title: 'files',
     fields: [
-      int('photoRetentionDays', 'retention', 'retentionHint', 0, 3650),
+      { ...int('photoRetentionDays', 'retention', 'retentionHint', 0, 3650), isConsequence: true },
       int('maxPhotosPerAssignment', 'maxPhotos', 'maxPhotosHint', 1, 30),
-      int('completedChecksKept', 'checksKept', 'checksKeptHint', 1, 500),
+      { ...int('completedChecksKept', 'checksKept', 'checksKeptHint', 1, 500), isConsequence: true },
     ],
   },
   {

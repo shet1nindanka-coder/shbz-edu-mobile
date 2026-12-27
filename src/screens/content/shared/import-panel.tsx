@@ -118,8 +118,8 @@ export function ImportPanelView({ state, hidePromptButton = false, secondary = f
       {state.result ? (
         <Notice
           tone="success"
-          text={`${format(t.done, { created: state.result.created, filled: state.result.filled, overwritten: state.result.overwritten })}${
-            state.result.skipped > 0 ? format(t.doneSkipped, { skipped: state.result.skipped }) : ''
+          text={`${format(m.content.importPanel.done, { created: state.result.created, filled: state.result.filled, overwritten: state.result.overwritten })}${
+            state.result.skipped > 0 ? format(m.content.importPanel.doneSkipped, { skipped: state.result.skipped }) : ''
           }.`}
           onDismiss={state.dismissResult}
           dismissLabel={m.common.actions.close}
@@ -136,12 +136,13 @@ function ImportPreviewBlock({ state, preview, secondary }: { state: ImportPanelS
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.topics.importPanel;
-  const tiles: { key: string; label: string; value: number; danger: boolean }[] = [
+  // A zero is not written (98 §3): of a new topic three of the four are always zeros.
+  const tiles = [
     { key: 'add', label: t.tiles.add, value: preview.willAddNumbers, danger: false },
     { key: 'fill', label: t.tiles.fill, value: preview.willFillEmpty, danger: false },
-    { key: 'overwrite', label: t.tiles.overwrite, value: preview.willOverwrite, danger: preview.willOverwrite > 0 },
+    { key: 'overwrite', label: t.tiles.overwrite, value: preview.willOverwrite, danger: true },
     { key: 'untouched', label: t.tiles.untouched, value: preview.untouched, danger: false },
-  ];
+  ].filter((tile) => tile.value > 0);
 
   return (
     <View style={styles.preview} testID="import-preview">
@@ -168,25 +169,27 @@ function ImportPreviewBlock({ state, preview, secondary }: { state: ImportPanelS
       )}
 
       {/* What the import will change: the number first, its caption under it. */}
-      <View style={styles.tiles}>
-        {tiles.map((tile) => (
-          <Card key={tile.key} style={styles.tileCell} accessibilityLabel={`${tile.label}: ${tile.value}`} testID={`import-tile-${tile.key}`}>
-            <Text variant="metric" tabular color={tile.danger ? 'redText' : 'textStrong'}>
-              {String(tile.value)}
-            </Text>
-            <Text variant="small" color="textMuted">
-              {tile.label}
-            </Text>
-          </Card>
-        ))}
-      </View>
+      {tiles.length > 0 ? (
+        <View style={styles.tiles}>
+          {tiles.map((tile) => (
+            <Card key={tile.key} style={styles.tileCell} accessibilityLabel={`${tile.label}: ${tile.value}`} testID={`import-tile-${tile.key}`}>
+              <Text variant="metric" tabular color={tile.danger ? 'redText' : 'textStrong'}>
+                {String(tile.value)}
+              </Text>
+              <Text variant="small" color="textMuted">
+                {tile.label}
+              </Text>
+            </Card>
+          ))}
+        </View>
+      ) : null}
 
       {!state.createMode && preview.willOverwrite > 0 ? (
         <View style={styles.overwrite}>
           <Switch
             trailing
             label={m.content.importPanel.overwrite}
-            accessibilityLabel={t.overwriteLabel}
+            accessibilityLabel={m.content.importPanel.overwriteLabel}
             value={state.overwriteFilled}
             onValueChange={state.setOverwriteFilled}
             disabled={state.applying}
@@ -196,7 +199,7 @@ function ImportPreviewBlock({ state, preview, secondary }: { state: ImportPanelS
               the warning must stand out. */}
           {state.overwriteFilled ? (
             <Text variant="small" color="redText" testID="import-overwrite-warning">
-              {format(t.overwriteWarning, { count: preview.willOverwrite })}
+              {format(m.content.importPanel.overwriteWarning, { count: preview.willOverwrite })}
             </Text>
           ) : null}
         </View>
@@ -219,7 +222,7 @@ function ImportPreviewBlock({ state, preview, secondary }: { state: ImportPanelS
 
       <View style={styles.actions}>
         <Button
-          label={state.applying ? t.applying : state.createMode ? dict.topics.createForm.submit : t.apply}
+          label={state.applying ? t.applying : state.createMode ? dict.topics.createForm.submit : m.content.importPanel.apply}
           accessibilityLabel={!state.applying && state.createMode ? t.applyCreate : undefined}
           variant={secondary ? 'dark' : 'primary'}
           leftIcon="upload"

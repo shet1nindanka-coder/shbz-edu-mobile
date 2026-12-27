@@ -126,13 +126,26 @@ const SOON_DAYS = 3;
  * A full namesake of another row has the login there instead, whatever the state: two «Егор Лебедев» cannot be told
  * apart otherwise, and the call would be written to the wrong one (95 §2.1 item 5; the one exception of design §1a). `unsaved` —
  * a call is typed about him and not in the journal.
+ *
+ * `consentNote` — «согласия ещё нет» of a student whose parent has not answered about the AI (100 §6.7): the call is the moment to ask, the
+ * list is where it is chosen whom to call. It is the last part, alone where the row has nothing else to say, and never a chip.
  */
 export function callRowCaption(
   student: ParentCallStudentOverview,
   t: CallsDict,
   texts: RowTexts,
   locale: Locale,
-  { namesake = false, unsaved = false }: { namesake?: boolean; unsaved?: boolean } = {},
+  { consentNote, ...state }: { namesake?: boolean; unsaved?: boolean; consentNote?: string } = {},
+): string | undefined {
+  return [callFact(student, t, texts, locale, state), student.consentPending ? consentNote : undefined].filter(Boolean).join(" · ") || undefined;
+}
+
+function callFact(
+  student: ParentCallStudentOverview,
+  t: CallsDict,
+  texts: RowTexts,
+  locale: Locale,
+  { namesake = false, unsaved = false }: { namesake?: boolean; unsaved?: boolean },
 ): string | undefined {
   if (namesake) return student.studentLogin;
   if (unsaved) return texts.unsaved;

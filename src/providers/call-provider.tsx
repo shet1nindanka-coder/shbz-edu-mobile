@@ -81,15 +81,17 @@ function useAppAway(): boolean {
 export function LessonCallProvider({ children }: { children: ReactNode }) {
   const [session] = useState(createSession);
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
-  const { status, user } = useSession();
+  const { status, user, legal } = useSession();
   const away = useAppAway();
   const covered = useOverlayCovered();
   const engine = state.call?.engine ?? null;
 
   useEffect(() => () => session.detach(), [session]);
 
-  // Signed out, or somebody else signed in: the call ends. While the stored session is being read nothing is known.
-  const userId = status === 'signedIn' ? (user?.id ?? null) : status === 'signedOut' ? null : undefined;
+  // Signed out, somebody else signed in, or the rules of the platform came up in front of everything: the call ends. While the stored
+  // session is being read nothing is known.
+  const caller = legal.gate === 'ok' ? (user?.id ?? null) : null;
+  const userId = status === 'signedIn' ? caller : status === 'signedOut' ? null : undefined;
   useEffect(() => {
     if (userId !== undefined) session.setUser(userId);
   }, [session, userId]);

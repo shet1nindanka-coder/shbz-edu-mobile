@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 import { useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
-import { useRole } from '@/providers';
+import { useOpenRole } from '@/providers';
 import { useTheme } from '@/theme';
 import { AppBar } from '@/ui';
 
@@ -51,8 +51,9 @@ export function DetailAppBar({ title, titleNode, subtitle, subtitleRoom, backTit
   const { m } = useI18n();
   const theme = useTheme();
   const navigation = useAppNavigation();
-  // The round buttons belong to a signed-in user; «Демо-данные» is also opened from the sign-in screen.
-  const signedIn = useRole() !== null;
+  // The round buttons belong to an open role: «Демо-данные» and the legal documents are also opened from the sign-in and from the rules of the
+  // platform, where the bell and the search are closed.
+  const signedIn = useOpenRole() !== null;
   const link = backTitle ?? m.common.back;
   return (
     <AppBar

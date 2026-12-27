@@ -107,6 +107,8 @@ export type HomeworkActionsProps = {
   bar: ReactNode;
   /** `aiEnabled && homeworkPlanEnabled`. */
   aiEditAvailable: boolean;
+  /** The AI may not read about this student: the edit goes by the wish alone. */
+  aiByNoteOnly: boolean;
   aiEdit: HomeworkAiEditState;
   pdf: HomeworkPdf;
   onCancel: () => void;
@@ -144,7 +146,7 @@ type Sheet = 'more' | 'aiEdit';
  * (99 O7), in a folded one from the first press on the grey button until the card is opened or left. The menus are bottom
  * sheets; a chosen row runs after the sheet has left (two modals never overlap).
  */
-export function HomeworkActions({ assignment, label, stats, unmarkedSaid, bar, aiEditAvailable, aiEdit, pdf, onCancel, inline = false, explained = false, aside = null, arrived = null }: HomeworkActionsProps) {
+export function HomeworkActions({ assignment, label, stats, unmarkedSaid, bar, aiEditAvailable, aiByNoteOnly, aiEdit, pdf, onCancel, inline = false, explained = false, aside = null, arrived = null }: HomeworkActionsProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m } = useI18n();
@@ -282,7 +284,7 @@ export function HomeworkActions({ assignment, label, stats, unmarkedSaid, bar, a
         onClose={close}
         testID={`review-more-sheet-${assignmentId}`}
       />
-      <HomeworkAiEditSheet visible={sheet === 'aiEdit'} title={label} assignment={assignment} state={aiEdit} onClose={close} />
+      <HomeworkAiEditSheet visible={sheet === 'aiEdit'} title={label} assignment={assignment} byNoteOnly={aiByNoteOnly} state={aiEdit} onClose={close} />
     </View>
   );
 }

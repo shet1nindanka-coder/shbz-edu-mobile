@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { View } from 'react-native';
 
 import { qk, useApi } from '@/api';
-import type { TeacherStudentLesson, TeacherStudentRow } from '@/api/types';
+import type { TeacherHomeworkAssignment, TeacherStudentLesson, TeacherStudentRow } from '@/api/types';
 import { MoreButton } from '@/components/action-sheet';
 import { LessonRowBase, lessonRunning, type LessonRowMark } from '@/components/lesson-row';
 import { useLostPicks } from '@/components/lost-picks';
@@ -18,16 +18,20 @@ import { Avatar, Button, FactLine, ListRow, LoadingState, SectionCaption, Text }
 
 import { lessonsForSummary } from '../card/lessons-logic';
 import { reviewSummary } from '../card/review-summary';
+import { useOpenDoubts } from '../card/use-open-doubts';
 import { useOtherTeacherLesson, useTeacherSchedule } from '../card/use-other-lesson';
 import { unbrokenFacts } from '../facts-line';
 
 export type StudentSummaryProps = { student: TeacherStudentRow };
 
 const NO_LESSONS: readonly TeacherStudentLesson[] = [];
+const NO_HOMEWORKS: readonly TeacherHomeworkAssignment[] = [];
+/** Nothing is answered here: that is done on his card. */
+const NOTHING_ANSWERED: ReadonlySet<string> = new Set();
 
 /**
  * The selected student next to the list (tablet; docs/design/glass-over-paper.md §7 "Tablet", texts: §1a):
- * the homeworks that are still open (the deadline and «1/3») and the lessons ahead (what and when; his name is the head, so no row repeats it),
+ * the homeworks that are still open (the deadline, or that it waits for the teacher, and «1/3») and the lessons ahead (what and when; his name is the head, so no row repeats it),
  * under them a line about a nearer one with another teacher (`useOtherTeacherLesson`). Who it is and the way into his card stand over them
  * (`StudentSummaryHead`). All of them: the panel scrolls, and four of five read as «that is all». A lesson without a time is quiet and stands
  * last (`lessonsForSummary`): red here was read as something wrong with the student.
@@ -55,6 +59,8 @@ export function StudentSummary({ student }: StudentSummaryProps) {
 
   // Open homework only, in the server's attention order; the completed ones are on the card.
   const open = homeworks.data?.assignments.filter((assignment) => assignment.solvedCount < assignment.totalNumbers);
+  // «на проверку · 3 номера» is one figure here, on the overview and in his «ДЗ» (100 §3.1).
+  const doubts = useOpenDoubts(student.id, open ?? NO_HOMEWORKS, NOTHING_ANSWERED);
   const ahead = lessons.data
     ? lessonsForSummary(
         lessons.data.lessons.filter((lesson) => lesson.status !== 'FINISHED'),
@@ -75,14 +81,15 @@ export function StudentSummary({ student }: StudentSummaryProps) {
           open.length > 0 ? (
             open.map((assignment, index) => {
               // Dated as on his «ДЗ», word for word: «ДЗ до 2 янв.» and «до субботы» of one homework were two dates.
-              const { caption, attention, done } = reviewSummary(assignment, now, locale, dict, m, zone);
+              // One that was sent in time stood here with nothing but a day that is over: whose move it was nobody could tell.
+              const { captionAlone, attention, done } = reviewSummary(assignment, now, locale, dict, m, zone, { doubts: doubts.get(assignment.id), aiConsent: homeworks.data?.aiConsent });
               return (
                 <ListRow
                   key={assignment.id}
                   title={homeworkAssignmentLabelWithTopics(assignment, locale)}
                   // The topic at the end is what tells one homework (and one lesson) from another: not cut.
                   titleLines={3}
-                  subtitle={keepTimes(unbrokenFacts(caption))}
+                  subtitle={keepTimes(unbrokenFacts(captionAlone))}
                   subtitleLines={2}
                   subtitleTone={attention ? 'attention' : 'muted'}
                   meta={done}

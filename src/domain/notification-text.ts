@@ -27,6 +27,7 @@ export type NotificationText = {
 export const NOTIFICATION_TYPES = {
   homeworkAssigned: "homework-assigned",
   homeworkChecked: "homework-checked",
+  homeworkReviewed: "homework-reviewed",
   homeworkSubmitted: "homework-submitted",
   parentCall: "parent_call_due",
   lessonCancelled: "lesson-cancelled",
@@ -158,14 +159,21 @@ function homeworkEditedBody(
   return body.charAt(0).toLocaleUpperCase(intlLocaleOf(locale)) + body.slice(1);
 }
 
+/** «ДЗ 2 · Логарифмы» или своё название ДЗ — из params, которые собирает homeworkNameParams. */
+function homeworkNameParam(params: NotificationParams, locale: Locale) {
+  return homeworkLabelWithTopics(
+    { title: str(params.title) || null, orderInTopic: num(params.order), topicTitle: str(params.topics) },
+    getDictionary(locale).common
+  );
+}
+
 /**
  * Учителю: какое ДЗ прислали и что с ним — «ДЗ 2 · Логарифмы · 3 фото ждут проверки», а после автопроверки её итог:
  * «ДЗ 2 · Логарифмы · автопроверка: верно — 5, вам на проверку — 1». Нулевые части не пишутся.
  * nothingFound — на фото последней проверки номеров этого ДЗ не нашлось; reviewed — учитель посмотрел всё сам.
  */
 function homeworkSubmittedBody(params: NotificationParams, locale: Locale): string {
-  const dict = getDictionary(locale);
-  const t = dict.notifications.homeworkSubmitted;
+  const t = getDictionary(locale).notifications.homeworkSubmitted;
   const photos = num(params.photos);
   const verdicts = [
     [num(params.correct), t.correct],
@@ -173,10 +181,6 @@ function homeworkSubmittedBody(params: NotificationParams, locale: Locale): stri
     [num(params.uncertain), t.uncertain]
   ] as const;
   const summary = verdicts.flatMap(([n, template]) => (n > 0 ? [format(template, { n })] : [])).join(", ");
-  const label = homeworkLabelWithTopics(
-    { title: str(params.title) || null, orderInTopic: num(params.order), topicTitle: str(params.topics) },
-    dict.common
-  );
   const state =
     photos > 0
       ? plural(locale, photos, t.waitingForms)
@@ -186,7 +190,7 @@ function homeworkSubmittedBody(params: NotificationParams, locale: Locale): stri
           ? format(t.checked, { summary })
           : params.reviewed === true && t.reviewed;
 
-  return [label, state].filter(Boolean).join(" · ");
+  return [homeworkNameParam(params, locale), state].filter(Boolean).join(" · ");
 }
 
 export function sanitizeNotificationParams(params: unknown): NotificationParams | null {
@@ -302,6 +306,16 @@ export function renderNotificationText(
           uncertain: uncertain > 0 ? format(t.homeworkChecked.uncertainSuffix, { uncertain }) : "",
           statuses: applied > 0 ? format(t.homeworkChecked.statusesUpdated, { count: applied }) : t.homeworkChecked.statusesUnchanged
         })
+      };
+    }
+    case NOTIFICATION_TYPES.homeworkReviewed: {
+      const parts = (["solved", "mistakes", "unsolved"] as const)
+        .filter((key) => num(params[key]) > 0)
+        .map((key) => format(t.homeworkReviewed[key], { n: num(params[key]) }));
+
+      return {
+        title: t.homeworkReviewed.title,
+        body: format(t.homeworkReviewed.body, { homework: homeworkNameParam(params, locale), result: parts.join(", ") })
       };
     }
     case NOTIFICATION_TYPES.homeworkSubmitted: {

@@ -37,6 +37,7 @@ export { SettingsScreen } from './SettingsScreen';
 export { ShellAppBar, type ShellAppBarProps } from './ShellAppBar';
 export { ShellActions } from './ShellActions';
 export { TeacherContact, type TeacherContactProps } from './teacher-contact';
+export { TermsScreen } from './TermsScreen';
 export { screenTitle } from './screen-titles';
 export { useBackTitle } from './use-back-title';
 export { useReminders, type Reminders } from './use-reminders';

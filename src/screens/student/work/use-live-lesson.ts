@@ -175,7 +175,7 @@ export function useLiveLesson(lesson: ActiveLessonDto, live: boolean): LiveLesso
       );
       setSubmitEpoch((value) => value + 1);
       if (isCheckRunning(result.submission.status)) return;
-      // Accepted without an AI check: there is nothing to wait for, so the outcome is spoken now, and what follows from
+      // Accepted without an AI check — its limit is over, it is off, or he does without it: there is nothing to wait for, so the outcome is spoken now, and what follows from
       // it — «Пересдать», the lock of the extra part — is read from the server once.
       const outcome = describeOutcome({ number: item.number, result: null, submission: result.submission });
       if (outcome) announce(outcome);
@@ -187,7 +187,7 @@ export function useLiveLesson(lesson: ActiveLessonDto, live: boolean): LiveLesso
       // Only the answer may have been lost: the lesson says so by a newer hand-in.
       if (isNetworkError(failure)) void refreshQueries(queryClient, { queryKey: qk('studentWork', 'getLiveLesson'), exact: true });
       // The server sees another state than the screen: the lesson ended, the item was accepted or is
-      // being checked, the extra part is locked, the check was switched off. Read the lesson again.
+      // being checked, the extra part is locked. Read the lesson again.
       if (
         hasErrorCode(
           failure,
@@ -197,7 +197,6 @@ export function useLiveLesson(lesson: ActiveLessonDto, live: boolean): LiveLesso
           'alreadyAccepted',
           'extraPartLocked',
           'alreadyRunning',
-          'checkDisabled',
         )
       ) {
         void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'getLiveLesson') });

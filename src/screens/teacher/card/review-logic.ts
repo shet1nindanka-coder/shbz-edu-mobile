@@ -114,13 +114,26 @@ export function numberWaits(number: Pick<TeacherHomeworkNumber, 'homeworkNumberI
 }
 
 /**
+ * It was sent in time, nobody has looked at it, and its deadline is over: it waits for the teacher as a whole (100 §3.1) — neither «просрочено»
+ * nor «не начато», whether the AI may look at it or not. How many of its numbers — `homeworkWaits`.
+ */
+export function waitsWhole(assignment: Counted & Pick<TeacherHomeworkAssignment, 'deadlineAt' | 'handedIn'>, now: number): boolean {
+  return assignment.handedIn && !isAssignmentCompleted(assignment) && assignment.deadlineAt !== null && Date.parse(assignment.deadlineAt) < now;
+}
+
+/**
  * What of a homework really waits for the teacher: the numbers the AI could not judge, and attached photos nobody has looked
- * at. A red number alone is no reason — the student is at work on it. The overview counts the same.
+ * at. A red number alone is no reason — the student is at work on it. One that was sent in time and not looked at waits as a whole once its
+ * deadline is over: every number that is not solved (100 §3.1). The overview counts the same.
  */
 export function homeworkWaits(
-  assignment: Checked & { photoGallery: Pick<HomeworkPhotoGallery, 'pending' | 'reviewedAt' | 'newestAt'> },
+  assignment: Checked & Counted & Pick<TeacherHomeworkAssignment, 'deadlineAt' | 'handedIn'> & { photoGallery: Pick<HomeworkPhotoGallery, 'pending' | 'reviewedAt' | 'newestAt'> },
   doubts: OpenDoubts = NO_DOUBTS,
+  now: number = Date.now(),
 ): { numbers: number; photos: AttachedPhotos | null } {
+  if (waitsWhole(assignment, now)) {
+    return { numbers: assignment.totalNumbers - assignment.solvedCount, photos: attachedPhotos(assignment) };
+  }
   const verdicts = freshestVerdicts(assignment.checks);
   return {
     numbers: assignment.numbers.filter((number) => numberWaits(number, verdicts.get(number.number)?.verdict, doubts)).length,

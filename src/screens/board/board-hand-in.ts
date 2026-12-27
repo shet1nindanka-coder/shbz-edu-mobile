@@ -77,6 +77,22 @@ export function handInQuestion(numbers: readonly LessonNumber[] | null, framed: 
   return open.length === 1 ? { kind: 'number', itemId: open[0].id, number: open[0].number } : { kind: 'any' };
 }
 
+/**
+ * Without the AI nobody looks for the number of a frame: with several open ones the student is asked at once, not after a request that could only come
+ * back with this question (100 §5.3). Null — the frame goes as it is: its number is known, there is one open number, or the lesson is not known here
+ * and the server asks itself.
+ */
+export function openChoice(question: HandInQuestion, numbers: readonly LessonNumber[] | null, aiChecks: boolean): { id: string; number: string; isExtra: boolean }[] | null {
+  if (aiChecks || question.kind !== 'any') return null;
+  const open = openNumbers(numbers);
+  return open.length > 1 ? open : null;
+}
+
+/** What «Выбрать номер» offers: every number that can be handed in now. */
+export function openNumbers(numbers: readonly LessonNumber[] | null): { id: string; number: string; isExtra: boolean }[] {
+  return (numbers ?? []).filter((item) => item.canSubmit).map(({ id, number, isExtra }) => ({ id, number, isExtra }));
+}
+
 /** A row of «К какому номеру это решение?». */
 export type HandInRow = {
   /** Null — it stands there only to say why it is not one of them. */

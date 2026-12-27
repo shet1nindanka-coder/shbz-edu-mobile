@@ -120,6 +120,7 @@ describe("the same lesson out of the list, the schedule and the board", () => {
     otherTeacherNames: ["Анна Петрова"],
     studentNames: [],
     topicTitles: [],
+    callSeatsShort: false,
   };
   const participant = (id: string, items: number) => ({ id, studentName: id, items: Array.from({ length: items }, (_, index) => ({ id: `${id}-${index}` })) });
   const board = { ...common, createdAt: list.createdAt, leaders, participants: [participant("Илья", 1), participant("Софья", 0)] } as unknown as LessonBoardModel;

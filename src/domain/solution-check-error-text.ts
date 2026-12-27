@@ -12,9 +12,17 @@
 // client-компонентах и не должен тащить словари в бандл.
 import type { Dictionary } from "@/lib/i18n/dictionary";
 
-type ErrorClassKey = "interrupted" | "disabled" | "timeout" | "quota" | "unavailable" | "queue" | "image";
+type ErrorClassKey = "noConsent" | "interrupted" | "disabled" | "timeout" | "quota" | "unavailable" | "queue" | "image";
+
+/** Raw text of a homework check whose consent went while it waited (the site's `NO_AI_CONSENT_ERROR`, lib/solution-check.ts). */
+export const NO_AI_CONSENT_ERROR = "Проверка не запущена: нет согласия на нейросеть. Решение проверит учитель.";
 
 const ERROR_CLASSES: { pattern: RegExp; key: ErrorClassKey }[] = [
+  {
+    // Согласие на нейросеть отозвали, пока проверка ждала очереди (NO_AI_CONSENT_ERROR).
+    pattern: /нет согласия/i,
+    key: "noConsent"
+  },
   {
     // Проверка оборвалась: перезапуск сервера или снята разработчиком как зависшая.
     pattern: /прервал|перезапуск|зависш|interrupted|restart|stuck/i,

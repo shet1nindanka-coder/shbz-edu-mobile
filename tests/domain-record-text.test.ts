@@ -86,6 +86,17 @@ test("renderNotificationText composes the auto-check body", () => {
   );
 });
 
+test("«Учитель проверил ДЗ»: ДЗ названо как на сайте, нулей нет", () => {
+  const params = { title: null, order: 2, topics: "Логарифмы, Дроби", solved: 1, mistakes: 0, unsolved: 2 };
+
+  assert.deepEqual(renderNotificationText("homework-reviewed", params, "ru"), {
+    title: "Учитель проверил ДЗ",
+    body: "ДЗ 2 · Логарифмы, Дроби: решено — 1, не решено — 2"
+  });
+  assert.equal(renderNotificationText("homework-reviewed", { ...params, title: "К контрольной", unsolved: 0 }, "ru")?.body, "К контрольной · Логарифмы, Дроби: решено — 1");
+  assert.equal(renderNotificationText("homework-reviewed", params, "en")?.body, "Homework 2 · Логарифмы, Дроби: solved — 1, not solved — 2");
+});
+
 test("notificationTextFor falls back to stored text and translates known legacy titles", () => {
   const legacy = { type: "parent_call_due", title: "Пора позвонить родителям", body: "Иван: успешных звонков ещё не было.", params: null };
 
@@ -145,7 +156,7 @@ test("сводка о звонках родителям: число ученик
   assert.equal(renderNotificationText("parent_call_due", { count: 22, overdue: 0 }, "ru")?.title, "Пора позвонить: 22 ученика");
   assert.deepEqual(renderNotificationText("parent_call_due", { count: 1, overdue: 0 }, "en"), {
     title: "Time to call the parents: 1 student",
-    body: "No talk with their parents for 30 days or more."
+    body: "No one has spoken to their parents for 30 days or more."
   });
 });
 

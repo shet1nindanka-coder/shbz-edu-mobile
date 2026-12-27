@@ -146,11 +146,12 @@ export function createShell(ctx: MockContext): ShellApi {
         expiresAt: session.expiresAt,
         user: auth.toAuthenticatedUser(user),
         ...(passwordWeak ? { passwordWeak: true as const } : {}),
+        legal: ctx.legal.status(user),
       };
     },
 
     async logout() {
-      const user = auth.requireUser();
+      const user = auth.requireUser(undefined, { legal: false });
       const token = auth.token();
       if (token) auth.deleteSession(token);
       ctx.audit.write({ category: "AUTH", action: "auth.logout", actor: user, text: { key: "auth.logout" } });
@@ -161,7 +162,7 @@ export function createShell(ctx: MockContext): ShellApi {
     async getMe() {
       const info = auth.session();
       if (!info) throw errors.sessionExpired();
-      return { user: auth.toAuthenticatedUser(info.user), sessionExpiresAt: info.session.expiresAt };
+      return { user: auth.toAuthenticatedUser(info.user), sessionExpiresAt: info.session.expiresAt, legal: ctx.legal.status(info.user) };
     },
 
     async updateProfile(input) {
@@ -291,7 +292,8 @@ export function createShell(ctx: MockContext): ShellApi {
     },
 
     async suggestNumbers(query) {
-      auth.requireUser();
+      // The numbers of the bank say nothing about a pupil: open before the rules are accepted, as on the site (100 §8.1).
+      auth.requireUser(undefined, { legal: false });
       limits.enforce("api:number-suggest");
       const typed = typeof query === "string" ? query : null;
       const bank = ctx.q.topicsOrdered().map((topic) => ({ id: topic.id, title: topic.title, homeworkNumbers: ctx.q.numbersOfTopic(topic.id) }));
@@ -306,6 +308,16 @@ export function createShell(ctx: MockContext): ShellApi {
 
     subscribeRealtime(listener, options) {
       return ctx.realtime.subscribe(listener, options);
+    },
+
+    async getLegalDocuments() {
+      return ctx.legal.documents();
+    },
+
+    async acceptTerms() {
+      const user = auth.requireStaff({ legal: false });
+      // No journal row: the record of the acceptance is its own journal (100 §7.4).
+      return ctx.legal.accept(user);
     },
   };
 }

@@ -135,6 +135,14 @@ export function isRoleError(error: unknown): error is ApiError & { code: "unauth
   return hasErrorCode(error, "unauthorized", "developerRightsRequired");
 }
 
+/**
+ * `403 legalRequired`: a teacher or a developer has not accepted the rules of the platform (100 §8.1). Not a role error and no sign-out:
+ * `auth.terms` stands in front of everything until he does.
+ */
+export function isLegalRequired(error: unknown): error is ApiError & { code: "legalRequired" } {
+  return hasErrorCode(error, "legalRequired");
+}
+
 /** 404 — the resource is missing or not owned (any entity-specific code). */
 export function isNotFoundError(error: unknown): error is ApiError {
   return isApiError(error) && (error.status === 404 || (NOT_FOUND_ERROR_CODES as readonly string[]).includes(error.code));

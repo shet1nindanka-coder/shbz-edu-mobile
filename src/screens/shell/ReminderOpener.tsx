@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 
 import { navigateTo, useTrackPosition } from '@/navigation';
 import { parseAppLink, type AppLink } from '@/navigation/routes';
-import { useSession } from '@/providers';
+import { useOpenRole, useSession } from '@/providers';
 import { localNotifications } from '@/services/notifications';
 
 /**
@@ -15,8 +15,9 @@ import { localNotifications } from '@/services/notifications';
  */
 export function ReminderOpener() {
   useTrackPosition();
-  const { status, user } = useSession();
-  const role = status === 'signedIn' ? (user?.role ?? null) : null;
+  const { status } = useSession();
+  // A tap while the rules of the platform wait to be accepted is dropped, as one while signed out.
+  const role = useOpenRole();
   const roleRef = useRef(role);
   const statusRef = useRef(status);
   const waiting = useRef<AppLink | null>(null);

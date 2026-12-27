@@ -1,11 +1,11 @@
-// Ported from the site (tests/request-body.test.ts): the cases of `storableText` and `isStorableDate`. The readers of a
+// Ported from the site (tests/request-body.test.ts, tests/storable.test.ts): the cases of `storableText` and `isStorableDate`. The readers of a
 // request body stay on the server; the mock's own cleaning of arguments is tested with the mock.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isStorableDate, storableText } from "@/domain/storable";
+import { clippedText, isStorableDate, storableText } from "@/domain/storable";
 
 test("storableText: убирает нулевой символ и половинки эмодзи, остальное не трогает", () => {
   assert.equal(storableText("a\u0000b"), "ab");
@@ -32,4 +32,13 @@ test("isStorableDate: годы 2000–2100", () => {
   assert.equal(isStorableDate(new Date("1999-12-31T23:59:59Z")), false);
   assert.equal(isStorableDate(new Date("2100-12-31T23:59:59Z")), true);
   assert.equal(isStorableDate(new Date("2101-01-01T00:00:00Z")), false);
+});
+
+test("clippedText: обрезка по пределу, эмодзи на границе уходит целиком", () => {
+  assert.equal(clippedText("  ответ 12  ", 100), "ответ 12");
+  assert.equal(clippedText("абв🙂г", 4), "абв");
+  assert.equal(clippedText("абв🙂г", 5), "абв🙂");
+  assert.equal(clippedText("\u0000 \u0000", 10), "");
+  assert.equal(clippedText(12, 10), "");
+  assert.equal(clippedText(null, 10), "");
 });

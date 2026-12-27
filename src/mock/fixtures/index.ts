@@ -5,11 +5,16 @@
  * Order matters: lessons first (their results are mirrored onto the statuses chronologically) and their boards,
  * then the pinned progress rows, then the homeworks (whose deadlines are mirrored onto the status rows at the end).
  */
+import { aiMode, isEraseDue } from "@/domain/consent";
+
 import { defaultMockControls } from "../controls";
+import { answersOf, eraseAiTraces } from "../rules/consent";
 import { MOCK_STORE_VERSION, type MockSnapshot } from "../store/schema";
+import { MockStore } from "../store/store";
 import { addBoards } from "./boards";
 import { FixtureBuilder } from "./builder";
 import { addCalls } from "./calls";
+import { addConsents, type ConsentFixtures } from "./consents";
 import { addContent } from "./content";
 import { addDrafts } from "./drafts";
 import { addHomeworks } from "./homeworks";
@@ -24,7 +29,7 @@ import { addProgress } from "./progress";
  * Bump whenever the fixture rows change: a dataset stored on a device by an older build is then replaced
  * at the next start instead of living on until the 24-hour re-seed.
  */
-export const FIXTURES_REVISION = 10;
+export const FIXTURES_REVISION = 11;
 
 export type BuildFixturesOptions = {
   /** `store.meta.generation` of the new dataset (the previous one + 1 on a reset). */
@@ -33,6 +38,8 @@ export type BuildFixturesOptions = {
   latency?: { minMs: number; maxMs: number };
   /** Whether the automatic 24-hour re-seed stays enabled. */
   autoReseed?: boolean;
+  /** The answers about the AI: every state (default), or `"all"` — a parent has allowed it for everybody (consents.ts). */
+  consents?: ConsentFixtures;
 };
 
 /** Builds the freshly seeded dataset anchored at `t0` (epoch ms). Pure and deterministic. */
@@ -49,9 +56,10 @@ export function buildFixtures(t0: number, options: BuildFixturesOptions = {}): M
   addCalls(b);
   addNotifications(b);
   addJournal(b);
+  addConsents(b, options.consents);
   b.finishStatuses();
 
-  return {
+  const snapshot: MockSnapshot = {
     meta: {
       version: MOCK_STORE_VERSION,
       t0,
@@ -66,9 +74,19 @@ export function buildFixtures(t0: number, options: BuildFixturesOptions = {}): M
     monitor: buildMockMonitor(b),
     tables: b.tables,
   };
+  if (options.consents === "all") return snapshot;
+
+  // What a «no» has erased on the server is not in the rows either (100 §9): the rule itself does it, so they cannot disagree.
+  const store = new MockStore(snapshot);
+  for (const student of store.users.by("role", "STUDENT")) {
+    const rows = answersOf(store, student.id);
+    if (isEraseDue(rows, new Date(t0)) || aiMode(rows) === "ask") eraseAiTraces(store, student.id, rows);
+  }
+  return store.snapshot();
 }
 
 export { FixtureBuilder, PHOTO_ASSETS } from "./builder";
+export type { ConsentFixtures } from "./consents";
 export { DEMO_PASSWORDS, TOPIC, USER, WEAK_DEMO_PASSWORD, numberId, userKey } from "./ids";
 export { defaultSiteSettings } from "./journal";
 export { PLAN_ERROR_LEGACY_EMPTY } from "./lessons";

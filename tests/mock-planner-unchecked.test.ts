@@ -34,7 +34,7 @@ async function running(): Promise<TestMock> {
 /** Даша hands the number in; the day's AI limit is over, so nobody checks it. */
 const handIn = (mock: TestMock, label: string): void => {
   mock.ctx.limits.exhaust("api:lesson-checks:student-day", DASHA);
-  const accepted = mock.ctx.submissions.acceptLessonItemSubmission({ user: mock.ctx.q.user(DASHA)!, itemId: itemId(label), photos: [photo()] });
+  const accepted = mock.ctx.submissions.acceptLessonItemSubmission({ user: mock.ctx.q.user(DASHA)!, itemId: itemId(label), photos: [photo()], aiCheck: true });
   assert.equal(accepted.checked, false);
 };
 const participantId = (mock: TestMock) => mock.ctx.q.participantOf(SOON, DASHA)!.id;
@@ -105,7 +105,7 @@ describe("planner: a solution nobody checked", () => {
 describe("planner: closing a lesson with a check in flight (K4)", () => {
   it("closes the results only when the check has ended; the next read gives the late number its result", async () => {
     const mock = await running();
-    const accepted = mock.ctx.submissions.acceptLessonItemSubmission({ user: mock.ctx.q.user(DASHA)!, itemId: itemId("401"), photos: [photo()] });
+    const accepted = mock.ctx.submissions.acceptLessonItemSubmission({ user: mock.ctx.q.user(DASHA)!, itemId: itemId("401"), photos: [photo()], aiCheck: true });
     assert.equal(accepted.checked, true);
     mock.clock.advance(1000);
     // «Не успел» for the three others; the number being checked keeps its place in the queue, the results stay open.

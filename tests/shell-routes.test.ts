@@ -26,6 +26,7 @@ import {
   journalDaysParam,
   journalOutcomeParam,
   journalSectionParam,
+  legalSlugParam,
   lessonKindParam,
   panelTabParam,
   parseAppLink,
@@ -46,7 +47,7 @@ import { dockActiveIndex, dockHasMore, dockOverflow, dockSections, moreSections,
 import { resolveHrefTarget } from "@/navigation/targets";
 import { getDictionary } from "@/i18n/get-dictionary";
 
-const SHARED = ["auth.launch", "auth.login", "shell.notifications", "shell.settings", "shell.numberSearch", "shared.fileViewer", "board.main", "board.pdf", "lessonCall.main"] as const;
+const SHARED = ["auth.launch", "auth.login", "auth.terms", "legal.index", "legal.document", "shell.notifications", "shell.settings", "shell.numberSearch", "shared.fileViewer", "board.main", "board.pdf", "lessonCall.main"] as const;
 
 /** URL pattern of a route file: groups and `index` are dropped, `+not-found` and layouts are not routes. */
 function patternOfFile(file: string): string | null {
@@ -106,13 +107,13 @@ describe("route table", () => {
     }
   });
 
-  it("mounts the 40 registered screens: 9 shared, 8 student, 17 teacher, 21 developer (96 §4.1)", () => {
+  it("mounts the 44 registered screens: 12 shared, 8 student, 18 teacher, 22 developer (100 §8.3)", () => {
     const count = (role: UserRole) => SCREEN_IDS.filter((screen) => !(SHARED as readonly string[]).includes(screen) && routeFor(screen, role)).length;
-    assert.equal(SCREEN_IDS.length, 40);
-    for (const role of USER_ROLES) assert.equal(SHARED.filter((screen) => routeFor(screen, role)).length, 9, role);
+    assert.equal(SCREEN_IDS.length, 44);
+    for (const role of USER_ROLES) assert.equal(SHARED.filter((screen) => routeFor(screen, role)).length, 12, role);
     assert.equal(count("STUDENT"), 8);
-    assert.equal(count("TEACHER"), 17);
-    assert.equal(count("DEVELOPER"), 21);
+    assert.equal(count("TEACHER"), 18);
+    assert.equal(count("DEVELOPER"), 22);
   });
 
   it("puts the board in the root stack, above every role tree (93-sync-whiteboard §3.8.1)", () => {
@@ -589,6 +590,12 @@ describe("route params", () => {
     for (const raw of [undefined, "", "favorites", "ALL", "teacher"]) assert.equal(callsScopeParam(raw), undefined);
     assert.equal(passwordWeakParam("1"), true);
     for (const raw of [undefined, "", "0", "true"]) assert.equal(passwordWeakParam(raw), undefined);
+  });
+
+  it("a legal document: an old address leads to its new one, a repeated parameter is its first value, anything else is not found (100 §8.3)", () => {
+    assert.deepEqual([legalSlugParam("privacy"), legalSlugParam("parent-consent"), legalSlugParam("parent-terms")], ["privacy", "consent", "terms"]);
+    assert.equal(legalSlugParam(["terms", "privacy"]), "terms");
+    for (const unknown of [undefined, "", "cookies", "Privacy/../x"]) assert.equal(legalSlugParam(unknown), null);
   });
 
   it("reads only the new statistics params: the legacy view / studentId go nowhere", () => {

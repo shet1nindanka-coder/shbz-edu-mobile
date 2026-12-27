@@ -289,12 +289,13 @@ export class BoardPresence {
   sendView(page: number, view: PresenceView): void {
     const now = this.timers.now();
     const previous = this.outgoing;
-    if (previous && now - this.sender.lastViewAt < VIEW_INTERVAL_MS && previous.view) {
+    // What has not gone from the page before is not completed by this view: it would go with that page's number and take the followers back there.
+    if (previous?.view && previous.page === page && now - this.sender.lastViewAt < VIEW_INTERVAL_MS) {
       previous.view = view;
       return;
     }
     this.sender.lastViewAt = now;
-    this.outgoing = { page, x: previous?.x ?? null, y: previous?.y ?? null, laser: false, trail: previous?.trail ?? [], view };
+    this.outgoing = { page, x: previous?.x ?? null, y: previous?.y ?? null, laser: false, trail: previous?.page === page ? previous.trail : [], view };
     this.schedule();
   }
 

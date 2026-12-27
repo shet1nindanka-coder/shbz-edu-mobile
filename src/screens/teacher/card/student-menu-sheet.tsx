@@ -1,15 +1,16 @@
 import { View } from 'react-native';
 
-import type { ReportPeriod } from '@/api/types';
+import type { ReportPeriod, StudentConsentView } from '@/api/types';
 import { SheetActionRow, SheetActionSeparator } from '@/components/action-sheet';
 import { useWaitText } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { BottomSheet, CopyRow } from '@/ui';
 
+import type { ConsentQuestion } from '../consents/consent-dialogs';
 import type { CardMenuRow } from './card-screen';
 
-export type StudentMenuAction = { kind: 'report'; period: ReportPeriod } | { kind: 'parentCall' } | { kind: 'star' } | { kind: 'resetPassword' } | { kind: 'deleteStudent' } | { kind: 'segment'; run: () => void };
+export type StudentMenuAction = { kind: 'report'; period: ReportPeriod } | { kind: 'consent'; question: ConsentQuestion } | { kind: 'parentCall' } | { kind: 'star' } | { kind: 'resetPassword' } | { kind: 'deleteStudent' } | { kind: 'segment'; run: () => void };
 
 export type StudentMenuSheetProps = {
   visible: boolean;
@@ -18,6 +19,8 @@ export type StudentMenuSheetProps = {
   reportsBlocked: boolean;
   /** Seconds until the report limit lets the next one through: the reason under the disabled rows; 0 — no wait. */
   reportsWaitSeconds: number;
+  /** Who has answered about the AI for him; undefined — not read yet, or it did not come. */
+  consent: StudentConsentView | undefined;
   /** Whether he is among the teacher's favourites (`useCardStar`): the row says what a press does; null — there is none. */
   starred?: boolean | null;
   /** «Удалить ученика»: the developer's action only (94 R5; a TEACHER gets `403 developerRightsRequired`). */
@@ -33,17 +36,21 @@ export type StudentMenuSheetProps = {
 /**
  * The "⋯" menu of the student card (docs/spec/04-teacher-students.md S3, mobile note): the login to copy, then the row of the
  * segment in front («ДЗ»: hide the staff's diagnostics while the phone is shown to the student), «Звонок родителям» — his form in
- * «Звонки», for a developer his history —, the star of the list for a teacher — and the rows of the platform's action sheets — the three PDF reports and "reset password" (the site's «Отчёт ▾» and «⋯»).
+ * «Звонки», for a developer his history —, the two of the consent — «Выключить / Включить нейросеть» and «Отменить ответ родителя», always there, grey with
+ * their reason where they cannot be used (100 §6.2, 99 §6.1) —, the star of the list for a teacher — and the rows of the platform's action sheets — the three PDF reports and "reset password" (the site's «Отчёт ▾» and «⋯»).
  * Deleting a student is the developer's: since he opens the card from «Аккаунты» (94 R5) the row is there for him only,
  * last and red, under a line; the dialog confirms it. Every report row names itself («Отчёт: 30 дней»), so the rows need
  * no caption and no explanation above or under them (docs/design/glass-over-paper.md §1a, §7).
  */
-export function StudentMenuSheet({ visible, student, reportsBlocked, reportsWaitSeconds, starred = null, canDelete = false, segmentRow, onClose, onSelect, onClosed }: StudentMenuSheetProps) {
+export function StudentMenuSheet({ visible, student, reportsBlocked, reportsWaitSeconds, consent, starred = null, canDelete = false, segmentRow, onClose, onSelect, onClosed }: StudentMenuSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const waitText = useWaitText();
   const copy = dict.topics.widgets.copy;
-  const loginLabel = dict.students.list.loginLabel;
+  const loginLabel = dict.students.credentials.login;
+  const tc = dict.consent.teacher;
+  const answers = consent?.actions;
+  const isOff = answers?.schoolOff != null;
 
   const reports: { period: ReportPeriod; label: string }[] = [
     { period: '7d', label: m.teacher.report.title7d },
@@ -78,6 +85,23 @@ export function StudentMenuSheet({ visible, student, reportsBlocked, reportsWait
               />
             ) : null}
             <SheetActionRow label={m.teacher.card.parentCall} icon="phone" onPress={() => onSelect({ kind: 'parentCall' })} testID="student-menu-call" />
+            {/* Until the answers are read both are grey, and nothing is said of why. */}
+            <SheetActionRow
+              label={isOff ? tc.turnOn : tc.turnOff}
+              icon={isOff ? 'sparkles' : 'close'}
+              disabled={!answers || (!isOff && !answers.canTurnOff)}
+              reason={answers ? tc.offReasons['parent-asked'] : undefined}
+              onPress={() => onSelect({ kind: 'consent', question: isOff ? 'on' : 'off' })}
+              testID="student-menu-ai"
+            />
+            <SheetActionRow
+              label={tc.cancel}
+              icon="undo"
+              disabled={!answers?.parentAnswerId}
+              reason={answers ? tc.states.notSent : undefined}
+              onPress={() => onSelect({ kind: 'consent', question: 'cancel' })}
+              testID="student-menu-cancel-answer"
+            />
             {starred === null ? null : (
               <SheetActionRow label={starred ? m.teacher.students.removeStar : m.teacher.students.addStar} icon="star" onPress={() => onSelect({ kind: 'star' })} testID="student-menu-star" />
             )}
@@ -97,7 +121,7 @@ export function StudentMenuSheet({ visible, student, reportsBlocked, reportsWait
               <>
                 <SheetActionSeparator />
                 <SheetActionRow
-                  label={dict.students.detail.deleteStudent}
+                  label={m.teacher.students.deleteStudent}
                   icon="trash"
                   tone="danger"
                   onPress={() => onSelect({ kind: 'deleteStudent' })}

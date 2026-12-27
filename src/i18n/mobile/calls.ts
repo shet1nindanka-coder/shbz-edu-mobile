@@ -20,17 +20,12 @@ const ru = {
   // The button of the list: «★ Избранные» is the name of the shorter list next door («Ученики»), here the students of the week's
   // lessons are in it too. The sheet has the whole phrase.
   scopeShort: "★ и занятия",
-  list: {
-    // Under the list, a hint: when «пора» and «просрочено» come.
-    rule: "Звоним раз в {due} дней, новому ученику — в первый месяц; через {overdue} дней — «просрочено»"
-  },
   // The name over a call, and «Сводка» in its sheet, spoken.
   openSummaryOf: "Открыть сводку: {name}",
   form: {
     // The privacy promise next to the lock of the comment field (the site's label is just «Комментарий»). The
     // journal is shared by every teacher (and read by the developer); students and parents never see it.
     staffOnly: "только для учителей",
-    attemptHint: "Неудачная попытка не сбрасывает напоминание.",
     // Without an answer. The site's line sends the teacher to look at the connection, and stays after it is back.
     notSaved: "Звонок не сохранён. Попробуйте ещё раз."
   },
@@ -64,13 +59,9 @@ const en: typeof ru = {
     unsaved: "call not logged"
   },
   scopeShort: "★ + lessons",
-  list: {
-    rule: "A call every {due} days, a new student within the first month; after {overdue} days it is overdue"
-  },
   openSummaryOf: "Open the summary: {name}",
   form: {
     staffOnly: "teachers only",
-    attemptHint: "A failed attempt does not reset the reminder.",
     notSaved: "The call was not saved. Please try again."
   },
   log: {

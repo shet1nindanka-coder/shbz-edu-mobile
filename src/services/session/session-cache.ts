@@ -3,7 +3,7 @@
  * the role's tree on cached data (the token itself stays in secure storage; this holds no secret).
  * The cached user is re-validated with `GET /me` as soon as a request gets through.
  */
-import { USER_ROLES, type AuthenticatedUser } from "@/api/types";
+import { USER_ROLES, type AuthenticatedUser, type LegalStatus } from "@/api/types";
 
 import type { KeyValueStorage } from "../preferences";
 
@@ -29,18 +29,39 @@ export function parseCachedUser(raw: string | null | undefined): AuthenticatedUs
   return { id, name, email, role, createdAt };
 }
 
+/**
+ * Whether he had accepted the rules of the platform when the server last said (100 §8.1), kept beside the user. Unknown — an older build wrote the
+ * snapshot — lets him in: the first `403 legalRequired` shows the screen.
+ */
+export function parseCachedLegal(raw: string | null | undefined): LegalStatus {
+  const open: LegalStatus = { gate: "ok", termsAcceptedAt: null };
+  if (!raw) return open;
+  try {
+    const legal = (JSON.parse(raw) as { legal?: { gate?: unknown; termsAcceptedAt?: unknown } } | null)?.legal;
+    if (typeof legal !== "object" || legal === null) return open;
+    return {
+      gate: legal.gate === "accept" ? "accept" : "ok",
+      termsAcceptedAt: typeof legal.termsAcceptedAt === "string" ? legal.termsAcceptedAt : null,
+    };
+  } catch {
+    return open;
+  }
+}
+
 export function createSessionCache(storage: KeyValueStorage) {
   return {
-    async read(): Promise<AuthenticatedUser | null> {
+    async read(): Promise<{ user: AuthenticatedUser; legal: LegalStatus } | null> {
       try {
-        return parseCachedUser(await storage.getItem(SESSION_USER_KEY));
+        const raw = await storage.getItem(SESSION_USER_KEY);
+        const user = parseCachedUser(raw);
+        return user && { user, legal: parseCachedLegal(raw) };
       } catch {
         return null;
       }
     },
-    async write(user: AuthenticatedUser): Promise<void> {
+    async write(user: AuthenticatedUser, legal: LegalStatus): Promise<void> {
       try {
-        await storage.setItem(SESSION_USER_KEY, JSON.stringify(user));
+        await storage.setItem(SESSION_USER_KEY, JSON.stringify({ ...user, legal }));
       } catch {
         // Only costs the offline cold start.
       }

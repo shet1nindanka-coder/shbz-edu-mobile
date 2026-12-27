@@ -1,5 +1,5 @@
 // JSON-ошибки API занятий и ДЗ учителя: уроки, участники, планы ДЗ,
-// выдача ДЗ, дедлайны, статусы, звонки родителям.
+// выдача ДЗ, статусы, звонки родителям.
 // Общие тексты — в api-common.ts. Английская версия типизирована русской.
 export const apiPlannerRu = {
   // POST /api/teacher/lessons
@@ -231,7 +231,7 @@ export const apiPlannerEn: typeof apiPlannerRu = {
   },
   homeworkIssue: {
     invalidData: "Invalid homework data.",
-    tooManyNumbers: "One homework can hold at most {max} problems. Split the set into several homeworks.",
+    tooManyNumbers: "One homework can hold at most {max} problems. Split the set into several assignments.",
     homeworkTable: "The homework table",
     deadlineColumn: "The deadlineAt column",
     solvedConflictOne:

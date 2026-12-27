@@ -55,6 +55,16 @@ test("разработчик: действия учеников не перер�
   assert.ok(plan("DEVELOPER", "/developer/schedule", { kind: "schedule-changed", occurredAt }));
 });
 
+test("[MOBILE] «Согласия родителей»: ответ о нейросети и новый ученик обновляют страницу, это не ученик с именем consents", () => {
+  const answer: RealtimeEvent = { kind: "student-deadlines-changed", occurredAt, studentId: "s2" };
+  const others: RealtimeEvent[] = [topic, progress("s2"), activity("l1", "s2"), activity("l1")];
+  for (const [role, page] of [["TEACHER", "/teacher/students/consents"], ["DEVELOPER", "/developer/students/consents"]] as const) {
+    assert.equal(plan(role, page, answer)?.minGapMs, 10_000);
+    assert.ok(plan(role, page, { kind: "students-changed", occurredAt }));
+    for (const other of others) assert.equal(plan(role, page, other), null);
+  }
+});
+
 test("переподключение: пауза растёт до минуты и у всех разная, живое занятие ждёт меньше", () => {
   assert.ok(reconnectDelay(0, () => 0) < reconnectDelay(3, () => 0));
   assert.ok(reconnectDelay(50, () => 1) <= 84_000);

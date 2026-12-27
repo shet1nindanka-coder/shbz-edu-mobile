@@ -7,8 +7,9 @@ import { NumberStatusMark, statusLabel } from '@/components/numbers';
 import { homeworkStatusLabel } from '@/domain/statuses';
 import { format, useI18n, type Dictionary } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Icon, ListRow, Skeleton, Text, type IconName } from '@/ui';
+import { Icon, ListRow, Skeleton, Text, accessibilityLabelOf, type IconName } from '@/ui';
 
+import { HomeworkStateCaption } from '../work/homework-state-caption';
 import type { LessonOutcome } from '../work/logic';
 import { NumberCheckLines, type NumberCheckLinesProps } from '../work/number-check-lines';
 import { OutcomeLine } from '../work/outcome-line';
@@ -17,7 +18,15 @@ import { NoteField } from './note-field';
 import type { NumberPlace } from './number-model';
 
 /** A place where the number is set, a row that leads there. */
-export type NumberPlaceRow = { text: string; caption?: string; tone?: 'attention' | 'warning' | 'muted'; onOpen: () => void };
+export type NumberPlaceRow = {
+  text: string;
+  /** Of a homework: its deadline. */
+  caption?: string;
+  tone?: 'attention' | 'warning' | 'muted';
+  /** «сдано, ждёт проверки» of that homework, before the deadline or in its place: as its row in «дз» (100 §3.1). */
+  waits?: string;
+  onOpen: () => void;
+};
 
 /** Where the page of a number leads. */
 export type NumberPlaces = {
@@ -123,7 +132,7 @@ export function NumberBody({
   // in for it was no explanation: «по фото», and there was no photo (Кирилл).
   const hint = (
     <Text variant="small" color="textMuted" testID={originText ? 'number-nowhere' : 'number-card-hint'}>
-      {originText ?? (markOrigin === 'old' ? m.common.numbers.oldMark : markOrigin === 'unsent' ? copy.oldMarkUnsent : t.statusHint)}
+      {originText ?? (markOrigin === 'old' ? m.common.numbers.oldMark : markOrigin === 'unsent' ? copy.oldMarkUnsent : detail.aiMode === 'off' ? t.statusHintTeacher : t.statusHint)}
     </Text>
   );
 
@@ -256,7 +265,9 @@ function PlaceRow({ row, icon, inset = 0, testID }: { row: NumberPlaceRow; icon:
       title={row.text}
       // As its row in «дз» is called, whole: all the topics of it.
       titleLines={5}
-      subtitle={row.caption}
+      subtitle={row.waits ? undefined : row.caption}
+      subtitleNode={row.waits ? <HomeworkStateCaption state={row.waits} calm deadline={row.caption} tone={row.tone ?? 'muted'} /> : undefined}
+      accessibilityLabel={row.waits ? accessibilityLabelOf([row.text, accessibilityLabelOf([row.waits, row.caption])], '. ') : undefined}
       subtitleLines={2}
       subtitleTone={row.tone}
       chevron

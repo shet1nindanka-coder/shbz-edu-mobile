@@ -6,10 +6,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { getDictionary } from "@/i18n/get-dictionary";
 import {
-  UNCERTAIN_STUDENT_COMMENT,
   toStudentFacingResult,
   toStudentFacingResults
 } from "@/domain/solution-check-student-view";
+
+const UNCERTAIN_STUDENT_COMMENT = getDictionary("ru").student.uncertainComment;
 
 test("неуверенный вердикт больше не показывает ученику «Верно.»", () => {
   const view = toStudentFacingResult({
@@ -90,7 +91,7 @@ test("надпись-инструкция на фото: вердикт оста
 test("сдача без проверки ИИ: ученик читает, что решение принято и его посмотрит учитель", () => {
   const facing = toStudentFacingResult({ number: "12", verdict: "UNCERTAIN", recognizedAnswer: null, comment: null, checkSkipped: true });
 
-  assert.equal(facing.comment, "Решение отправлено. Автопроверки на сегодня закончились, поэтому его посмотрит учитель.");
+  assert.equal(facing.comment, "Решение отправлено без автопроверки, его посмотрит учитель.");
   assert.notEqual(facing.comment, UNCERTAIN_STUDENT_COMMENT);
 });
 

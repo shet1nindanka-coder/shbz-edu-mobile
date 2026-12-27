@@ -21,7 +21,10 @@ export type NumbersOverviewProps = {
   namedIds?: readonly string[];
   /** The numbers whose last solution waits for the teacher: their tiles are outlined, as on a lesson (`NumberTile`). */
   waitingIds?: ReadonlySet<string>;
-  /** Where the page says how many they are: a small tile with that outline stands before the words (`WaitingGlyph`). */
+  /**
+   * Where the page says how many they are: a small tile with that outline stands before the words (`WaitingGlyph`). It is the legend of the outlined
+   * tiles: without one of them it is not drawn — before «сдано, ждёт проверки» of a whole homework it was read as a box nobody had ticked.
+   */
   waitingSaid?: 'aside' | 'caption' | null;
   /** Short fact on the right of the summary line: the deadline («завтра до 23:59»). */
   aside?: string;
@@ -67,6 +70,7 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, waiti
   const { rowRef, measureRow, measureContent, measureTile } = useCentredTile(selectedId);
   const prefix = grid ? tilePrefixLength(numbers) : 0;
   const tileOf = useNumberTile(waitingIds);
+  const legendAt = numbers.some((entry) => waitingIds?.has(entry.id)) ? waitingSaid : null;
 
   return (
     <View style={styles.block} testID={testID}>
@@ -77,7 +81,7 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, waiti
         </Text>
         {aside ? (
           <View style={styles.aside}>
-            {waitingSaid === 'aside' ? <WaitingGlyph /> : null}
+            {legendAt === 'aside' ? <WaitingGlyph /> : null}
             <Text variant="small" color={asideTone === 'attention' ? 'redText' : asideTone === 'warning' ? 'yellowText' : 'textMuted'} numberOfLines={1} style={styles.shrink}>
               {aside}
             </Text>
@@ -88,7 +92,7 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, waiti
       <StatusBar counts={counts} accessibilityLabel={statusBreakdown(counts, statuses, true)} />
       {caption ? (
         <View style={styles.caption}>
-          {waitingSaid === 'caption' ? <WaitingGlyph /> : null}
+          {legendAt === 'caption' ? <WaitingGlyph /> : null}
           <Text variant="small" color={captionTone === 'strong' ? 'label' : 'textMuted'} style={styles.shrink} testID={testID ? `${testID}-caption` : undefined}>
             {caption}
           </Text>

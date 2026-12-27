@@ -3,7 +3,9 @@
  * 90-addendum-1 A.1 rule 3, 90-addendum-5 B.6 rule 4):
  * - no valid session → `401 sessionExpired` (the only error that signs the user out);
  * - valid session, wrong role → `403 unauthorized` (`403 developerRightsRequired` on developer-only endpoints);
- * - a foreign resource is a `404`, never a 403 — see `guards.ts`.
+ * - a foreign resource is a `404`, never a 403 — see `guards.ts`;
+ * - a TEACHER or a DEVELOPER who has not accepted the rules of the platform → `403 legalRequired`, before the role is looked at: to him every
+ *   method is closed but the few that pass `{ legal: false }` (100 §8.1, `rules/legal.ts`). A STUDENT accepts nothing.
  *
  * A session lives 30 days from the LAST visit (owner 22.12.2026, 95-sync-shell §2.1): every authenticated call extends
  * it to now + 30 days, at most once a day; the token stays the same. A user keeps at most 20 sessions.
@@ -14,8 +16,12 @@ import { isSessionExtensionDue, sessionExpiry } from "@/domain/session-lifetime"
 
 import type { MockUser } from "../store/schema";
 import type { MockCore } from "./core";
+import { legalStatusOf } from "./legal";
 
 export type SessionInfo = { session: Session; user: MockUser };
+
+/** `legal: false` — one of the methods that are open before the rules are accepted (`tests/mock-legal-gate.test.ts` holds the list). */
+export type RequireOptions = { legal?: false };
 
 export interface MockAuth {
   /** The bearer token the client currently sends (set by `MockApiClient.setSessionToken`). */
@@ -31,13 +37,13 @@ export interface MockAuth {
    * The signed-in user, or `401 sessionExpired`. With `roles`, a user of another role → `403 unauthorized`.
    * This is the first line of almost every mock method.
    */
-  requireUser(roles?: UserRole | readonly UserRole[]): MockUser;
+  requireUser(roles?: UserRole | readonly UserRole[], options?: RequireOptions): MockUser;
   /** `requireUser("STUDENT")`. */
   requireStudent(): MockUser;
   /** `requireUser("TEACHER")` — endpoints a developer may not call (e.g. recording a parent call). */
   requireTeacher(): MockUser;
   /** `requireUser(["TEACHER", "DEVELOPER"])`. */
-  requireStaff(): MockUser;
+  requireStaff(options?: RequireOptions): MockUser;
   /** A DEVELOPER, else `403 developerRightsRequired` (developer-only endpoints). */
   requireDeveloper(): MockUser;
   /**
@@ -95,14 +101,20 @@ export function createAuth(core: MockCore, getToken: () => string | null): MockA
     return { session: store.sessions.update(row.id, { expiresAt: sessionExpiry(now).toISOString() }), user };
   };
 
-  const requireUser = (roles?: UserRole | readonly UserRole[]): MockUser => {
+  const signedIn = (options?: RequireOptions): MockUser => {
     const info = session();
     if (!info) throw errors.sessionExpired();
+    if (options?.legal !== false && legalStatusOf(store, info.user).gate !== "ok") throw errors.legalRequired();
+    return info.user;
+  };
+
+  const requireUser = (roles?: UserRole | readonly UserRole[], options?: RequireOptions): MockUser => {
+    const user = signedIn(options);
     if (roles !== undefined) {
       const allowed: readonly UserRole[] = typeof roles === "string" ? [roles] : roles;
-      if (!allowed.includes(info.user.role)) throw errors.unauthorized();
+      if (!allowed.includes(user.role)) throw errors.unauthorized();
     }
-    return info.user;
+    return user;
   };
 
   return {
@@ -112,12 +124,11 @@ export function createAuth(core: MockCore, getToken: () => string | null): MockA
     requireUser,
     requireStudent: () => requireUser("STUDENT"),
     requireTeacher: () => requireUser("TEACHER"),
-    requireStaff: () => requireUser(["TEACHER", "DEVELOPER"]),
+    requireStaff: (options) => requireUser(["TEACHER", "DEVELOPER"], options),
     requireDeveloper() {
-      const info = session();
-      if (!info) throw errors.sessionExpired();
-      if (info.user.role !== "DEVELOPER") throw errors.developerRightsRequired();
-      return info.user;
+      const user = signedIn();
+      if (user.role !== "DEVELOPER") throw errors.developerRightsRequired();
+      return user;
     },
     createSession(userId) {
       const createdAt: IsoDateTime = core.nowIso();

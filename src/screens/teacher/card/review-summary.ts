@@ -11,6 +11,7 @@ import { homeworkDeadlineState, homeworkDeadlineText, type HomeworkDeadlineTone 
 import type { NumberCounts } from '@/domain/number-focus';
 import { guessNameGender } from '@/domain/person-name';
 import { pastMomentInWords } from '@/domain/lesson-when';
+import { uncapitalized } from '@/domain/text';
 import { zonedDayNumber, type DisplayZone } from '@/domain/time-zone';
 import type { MobileDictionary } from '@/i18n';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
@@ -30,7 +31,8 @@ export type ReviewDeadline = {
 /**
  * The one thing beside the figures of a homework — a tired teacher reads the list by it, without opening the cards:
  * - `lost` — «не сохранилось: 2»: marks he has made here did not get through;
- * - `waiting` — «на проверку · 1 номер», in the words of the overview, or «ИИ не проверил · фото 22 дек.»: it waits for the teacher;
+ * - `waiting` — «на проверку · 1 номер», in the words of the overview, or «ИИ не проверил · фото 22 дек.»: it waits for the teacher. Of a
+ *   student whose work the AI may not look at it is «ждут проверки · фото 22 дек.»: nothing has gone wrong;
  * - `checking` — «ИИ проверяет»: photos are there, and nothing is asked of him yet;
  * - `unmarked` — «без отметки · 1 номер»: he has marked a part of it, or the check has not found a number — but not one the student may
  *   still send (`notSentYet`): a homework half done two days before its deadline asked for something;
@@ -51,6 +53,11 @@ export type ReviewSummary = {
   deadline: ReviewDeadline | null;
   /** The one caption of a list row: «до 18 декабря, 19:00 · через 2 дня» or «без срока». */
   caption: string;
+  /**
+   * The same row without a place for the `aside`: of a homework that waits for the teacher «до 26 декабря, 20:00 · на проверку · 3 номера», in place of
+   * how long is left; an overdue one keeps its red countdown.
+   */
+  captionAlone: string;
   /** The deadline has passed and the homework is not done. */
   attention: boolean;
   completed: boolean;
@@ -148,13 +155,20 @@ export function reviewSummary(
   dict: Dictionary,
   m: MobileDictionary,
   zone: DisplayZone,
-  { doubts = NO_DOUBTS, marked, read, lost = 0, missing = [] }: { doubts?: OpenDoubts; lost?: number; missing?: readonly string[] } & Omit<QuestionView, 'fresh'> = {},
+  {
+    doubts = NO_DOUBTS,
+    marked,
+    read,
+    lost = 0,
+    missing = [],
+    aiConsent = true,
+  }: { doubts?: OpenDoubts; lost?: number; missing?: readonly string[]; /** The AI may look at his solutions. */ aiConsent?: boolean } & Omit<QuestionView, 'fresh'> = {},
 ): ReviewSummary {
   const t = dict.students.review;
   const completed = isAssignmentCompleted(assignment);
   let deadline: ReviewDeadline | null = null;
   if (assignment.deadlineAt) {
-    const state = homeworkDeadlineState(new Date(assignment.deadlineAt), new Date(now), zone, completed);
+    const state = homeworkDeadlineState(new Date(assignment.deadlineAt), new Date(now), zone, completed || assignment.handedIn);
     deadline = {
       date: formatDayMonthTime(assignment.deadlineAt, locale, zone, now),
       relative: state.tone === 'done' ? null : homeworkDeadlineText(state, t, locale),
@@ -163,7 +177,7 @@ export function reviewSummary(
   }
   // «3 дек.» — day numeric + month short in the device zone (93 §2.8.1).
   const issued = shortDay(assignment.createdAt, locale, zone, now);
-  const waits = homeworkWaits(assignment, doubts);
+  const waits = homeworkWaits(assignment, doubts, now);
   const unmarked = unmarkedCount(assignment);
   const notSent = notSentYet(assignment, missing, now);
   const left = unmarked - assignment.numbers.filter((number) => number.status === null && notSent.includes(number.number)).length;
@@ -176,21 +190,27 @@ export function reviewSummary(
   if (lost > 0) aside = { kind: 'lost', text: format(mt.notSavedCount, { n: lost }) };
   else if (waits.numbers > 0) aside = { kind: 'waiting', text: plural(locale, waits.numbers, mt.toReviewForms) };
   else if (waits.photos?.state === 'running') aside = { kind: 'checking', text: mt.aiChecking };
-  else if (waits.photos) aside = { kind: 'waiting', text: format(mt.aiNotChecked, { when: photoDay(waits.photos.at ?? assignment.createdAt, now, locale, dict.planner.common.days, zone) }) };
+  else if (waits.photos) {
+    const when = photoDay(waits.photos.at ?? assignment.createdAt, now, locale, dict.planner.common.days, zone);
+    aside = { kind: 'waiting', text: aiConsent ? format(mt.aiNotChecked, { when }) : `${uncapitalized(dict.student.photos.gallery.pending)} · ${format(mt.photosAt, { when })}` };
+  }
   // Nothing to mark by — and a number without a mark is no news: the student has not sent it.
   else if (photoAt && assignment.markedCount > 0 && left > 0) aside = { kind: 'unmarked', text: plural(locale, left, mt.unmarkedForms) };
   else if (!completed) aside = { kind: 'photos', text: photosAt ?? mt.noPhotos };
   else if (late) aside = { kind: 'photos', text: late === 'all' ? mt.sentLate : mt.sentLateLast };
   else if (photosAt && today) aside = { kind: 'photos', text: photosAt };
   const saysDay = aside?.text === photosAt || (aside?.kind === 'waiting' && waits.numbers === 0);
-  const caption = deadline ? [format(t.deadlineUntil, { date: deadline.date }), deadline.relative].filter(Boolean).join(' · ') : m.common.deadline.none;
+  const until = deadline && format(t.deadlineUntil, { date: deadline.date });
+  const caption = deadline ? [until, deadline.relative].filter(Boolean).join(' · ') : m.common.deadline.none;
+  const attention = deadline?.tone === 'overdue';
   return {
     title: homeworkAssignmentLabel(assignment, locale),
     // The site's review page passes `homeworkLabelTopics`: the topic is already in «ДЗ N · Тема».
     meta: [homeworkLabelTopics(assignment), issued ? issuedText(assignment, issued, t) : null].filter(Boolean).join(' · '),
     deadline,
     caption,
-    attention: deadline?.tone === 'overdue',
+    captionAlone: aside?.kind === 'waiting' && !attention ? [until, aside.text].filter(Boolean).join(' · ') : caption,
+    attention,
     completed,
     aside,
     arrived: today && !saysDay ? photosAt : null,

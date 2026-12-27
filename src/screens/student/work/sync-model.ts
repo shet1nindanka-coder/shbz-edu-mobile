@@ -60,25 +60,27 @@ export function deadlineTone(attention: boolean, daysLeft: HomeworkDaysLeft | nu
   return daysLeft?.urgent ? 'warning' : 'muted';
 }
 
-export type HomeworkHint = 'overdue' | 'oldMarks' | 'oldMarksToo' | 'oldMarksUnsent' | 'status';
+export type HomeworkHint = 'overdue' | 'oldMarks' | 'oldMarksTeacher' | 'oldMarksToo' | 'oldMarksUnsent' | 'status' | 'statusTeacher';
 
 /**
  * What stands under the numbers (93-sync-student §2.5 items 2, 4): «срок прошёл, но ДЗ ещё можно сдать» while it is overdue and
  * not done; where the marks of a homework nothing has been handed in for come from (`marksOrigin`); else how marks are set. One line, but
  * in an overdue one with old marks: red with nothing handed in, it was explained by nothing (Кирилл and his father, round 7) — the second,
- * short line says that alone (`oldMarksToo`). Seen with the hints off too, as on the site (owner 09.12.2026).
+ * short line says that alone (`oldMarksToo`). Seen with the hints off too, as on the site (owner 09.12.2026). `aiChecks` — without the AI every
+ * mark is the teacher's (100 §5.6).
  */
-export function homeworkHints(overdueOpen: boolean, marks: MarksOrigin): readonly HomeworkHint[] {
+export function homeworkHints(overdueOpen: boolean, marks: MarksOrigin, aiChecks = true): readonly HomeworkHint[] {
   if (marks === 'unsent') return overdueOpen ? ['overdue', 'oldMarksUnsent'] : ['oldMarksUnsent'];
   if (overdueOpen) return marks === 'old' ? ['overdue', 'oldMarksToo'] : ['overdue'];
-  return [marks === 'old' ? 'oldMarks' : 'status'];
+  if (marks === 'old') return [aiChecks ? 'oldMarks' : 'oldMarksTeacher'];
+  return [aiChecks ? 'status' : 'statusTeacher'];
 }
 
 /**
  * The fact under the bar, one at a time: the teacher has changed the homework since the last hand-in — the bell brought the
  * student here for that, and its row goes out as he comes; every number was solved before anything was handed in, so there is
- * nothing to do; some of what is left waits for the teacher; some of the numbers are counted with mistakes. `changedAt` —
- * `useHomeworkChange(…).at`, null after a day.
+ * nothing to do; what was sent waits for the teacher, and its deadline stands beside the word (`homeworkWait`); some of what is left waits for him;
+ * some of the numbers are counted with mistakes. `changedAt` — `useHomeworkChange(…).at`, null after a day.
  */
 export function homeworkFact(state: {
   changedAt: string | null;
@@ -88,14 +90,23 @@ export function homeworkFact(state: {
   untouched: boolean;
   /** Photos wait on the page, and a button to hand them in stands under them: «сдавать ничего не нужно» would argue with it. */
   attached: number;
+  /** «сдано, ждёт проверки» of the whole homework, with the deadline on the right (100 §3.2). */
+  waits?: boolean;
   /** Of the numbers that are left (`leftToTeacher`): «Осталось 2 из 3» does not say that one of the two is not his. */
   withTeacher: number;
   mistakes: number;
-}): 'changed' | 'solvedBefore' | 'withTeacher' | 'withMistakes' | null {
+}): 'changed' | 'solvedBefore' | 'waits' | 'withTeacher' | 'withMistakes' | null {
   if (state.changedAt !== null && (state.handedInAt === null || Date.parse(state.changedAt) > Date.parse(state.handedInAt))) return 'changed';
   if (state.completed && state.untouched && state.attached === 0) return 'solvedBefore';
+  if (state.waits) return 'waits';
   if (state.withTeacher > 0) return 'withTeacher';
   return state.mistakes > 0 ? 'withMistakes' : null;
+}
+
+/** The later of two moments; null — there is neither. */
+export function laterOf(a: string | null | undefined, b: string | null | undefined): string | null {
+  if (!a || !b) return a || b || null;
+  return Date.parse(b) > Date.parse(a) ? b : a;
 }
 
 /** Whose the marks of a homework nothing has been checked in are: `old` — of earlier work; `unsent` — not of the photos on the page. */
@@ -104,10 +115,10 @@ export type MarksOrigin = 'old' | 'unsent' | null;
 /**
  * The marks were there before the homework: a mark belongs to the number, so a homework nothing has been handed in for yet may
  * open red, or even done — and says why. With photos that are attached and were never checked they are not about those photos, and that is
- * all the app knows: a teacher may have marked by them.
+ * all the app knows: a teacher may have marked by them. `photosReviewed` — he has, with all of them before him.
  */
-export function marksOrigin(homework: Untouched & { numbers: readonly { status: HomeworkNumberStatus | null }[] }): MarksOrigin {
-  if (homework.latestCheckStatus !== null || homework.numbers.every((number) => number.status === null)) return null;
+export function marksOrigin(homework: Untouched & { photosReviewed?: boolean; numbers: readonly { status: HomeworkNumberStatus | null }[] }): MarksOrigin {
+  if (homework.latestCheckStatus !== null || homework.photosReviewed || homework.numbers.every((number) => number.status === null)) return null;
   return isUntouched(homework) ? 'old' : 'unsent';
 }
 
@@ -357,7 +368,7 @@ export function joinAnswer(failure: unknown): boolean | { waitMs: number } {
 
 /**
  * Whether the same shots may be sent once more after a failed hand-in (95-sync-student §2.2 item 6): not when the lesson
- * or the number is closed for them, the check is off, or the files themselves were refused.
+ * or the number is closed for them, the AI is not allowed (nothing has failed then, 100 R11), or the files themselves were refused.
  */
 export function canSendAgain(failure: unknown): boolean {
   return !hasErrorCode(
@@ -367,7 +378,7 @@ export function canSendAgain(failure: unknown): boolean {
     'alreadyAccepted',
     'itemNotFound',
     'extraPartLocked',
-    'checkDisabled',
+    'noConsent',
     'uploadUnsupportedType',
     'uploadRejected',
     'uploadBadName',

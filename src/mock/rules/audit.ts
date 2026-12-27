@@ -20,6 +20,7 @@ import { createAuditThrottle, takeAuditSlot, type AuditThrottle } from "@/domain
 import { MINUTE_MS } from "@/domain/moscow-time";
 import { planErrorCodeOf } from "@/domain/plan-error";
 import { renderAuditText, resolveAuditText, withAuditText, type AuditText, type AuditTextParams } from "@/domain/audit-text";
+import { clippedText } from "@/domain/storable";
 import { SCHOOL_ZONE } from "@/domain/time-zone";
 
 import { MOCK_CLIENT_IP } from "../controls";
@@ -136,7 +137,7 @@ export function createAudit(core: MockCore): MockAudit {
       outputTokens: input.outputTokens ?? null,
       costRub: input.costRub ?? null,
       durationMs: input.durationMs ?? null,
-      error: input.error ? input.error.slice(0, ERROR_MAX) : null,
+      error: input.error ? clippedText(input.error, ERROR_MAX) : null,
       meta,
       clientIp: MOCK_CLIENT_IP,
     });

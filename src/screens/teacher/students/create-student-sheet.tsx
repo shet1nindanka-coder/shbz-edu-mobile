@@ -113,7 +113,12 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
       reset();
       invalidateStudents(queryClient);
       // The FINAL login (a taken suggestion got a number): exactly what the student will sign in with.
-      onCreated({ name: student.name, login: student.email, password: input.password });
+      onCreated({
+        name: student.name,
+        login: student.email,
+        password: input.password,
+        ...(student.parentLink ? { parent: { studentId: student.id, link: student.parentLink } } : null),
+      });
     },
     onError: (error) => {
       limit.note(error);

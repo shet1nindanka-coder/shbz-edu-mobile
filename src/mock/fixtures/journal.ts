@@ -41,7 +41,7 @@ export function defaultSiteSettings(): SiteSettings {
     aiDailyLimit: 300,
     aiPerStudentHourlyLimit: 10,
     aiCheckConcurrency: 3,
-    photoRetentionDays: 0,
+    photoRetentionDays: 365,
     maxPhotosPerAssignment: 10,
     completedChecksKept: 50,
     lessonPlanEnabled: true,
@@ -93,7 +93,7 @@ export function addJournal(b: FixtureBuilder): void {
   // ───────────────────────────── AI — 25 rows ─────────────────────────────
   const checks: [day: number, hour: number, correct: number, incorrect: number, uncertain: number, target: string][] = [
     [-13, 19, 2, 0, 0, "hw_maria_done1"], [-12, 18, 1, 1, 0, "hw_ilya_done"], [-11, 20, 3, 0, 0, "hw_maria_done1"],
-    [-10, 19, 3, 0, 0, "hw_maria_done1"], [-9, 17, 0, 2, 1, "hw_kirill_overdue1"], [-7, 19, 2, 0, 0, "hw_maria_done2"],
+    [-10, 19, 3, 0, 0, "hw_maria_done1"], [-9, 17, 0, 2, 1, "hw_ilya_overdue"], [-7, 19, 2, 0, 0, "hw_maria_done2"],
     [-6, 18, 1, 0, 1, "hw_ilya_uncertain"], [-5, 21, 2, 1, 0, "hw_polina_limit"], [-4, 19, 1, 1, 1, "hw_ilya_overdue"],
     [-2, 18, 0, 1, 0, "hw_ilya_overdue"], [-2, 18, 4, 0, 0, "hw_maria_done3"], [-2, 19, 0, 0, 0, "hw_ilya_later"],
   ];

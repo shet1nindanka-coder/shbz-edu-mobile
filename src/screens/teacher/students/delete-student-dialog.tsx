@@ -39,7 +39,6 @@ export function DeleteStudentDialog({ student, facts, onClose, onDeleted, onMiss
   const api = useApi();
   const queryClient = useQueryClient();
   const { dict } = useI18n();
-  const t = dict.students.list;
   const texts = dict.students.studentsManager;
   const confirm = dict.topics.widgets.confirm;
   const shown = useLatched(student);
@@ -54,7 +53,7 @@ export function DeleteStudentDialog({ student, facts, onClose, onDeleted, onMiss
       onDeleted(target);
     },
     onError: (failure) => {
-      const text = failedActionText(failure, t.notices.studentDelete);
+      const text = failedActionText(failure, dict.students.accounts.notices.studentDelete);
       if (isStudentGone(failure)) {
         setError(null);
         invalidateStudents(queryClient);

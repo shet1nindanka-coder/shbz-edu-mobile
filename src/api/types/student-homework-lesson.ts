@@ -1,13 +1,15 @@
 /**
  * Student homework, photos, AI check and live lesson (owner spec 03, typed by 90-addendum-5 Part A).
  * Source: docs/spec/00-unified-contract.md §1.4.3; changed by 93-sync-student §3.1, 93-sync-whiteboard C1, 94 §2.2,
- * 95-sync-student §3.1 and 96 §2.2.
+ * 95-sync-student §3.1, 96 §2.2 and 100 §7.3.
  *
  * Privacy: none of these types carries `errorKind`, `errorNote`, `injectionSuspected`, `injectionNote`,
  * `confidence`, `copySuspected` or the raw provider error — a student never receives them.
  */
 import type { LessonCallView } from "./lesson-calls";
 import type {
+  AiMode,
+  AiOff,
   CheckErrorCode,
   DerivedLessonStatus,
   HomeworkNumberStatus,
@@ -29,6 +31,14 @@ export type HomeworkSummaryDto = HomeworkDeadlineSummary & {
   solvedPercent: number;
   /** Photos attached right now. */
   photosCount: number;
+  /** A teacher has marked a number of this homework after the last attached photo: they are seen, nothing of it waits (100 §3). */
+  photosReviewed: boolean;
+  /**
+   * [MOBILE] Everything attached was there while somebody was against the AI: it was handed in to the teacher as it was, and it stays handed in when the
+   * AI is allowed later (100 §3.2, CORRECTION). Without it «сдано, ждёт проверки» turned back into «фото не сдано» in every list the moment he allowed
+   * it. Not sent by the site: a server that does not know it leaves the site's behaviour.
+   */
+  sentWithoutAi: boolean;
   /** Server-computed attention order (03 §4.1); the list arrives already sorted by it. */
   attentionRank: 0 | 1 | 2 | 3 | 4 | 5;
   latestCheckStatus: SolutionCheckStatus | null;
@@ -62,6 +72,9 @@ export type GetHomeworksResponse = {
   serverNow: IsoDateTime;
   /** false only when the homework table is missing on the server — not an error. */
   available: boolean;
+  /** Of homework. */
+  aiMode: AiMode;
+  /** `homeworkPhotoLimit`: the panel's setting while an AI checks, else 30 (`MAX_HOMEWORK_PHOTOS`). */
   limits: { maxPhotosPerAssignment: number };
   /** Attention-sorted by the server. */
   assignments: HomeworkSummaryDto[];
@@ -88,8 +101,10 @@ export type GetHomeworkResponse = {
   serverNow: IsoDateTime;
   limits: { maxPhotosPerAssignment: number; noteMaxLength: 240 };
   notesEnabled: boolean;
-  /** Runtime switch: AI enabled and configured. */
-  aiCheckAvailable: boolean;
+  /** Of homework: "ask" — the consent window stands between «Сдать на проверку» and the check; "off" — the photos go to the teacher. */
+  aiMode: AiMode;
+  /** Whose word it is, only with "off" (100 §5.6). */
+  aiOff: AiOff;
   assignment: Omit<HomeworkSummaryDto, "numbers"> & {
     /** Current batch, `createdAt` asc. */
     photos: AttachedPhoto[];
@@ -142,7 +157,7 @@ export type LessonSubmissionDto = {
   errorCode: CheckErrorCode | null;
   submittedAt: IsoDateTime;
   checkedAt: IsoDateTime | null;
-  /** Accepted without an AI check: a daily limit was over (site `isCheckSkipped`). DONE, verdict UNCERTAIN. */
+  /** Accepted without an AI check: a daily limit was over, the check is off, or he has no consent (site `isCheckSkipped`). DONE, verdict UNCERTAIN. */
   checkSkipped: boolean;
 };
 
@@ -201,8 +216,8 @@ export type UpcomingLessonDto = LessonNaming & {
 export type GetLessonResponse = {
   serverNow: IsoDateTime;
   limits: { maxPhotosPerSubmission: 3 };
-  /** Runtime switch: AI enabled, lesson checks enabled and configured. */
-  lessonCheckAvailable: boolean;
+  /** Of lessons (the panel has a switch of its own for them). A hand-in is taken in every mode (100 §7.2). */
+  aiMode: AiMode;
   active: ActiveLessonDto | null;
   upcoming: UpcomingLessonDto | null;
   /** The newest PENDING join request whose lesson is open for work, shown only when `active` is null. */

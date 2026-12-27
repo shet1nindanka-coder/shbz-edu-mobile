@@ -5,14 +5,14 @@ import { formatInZone } from '@/domain/dates';
 import { deadlineCaption } from '@/domain/deadline-caption';
 import { keepLead, keepNames, keepTimes, nameLines } from '@/domain/keep-together';
 import { LESSON_OPEN_AFTER_MS, LESSON_OPEN_BEFORE_MS } from '@/domain/lesson-status';
-import { dayOffset, pickFollowingLesson, pickNextDeadline, pickNextLesson } from '@/domain/schedule-view';
+import { dayOffset, pickFollowingLesson, pickNextLesson } from '@/domain/schedule-view';
 import { studentLessonName } from '@/domain/student-lesson-name';
 import { format, plural, useI18n } from '@/i18n';
 import { Hint, useLessonMove } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, CardPressArea, Divider, FactLine, Icon, ListRow, Text, accessibilityLabelOf, useInsideSurface } from '@/ui';
 
-import { alsoPending, type DeadlineItem } from './deadline-model';
+import { alsoPending, nextDeadlineOf, type DeadlineItem } from './deadline-model';
 import { HomeworkTopics } from './homework-topics';
 import { FollowingLesson } from './following-lesson';
 import { countdownText, lessonEnd, lessonWhen, teachersLine, topicsLine } from './schedule-model';
@@ -42,8 +42,8 @@ export type ScheduleNextUpProps = {
 };
 
 /** Whether anything stands on top of «Расписание»; if not, the page itself says that nothing is ahead. */
-export function hasNextUp(lessons: readonly ScheduleLessonDto[], deadlines: readonly DeadlineItem[], now: number): boolean {
-  return pickNextLesson(lessons, now) !== null || pickNextDeadline(deadlines, now) !== null;
+export function hasNextUp(lessons: readonly ScheduleLessonDto[], deadlines: readonly DeadlineItem[], homeworkStates: HomeworkStates, now: number): boolean {
+  return pickNextLesson(lessons, now) !== null || nextDeadlineOf(deadlines, homeworkStates, now).next !== null;
 }
 
 /**
@@ -78,9 +78,8 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
   const pad = nested ? styles.padNested : styles.pad;
 
   const next = pickNextLesson(lessons, now);
-  // One with nothing of his own left in it calls to nobody: another one stands here while there is any.
-  const asking = deadlines.filter((item) => homeworkStates?.get(item.assignmentId)?.withTeacher !== true);
-  const deadline = variant === 'full' ? (pickNextDeadline(asking, now) ?? pickNextDeadline(deadlines, now)) : null;
+  const { next: nextDeadline, asking } = nextDeadlineOf(deadlines, homeworkStates, now);
+  const deadline = variant === 'full' ? nextDeadline : null;
   // Neither a lesson nor a pending homework: empty cards on top would only be in the way (site).
   if (!next && !deadline) return null;
 
@@ -247,12 +246,13 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
               <HomeworkTopics topics={item.topics} />
               {/* A day or less left: the owner's warning colour (94 R25, the one sanctioned yellow outside a status). */}
               <FactLine
-                color={running ? 'textMuted' : overdue ? 'redText' : due.urgent ? 'yellowText' : 'textMuted'}
+                color={state?.settled || running ? 'textMuted' : overdue ? 'redText' : due.urgent ? 'yellowText' : 'textMuted'}
                 facts={[
                   state === null ? null : running ? (
                     state.text
                   ) : (
-                    <Text key="state" variant="smallStrong" color="label">
+                    // What waits for the teacher is muted: bold is what waits for the student.
+                    <Text key="state" variant={state.waits ? 'small' : 'smallStrong'} color={state.waits ? 'textMuted' : 'label'}>
                       {state.text}
                     </Text>
                   ),
@@ -271,7 +271,10 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
           inset={nested ? theme.space.lg : undefined}
           divider={false}
           onPress={onOpenHomework ? () => onOpenHomework(item) : undefined}
-          accessibilityLabel={accessibilityLabelOf([item.label, state?.text, overdue ? null : copy.nextDeadline, due.text, dueDate, leftLabel, progress, more])}
+          accessibilityLabel={accessibilityLabelOf(
+            // All of it is with the teacher: no «просрочено» is said of it, and it is not what comes next.
+            state?.waits === 'alone' ? [item.label, state.text, progress, more] : [item.label, state?.text, overdue ? null : copy.nextDeadline, due.text, dueDate, leftLabel, progress, more],
+          )}
           testID="schedule-next-deadline"
         />
       </Card>

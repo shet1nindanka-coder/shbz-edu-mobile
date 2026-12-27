@@ -116,6 +116,11 @@ export function hasCallSeat(role: LessonCallRole, others: ReadonlyArray<{ role: 
   return students < LESSON_CALL_MAX_STUDENTS && others.length < LESSON_CALL_MAX_PARTICIPANTS;
 }
 
+/** Мест на открытом занятии больше, чем учеников помещается в звонок. Записаться можно и так: занятие бывает очным. */
+export function seatsExceedCall(capacity: string | number, callsEnabled: boolean) {
+  return callsEnabled && Number(capacity) > LESSON_CALL_MAX_STUDENTS;
+}
+
 /**
  * Человек из имени подключения. Сайт входит в комнату ровно под id, но LiveKit с параметром `publish` в адресе
  * сам дописывает к имени «#что-угодно» — такое подключение ведущий не мог ни заглушить, ни удалить.

@@ -44,7 +44,7 @@ export { markLaunchReady } from './launch-ready';
 export { Hint, PreferencesProvider, useHintsEnabled, usePreferences, type PreferencesValue } from './preferences-provider';
 export { getQueryClient } from './query';
 export { getAppRuntime, type AppRuntime } from './services';
-export { SessionProvider, useCurrentUser, useRole, useSession, useViewerRole, type SessionStatus, type SessionValue, type SignOutOptions } from './session-provider';
+export { SessionProvider, useCurrentUser, useOpenRole, useRole, useSession, useViewerRole, type SessionStatus, type SessionValue, type SignOutOptions } from './session-provider';
 export {
   getDemoBackend,
   getDemoPersonas,

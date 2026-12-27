@@ -1,6 +1,12 @@
 // JSON-ошибки API ученика: app/api/student/**, app/api/realtime.
 // Общие тексты — в api-common.ts. Английская версия типизирована русской.
 export const apiStudentRu = {
+  // Ученик разрешает или выключает нейросеть (app/api/student/ai-consent).
+  aiConsent: {
+    blocked: "Проверка нейросетью выключена: так решил родитель или учитель.",
+    tooOften: "Слишком много изменений за сутки. Попробуй завтра.",
+    failed: "Ответ не записался. Попробуй ещё раз."
+  },
   // Загрузка фото решения — общие тексты для сдач ДЗ и номеров урока.
   upload: {
     multipartExpected: "Ожидается multipart-загрузка фотографий.",
@@ -10,7 +16,7 @@ export const apiStudentRu = {
     invalidPhotoData: "Некорректные данные для загрузки фото.",
     photosTooLarge: "Суммарный размер фотографий не должен превышать 15 МБ.",
     onlyPngOrJpg: "Можно загружать только фото в формате PNG или JPG.",
-    // Урок принимает больше форматов: не PNG/JPG сервер переводит в JPEG сам.
+    // Подходит не только PNG и JPG: остальные форматы сервер переводит в JPEG сам.
     unsupportedSolutionFile:
       "Файл «{name}» не подходит. Прикрепи фото (JPG, PNG, HEIC, WEBP) или PDF.",
     convertFailed: "Не удалось открыть «{name}» — файл повреждён или это не фото. Сохрани его как JPG и прикрепи снова.",
@@ -28,7 +34,9 @@ export const apiStudentRu = {
     queueFull: "Очередь автопроверки переполнена. Попробуй через несколько минут.",
     // Личный дневной лимит ученика (lib/ai-personal-limits.ts); фото остаются при ДЗ, учитель их видит.
     dailyLimit: "На сегодня твои автопроверки закончились. Фото сохранены — учитель их видит. Запустить проверку снова можно будет завтра.",
-    disabled: "Автоматическая проверка сейчас отключена. Покажи решение учителю.",
+    disabled: "Автопроверка сейчас отключена. Фото сохранены — решение проверит учитель.",
+    // Нейросеть этому ученику не разрешена или выключена (lib/legal/consent.ts).
+    noConsent: "Проверка нейросетью сейчас выключена. Фото сохранены — решение проверит учитель.",
     invalidData: "Некорректные данные для проверки.",
     checkTable: "Таблица проверок",
     alreadyRunning: "Проверка уже идёт — дождись результата.",
@@ -51,7 +59,6 @@ export const apiStudentRu = {
     boardSnapshotFailed: "Не получилось сделать снимок доски. Попробуй ещё раз или сдай фото на вкладке «Занятие».",
     boardBusy: "Сервер сейчас занят. Попробуй сдать ещё раз через минуту.",
     queueFull: "Очередь проверки переполнена. Попробуй через несколько минут.",
-    disabled: "Проверка классной работы сейчас отключена. Покажи решение учителю.",
     photoLimit: "К одному номеру можно прикрепить не больше {count}.",
     itemNotFound: "Номер занятия не найден.",
     lessonNotActive: "Занятие сейчас не идёт — сдать решение нельзя.",
@@ -97,6 +104,11 @@ export const apiStudentRu = {
 };
 
 export const apiStudentEn: typeof apiStudentRu = {
+  aiConsent: {
+    blocked: "AI checking is off: this is your parent's or teacher's decision.",
+    tooOften: "Too many changes in one day. Try again tomorrow.",
+    failed: "The answer wasn't saved. Please try again."
+  },
   upload: {
     multipartExpected: "A multipart photo upload is expected.",
     contentLengthRequired: "Content-Length is required for photo uploads.",
@@ -105,8 +117,8 @@ export const apiStudentEn: typeof apiStudentRu = {
     invalidPhotoData: "Invalid photo upload data.",
     photosTooLarge: "The total size of the photos must not exceed 15 MB.",
     onlyPngOrJpg: "Only PNG or JPG photos can be uploaded.",
-    unsupportedSolutionFile: "“{name}” isn’t supported. Attach a photo (JPG, PNG, HEIC, WEBP) or a PDF.",
-    convertFailed: "Could not open “{name}” — the file is damaged or isn’t a photo. Save it as JPG and attach it again.",
+    unsupportedSolutionFile: "“{name}” isn't supported. Attach a photo (JPG, PNG, HEIC, WEBP) or a PDF.",
+    convertFailed: "Could not open “{name}” — the file is damaged or isn't a photo. Save it as JPG and attach it again.",
     photoTooManyPixels:
       "The photo “{name}” has too high a resolution (over 60 megapixels). Make it smaller or take a screenshot and attach it again.",
     fileRejected: "The file failed validation.",
@@ -118,7 +130,8 @@ export const apiStudentEn: typeof apiStudentRu = {
   homeworkChecks: {
     queueFull: "The AI check queue is full. Try again in a few minutes.",
     dailyLimit: "You've used all your AI checks for today. Your photos are saved and your teacher can see them. You can start a check again tomorrow.",
-    disabled: "Automatic checking is currently disabled. Show your solution to your teacher.",
+    disabled: "AI checking is switched off right now. Your photos are saved — your teacher will check the solution.",
+    noConsent: "AI checking is currently off. Your photos are saved — your teacher will check the solution.",
     invalidData: "Invalid check data.",
     checkTable: "The check table",
     alreadyRunning: "A check is already running. Wait for the result.",
@@ -139,13 +152,12 @@ export const apiStudentEn: typeof apiStudentRu = {
     boardSnapshotFailed: "Couldn't capture the whiteboard. Try again or submit a photo on the Lesson tab.",
     boardBusy: "The server is busy right now. Try submitting again in a minute.",
     queueFull: "The check queue is full. Try again in a few minutes.",
-    disabled: "Classwork checking is currently disabled. Show your solution to the teacher.",
     photoLimit: "You can attach at most {count} to one problem.",
     itemNotFound: "Lesson problem not found.",
     lessonNotActive: "The lesson isn't in progress right now, so you can't submit a solution.",
     submissionTable: "The submission table",
     alreadyAccepted: "Problem {number} has already been accepted.",
-    extraPartLocked: "The extra part unlocks once the main part is closed.",
+    extraPartLocked: "The extra part unlocks once the main part is done.",
     alreadyRunning: "This problem is already being checked. Wait for the result.",
     concurrentChange: "Another request changed the submission at the same time. Upload again."
   },
@@ -169,7 +181,7 @@ export const apiStudentEn: typeof apiStudentRu = {
     withdrawFailed: "Could not withdraw your request. Please try again."
   },
   topicStatus: {
-    statusReadOnly: "The status is set by the automatic check or by the teacher.",
+    statusReadOnly: "The status is set by the AI check or by the teacher.",
     invalidData: "Invalid data for saving the problem.",
     numberNotFound: "Problem not found for this topic."
   },

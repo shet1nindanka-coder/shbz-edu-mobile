@@ -785,7 +785,7 @@ describe("rules: limiter (90-addendum-3 §9, 90-addendum-6 §7.3)", () => {
     assert.equal(limits.check("api:homework-checks", "usr_ilya").allowed, false);
     // An explicit identifier and a custom text.
     limits.exhaust("api:parent-calls", "usr_anna");
-    assert.equal(throwsApi(() => limits.enforce("api:parent-calls", { message: (dict) => dict.students.accounts.notices.rateLimited }), "rateLimited", 429).message, "Слишком много попыток создать аккаунты за короткое время. Подождите несколько минут.");
+    assert.equal(throwsApi(() => limits.enforce("api:parent-calls", { message: (dict) => dict.students.actions.createStudent.rateLimited }), "rateLimited", 429).message, "Слишком много попыток создать учеников за короткое время. Подождите несколько минут.");
     assert.doesNotThrow(() => limits.enforce("api:parent-calls", { identifier: "usr_igor" }));
   });
 

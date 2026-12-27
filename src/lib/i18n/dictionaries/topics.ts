@@ -11,7 +11,6 @@ export const topicsRu = {
     confirm: { confirm: "Да, удалить", pending: "Удаляем…", cancel: "Отмена" },
     delete: "Удалить",
     fileDrop: {
-      helper: "Перетащите файл сюда или нажмите, чтобы выбрать его вручную.",
       none: "Файл пока не выбран",
       replace: "Заменить файл",
       choose: "Выбрать файл"
@@ -71,7 +70,6 @@ export const topicsRu = {
       created: "Новая тема успешно создана.",
       deleted: "Тема успешно удалена.",
       invalid: "Проверьте форму: название, описание, файлы и список номеров обязательны.",
-      upload: "Не удалось загрузить файлы. Проверьте настройки storage и повторите попытку.",
       save: "Не удалось сохранить тему в базе данных. Проверьте подключение к PostgreSQL и логи сервера.",
       delete: "Не удалось удалить тему. Проверьте логи сервера и повторите попытку."
     }
@@ -90,7 +88,7 @@ export const topicsRu = {
   view: {
     back: "← Ко всем темам",
     materialsTitle: "Материалы",
-    materialsDescription: "Файлы теории и заданий — так их видит ученик.",
+    materialsDescription: "Теория — так её видит ученик. Файл заданий он открывает у номеров без условия.",
     theory: "Теория",
     homework: "Задания",
     numbersTitle: "Номера и ответы",
@@ -98,7 +96,7 @@ export const topicsRu = {
   },
   viewNumbers: {
     emptyTitle: "Номера пока не добавлены",
-    emptyHint: "Добавьте номера во вкладке «Редактирование».",
+    emptyHint: "Номера добавляет разработчик — во вкладке «Редактирование».",
     noCondition: "Условие не добавлено.",
     answer: "Ответ",
     showAnswer: "Показать ответ",
@@ -126,10 +124,9 @@ export const topicsRu = {
     sectionTitle: "Редактирование темы",
     titleLabel: "Название темы",
     descriptionLabel: "Описание — необязательно",
-    numbersDescription: "Можно вставлять длинные списки в несколько строк.",
     replaceTheory: "Заменить файл теории",
     replaceHomework: "Заменить файл заданий",
-    replaceHint: "Можно выбрать новый файл или перетащить его сюда.",
+    replaceHint: "PDF, DOCX, PNG или JPG",
     deleteTheory: {
       label: "Удалить файл теории",
       title: "Удалить файл теории?",
@@ -143,7 +140,7 @@ export const topicsRu = {
         "Файл заданий будет откреплён от темы и удалён из хранилища. Ученики перестанут его видеть. Это действие нельзя отменить."
     },
     answersTitle: "Условия и ответы к заданиям",
-    answersDescription: "LaTeX-условия и ответы к номерам."
+    answersDescription: "Формулы — в $…$, отдельной строкой — в $$…$$."
   },
   submit: {
     save: "Сохранить изменения",
@@ -176,12 +173,8 @@ export const topicsRu = {
     conditionLabel: "LaTeX-условие",
     conditionPlaceholder:
       "Например:\nРешите уравнение $$2x^2-3x-5=0$$\n\nМожно добавлять текст и формулы в одном поле.",
-    latexHintBefore: "Поддерживаются inline-формулы через ",
-    latexHintMiddle: " и отдельные блоки через ",
-    latexHintAfter: ".",
     // Под сохранённым условием или ответом: KaTeX не прочитал формулы, они перечислены ниже.
     brokenFormulas: "Формулы с ошибками: {n}. Ученик увидит их исходным текстом:",
-    conditionEmpty: "Пока условие к этому номеру не добавлено.",
     saveCondition: "Сохранить условие",
     saving: "Сохраняем…",
     deleteCondition: "Удалить условие",
@@ -194,7 +187,6 @@ export const topicsRu = {
     answerLabel: "LaTeX-ответ",
     answerPlaceholder:
       "Например:\n$$x = \\frac{-b \\pm \\sqrt{D}}{2a}$$\n\nИли с текстом:\nПодставим в формулу: $D=b^2-4ac$",
-    answerEmpty: "Пока ответ к этому номеру не добавлен.",
     saveAnswer: "Сохранить ответ",
     deleteAnswer: "Удалить ответ",
     deleteAnswerTitle: "Удалить ответ № {number}?",
@@ -218,10 +210,9 @@ export const topicsRu = {
     createInvalid: "Проверьте форму: название, описание, оба файла и список номеров обязательны.",
     createFailed: "Не удалось создать тему. Проверьте подключение к базе данных и повторите попытку.",
     networkCreate: "Сеть прервалась во время создания темы. Попробуйте ещё раз.",
-    fileHelper: "Поддерживаются PDF, DOCX, PNG и JPG. Можно выбрать файл или просто перетащить его в это поле.",
+    fileHelper: "PDF, DOCX, PNG или JPG",
     uploading: "Загрузка файла…",
     uploaded: "Загружено:",
-    sizeUnits: { b: "Б", kb: "КБ", mb: "МБ" },
     titleLabel: "Название темы",
     titlePlaceholder: "Например, Логарифмы и их свойства",
     descriptionLabel: "Описание",
@@ -229,9 +220,10 @@ export const topicsRu = {
     descriptionPlaceholder: "Что нужно изучить в теории и на что обратить внимание в заданиях по теме.",
     theoryFile: "Файл теории",
     homeworkFile: "Файл заданий",
-    numbersDescription: "Подходит и для коротких списков, и для больших тем на сотни номеров.",
     hintUploading: "Дождитесь окончания загрузки файлов. Кнопка создания станет доступной автоматически.",
     hintReady: "Оба файла загружены. Теперь можно создавать тему.",
+    hintAll: "Нужны название, номера и оба файла.",
+    hintFields: "Файлы загружены. Осталось заполнить название и номера.",
     hintStart: "Сначала загрузите файл теории и файл заданий.",
     hintTheoryLeft: "Осталось загрузить файл теории.",
     hintHomeworkLeft: "Осталось загрузить файл заданий.",
@@ -242,8 +234,7 @@ export const topicsRu = {
   createSwitch: { ai: "С помощью ИИ", manual: "Вручную", aria: "Способ создания темы" },
   importPrompt: {
     copy: "Скопировать промпт для ИИ",
-    copied: "Скопировано",
-    clipboardDenied: "Браузер не дал доступ к буферу обмена"
+    copied: "Скопировано"
   },
   importPanel: {
     readFailed: "Не удалось прочитать файл.",
@@ -258,8 +249,6 @@ export const topicsRu = {
     jsonLabel: "JSON текстом",
     hintCreate:
       "Промпт и задачник — в любой чат с ИИ, ответ-файл загрузите сюда. Название, описание и номера темы приедут из файла.",
-    hintAdd:
-      "Промпт и задачник — в любой чат с ИИ, ответ-файл загрузите сюда. Номера с условиями и ответами добавятся в эту тему.",
     check: "Проверить файл",
     checking: "Проверяем…",
     fileSummary: "Файл «{title}», задач внутри: {count}",
@@ -267,8 +256,6 @@ export const topicsRu = {
     duplicateTitle:
       "Тема с таким названием уже есть, импорт создаст вторую такую же. Если этот задачник уже импортирован, отмените импорт, а недостающие номера добавьте вручную на странице правки темы.",
     tiles: { add: "Добавим", fill: "Заполним пустых", overwrite: "Перезапишем", untouched: "Без изменений" },
-    overwriteLabel: "Перезаписывать уже заполненные условия и ответы",
-    overwriteWarning: "Ручные правки этих номеров ({count} шт.) будут потеряны.",
     issues: "Отбраковано при проверке",
     // Предпросмотр импорта: {n} — сколько формул KaTeX не прочитал, дальше список по номерам.
     brokenFormulas: "Формулы с ошибками: {n}",
@@ -281,12 +268,9 @@ export const topicsRu = {
     sampleNumber: "Номер {number}",
     answer: "Ответ",
     noAnswer: "Ответа нет — автопроверка отправит номер на ручную проверку.",
-    apply: "Импортировать",
     applyCreate: "Создать тему и импортировать",
     applying: "Импортируем…",
-    cancel: "Отменить",
-    done: "Готово: добавлено {created}, заполнено {filled}, перезаписано {overwritten}",
-    doneSkipped: ", пропущено заполненных {skipped}"
+    cancel: "Отменить"
   },
   numbersField: {
     label: "Номера заданий",
@@ -379,7 +363,6 @@ export const topicsEn: typeof topicsRu = {
     confirm: { confirm: "Yes, delete", pending: "Deleting…", cancel: "Cancel" },
     delete: "Delete",
     fileDrop: {
-      helper: "Drag a file here or click to choose one.",
       none: "No file selected",
       replace: "Replace file",
       choose: "Choose file"
@@ -435,7 +418,6 @@ export const topicsEn: typeof topicsRu = {
       created: "New topic created.",
       deleted: "Topic deleted.",
       invalid: "Check the form: title, description, files and the problem list are required.",
-      upload: "Could not upload the files. Check the storage settings and try again.",
       save: "Could not save the topic to the database. Check the PostgreSQL connection and server logs.",
       delete: "Could not delete the topic. Check the server logs and try again."
     }
@@ -453,15 +435,15 @@ export const topicsEn: typeof topicsRu = {
   view: {
     back: "← All topics",
     materialsTitle: "Materials",
-    materialsDescription: "Theory and homework files, as the student sees them.",
+    materialsDescription: "Theory, as the student sees it. The problem file opens from problems without a statement.",
     theory: "Theory",
-    homework: "Homework",
+    homework: "Problems",
     numbersTitle: "Problems and answers",
     numbersDescription: "Statements and answers for the topic's problems."
   },
   viewNumbers: {
     emptyTitle: "No problems yet",
-    emptyHint: "Add problems on the Edit tab.",
+    emptyHint: "The developer adds problems on the Edit tab.",
     noCondition: "No statement yet.",
     answer: "Answer",
     showAnswer: "Show answer",
@@ -472,13 +454,13 @@ export const topicsEn: typeof topicsRu = {
     notices: {
       saved: "Topic changes saved.",
       theoryDeleted: "Theory file deleted.",
-      homeworkDeleted: "Homework file deleted.",
+      homeworkDeleted: "Problem file deleted.",
       invalid: "Check the form: title, description and the problem list are required.",
       upload: "Could not process the file. Try again or reload the page.",
       fileDelete: "Could not delete the file. Try again.",
       save: "Could not save the changes. Check the database connection and try again.",
       numbersTwin:
-        "Changes not saved: some new problems match existing ones up to leading zeros (for example, 01 and 1). They are the same problem — keep only one spelling.",
+        "Changes not saved: some new problems match existing ones up to leading zeros (for example, 01 and 1). They are the same problem — keep only one of them.",
       numbersConfirm:
         "Changes not saved: removing problems with student work needs confirmation. Reload the page and save again — the list of consequences will be shown before saving.",
       numbersAssigned:
@@ -489,10 +471,9 @@ export const topicsEn: typeof topicsRu = {
     sectionTitle: "Edit topic",
     titleLabel: "Topic title",
     descriptionLabel: "Description — optional",
-    numbersDescription: "You can paste long lists across several lines.",
     replaceTheory: "Replace theory file",
-    replaceHomework: "Replace homework file",
-    replaceHint: "Choose a new file or drag it here.",
+    replaceHomework: "Replace problem file",
+    replaceHint: "PDF, DOCX, PNG or JPG",
     deleteTheory: {
       label: "Delete theory file",
       title: "Delete the theory file?",
@@ -500,13 +481,13 @@ export const topicsEn: typeof topicsRu = {
         "The theory file will be detached from the topic and removed from storage. Students will no longer see it. This cannot be undone."
     },
     deleteHomework: {
-      label: "Delete homework file",
-      title: "Delete the homework file?",
+      label: "Delete problem file",
+      title: "Delete the problem file?",
       description:
-        "The homework file will be detached from the topic and removed from storage. Students will no longer see it. This cannot be undone."
+        "The problem file will be detached from the topic and removed from storage. Students will no longer see it. This cannot be undone."
     },
     answersTitle: "Statements and answers",
-    answersDescription: "LaTeX statements and answers for each problem."
+    answersDescription: "Formulas go in $…$, or $$…$$ on a line of their own."
   },
   submit: {
     save: "Save changes",
@@ -520,7 +501,7 @@ export const topicsEn: typeof topicsRu = {
     added: "New problems will be added: {numbers}.",
     kept: "Unchanged: {count}.",
     assignedAck:
-      "I understand that {numbers} are in active homework — the student's assignment will get shorter and they will not be told.",
+      "I understand that active homework includes {numbers}: the assignment will get shorter, and the student will not be told.",
     confirm: "Yes, delete these problems",
     pending: "Saving…"
   },
@@ -538,11 +519,7 @@ export const topicsEn: typeof topicsRu = {
     conditionLabel: "LaTeX statement",
     conditionPlaceholder:
       "For example:\nSolve the equation $$2x^2-3x-5=0$$\n\nYou can mix text and formulas in one field.",
-    latexHintBefore: "Inline formulas with ",
-    latexHintMiddle: " and display blocks with ",
-    latexHintAfter: " are supported.",
     brokenFormulas: "Formulas with errors: {n}. The student will see their source text:",
-    conditionEmpty: "No statement for this problem yet.",
     saveCondition: "Save statement",
     saving: "Saving…",
     deleteCondition: "Delete statement",
@@ -554,7 +531,6 @@ export const topicsEn: typeof topicsRu = {
     answerLabel: "LaTeX answer",
     answerPlaceholder:
       "For example:\n$$x = \\frac{-b \\pm \\sqrt{D}}{2a}$$\n\nOr with text:\nSubstitute into the formula: $D=b^2-4ac$",
-    answerEmpty: "No answer for this problem yet.",
     saveAnswer: "Save answer",
     deleteAnswer: "Delete answer",
     deleteAnswerTitle: "Delete the answer for No. {number}?",
@@ -578,31 +554,30 @@ export const topicsEn: typeof topicsRu = {
     createInvalid: "Check the form: title, description, both files and the problem list are required.",
     createFailed: "Could not create the topic. Check the database connection and try again.",
     networkCreate: "The connection dropped while creating the topic. Try again.",
-    fileHelper: "PDF, DOCX, PNG and JPG are supported. Choose a file or just drag it into this field.",
+    fileHelper: "PDF, DOCX, PNG or JPG",
     uploading: "Uploading file…",
     uploaded: "Uploaded:",
-    sizeUnits: { b: "B", kb: "KB", mb: "MB" },
     titleLabel: "Topic title",
     titlePlaceholder: "For example, Logarithms and their properties",
     descriptionLabel: "Description",
     optional: "— optional",
     descriptionPlaceholder: "What to study in the theory and what to watch for in the homework.",
     theoryFile: "Theory file",
-    homeworkFile: "Homework file",
-    numbersDescription: "Works for short lists and for big topics with hundreds of problems.",
+    homeworkFile: "Problem file",
     hintUploading: "Wait for the uploads to finish. The create button will become available automatically.",
     hintReady: "Both files are uploaded. You can create the topic now.",
-    hintStart: "Upload the theory file and the homework file first.",
+    hintAll: "A title, problems and both files are needed.",
+    hintFields: "The files are uploaded. Fill in the title and problems.",
+    hintStart: "Upload the theory file and the problem file first.",
     hintTheoryLeft: "Only the theory file is left to upload.",
-    hintHomeworkLeft: "Only the homework file is left to upload.",
+    hintHomeworkLeft: "Only the problem file is left to upload.",
     submit: "Create topic",
     submitting: "Creating topic…"
   },
   createSwitch: { ai: "With AI", manual: "Manually", aria: "How to create the topic" },
   importPrompt: {
     copy: "Copy the AI prompt",
-    copied: "Copied",
-    clipboardDenied: "The browser blocked clipboard access"
+    copied: "Copied"
   },
   importPanel: {
     readFailed: "Could not read the file.",
@@ -617,20 +592,16 @@ export const topicsEn: typeof topicsRu = {
     jsonLabel: "JSON as text",
     hintCreate:
       "Send the prompt and the problem book to any AI chat, then upload the reply file here. The topic title, description and problems come from the file.",
-    hintAdd:
-      "Send the prompt and the problem book to any AI chat, then upload the reply file here. Problems with statements and answers will be added to this topic.",
     check: "Check file",
     checking: "Checking…",
     fileSummary: "File “{title}”, problems inside: {count}",
     willCreate: "Topic to be created",
     duplicateTitle:
-      "A topic with this title already exists, and the import will create a second one. If this problem book is already imported, cancel and add the missing problems by hand on the topic’s edit page.",
+      "A topic with this title already exists, and the import will create a second one. If this problem book is already imported, cancel and add the missing problems by hand on the topic's edit page.",
     tiles: { add: "Will add", fill: "Will fill empty", overwrite: "Will overwrite", untouched: "Unchanged" },
-    overwriteLabel: "Overwrite statements and answers that are already filled",
-    overwriteWarning: "Manual edits to these problems ({count}) will be lost.",
     issues: "Rejected during validation",
     brokenFormulas: "Formulas with errors: {n}",
-    brokenFormulasHint: "The student will see their source text. Fix the file and check it again, or edit the numbers after the import.",
+    brokenFormulasHint: "The student will see their source text. Fix the file and check it again, or edit the problems after the import.",
     brokenCondition: "No. {number}, statement:",
     brokenAnswer: "No. {number}, answer:",
     brokenMore: "…and {n} more",
@@ -638,16 +609,13 @@ export const topicsEn: typeof topicsRu = {
     sample: "How the student will see it",
     sampleNumber: "Problem {number}",
     answer: "Answer",
-    noAnswer: "No answer — AI check will send this problem for manual review.",
-    apply: "Import",
+    noAnswer: "No answer — the AI check will send this problem for manual review.",
     applyCreate: "Create topic and import",
     applying: "Importing…",
-    cancel: "Cancel",
-    done: "Done: added {created}, filled {filled}, overwritten {overwritten}",
-    doneSkipped: ", skipped filled {skipped}"
+    cancel: "Cancel"
   },
   numbersField: {
-    label: "Homework problems",
+    label: "Problem numbers",
     description: "Comma, space, new line, or a range with a dash.",
     placeholder: "1-5, 8, 12-14",
     empty: "No problems yet",
@@ -683,7 +651,7 @@ export const topicsEn: typeof topicsRu = {
       emptyTitle: "The topic title in the file is empty (topic.title).",
       noNumbers: "The file has no problem list (numbers).",
       tooMany:
-        "At most {max} problems are imported at once — the rest were skipped. Add them by hand on the topic’s edit page or import them as a second file: it will become a separate topic.",
+        "At most {max} problems are imported at once — the rest were skipped. Add them by hand on the topic's edit page or import them as a second file: it will become a separate topic.",
       notObjectEntry: "Entry skipped: it is not a problem object.",
       badNumber: "Entry with an invalid number skipped: {value}.",
       duplicate: "Problem {number} appears more than once — the first one was taken.",
@@ -706,7 +674,7 @@ export const topicsEn: typeof topicsRu = {
       answer: "answer",
       answerFile: "answer file",
       nothing: "nothing will be lost",
-      statusForms: ["{n} traffic-light status", "{n} traffic-light statuses"],
+      statusForms: ["{n} status", "{n} statuses"],
       statusLine: "{statuses} for students",
       noteForms: ["{n} student note", "{n} student notes"],
       noteLine: "{notes}",
@@ -725,6 +693,6 @@ export const topicsEn: typeof topicsRu = {
       sizeMismatch: "The actual file size differs from the declared size.",
       signature: "The file contents do not match the declared format."
     },
-    history: { system: "System", ai: "AI", openLesson: "Open lesson", openHomework: "Open homework" }
+    history: { system: "System", ai: "AI", openLesson: "Go to lesson", openHomework: "Open homework" }
   }
 };

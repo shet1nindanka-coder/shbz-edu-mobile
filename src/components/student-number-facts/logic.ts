@@ -60,22 +60,25 @@ function isCloserLesson(startsAt: string, known: string, now: number): boolean {
   return begun ? Date.parse(startsAt) > Date.parse(known) : Date.parse(startsAt) < Date.parse(known);
 }
 
+/** A homework that is over and not done: its deadline, null — it has none; `sent` — sent in time, it waits for the teacher (100 §3.1). */
+export type UnfinishedHomework = { until: string | null; sent: boolean };
+
 /**
- * The numbers the student has not solved in a homework whose deadline has passed, and that deadline, by their ids: «Уже в ДЗ до 25 дек.,
- * просрочено». `inHomeworkUntil` of the board looks at the deadlines ahead only, and such a number was given twice. Of several the
- * latest; null — the homework has no deadline at all.
+ * The numbers the student has not solved in a homework whose deadline has passed, and that homework, by their ids: «Уже в ДЗ до 25 дек.,
+ * просрочено», of one he has sent in time «…, ждёт проверки» — it is overdue nowhere. `inHomeworkUntil` of the board looks at the deadlines
+ * ahead only, and such a number was given twice. Of several the one with the latest deadline.
  */
 export function unfinishedHomeworkNumbers(
-  assignments: readonly Pick<TeacherHomeworkAssignment, 'deadlineAt' | 'numbers' | 'solvedCount' | 'totalNumbers'>[],
+  assignments: readonly Pick<TeacherHomeworkAssignment, 'deadlineAt' | 'handedIn' | 'numbers' | 'solvedCount' | 'totalNumbers'>[],
   now: number,
-): ReadonlyMap<string, string | null> {
-  const byNumber = new Map<string, string | null>();
-  for (const { deadlineAt, numbers, solvedCount, totalNumbers } of assignments) {
+): ReadonlyMap<string, UnfinishedHomework> {
+  const byNumber = new Map<string, UnfinishedHomework>();
+  for (const { deadlineAt, handedIn, numbers, solvedCount, totalNumbers } of assignments) {
     if (solvedCount >= totalNumbers || (deadlineAt !== null && Date.parse(deadlineAt) >= now)) continue;
     for (const { homeworkNumberId: id, status } of numbers) {
       if (isCountedAsSolved(status)) continue;
-      const known = byNumber.get(id) ?? null;
-      byNumber.set(id, known === null || (deadlineAt !== null && Date.parse(deadlineAt) > Date.parse(known)) ? deadlineAt : known);
+      const known = byNumber.get(id)?.until ?? null;
+      if (!byNumber.has(id) || (deadlineAt !== null && (known === null || Date.parse(deadlineAt) > Date.parse(known)))) byNumber.set(id, { until: deadlineAt, sent: handedIn });
     }
   }
   return byNumber;
@@ -85,15 +88,15 @@ export function unfinishedHomeworkNumbers(
 export type NumberFacts = {
   /** The start of the lesson that holds it without a result (`unmarkedLessonNumbers`). */
   lessonAt?: string;
-  /** The deadline of a homework that is over and not done, null — it has none (`unfinishedHomeworkNumbers`); absent — there is none such. */
-  unfinishedUntil?: string | null;
+  /** The homework it stands in that is over and not done (`unfinishedHomeworkNumbers`); absent — there is none such. */
+  unfinished?: UnfinishedHomework;
 };
 
 export type NumberNoteTexts = {
   /** `dict.planner.common.days`. */
   days: NearDayTexts;
   /** `m.common.numberFacts`. */
-  facts: { onLesson: string; onLessonAhead: string; inOverdue: string; inHomework: string };
+  facts: { onLesson: string; onLessonAhead: string; inOverdue: string; inSent: string; inHomework: string };
 };
 
 /** «На занятии сегодня, ещё без отметки»; of a lesson ahead «На занятии завтра, 19:00», later «На занятии 30 дек., 12:00». */
@@ -112,14 +115,14 @@ function lessonFact(lessonAt: string, { days, facts }: NumberNoteTexts, locale: 
  * is a note, nothing is locked by it.
  * The deadline that is still ahead is not here: a card says it itself (`PickerNumber.inHomeworkUntil`).
  */
-export function numberNote({ lessonAt, unfinishedUntil }: NumberFacts, texts: NumberNoteTexts, locale: Locale, now: number, zone: DisplayZone = DEVICE_ZONE): string | null {
+export function numberNote({ lessonAt, unfinished }: NumberFacts, texts: NumberNoteTexts, locale: Locale, now: number, zone: DisplayZone = DEVICE_ZONE): string | null {
   const facts = [
     lessonAt === undefined ? null : lessonFact(lessonAt, texts, locale, now, zone),
-    unfinishedUntil === undefined
+    unfinished === undefined
       ? null
-      : unfinishedUntil === null
+      : unfinished.until === null
         ? texts.facts.inHomework
-        : format(texts.facts.inOverdue, { date: shortDay(unfinishedUntil, locale, zone, now) }),
+        : format(unfinished.sent ? texts.facts.inSent : texts.facts.inOverdue, { date: shortDay(unfinished.until, locale, zone, now) }),
   ];
   return factsInLine(facts).join(' · ') || null;
 }

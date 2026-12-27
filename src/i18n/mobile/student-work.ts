@@ -22,8 +22,6 @@ const ru = {
     checked: "проверено",
     // … and has left a red number in it: stays while there is one.
     redo: "перерешать",
-    // Every number that is not solved waits for the teacher: it stands alone, without the deadline.
-    withTeacher: "у учителя",
     // Before the red «просрочено 9 дней» of a homework that has no other word: it is taken all the same.
     stillOpen: "можно сдать",
     isNew: "новое",
@@ -38,9 +36,13 @@ const ru = {
     // A mark belongs to the number, not to the homework: a new homework may be red or even done before it is opened. The line
     // stands in place of the site's `statusHint` («Отметки ставит автопроверка…»): one line about the marks, not two.
     oldMarks: "Отметки — с прошлых работ. Новые поставит автопроверка, учитель может их поправить.",
+    // … without the AI: off for everybody, or not allowed for him.
+    oldMarksTeacher: "Отметки — с прошлых работ. Новые поставит учитель.",
     // … with photos on the page that were never handed in: red tiles over ten of them read as the verdict on them (Полина, round 8). Not
     // «с прошлых работ» alone: a teacher sees attached photos and may have marked by them.
     oldMarksUnsent: "Эти фото ещё не проверены. Отметки — с прошлых работ или от учителя",
+    // Under «Учитель проверил решение», in place of the site's «Отметки — у номеров ниже. …»: here they stand above.
+    byTeacherDoneHint: "Исправишь ошибки — сдай новые фото",
     // The site's `overdueStillOpen`; its English says «hand in» where every button here says «submit».
     overdue: "Срок прошёл, но ДЗ ещё можно сдать — учитель увидит, что оно сдано позже.",
     // Under the bar, one of the three: what the teacher has changed («добавлен № 121; убран № 010205»), a homework whose every
@@ -234,9 +236,6 @@ const ru = {
     partial: "Засчитано, но не с первого раза или с недочётами",
     // In place of the site's «Проверит учитель» and «Покажи его учителю»: why, who, and nothing is left for the student to do
     unclear: "Решение не разобрали, проверит учитель",
-    // Under «Проверит учитель» of a solution accepted without a check, in place of the site's «Автопроверки на сегодня закончились…»:
-    // the share of the lessons and the share of the homeworks are two, and she thought there was no use to hand in the homework either
-    skippedToday: "Автопроверки на занятиях на сегодня закончились. В\u00a0ДЗ они считаются отдельно",
     // A check that broke off, in place of the site's «…запусти её ещё раз»: nothing is started on a lesson, a photo is handed in
     checkBroke: "Проверка не закончилась. Сдай фото ещё раз",
     checkUnavailable: "Проверка сейчас недоступна. Сдай фото ещё раз через несколько минут",
@@ -270,7 +269,6 @@ const en: typeof ru = {
     unsent: "photo not submitted",
     checked: "checked",
     redo: "solve again",
-    withTeacher: "with your teacher",
     stillOpen: "still open",
     isNew: "new",
     changed: "changed",
@@ -280,7 +278,9 @@ const en: typeof ru = {
     titleLoading: "Homework assignment",
     refreshFailed: "Could not refresh the homework. Showing saved data.",
     oldMarks: "The marks come from earlier work. New ones come from the AI check; the teacher can adjust them.",
+    oldMarksTeacher: "The marks are from earlier work. Your teacher will set the new ones.",
     oldMarksUnsent: "These photos have not been checked. The marks come from earlier work or from your teacher",
+    byTeacherDoneHint: "Once you fix the mistakes, submit new photos",
     overdue: "The deadline has passed, but you can still submit this homework — your teacher will see it was submitted late.",
     changed: "The teacher changed the homework: {changes}",
     changedDeadline: "The teacher changed the deadline",
@@ -331,7 +331,7 @@ const en: typeof ru = {
     failedRejected: "Not submitted: not every photo was accepted",
     optional: "Optional: your marks will not get worse",
     sent: "Submitted",
-    leave: "You can leave: we’ll send the result to Notifications",
+    leave: "You can leave: we'll send the result to Notifications",
     othersLater: "You can submit the other photos once this check ends",
     correct: "Correct: {numbers}",
     counted: "Correct, not on the first try: {numbers}",
@@ -398,7 +398,6 @@ const en: typeof ru = {
     sendAgainForms: ["Send again · {n} photo", "Send again · {n} photos"],
     partial: "Accepted, but not on the first try or with flaws",
     unclear: "The solution was unclear, the teacher will check",
-    skippedToday: "AI checks at lessons have run out for today. Homework has its own",
     checkBroke: "The check did not finish. Submit the photo again",
     checkUnavailable: "The check is unavailable now. Submit the photo again in a few minutes",
     solvedInHomework: "Already counted in homework. The lesson has its own mark",

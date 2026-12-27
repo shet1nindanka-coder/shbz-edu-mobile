@@ -1,10 +1,11 @@
 import type { FlashListRef } from '@shopify/flash-list';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { View, type ScrollViewInstance } from 'react-native';
+import { View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 
 import { failedActionText } from '@/api';
 import type { LessonNewFormModel } from '@/api/types';
 import { LIMITS, META_LIMITS } from '@/api/types/limits';
+import { AiByNoteOnly } from '@/components/ai-by-note-only';
 import { LessonNumberPicker, countSelectedTopics, type PickerRow } from '@/components/lesson-number-picker';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { keepDashes } from '@/domain/keep-together';
@@ -53,6 +54,9 @@ const NO_SPEED = 0;
  * topic into sight and says over itself what is missing. The student hears of the lesson at once, and his row says so
  * before it is made. Success opens the new lesson's board in place of the form. On a phone the switch keeps its place on
  * the screen (`useSectionReveal`).
+ *
+ * Of a student the AI may not read about it picks by the wish alone (100 §6.5): that is said over the field, there is no speed to give, and
+ * without a word in it the main button is «Написать просьбу».
  *
  * What has been typed waits for this student (`useKeptForm`): a look at the topics, or a closed app, used to empty the form. Only what is
  * not true any more is left out — a time that has passed, numbers that are gone from the bank.
@@ -115,7 +119,15 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   ];
 
   const noNumbers = mode === 'manual' && selectedIds.length === 0;
+  // The AI knows nothing of him: without a wish there is nothing to pick by.
+  const byNoteOnly = mode === 'ai' && form.aiByNoteOnly;
+  const asksWish = byNoteOnly && teacherNote.trim() === '';
+  const noteRef = useRef<TextInputInstance>(null);
   const submit = () => {
+    if (asksWish) {
+      noteRef.current?.focus();
+      return;
+    }
     if (noNumbers) {
       setNotice({ tone: 'ask', text: m.common.actions.tickNumbers });
       showTasks();
@@ -194,35 +206,41 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
       </View>
       {mode === 'ai' ? (
         <>
-          <TextArea
-            label={t.noteLabel}
-            placeholder={m.common.aiWish}
-            value={teacherNote}
-            onChangeText={(note) => change({ note })}
-            maxLength={META_LIMITS.maxTeacherNoteLength}
-            disabled={busy}
-            testID="lesson-new-note"
-          />
+          <View style={styles.group}>
+            {byNoteOnly ? <AiByNoteOnly testID="lesson-new-by-note" /> : null}
+            <TextArea
+              ref={noteRef}
+              label={t.noteLabel}
+              placeholder={byNoteOnly ? t.notePlaceholder : m.common.aiWish}
+              value={teacherNote}
+              onChangeText={(note) => change({ note })}
+              maxLength={META_LIMITS.maxTeacherNoteLength}
+              disabled={busy}
+              testID="lesson-new-note"
+            />
+          </View>
           {/* SPEC-GAP: 93-sync-lessons §2.5.3 has the speed as the first field, under the student. Two teachers met it before the day and the
               time, and took it for a mark they had to give: it stands with what it is for, and its name says so. */}
-          <View style={styles.group}>
-            <Select
-              label={m.common.speedForAi}
-              options={speedOptions}
-              value={speed ?? NO_SPEED}
-              onChange={(value) => change({ speed: value === NO_SPEED ? null : value })}
-              placeholder={t.speedNotSet}
-              closeLabel={m.common.actions.close}
-              sheetTitle={m.common.speedForAi}
-              disabled={busy}
-              testID="lesson-new-speed"
-            />
-            <Hint>
-              <Text variant="small" color="textMuted">
-                {keepDashes(t.speedHint)}
-              </Text>
-            </Hint>
-          </View>
+          {byNoteOnly ? null : (
+            <View style={styles.group}>
+              <Select
+                label={m.common.speedForAi}
+                options={speedOptions}
+                value={speed ?? NO_SPEED}
+                onChange={(value) => change({ speed: value === NO_SPEED ? null : value })}
+                placeholder={t.speedNotSet}
+                closeLabel={m.common.actions.close}
+                sheetTitle={m.common.speedForAi}
+                disabled={busy}
+                testID="lesson-new-speed"
+              />
+              <Hint>
+                <Text variant="small" color="textMuted">
+                  {keepDashes(t.speedHint)}
+                </Text>
+              </Hint>
+            </View>
+          )}
         </>
       ) : null}
     </View>
@@ -260,8 +278,8 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
         />
       ) : (
         <Button
-          label={busy ? (mode === 'ai' ? t.creating : tc.composing) : noNumbers ? m.common.actions.pickNumbers : tc.compose}
-          leftIcon={mode === 'ai' ? 'sparkles' : undefined}
+          label={busy ? (mode === 'ai' ? t.creating : tc.composing) : noNumbers ? m.common.actions.pickNumbers : asksWish ? m.common.actions.writeWish : tc.compose}
+          leftIcon={mode !== 'ai' ? undefined : asksWish ? 'edit' : 'sparkles'}
           fullWidth
           size={theme.tablet ? 'md' : 'lg'}
           loading={busy}

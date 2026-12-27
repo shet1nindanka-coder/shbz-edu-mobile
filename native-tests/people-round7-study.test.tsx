@@ -311,7 +311,8 @@ describe('«Расписание», «Теория» and «Баллы» (Вер�
 
   it('on a tablet the lessons of the picked day stand under it alone, also for one with nothing of his own ahead (Саша)', async () => {
     const app = await visit({ as: 'sasha@example.com', url: '/student/deadlines', device: onTablet, arrange: ({ mock }) => void mock.backend.store.participants.deleteWhere((row) => row.studentId === 'usr_sasha') });
-    expect(textIn(app, 'schedule-lists-panel')).toMatch(/Можно записаться\s*Сегодня — слева\d/);
+    // Between the two stands how a sign-up goes, with the hints on (the sync of 27.12.2026).
+    expect(textIn(app, 'schedule-lists-panel')).toMatch(/Можно записаться\s*Записаться можно до начала\.[^.]+\.\s*Сегодня — слева\d/);
     expect(textIn(app, 'schedule-lists-panel')).not.toMatch(/Сегодня\d\d:\d\d/);
   });
 

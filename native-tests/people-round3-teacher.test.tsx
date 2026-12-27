@@ -107,7 +107,7 @@ describe('the figures of a homework on a tablet', () => {
   it('are never under «Изменить с ИИ»: without the room for both the button has a row of its own, under the bar', async () => {
     // Every part of the row is as wide as the window here (`support/launch` measures them so): there is no room for two of them.
     // When there is some — tests/teacher-homework-head.test.ts.
-    const app = await visit({ as: ANNA, url: '/teacher/students/usr_artem/review', arrange: onTablet });
+    const app = await visit({ as: ANNA, url: '/teacher/students/usr_artem/review?assignmentId=hw_artem_running', arrange: onTablet });
     expect(hasTestId(app, 'review-panels')).toBe(true);
     const order: string[] = [];
     walk(byTestId(app, 'review-assignment-hw_artem_running')!, (node) => {

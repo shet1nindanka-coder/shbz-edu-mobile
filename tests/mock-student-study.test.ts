@@ -39,7 +39,7 @@ const EN = {
   rateLimited: "Too many requests. Wait a moment and try again.",
   invalidNumber: "Enter a valid problem number.",
   numberNotFound: "No such problem found.",
-  statusReadOnly: "The status is set by the automatic check or by the teacher.",
+  statusReadOnly: "The status is set by the AI check or by the teacher.",
   noteInvalidData: "Invalid data for saving the problem.",
   noteNumberNotFound: "Problem not found for this topic.",
 };
@@ -130,7 +130,8 @@ describe("studentStudy.getHomeworkDeadlines", () => {
 
     assert.equal(response.serverNow, TEST_T0);
     assert.equal(response.today, "2026-11-16");
-    assert.deepEqual(Object.keys(response).sort(), ["items", "serverNow", "today"]);
+    assert.deepEqual(Object.keys(response).sort(), ["aiMode", "items", "serverNow", "today"]);
+    assert.equal(response.aiMode, "on");
 
     assert.deepEqual(
       response.items.map((item) => [item.id, item.title, item.orderInTopic, item.mainTopicTitle, item.topicTitle, item.totalNumbers, item.solvedCount]),
@@ -154,9 +155,9 @@ describe("studentStudy.getHomeworkDeadlines", () => {
     const created = response.items.map((item) => mock.store.homeworks.get(item.id)?.createdAt ?? "");
     assert.deepEqual(created, [...created].sort());
 
-    // Exactly the eight wire fields; instants are ISO strings; nothing else of the row leaks.
+    // Exactly the wire fields; instants are ISO strings; nothing else of the row leaks.
     for (const item of response.items) {
-      assert.deepEqual(Object.keys(item).sort(), ["deadlineAt", "id", "mainTopicTitle", "mistakesCount", "orderInTopic", "solvedCount", "title", "topicTitle", "totalNumbers"]);
+      assert.deepEqual(Object.keys(item).sort(), ["deadlineAt", "handedIn", "id", "mainTopicTitle", "mistakesCount", "orderInTopic", "solvedCount", "title", "topicTitle", "totalNumbers"]);
       assert.ok(item.deadlineAt === null || new Date(item.deadlineAt).toISOString() === item.deadlineAt);
       const stored = mock.store.homeworks.get(item.id);
       assert.equal(stored?.studentId, USER.ilya);
@@ -285,6 +286,7 @@ describe("studentStudy.getHomeworkDeadlines", () => {
       totalNumbers: 2,
       solvedCount: 0,
       mistakesCount: 0,
+      handedIn: false,
     });
     const list = await mock.api.studentStudy.getHomeworkDeadlines();
     assert.equal(list.items[list.items.length - 1]?.id, issued.assignmentId);
@@ -435,6 +437,7 @@ describe("studentStudy.getNumberDetail", () => {
         statusUpdatedAt: statusRow(mock, USER.ilya, "113")?.updatedAt,
       },
       notesEnabled: true,
+      aiMode: "on",
     });
   });
 
@@ -444,7 +447,7 @@ describe("studentStudy.getNumberDetail", () => {
       const stored = mock.store.numbers.get(numberId(label));
       assert.ok(stored?.answerLatex, label);
       const detail = await mock.api.studentStudy.getNumberDetail(label);
-      assert.deepEqual(Object.keys(detail).sort(), ["notesEnabled", "number", "topic"]);
+      assert.deepEqual(Object.keys(detail).sort(), ["aiMode", "notesEnabled", "number", "topic"]);
       assert.deepEqual(Object.keys(detail.topic).sort(), ["description", "id", "tasksFile", "title"]);
       // The tasks file only — never the answers file.
       const topic = mock.store.topics.get(stored.topicId)!;

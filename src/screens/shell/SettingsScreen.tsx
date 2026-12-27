@@ -14,6 +14,7 @@ import { AppSection } from './settings/AppSection';
 import { InterfaceSection } from './settings/InterfaceSection';
 import { PasswordSection } from './settings/PasswordSection';
 import { ProfileSection } from './settings/ProfileSection';
+import { useAiSetting } from './settings/use-ai-setting';
 import { useClearCache } from './settings/use-clear-cache';
 import { TeacherContact } from './teacher-contact';
 
@@ -23,8 +24,9 @@ const KEYBOARD_SETTLE_MS = 350;
 /**
  * `shell.settings` — «Профиль» (docs/spec/01-shell-auth.md §1.5; layout: docs/design/glass-over-paper.md
  * §8): opened by the avatar of a screen header. Top to bottom: who is signed in; the rows that lead on —
- * «Имя и пароль», «Написать учителю» and «Баллы ЕГЭ и ОГЭ» for a student, the demo data of mock builds; the interface switches; the
- * app-only blocks (biometric lock, reminders, saved data); and «Выйти», last, where no thumb passes on the way to a switch.
+ * «Имя и пароль», «Написать учителю» and «Баллы ЕГЭ и ОГЭ» for a student, «Документы», the demo data of mock builds; a student's word
+ * about the AI (`useAiSetting`); the interface switches; the app-only blocks (biometric lock, reminders, saved data); and «Выйти», last,
+ * where no thumb passes on the way to a switch.
  *
  * The forms — the display name and the password — are folded behind «Имя и пароль»: the screen starts
  * with what one looks at, not with what one rarely edits.
@@ -52,6 +54,7 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
   const [askPassword, setAskPassword] = useState(passwordWeak);
   const accountScroll = useRef<ScrollViewInstance>(null);
   const clearCache = useClearCache();
+  const aiSetting = useAiSetting();
   const reducedMotion = useReducedMotion();
   // The answer of the password form and the field it is about: a small phone holds both only when the field is at the top.
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -128,6 +131,7 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
         {user.role === 'STUDENT' ? (
           <ListRow
             title={m.shell.settings.scores}
+            titleLines={2}
             left={rowIcon(navIcons.student.info)}
             inset={rowInset}
             chevron
@@ -135,10 +139,19 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
             testID="settings-student-info"
           />
         ) : null}
+        <ListRow
+          title={dict.legal.settings.title}
+          left={rowIcon('file')}
+          inset={rowInset}
+          chevron
+          onPress={() => navigation.open({ screen: 'legal.index' })}
+          testID="settings-documents"
+        />
         {IS_MOCK_BUILD ? (
           <ListRow title={m.shell.demo.title} left={rowIcon('database')} inset={rowInset} chevron onPress={navigation.openDemoData} testID="settings-demo-data" />
         ) : null}
       </ListCard>
+      {aiSetting.card}
     </>
   );
   const device = (
@@ -218,6 +231,7 @@ export function SettingsScreen({ passwordWeak = false }: { passwordWeak?: boolea
         testID="settings-logout-confirm"
       />
       {clearCache.dialog}
+      {aiSetting.windows}
     </>
   );
 }

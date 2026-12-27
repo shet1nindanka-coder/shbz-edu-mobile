@@ -24,7 +24,7 @@ export function ParentCallLine({ login, many = false, style }: ParentCallLinePro
       variant="small"
       color="textMuted"
       numberOfLines={2}
-      accessibilityLabel={accessibilityLabelOf([what, login === null ? null : `${dict.students.list.loginLabel}: ${login}`])}
+      accessibilityLabel={accessibilityLabelOf([what, login === null ? null : `${dict.students.credentials.login}: ${login}`])}
       testID="call-person-line"
       style={style}
     >

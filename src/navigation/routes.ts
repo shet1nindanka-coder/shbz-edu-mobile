@@ -1,6 +1,6 @@
 /**
  * Route table: `ScreenId` (+ params) → expo-router href, and the rule for getting there.
- * Sources: docs/spec/96-sync-contract.md §4 on top of 94-sync-contract.md §4 and 92-sync-contract.md §4 (supersedes
+ * Sources: 100 §8.3 and docs/spec/96-sync-contract.md §4 on top of 94-sync-contract.md §4 and 92-sync-contract.md §4 (supersedes
  * 00 §3.1 – §3.3 and 90-addendum-2 B.4 – B.7).
  *
  * Pure: no React, no expo-router — `navigate.ts` applies the result. Unit-tested in
@@ -13,6 +13,9 @@
  * ├───────────────────────────┼───────────────────────────────────────────────┼──────────────────────────┤
  * │ auth.launch               │ /                                             │ root stack               │
  * │ auth.login                │ /login                                        │ root stack (signed out)  │
+ * │ auth.terms                │ /consent                                      │ root stack, instead of the role tree (T · D) │
+ * │ legal.index               │ /legal                                        │ root stack, push; signed out too │
+ * │ legal.document            │ /legal/[slug]                                 │ root stack, push; signed out too │
  * │ shell.settings            │ /settings ?passwordWeak=1                     │ root stack, push         │
  * │ shell.notifications       │ /notifications                                │ root stack, sheet        │
  * │ shell.numberSearch        │ /number-search                                │ root stack, modal        │
@@ -39,6 +42,7 @@
  * │ planner.lessons           │ /teacher/lessons                              │ tab 4 «занятия» (seg. 1) │
  * │ planner.drafts            │ /teacher/homework-plans                       │ tab 4 «занятия» (seg. 2) │
  * │ planner.schedule          │ /teacher/schedule ?day                        │ tab 5 «расписание»       │
+ * │ teacher.consents          │ /teacher/students/consents                    │ teacher stack, over tabs │
  * │ teacher.student.about     │ /teacher/students/[studentId]                 │ teacher stack, over tabs │
  * │ teacher.student.review    │ /teacher/students/[studentId]/review ?assignmentId │ teacher stack       │
  * │ teacher.student.assign    │ /teacher/students/[studentId]/assign          │ teacher stack, over tabs │
@@ -61,6 +65,7 @@
  * │ stats.main                │ /developer/panel/statistics ?period ?from ?to ?sort │ tab 5 (seg. 3)     │
  * │ stats.students            │ /developer/panel/statistics/students ?topic ?q │ tab 5 stack, over seg. 3 │
  * │ planner.lessonNew / …     │ /developer/lessons/new ?studentId ?kind, /lessons/[lessonId], /homework-plans/new, /[planId] │ developer stack │
+ * │ teacher.consents          │ /developer/students/consents                  │ developer stack, over tabs│
  * │ teacher.student.about     │ /developer/students/[studentId]               │ developer stack, over tabs│
  * │ teacher.student.review    │ /developer/students/[studentId]/review ?assignmentId │ developer stack   │
  * │ teacher.student.assign    │ /developer/students/[studentId]/assign        │ developer stack, over tabs│
@@ -97,6 +102,7 @@ import {
   TEACHER_SORTS,
   type DeveloperPanelTab,
   type JournalOutcome,
+  type LegalDocumentSlug,
   type NavTarget,
   type ScreenId,
   type StatsPreset,
@@ -107,6 +113,7 @@ import { parseExamKind } from "@/domain/exam-kind";
 import { isPlausibleFileId } from "@/domain/file-access";
 import { parseJournalSections } from "@/domain/journal-query";
 import { parseDayKey } from "@/domain/stats-period";
+import { isLegalSlug, movedLegalSlug } from "@/lib/legal";
 
 import { DEVELOPER_PANEL_TABS, HOME, isScreenRegisteredFor } from "./registry";
 
@@ -127,6 +134,9 @@ export type TeacherSortParam = Exclude<TeacherSort, "homework">;
 export type ScreenParams = {
   "auth.launch": undefined;
   "auth.login": undefined;
+  "auth.terms": undefined;
+  "legal.index": undefined;
+  "legal.document": { slug: LegalDocumentSlug };
   "shell.notifications": undefined;
   /** `passwordWeak` — the «Имя и пароль» sheet opens with its notice (`?passwordWeak=1`, once after a sign-in). */
   "shell.settings": { passwordWeak?: true } | undefined;
@@ -156,6 +166,7 @@ export type ScreenParams = {
   "student.number": { number: string };
   "teacher.home": undefined;
   "teacher.students": undefined;
+  "teacher.consents": undefined;
   /** «Об ученике» — the default tab of the student card. */
   "teacher.student.about": { studentId: string };
   /** `assignmentId` — scroll the review list to that homework (history reference). */
@@ -254,6 +265,8 @@ const TEACHER_ROUTES: Partial<Record<ScreenId, RouteDefinition>> = {
   "planner.lessons": { pattern: "/teacher/lessons", placement: "tabRoot" },
   "planner.drafts": { pattern: "/teacher/homework-plans", placement: "tabSegment", root: "/teacher/lessons" },
   "planner.schedule": { pattern: "/teacher/schedule", placement: "tabRoot" },
+  // A file beside `[studentId]/`: a static segment wins over the dynamic one.
+  "teacher.consents": { pattern: "/teacher/students/consents", placement: "stack" },
   "teacher.student.about": { pattern: "/teacher/students/[studentId]", placement: "stack" },
   "teacher.student.review": { pattern: "/teacher/students/[studentId]/review", placement: "stack" },
   "teacher.student.assign": { pattern: "/teacher/students/[studentId]/assign", placement: "stack" },
@@ -292,6 +305,7 @@ const DEVELOPER_ROUTES: Partial<Record<ScreenId, RouteDefinition>> = {
   "content.topicEdit": { pattern: "/developer/topics/[topicId]/edit", placement: "stack" },
   "content.number": { pattern: "/developer/topics/[topicId]/numbers/[number]", placement: "stack" },
   // The student card of the teachers, opened from «аккаунты» (owner 09.12.2026, 94 R4): the same screens.
+  "teacher.consents": { pattern: "/developer/students/consents", placement: "stack" },
   "teacher.student.about": { pattern: "/developer/students/[studentId]", placement: "stack" },
   "teacher.student.review": { pattern: "/developer/students/[studentId]/review", placement: "stack" },
   "teacher.student.assign": { pattern: "/developer/students/[studentId]/assign", placement: "stack" },
@@ -301,6 +315,9 @@ const DEVELOPER_ROUTES: Partial<Record<ScreenId, RouteDefinition>> = {
 const SHARED_ROUTES: Partial<Record<ScreenId, RouteDefinition>> = {
   "auth.launch": { pattern: "/", placement: "auth" },
   "auth.login": { pattern: "/login", placement: "auth" },
+  "auth.terms": { pattern: "/consent", placement: "auth" },
+  "legal.index": { pattern: "/legal", placement: "overlay" },
+  "legal.document": { pattern: "/legal/[slug]", placement: "overlay" },
   "shell.settings": { pattern: "/settings", placement: "overlay" },
   "shell.notifications": { pattern: "/notifications", placement: "overlay" },
   "shell.numberSearch": { pattern: "/number-search", placement: "overlay" },
@@ -327,7 +344,7 @@ export const EXTRA_ROUTES = {
 export const TABS_SEGMENT = "(tabs)";
 
 /** First path segment of the routes that sit in the root stack above a role's tree. */
-export const OVERLAY_SEGMENTS: readonly string[] = ["settings", "notifications", "number-search", "file-viewer", "board", "call", "demo"];
+export const OVERLAY_SEGMENTS: readonly string[] = ["settings", "notifications", "number-search", "file-viewer", "board", "call", "legal", "demo"];
 
 /**
  * The overlays presented as a `transparentModal`. A card pushed over one of them lands under it on iOS, and «back» ends
@@ -335,9 +352,16 @@ export const OVERLAY_SEGMENTS: readonly string[] = ["settings", "notifications",
  */
 export const SHEET_SEGMENTS: readonly string[] = ["notifications", "number-search"];
 
-/** The route of a screen for `role`; null when the screen is not mounted in that role's navigator. */
-export function routeFor(screen: ScreenId, role: UserRole): RouteDefinition | null {
+/** Mounted for everybody: signed out, and before the rules of the platform are accepted (100 §8.2). */
+const OPEN_SCREENS: readonly ScreenId[] = ["legal.index", "legal.document"];
+
+/**
+ * The route of a screen for `role`; null when the screen is not mounted in that role's navigator. `role: null` — no role tree is mounted: only the
+ * legal documents are there.
+ */
+export function routeFor(screen: ScreenId, role: UserRole | null): RouteDefinition | null {
   const shared = SHARED_ROUTES[screen];
+  if (role === null) return OPEN_SCREENS.includes(screen) ? (shared ?? null) : null;
   if (shared) return shared;
   if (!isScreenRegisteredFor(screen, role)) return null;
   return ROLE_ROUTES[role][screen] ?? null;
@@ -362,6 +386,9 @@ function paramsOf(link: AppLink): Record<string, string> {
       params.files = JSON.stringify(link.files.map(({ localUri: _handedOverInMemory, ...reference }) => reference));
       if (link.initialIndex !== undefined && link.initialIndex > 0) params.index = String(Math.floor(link.initialIndex));
       // `title` is not a URL param either (it would be shown in the app's own chrome): `viewer-handoff.ts`.
+      break;
+    case "legal.document":
+      params.slug = link.slug;
       break;
     case "shell.settings":
       if (link.passwordWeak) params.passwordWeak = "1";
@@ -477,7 +504,7 @@ function paramsOf(link: AppLink): Record<string, string> {
 }
 
 /** The href of a link for `role`; null when the role cannot open it. */
-export function hrefFor(link: AppLink, role: UserRole): AppHref | null {
+export function hrefFor(link: AppLink, role: UserRole | null): AppHref | null {
   const route = routeFor(link.screen, role);
   if (!route) return null;
   const params = paramsOf(link);
@@ -485,7 +512,7 @@ export function hrefFor(link: AppLink, role: UserRole): AppHref | null {
 }
 
 /** Whether `role` can open `link` — render it as plain text otherwise. */
-export function canOpen(link: AppLink | null | undefined, role: UserRole): link is AppLink {
+export function canOpen(link: AppLink | null | undefined, role: UserRole | null): link is AppLink {
   return link != null && routeFor(link.screen, role) !== null && routeFor(link.screen, role)?.placement !== "auth";
 }
 
@@ -517,7 +544,7 @@ export type NavigationPlan =
   | { kind: "overlay"; href: AppHref };
 
 /** How to open `link` as `role`; null = not offered to this role (or an auth screen). */
-export function planNavigation(link: AppLink, role: UserRole): NavigationPlan | null {
+export function planNavigation(link: AppLink, role: UserRole | null): NavigationPlan | null {
   const route = routeFor(link.screen, role);
   const href = hrefFor(link, role);
   if (!route || !href) return null;
@@ -693,6 +720,12 @@ export function examParam(value: RawParam): "oge" | undefined {
 /** `passwordWeak` of the settings: only "1" is true. */
 export function passwordWeakParam(value: RawParam): true | undefined {
   return stringParam(value) === "1" ? true : undefined;
+}
+
+/** The document an address names: a slug, or an old address of the site («parent-consent» is «consent» now); null — there is no such document. */
+export function legalSlugParam(value: RawParam): LegalDocumentSlug | null {
+  const slug = stringParam(value) ?? "";
+  return isLegalSlug(slug) ? slug : movedLegalSlug(slug);
 }
 
 /**

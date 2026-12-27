@@ -49,7 +49,6 @@ export function StudentRow({ student, now, namesake, asked, divider, onPress, on
         right={<View style={styles.starSlot} />}
         divider={divider}
         accessibilityLabel={spoken.filter(Boolean).join('. ')}
-        accessibilityHint={dict.students.list.viewProgress}
         onPress={() => onPress(student)}
         testID={`account-student-${student.id}`}
       />

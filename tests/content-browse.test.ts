@@ -76,20 +76,31 @@ describe("createHint: what «Создать тему» waits for", () => {
   const hint = (theory: typeof empty | typeof there, homework: typeof empty | typeof there, title = "Логарифмы", numbers = "1-5") =>
     createHint({ theory, homework, title, numbers });
 
-  it("names the file that is left", () => {
-    assert.equal(hint(empty, empty).key, "start");
-    assert.equal(hint(empty, there).key, "theoryLeft");
-    assert.equal(hint(there, empty).key, "homeworkLeft");
-    assert.equal(hint(there, coming).key, "uploading");
-    assert.equal(hint(there, there).key, "ready");
+  it("names the file that is left once the title and the numbers are there", () => {
+    assert.equal(hint(empty, empty), "start");
+    assert.equal(hint(empty, there), "theoryLeft");
+    assert.equal(hint(there, empty), "homeworkLeft");
     assert.equal(createHintText("theoryLeft", t), "Осталось загрузить файл теории.");
     assert.equal(createHintText("homeworkLeft", t), "Осталось загрузить файл заданий.");
   });
 
-  it("is drawn only when the title and the numbers are there and the files are not", () => {
-    assert.deepEqual([hint(empty, empty).shown, hint(empty, there).shown, hint(there, coming).shown, hint(there, there).shown], [true, true, true, false]);
-    assert.equal(hint(empty, there, "  ").shown, false);
-    assert.equal(hint(empty, there, "Логарифмы", " \n").shown, false);
+  it("a file on its way is said first, whatever else is missing", () => {
+    assert.equal(hint(there, coming), "uploading");
+    assert.equal(hint(coming, empty, "", ""), "uploading");
+  });
+
+  it("with both files it asks for the title and the numbers, else it is ready", () => {
+    assert.equal(hint(there, there), "ready");
+    assert.equal(hint(there, there, "  "), "fields");
+    assert.equal(hint(there, there, "Логарифмы", " \n"), "fields");
+    assert.equal(createHintText("fields", t), "Файлы загружены. Осталось заполнить название и номера.");
+  });
+
+  it("names everything while a field and a file are missing: «осталось» would not be true", () => {
+    assert.equal(hint(empty, empty, "", ""), "all");
+    assert.equal(hint(empty, there, "  "), "all");
+    assert.equal(hint(there, empty, "Логарифмы", ""), "all");
+    assert.equal(createHintText("all", t), "Нужны название, номера и оба файла.");
   });
 });
 

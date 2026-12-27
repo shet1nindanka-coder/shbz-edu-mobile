@@ -4,11 +4,12 @@
  * The field rules themselves (names, logins, passwords, numbers, uploads) are the ported domain helpers.
  */
 import type { IsoDateTime } from "@/api/types";
+import { clippedText } from "@/domain/storable";
 
 export interface MockValidation {
   /** A trimmed non-empty string, or null (also for a non-string value). */
   text(value: unknown): string | null;
-  /** A trimmed string cut to `maxLength`, "" for a non-string value. */
+  /** A trimmed string cut to `maxLength` (an emoji under the cut goes whole), "" for a non-string value. */
   clip(value: unknown, maxLength: number): string;
   /** An id-like value: a trimmed non-empty string, or null. */
   id(value: unknown): string | null;
@@ -33,7 +34,7 @@ export const validation: MockValidation = {
     return trimmed ? trimmed : null;
   },
   clip(value, maxLength) {
-    return typeof value === "string" ? value.trim().slice(0, Math.max(0, maxLength)) : "";
+    return clippedText(value, Math.max(0, maxLength));
   },
   id(value) {
     return validation.text(value);

@@ -105,7 +105,7 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
   const now = schedule.data
     ? correctedNow(schedule.data.serverNow, schedule.dataUpdatedAt, deviceNow)
     : correctedNow(deadlines.data?.serverNow, deadlines.dataUpdatedAt, deviceNow);
-  const { query: homeworks, states: homeworkStates } = useHomeworkStates(now);
+  const { query: homeworks, states: homeworkStates } = useHomeworkStates(now, deadlines.data);
   const { refreshing, refresh } = usePullRefresh([schedule, deadlines, homeworks]);
   useRefetchOnFocus([schedule, deadlines, homeworks]);
   const todayKey = zonedDayKey(now, zone);
@@ -130,15 +130,14 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
   // the first sign-up would bring and push the list down by a screen.
   const focused = useScreenFocused();
   const [visit, setVisit] = useState<{ openFirst: boolean; nextUp: boolean } | null>(null);
-  const comesUp = hasNextUp(sections.own, items, now);
+  const comesUp = hasNextUp(sections.own, items, homeworkStates, now);
   if (focused && loaded && visit === null) setVisit({ openFirst: opensFirst(sections), nextUp: comesUp });
   if (!focused && visit !== null) setVisit(null);
   const openFirst = visit?.openFirst ?? opensFirst(sections);
   const nextUpShown = comesUp && !(visit?.openFirst && !visit.nextUp && !theme.tablet);
   const layout = useMemo(
-    () =>
-      studentScheduleLayout(sections, openKey, zone, { nextUpShown, openFirst, beside: theme.tablet, texts: { ...dict.schedule.sections, canSignUp: m.student.schedule.canSignUp } }),
-    [sections, openKey, zone, nextUpShown, openFirst, theme.tablet, dict, m],
+    () => studentScheduleLayout(sections, openKey, zone, { nextUpShown, openFirst, beside: theme.tablet, texts: dict.schedule.sections }),
+    [sections, openKey, zone, nextUpShown, openFirst, theme.tablet, dict],
   );
   const lessonsByDay = useMemo(() => bucketByDay(lessons, (lesson) => lesson.startsAt, zone), [lessons, zone]);
   const deadlinesByDay = useMemo(() => bucketByDay(items, (item) => item.deadlineAt, zone), [items, zone]);

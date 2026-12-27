@@ -137,7 +137,7 @@ describe("«Последние занятия»", () => {
     // With one number done he was there.
     const [worked] = read([seen("2026-12-26T14:00:00.000Z", { solved: 5, skipped: 2 })], undefined);
     assert.equal(aboutLessonResult(worked!, undefined, "Кирилл Зайцев", ru).text, "решено 5, не успел 2 из 7");
-    assert.equal(aboutLessonResult(worked!, undefined, "Софья Орлова", en).text, "solved 5, not reached 2 of 7");
+    assert.equal(aboutLessonResult(worked!, undefined, "Софья Орлова", en).text, "5 solved, not reached 2 · 7 in total");
   });
 });
 
@@ -171,6 +171,7 @@ function homework(id: string, patch: Partial<TeacherHomeworkAssignment> = {}, se
     aiEdit: null,
     checks: [],
     latestCheck: null,
+    handedIn: false,
     greenCount: 0,
     yellowCount: 0,
     redCount: 0,
@@ -220,6 +221,7 @@ describe("homework, as «ДЗ» names it", () => {
       untouched: 2,
       state: "partial",
       overdue: false,
+      handedIn: false,
       ...patch,
     });
     const newest = homework("new", { redCount: 1, markedCount: 1, createdAt: "2026-12-26T09:00:00.000Z", orderInTopic: 3 });
@@ -245,12 +247,24 @@ describe("homework, as «ДЗ» names it", () => {
     );
   });
 
+  it("one that was sent in time and not looked at is «на проверку», neither overdue nor «не начато» (100 §3.1)", () => {
+    const sent = homework("sent", { handedIn: true, createdAt: "2026-12-20T09:00:00.000Z", deadlineAt: "2026-12-25T20:59:00.000Z" }, { attachedAt: "2026-12-24T10:00:00.000Z" });
+    const late = homework("late", { createdAt: "2026-12-19T09:00:00.000Z", deadlineAt: "2026-12-25T20:59:00.000Z" }, { attachedAt: "2026-12-26T10:00:00.000Z" });
+    const overview = (assignment: TeacherHomeworkAssignment) => ({ topic: null, issuedAt: assignment.createdAt, deadlineAt: assignment.deadlineAt, total: 2, green: 0, yellow: 0, red: 0, untouched: 2, state: "untouched" as const, overdue: false, handedIn: assignment.handedIn });
+    const rows = aboutHomeworks([overview(sent), overview(late)], [sent, late], NOW, "ru", ru);
+    assert.deepEqual(rows.map((row) => [row.key, row.chip.label, row.chip.tone]), [["late", "просрочено", "red"], ["sent", `на проверку · ${sent.totalNumbers} ${sent.totalNumbers === 1 ? "номер" : "номера"}`, "yellow"]]);
+    // Before «ДЗ» is read, by the overview alone: the same word, and «не начато» for no moment.
+    assert.deepEqual(aboutHomeworks([overview(sent)], undefined, NOW, "ru", ru)[0]?.chip, { label: "на проверку · 2 номера", tone: "yellow" });
+  });
+
   it("does not praise a boy who has sent nothing", () => {
     assert.equal(noMistakesNamed([], NOW), "notIssued");
     const over = { deadlineAt: "2026-12-26T20:59:00.000Z" };
     assert.equal(noMistakesNamed([homework("a", { redCount: 2, ...over })], NOW), "nothingSent");
     assert.equal(noMistakesNamed([homework("a", over, { batches: ["2026-11-20T10:00:00.000Z"] })], NOW), "nothingSent");
-    assert.equal(noMistakesNamed([homework("a"), homework("b", {}, { attachedAt: "2026-12-20T10:00:00.000Z" })], NOW), "none");
+    assert.equal(noMistakesNamed([homework("a"), homework("b", {}, { attachedAt: "2026-12-20T10:00:00.000Z" }), homework("c", {}, { batches: ["2026-12-21T10:00:00.000Z"] })], NOW), "none");
+    // Nobody but the teacher looks at what he sends: «Автопроверка ошибок не нашла» would be said of no check at all (100 §1 O7).
+    assert.equal(noMistakesNamed([homework("b", { redCount: 1 }, { attachedAt: "2026-12-20T10:00:00.000Z" })], NOW), "unchecked");
     // Мария: «ошибок не нашла» stood beside «с ошибками 3».
     assert.equal(noMistakesNamed([homework("a", { yellowCount: 1 }, { batches: ["2026-12-20T10:00:00.000Z"] })], NOW), "unnamed");
     // The photos are removed after two weeks (`photoRetentionDays`), the checks of them stay: he did hand it in.

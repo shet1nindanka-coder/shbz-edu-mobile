@@ -12,18 +12,20 @@ const UPCOMING_LIMIT = 4;
  * The homework rows of the overview: the first four of «Активные», in the same order — what is to be handed in next first, the
  * overdue ones last: four old overdue ones used to push tomorrow's off the home screen. `more` — the row «Все ДЗ» under a list
  * that does not hold every unfinished one, with how many of them ALL are overdue; null when every one fits. One that is wholly with the
- * teacher (`useLeftToTeacher`) is not counted: he has nothing to do in it.
+ * teacher (`useWaitingHomeworks`) is not counted: he has nothing to do in it. `asks` — something is left to hand in at all: «Сдай ДЗ на
+ * проверку» under the week is said while there is.
  */
 export function upcomingHomeworks<T extends Parameters<typeof splitHomeworks>[0][number]>(
   assignments: readonly T[],
   now: number,
-  withTeacher: ReadonlySet<string>,
+  waiting: ReadonlySet<string>,
   limit: number = UPCOMING_LIMIT,
-): { upcoming: T[]; more: { overdue: number } | null } {
+): { upcoming: T[]; more: { overdue: number } | null; asks: boolean } {
   const { active } = splitHomeworks(assignments, now);
   return {
     upcoming: active.slice(0, limit),
-    more: active.length > limit ? { overdue: active.filter((homework) => isHomeworkOverdue(homework.deadlineAt, false, now) && !withTeacher.has(homework.id)).length } : null,
+    more: active.length > limit ? { overdue: active.filter((homework) => isHomeworkOverdue(homework.deadlineAt, false, now) && !waiting.has(homework.id)).length } : null,
+    asks: active.some((homework) => !waiting.has(homework.id)),
   };
 }
 

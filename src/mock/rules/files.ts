@@ -19,6 +19,7 @@ import { deleteFileIfUnreferenced } from "../store/cascade";
 import type { MockStoredFile, MockUser } from "../store/schema";
 import type { MockAuth } from "./auth";
 import type { MockCore } from "./core";
+import { legalStatusOf } from "./legal";
 
 /** What the mock `FileService` needs to know about a readable file (its `MockFileLookup` result). */
 export type MockFileInfo = {
@@ -63,9 +64,9 @@ export interface MockFiles {
   /**
    * The same check without exceptions — the `lookup` option of `createMockFileService`: metadata of a file
    * the signed-in user may read, `"sessionExpired"` when there is no valid session (401, the FileService
-   * signs the user out), or null when the file does not exist or is not theirs (404, deliberately the same).
+   * signs the user out), `"legalRequired"` when he has to accept the rules of the platform first (403), or null when the file does not exist or is not theirs (404, deliberately the same).
    */
-  access(fileId: string): MockFileInfo | "sessionExpired" | null;
+  access(fileId: string): MockFileInfo | "sessionExpired" | "legalRequired" | null;
   /** `access` for tests and backend code that only need the readable metadata: null for every refusal. */
   lookup(fileId: string): MockFileInfo | null;
 }
@@ -192,6 +193,7 @@ export function createFiles(core: MockCore, auth: MockAuth, hooks: MockFileHooks
     access(fileId) {
       const user = auth.currentUser();
       if (!user) return "sessionExpired";
+      if (legalStatusOf(store, user).gate !== "ok") return "legalRequired";
       return readable(user, fileId);
     },
     lookup(fileId) {

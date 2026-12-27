@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { View, type TextInputInstance } from 'react-native';
 
 import { isApiError, isRateLimited } from '@/api';
+import { LegalLinks } from '@/components/legal';
 import { useDurationLock } from '@/components/retry-wait';
 import { MAX_PASSWORD_LENGTH } from '@/domain/password-policy';
 import { MAX_LOGIN_LENGTH, normalizeLoginInput } from '@/domain/text';
@@ -14,7 +15,6 @@ import {
   getDemoPersonas,
   subscribeLoginPrefill,
   takeLoginPrefill,
-  usePreferences,
   useSession,
 } from '@/providers';
 import { isOnline, useIsOnline } from '@/services/network';
@@ -27,20 +27,15 @@ import {
   Notice,
   PasswordField,
   Screen,
-  Segmented,
   Text,
   TextButton,
   TextField,
 } from '@/ui';
 
+import { LanguageSwitch } from './language-switch';
 import { emptyFieldOf, keepsPassword, loginCheckOf, loginFailureOf, loginFailureText, loginWaitMinutes, type LoginFailure } from './login-error';
 import { roleWord } from './role-word';
 import { TeacherContact } from './teacher-contact';
-
-const LOCALE_OPTIONS = [
-  { value: 'ru', label: 'RU' },
-  { value: 'en', label: 'EN' },
-] as const;
 
 const NOT_REFUSED = { login: '', times: 0 };
 
@@ -55,7 +50,6 @@ const NOT_REFUSED = { login: '', times: 0 };
 export function LoginScreen() {
   const styles = useStyles();
   const { locale, dict, m } = useI18n();
-  const { preferences, localePending, setLocale } = usePreferences();
   const { signIn, notice, tokenNotRemoved, dismissNotice, dismissTokenNotice } = useSession();
   const navigation = useAppNavigation();
 
@@ -291,16 +285,10 @@ export function LoginScreen() {
           </Card>
         ) : null}
         <View style={styles.locale}>
-          <Segmented
-            options={LOCALE_OPTIONS}
-            value={localePending ?? preferences.locale}
-            onChange={setLocale}
-            disabled={localePending !== null}
-            accessibilityLabel={m.shell.login.languageAria}
-            testID="login-locale"
-            style={styles.localeSwitch}
-          />
+          <LanguageSwitch testID="login-locale" />
         </View>
+        {/* Who runs the platform and what it does with the data, before they are given to it. A document opens over the form. */}
+        <LegalLinks />
       </View>
     </Screen>
   );
@@ -320,6 +308,5 @@ const useStyles = makeStyles((t) => ({
     paddingHorizontal: t.space.card,
     paddingVertical: t.space.md,
   },
-  locale: { alignItems: 'center', marginTop: t.space.lg },
-  localeSwitch: { alignSelf: 'center' },
+  locale: { marginTop: t.space.lg },
 }));

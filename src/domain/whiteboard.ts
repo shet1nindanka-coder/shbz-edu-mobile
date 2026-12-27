@@ -13,7 +13,7 @@ import { MAX_DECODED_PIXELS, readImageSize } from "./solution-photo-format";
  * - доска живёт недолго: открывается за 30 минут до начала по расписанию и держится час после
  *   конца по расписанию, потом удаляется целиком. Досрочное завершение урока (finishedAt) окно
  *   не сокращает — доской можно пользоваться, пока она не удалена;
- * - инструменты: перо, маркер, ластик, текст и формулы ($…$), фото и картинки, условие номера.
+ * - инструменты: перо, маркер, ластик, фото и картинки, условие номера (текст — только в его карточке).
  *
  * Координаты — «мир» доски в пикселях при масштабе 1; у каждой страницы свой бесконечный лист.
  */
@@ -97,9 +97,9 @@ export type TextData = {
   text: string;
   color: string;
   size: number;
-  /** Карточка с фоном — условие номера. */
-  card?: boolean;
-  /** Ширина блока текста; у карточки задаётся, у простого текста — по содержимому. */
+  /** Карточка условия номера: другого текста на доске нет (решение владельца 18.12.2026). */
+  card: true;
+  /** Ширина карточки. */
   w?: number;
 };
 
@@ -204,10 +204,16 @@ function finiteIn(value: unknown, min: number, max: number): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max ? value : null;
 }
 
-function coord(value: unknown) {
+/** Точнее десятой доли пикселя координаты и размеры доски не хранятся и не пересылаются. */
+export function round1(value: number) {
+  return Math.round(value * 10) / 10;
+}
+
+/** Координата листа из запроса; null — не число или за пределами мира. */
+export function coord(value: unknown) {
   const number = finiteIn(value, -WHITEBOARD_COORD_LIMIT, WHITEBOARD_COORD_LIMIT);
 
-  return number === null ? null : Math.round(number * 10) / 10;
+  return number === null ? null : round1(number);
 }
 
 function color(value: unknown) {
@@ -246,7 +252,7 @@ export function parseStrokeData(raw: unknown): StrokeData | null {
     parsed.push(number);
   }
 
-  const stroke: StrokeData = { tool, color: strokeColor, width: Math.round(width * 10) / 10, points: parsed };
+  const stroke: StrokeData = { tool, color: strokeColor, width: round1(width), points: parsed };
 
   if (input.straight === true) {
     stroke.straight = true;
@@ -274,7 +280,7 @@ export function parseImageData(raw: unknown): ImageData | null {
     return null;
   }
 
-  return { x, y, w: Math.round(w * 10) / 10, h: Math.round(h * 10) / 10 };
+  return { x, y, w: round1(w), h: round1(h) };
 }
 
 export function parseTextData(raw: unknown): TextData | null {
@@ -321,27 +327,26 @@ export function parseItemData(kind: WhiteboardItemKindName, raw: unknown): White
   return parseTextData(raw);
 }
 
-/** Рамка сдачи решения с доски: страница и область (координаты доски). null — не годится. */
 export const WHITEBOARD_REGION_MIN = 16;
 export const WHITEBOARD_REGION_MAX = 6000;
 
+/** Рамка сдачи решения с доски: страница и область (координаты доски). null — не годится. */
 export function parseBoardRegion(rawPage: unknown, rawBox: unknown): { page: number; box: Box } | null {
-  if (typeof rawPage !== "number" || !Number.isInteger(rawPage) || rawPage < 0 || rawPage >= WHITEBOARD_MAX_PAGES) {
-    return null;
-  }
+  const page = parsePage(rawPage, WHITEBOARD_MAX_PAGES);
 
-  if (!rawBox || typeof rawBox !== "object") {
+  if (page === null || !rawBox || typeof rawBox !== "object") {
     return null;
   }
 
   const input = rawBox as Record<string, unknown>;
-  const values = [input.minX, input.minY, input.maxX, input.maxY];
+  const [minX, minY, maxX, maxY] = [input.minX, input.minY, input.maxX, input.maxY].map((value) =>
+    finiteIn(value, -WHITEBOARD_COORD_LIMIT, WHITEBOARD_COORD_LIMIT)
+  );
 
-  if (!values.every((value) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1_000_000)) {
+  if (minX === null || minY === null || maxX === null || maxY === null) {
     return null;
   }
 
-  const [minX, minY, maxX, maxY] = values as number[];
   const width = maxX - minX;
   const height = maxY - minY;
 
@@ -349,7 +354,7 @@ export function parseBoardRegion(rawPage: unknown, rawBox: unknown): { page: num
     return null;
   }
 
-  return { page: rawPage, box: { minX, minY, maxX, maxY } };
+  return { page, box: { minX, minY, maxX, maxY } };
 }
 
 export function parsePage(value: unknown, pageCount: number): number | null {
@@ -359,22 +364,19 @@ export function parsePage(value: unknown, pageCount: number): number | null {
 /* ───────────── операции ───────────── */
 
 export type WhiteboardOp =
-  /** Новые линии и тексты (картинки — отдельным запросом с файлом). */
+  /** Новые линии и карточки условий (картинки — отдельным запросом с файлом). */
   | { type: "create"; items: Array<{ id: string; page: number; kind: "STROKE" | "TEXT"; data: StrokeData | TextData }> }
-  /** Сдвиг, размер, правка текста: данные элемента целиком; проверяются по виду элемента из базы. */
+  /** Сдвиг, размер, цвет: данные элемента целиком; проверяются по виду элемента из базы. */
   | { type: "update"; id: string; data: unknown }
   | { type: "remove"; ids: string[] }
   | { type: "restore"; ids: string[] }
   /** Только ведущий: число страниц, запрет ученикам, страница ведущего. */
   | { type: "state"; studentsLocked?: boolean; pageCount?: number; teacherPage?: number };
 
-/**
- * Операция кладёт или правит карточку условия (`card`: текст рисуется с формулами KaTeX). Такие
- * карточки кладёт только ведущий из окна «Условие»; обычный текст на доске формулы не рисует.
- */
+/** Операция кладёт или правит карточку условия (текст с формулами KaTeX): это может только ведущий, из окна «Условие». */
 export function whiteboardOpHasCard(op: WhiteboardOp): boolean {
   if (op.type === "create") {
-    return op.items.some((item) => item.kind === "TEXT" && (item.data as TextData).card === true);
+    return op.items.some((item) => item.kind === "TEXT");
   }
 
   if (op.type === "update") {
@@ -476,9 +478,9 @@ export function parseWhiteboardOps(raw: unknown, pageCount: number): WhiteboardO
         }
 
         if (input.teacherPage !== undefined) {
-          const page = finiteIn(input.teacherPage, 0, WHITEBOARD_MAX_PAGES - 1);
+          const page = parsePage(input.teacherPage, WHITEBOARD_MAX_PAGES);
 
-          if (page === null || !Number.isInteger(page)) {
+          if (page === null) {
             return null;
           }
 
@@ -538,7 +540,7 @@ export function parseLiveChunk(raw: unknown): WhiteboardLiveChunk | null {
   }
 
   const input = raw as Record<string, unknown>;
-  const page = typeof input.page === "number" && Number.isInteger(input.page) && input.page >= 0 && input.page < WHITEBOARD_MAX_PAGES ? input.page : null;
+  const page = parsePage(input.page, WHITEBOARD_MAX_PAGES);
   const seq = typeof input.seq === "number" && Number.isInteger(input.seq) && input.seq >= 0 && input.seq <= 1_000_000 ? input.seq : null;
 
   if (!isWhiteboardItemId(input.strokeId) || page === null || seq === null) {
@@ -653,10 +655,6 @@ export function thinStrokePoints(points: readonly number[], minDistance: number)
   result.push(points[last], points[last + 1]);
 
   return result;
-}
-
-function round1(value: number) {
-  return Math.round(value * 10) / 10;
 }
 
 /**
@@ -810,6 +808,16 @@ export function itemBounds(item: Pick<WhiteboardItem, "kind" | "data">): Box {
     maxX: text.x + (text.w ?? Math.min(800, text.text.length * text.size * 0.6)),
     maxY: text.y + lines * text.size * 1.6
   };
+}
+
+/**
+ * Что из снимка доски видит нейросеть: всё, что сделали ученики, по которым она разрешена, и линии с карточками ведущих.
+ * Фото, которые положил ведущий, — нет: на них бывает работа другого ученика. Автор неизвестен (аккаунт удалён) — тоже нет.
+ */
+export function itemsForAi(items: readonly WhiteboardItem[], authors: { leaders: ReadonlySet<string>; students: ReadonlySet<string> }) {
+  return items.filter(
+    ({ authorId, kind }) => authorId !== null && (authors.students.has(authorId) || (kind !== "IMAGE" && authors.leaders.has(authorId)))
+  );
 }
 
 export function unionBounds(boxes: readonly Box[]): Box | null {

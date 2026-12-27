@@ -207,7 +207,8 @@ describe('«ДЗ» of a student', () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     const shown = plain(visibleText(app));
     expect(shown).toMatch(/ДЗ · \d/);
-    expect(shown).not.toContain('Проверка');
+    // (The hint names the check by the AI.)
+    expect(shown).not.toMatch(/Проверка(?! ИИ)/);
     expect(textAt(app, 'review-waiting-hw_ilya_uncertain')).toMatch(/^на проверку · \d номер/);
     // Red numbers alone are no reason.
     expect(hasTestId(app, 'review-waiting-hw_ilya_overdue')).toBe(false);

@@ -158,8 +158,8 @@ describe("studentWork.listHomeworks", () => {
 
     const overdue = response.assignments[0]!;
     assert.deepEqual(Object.keys(overdue).sort(), [
-      "attentionRank", "createdAt", "deadlineAt", "id", "latestCheckStatus", "mainTopicTitle", "mistakesCount", "numbers", "orderInTopic", "photosCount",
-      "solvedCount", "solvedPercent", "title", "topicId", "topicTitle", "totalNumbers",
+      "attentionRank", "createdAt", "deadlineAt", "handedIn", "id", "latestCheckStatus", "mainTopicTitle", "mistakesCount", "numbers", "orderInTopic", "photosCount",
+      "photosReviewed", "sentWithoutAi", "solvedCount", "solvedPercent", "title", "topicId", "topicTitle", "totalNumbers",
     ]);
     assert.deepEqual(
       { title: overdue.title, orderInTopic: overdue.orderInTopic, topicId: overdue.topicId, totalNumbers: overdue.totalNumbers, solvedCount: overdue.solvedCount, solvedPercent: overdue.solvedPercent, photosCount: overdue.photosCount, latestCheckStatus: overdue.latestCheckStatus },
@@ -205,7 +205,10 @@ describe("studentWork.listHomeworks", () => {
     assert.deepEqual(response.limits, { maxPhotosPerAssignment: 4 });
     assert.equal(response.serverNow, new Date(T0 + 48 * HOUR_MS).toISOString());
     const overdue = response.assignments.filter((entry) => entry.attentionRank === 0).map((entry) => entry.id);
-    assert.deepEqual(overdue, ["hw_ilya_overdue", "hw_ilya_today", "hw_ilya_soon"]);
+    assert.deepEqual(overdue, ["hw_ilya_overdue", "hw_ilya_soon"]);
+    // Its deadline is over too, but the photo was there in time: it waits for the teacher (100 R22).
+    const today = response.assignments.find((entry) => entry.id === "hw_ilya_today")!;
+    assert.deepEqual([today.attentionRank, today.handedIn, today.photosReviewed], [1, true, false]);
   });
 
   it("does not start the timer of a seeded running check (only a read of the check itself does)", async () => {
@@ -225,7 +228,7 @@ describe("studentWork.getHomework", () => {
     assert.equal(response.serverNow, TEST_T0);
     assert.deepEqual(response.limits, { maxPhotosPerAssignment: 10, noteMaxLength: 240 });
     assert.equal(response.notesEnabled, true);
-    assert.equal(response.aiCheckAvailable, true);
+    assert.deepEqual([response.aiMode, response.aiOff], ["on", null]);
 
     const { assignment } = response;
     assert.deepEqual([assignment.id, assignment.title, assignment.orderInTopic, assignment.topicId, assignment.attentionRank], ["hw_ilya_open", null, 1, "top_derivative", 2]);
@@ -323,7 +326,8 @@ describe("studentWork.getHomework", () => {
     const mock = await ilya();
     mock.store.patchSettings({ aiEnabled: false, maxPhotosPerAssignment: 30 });
     const response = await mock.api.studentWork.getHomework("hw_ilya_open");
-    assert.equal(response.aiCheckAvailable, false);
+    // Off for everybody: nobody of his is named.
+    assert.deepEqual([response.aiMode, response.aiOff], ["off", null]);
     assert.equal(response.limits.maxPhotosPerAssignment, 30);
   });
 });
@@ -416,7 +420,7 @@ describe("studentWork.uploadHomeworkPhotos", () => {
     );
 
     mock.setLocale("en");
-    assert.equal((await rejects(upload([photo("solution.pdf", 1000, "application/pdf")]), "uploadUnsupportedType", 400)).message, "“solution.pdf” isn’t supported. Attach a photo (JPG, PNG, HEIC, WEBP) or a PDF.");
+    assert.equal((await rejects(upload([photo("solution.pdf", 1000, "application/pdf")]), "uploadUnsupportedType", 400)).message, "“solution.pdf” isn't supported. Attach a photo (JPG, PNG, HEIC, WEBP) or a PDF.");
     assert.equal((await rejects(upload([photo(`${"a".repeat(300)}.jpg`)]), "uploadBadName", 400)).message, "The file name must be at most 255 characters.");
 
     // Nothing was stored by any of the refused calls.
@@ -825,9 +829,15 @@ describe("studentWork.startHomeworkCheck", () => {
     // 3. The switch: 503 without a retry time — and the hourly slot is already gone.
     mock.store.patchSettings({ aiEnabled: false });
     const disabled = await rejects(start("hw_missing"), "checkDisabled", 503);
-    assert.deepEqual([disabled.retryAfterSeconds, disabled.message], [undefined, "Автоматическая проверка сейчас отключена. Покажи решение учителю."]);
+    assert.deepEqual([disabled.retryAfterSeconds, disabled.message], [undefined, "Автопроверка сейчас отключена. Фото сохранены — решение проверит учитель."]);
     assert.equal(hourly(), 1);
     mock.store.patchSettings({ aiEnabled: true });
+
+    // 4. Nobody allows the AI to read his work: before anything is looked for, and the photos stay.
+    const consents = mock.store.consentAnswers.by("studentId", "usr_ilya");
+    for (const row of consents) mock.store.consentAnswers.update(row.id, { aiAllowed: false });
+    assert.equal((await rejects(start("hw_missing"), "noConsent", 409)).message, "Проверка нейросетью сейчас выключена. Фото сохранены — решение проверит учитель.");
+    for (const row of consents) mock.store.consentAnswers.update(row.id, { aiAllowed: true });
 
     // 5. Ownership.
     for (const id of ["hw_missing", "hw_maria_done1"]) assert.equal((await rejects(start(id), "homeworkNotFound", 404)).message, "ДЗ не найдено.");
@@ -843,12 +853,11 @@ describe("studentWork.startHomeworkCheck", () => {
     await rejects(start("hw_ilya_open"), "alreadyRunning", 409);
 
     // Every attempt after the queue check took an hourly slot; only the started check took a daily one.
-    assert.equal(hourly(), 8);
+    assert.equal(hourly(), 9);
     assert.equal(budgetHits(mock, "api:homework-checks:global"), 1);
     assert.equal(mock.store.homeworkChecks.count((check) => check.activeSlot === 1 && check.assignmentId.startsWith("hw_ilya")), 1);
 
-    // 2. The hourly limit (default 10) is consumed before any validation: two more attempts, then 429.
-    await rejects(start("hw_missing"), "homeworkNotFound", 404);
+    // 2. The hourly limit (default 10) is consumed before any validation: one more attempt, then 429.
     await rejects(start("hw_missing"), "homeworkNotFound", 404);
     const limited = await rejects(start("hw_ilya_failed"), "rateLimited", 429);
     assert.deepEqual([limited.retryAfterSeconds, limited.message], [3599, "Слишком много запросов. Подождите немного и попробуйте снова."]);

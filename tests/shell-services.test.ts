@@ -27,8 +27,9 @@ import {
 import { isPersistableQueryKey } from "@/services/query/persist-policy";
 import { BELL_PREFIX, dedupePrefixes, invalidationPrefixesAfterGap, invalidationPrefixesFor, prefixId } from "@/services/realtime/invalidation";
 import { createRefreshScheduler, pageAfterNavigation } from "@/services/realtime/refresh-scheduler";
+import { createMemoryStorage } from "@/mock/store/persistence";
 import { guardApiClient } from "@/services/session/guard-api-client";
-import { parseCachedUser } from "@/services/session/session-cache";
+import { createSessionCache, parseCachedLegal, parseCachedUser } from "@/services/session/session-cache";
 
 // ───────────────────────────── API guard ─────────────────────────────
 
@@ -142,6 +143,9 @@ describe("realtime invalidation (01 §5.7, 00 §2.3)", () => {
       "studentStudy/getHomeworkDeadlines",
       // The number card shows the deadline that issuing / cancelling mirrors onto the number row.
       "studentStudy/getNumberDetail",
+      // It is also the event of a changed answer about the AI (100 R31). The whiteboard is not read again under a drawing hand.
+      "consent",
+      "studentWork/getLiveLesson",
     ]);
     assert.deepEqual(ids({ kind: "lesson-activity", occurredAt: at, lessonId: "l", teacherId: "t", studentId: "s" }, "STUDENT"), [
       "studentWork/getLiveLesson",
@@ -159,7 +163,7 @@ describe("realtime invalidation (01 §5.7, 00 §2.3)", () => {
 
   it("marks every staff member stale on any event, and never the student members", () => {
     const staff = ids({ kind: "students-changed", occurredAt: at }, "TEACHER");
-    assert.deepEqual(staff, ["teacherStudents", "accounts", "planner", "calls", "stats", "content", "developer"]);
+    assert.deepEqual(staff, ["teacherStudents", "accounts", "planner", "calls", "stats", "content", "developer", "consent"]);
     assert.ok(!staff.some((id) => id.startsWith("studentWork") || id.startsWith("studentStudy")));
   });
 
@@ -172,7 +176,7 @@ describe("realtime invalidation (01 §5.7, 00 §2.3)", () => {
   });
 
   it("invalidates everything a role shows after a gap", () => {
-    assert.deepEqual(invalidationPrefixesAfterGap("STUDENT").map(prefixId), ["shell/listNotifications", "studentStudy", "studentWork", "shell/getStreak"]);
+    assert.deepEqual(invalidationPrefixesAfterGap("STUDENT").map(prefixId), ["shell/listNotifications", "studentStudy", "studentWork", "consent", "shell/getStreak"]);
     assert.ok(invalidationPrefixesAfterGap("DEVELOPER").map(prefixId).includes("developer"));
   });
 
@@ -408,6 +412,7 @@ function deadlines(items: Partial<HomeworkDeadlinesResponse["items"][number]>[])
   return {
     serverNow: new Date(NOW).toISOString(),
     today: "2026-11-16",
+    aiMode: "on",
     items: items.map((item, index) => ({
       id: `hw_${index}`,
       title: null,
@@ -418,6 +423,7 @@ function deadlines(items: Partial<HomeworkDeadlinesResponse["items"][number]>[])
       totalNumbers: 4,
       solvedCount: 0,
       mistakesCount: 0,
+      handedIn: false,
       ...item,
     })),
   };
@@ -464,7 +470,7 @@ describe("local reminders", () => {
     const lesson = (startsIn: number): GetLessonResponse => ({
       serverNow: new Date(NOW).toISOString(),
       limits: { maxPhotosPerSubmission: 3 },
-      lessonCheckAvailable: true,
+      aiMode: "on",
       active: null,
       pendingJoinRequest: null,
       openBoardLessonId: null,
@@ -641,5 +647,18 @@ describe("cached session user", () => {
     assert.equal(parseCachedUser("nope"), null);
     assert.equal(parseCachedUser(null), null);
     assert.equal(parseCachedUser("[]"), null);
+  });
+
+  it("remembers whether the rules of the platform were accepted; an older snapshot lets him in (100 §8.1)", async () => {
+    const storage = createMemoryStorage();
+    const cache = createSessionCache(storage);
+    const user = { id: "usr_svetlana", name: "Светлана Громова", email: "teacher4@example.com", role: "TEACHER" as const, createdAt: "2026-11-16T09:00:00.000Z" };
+    await cache.write(user, { gate: "accept", termsAcceptedAt: null });
+    assert.deepEqual(await cache.read(), { user, legal: { gate: "accept", termsAcceptedAt: null } });
+    for (const raw of [JSON.stringify(user), JSON.stringify({ ...user, legal: "yes" }), JSON.stringify({ ...user, legal: { gate: 5 } }), null, "nope"]) {
+      assert.deepEqual(parseCachedLegal(raw), { gate: "ok", termsAcceptedAt: null });
+    }
+    await cache.clear();
+    assert.equal(await cache.read(), null);
   });
 });

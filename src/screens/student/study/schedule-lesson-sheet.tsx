@@ -21,6 +21,7 @@ import {
   behindOther,
   boardOpenUntil,
   boardPdfNote,
+  callSeatsLine,
   cancelBlockedReason,
   clashLine,
   clashingLessons,
@@ -377,6 +378,7 @@ export function ScheduleLessonSheet({
       ahead && !hidesFromTab(lesson, clashing)
         ? format(inLessonTab ? copy.entryHere : copy.entry, { when: entryWhen(lesson.startsAt, now, locale, zone, entryTexts, opensInTab(lesson, lessons)) })
         : place && { place: copy.place, ifLetIn: inLessonTab ? copy.ifLetInHere : copy.ifLetIn }[place];
+    const callSeats = callSeatsLine(lesson, locale, t.callSeatsForms);
     const badge = lessonBadge(lesson);
     const badgeText = badge && (badge === 'statusFinished' ? (lesson.enrolled ? copy.pastOwn : copy.pastOther) : badge === 'statusActive' && !lesson.enrolled ? copy.activeOther : t[badge]);
     return (
@@ -396,6 +398,12 @@ export function ScheduleLessonSheet({
           </Text>
         ) : null}
         <FactLine facts={lessonMeta(lesson, { ...t, seatsFree: copy.seatsFree, seatsFreeNone: copy.seatsFreeNone })} testID="schedule-sheet-meta" />
+        {/* A consequence, not a hint: who comes later will find no place in the call. */}
+        {callSeats ? (
+          <Text variant="small" color="textMuted" testID="schedule-sheet-call-seats">
+            {callSeats}
+          </Text>
+        ) : null}
         {topics ? (
           <Text variant="small" color="label" testID="schedule-sheet-topics">
             {topics}

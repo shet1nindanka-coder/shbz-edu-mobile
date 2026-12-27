@@ -1,7 +1,7 @@
 /**
  * Stored entities — rows of the mock store / database.
  * Source: docs/spec/00-unified-contract.md §1.2 (field comments, limits, delete rules: 09 §1.2 – §1.3;
- * visibility per role: 09 §1.5); changed by 96-sync-contract.md §2.2.
+ * visibility per role: 09 §1.5); changed by 96-sync-contract.md §2.2 and 100-sync-contract.md §7.3.
  *
  * NEVER returned as is: responses are projections (the DTO / Response / Model / Item types of the owner
  * files). An entity name is never reused for a projection, and a field the caller's role may not see is
@@ -11,6 +11,8 @@
  */
 import type { LessonCallsMode } from "@/domain/lesson-call";
 
+import type { ConsentGivenBy, SchoolOffReason } from "./consent";
+import type { LegalDocumentSlug } from "./legal";
 import type {
   AssignmentReason,
   AttendanceStatus,
@@ -75,6 +77,58 @@ export interface TeacherFavoriteStudent {
   teacherId: string;
   studentId: string;
   createdAt: IsoDateTime;
+}
+
+/**
+ * One answer about the pupil's data and the AI (100 §4; site model `ConsentAnswer`, field by field): his own, his parent's by the personal
+ * link, or the school's. Append-only — a new answer closes the open one of the SAME side —, outlives the pupil (name and login are a
+ * snapshot) and is deleted three years after it ended. Staff only; a pupil never gets a name of another side.
+ */
+export interface ConsentAnswer {
+  id: string;
+  studentId: string | null;
+  studentName: string;
+  studentLogin: string;
+  givenBy: ConsentGivenBy;
+  signerName: string;
+  aiAllowed: boolean;
+  /** The parent has withdrawn the whole consent. */
+  withdrawal: boolean;
+  /** Only of the school. */
+  reason: SchoolOffReason | null;
+  /** The version of the text that was shown. */
+  version: string;
+  /** Answered by the parent's link in a browser the pupil has signed in in. */
+  studentDevice: boolean;
+  createdAt: IsoDateTime;
+  /** Who had sent the link this answer came by, and when: a snapshot, the mark on the link itself is overwritten. */
+  linkSentAt: IsoDateTime | null;
+  linkSentByName: string | null;
+  endedAt: IsoDateTime | null;
+  endedReason: "replaced" | "withdrawn" | "cancelled" | "account-deleted" | null;
+  endedByName: string | null;
+}
+
+/** The parent's personal link, one per pupil. `parentToken` is the right to answer for him: never logged, never in a journal row. */
+export interface ConsentLink {
+  studentId: string;
+  parentToken: string;
+  sentAt: IsoDateTime | null;
+  sentByName: string | null;
+  remindedAt: IsoDateTime | null;
+  createdAt: IsoDateTime;
+}
+
+/** A teacher or a developer has accepted a document of the platform (100 §8.1). Append-only, outlives the account. */
+export interface LegalAcceptance {
+  id: string;
+  userId: string | null;
+  userName: string;
+  userLogin: string;
+  document: LegalDocumentSlug;
+  version: string;
+  acceptedAt: IsoDateTime;
+  userGoneAt: IsoDateTime | null;
 }
 
 /** Append-only journal of calls to parents. */

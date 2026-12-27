@@ -55,7 +55,12 @@ export function useCreateAccountForm({ onCreated }: CreateAccountFormOptions) {
       setFormError(null);
       setLoginError(null);
       // Name and login as the server normalised them: exactly what the person will sign in with.
-      onCreated(account, { name: account.name, login: account.email, password: input.password });
+      onCreated(account, {
+        name: account.name,
+        login: account.email,
+        password: input.password,
+        ...(account.parentLink ? { parent: { studentId: account.id, link: account.parentLink } } : null),
+      });
     },
     onError: (error) => {
       limit.note(error);

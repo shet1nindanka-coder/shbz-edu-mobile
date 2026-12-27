@@ -227,6 +227,24 @@ function addActivityHistory(b: FixtureBuilder): void {
     });
   }
 
+  // Лев: Игорь checked hw_orphan_checked by hand yesterday evening, with both photos before him (100 §9).
+  for (const [label, status, minute] of [["118", "GREEN", 0], ["120", "RED", 1]] as const) {
+    const at = b.at(-1, 19, minute);
+    b.mark(USER.orphan, label, status, at);
+    b.progressEvent({
+      studentId: USER.orphan,
+      label,
+      at,
+      source: "teacher",
+      previous: null,
+      requested: status,
+      status,
+      decision: "changed",
+      actor: IGOR,
+      context: { assignmentId: "hw_orphan_checked", photosSeenAt: b.at(-2, 18, 1) },
+    });
+  }
+
   // Даша: 113 was answered wrong in her homework yesterday evening (hw_dasha_first).
   const dashaCheckAt = b.at(-1, 19, 5);
   const dashaVerdictAt = b.plusMinutes(dashaCheckAt, 0.15);

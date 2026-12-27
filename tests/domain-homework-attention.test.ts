@@ -1,4 +1,5 @@
-// Ported from the site (tests/homework-attention.test.ts): the same cases against the ported module.
+// Ported from the site (tests/homework-attention.test.ts): the same cases against the ported module. Left out: the reading of the site's pages
+// (in the app one function asks it, `homeworkWait`: tests/domain-homework-wait.test.ts).
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -8,6 +9,7 @@ import { HomeworkNumberStatus } from "@/domain/enums";
 import {
   homeworkAttentionRank,
   isAttentionHomeworkCompleted,
+  showsHandedIn,
   sortHomeworksByAttention,
   sortHomeworksForStudent
 } from "@/domain/homework-attention";
@@ -134,4 +136,24 @@ test("sortHomeworksForStudent: срок ровно сейчас ещё не пр
   const later = { deadlineAt: new Date(NOW + HOUR) };
 
   assert.deepEqual(sortHomeworksForStudent([later, now], NOW), [now, later]);
+});
+
+test("сданное до срока, но не отмеченное учителем ДЗ ждёт его, а не числится просроченным", () => {
+  const late = hw({ deadlineAt: "2026-08-19T12:00:00+03:00" });
+
+  assert.equal(homeworkAttentionRank(late, NOW), 0);
+  assert.equal(homeworkAttentionRank({ ...late, handedIn: true }, NOW), 1);
+  // Учитель всё отметил — выполнено, что бы ни говорил срок.
+  assert.equal(homeworkAttentionRank({ ...hw({ statuses: [HomeworkNumberStatus.GREEN], deadlineAt: "2026-08-19T12:00:00+03:00" }), handedIn: true }, NOW), 5);
+});
+
+test("«Сдано, ждёт проверки» у ученика: до срока — только если решения проверяет учитель", () => {
+  const at = (hours: number) => ({ handedIn: true, deadlineAt: new Date(NOW + hours * HOUR) });
+
+  // Кнопку проверки ещё не нажали: пометка читалась бы как «больше ничего не нужно».
+  assert.equal(showsHandedIn(at(24), true, NOW), false);
+  assert.equal(showsHandedIn(at(24), false, NOW), true);
+  assert.equal(showsHandedIn(at(-1), true, NOW), true);
+  assert.equal(showsHandedIn({ handedIn: true, deadlineAt: null }, true, NOW), false);
+  assert.equal(showsHandedIn({ ...at(-1), handedIn: false }, false, NOW), false);
 });

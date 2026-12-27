@@ -11,7 +11,7 @@ const SIDE = 12;
  */
 export function WaitingGlyph() {
   const styles = useStyles();
-  return <View style={styles.tile} importantForAccessibility="no" accessibilityElementsHidden />;
+  return <View style={styles.tile} importantForAccessibility="no" accessibilityElementsHidden testID="waiting-glyph" />;
 }
 
 const useStyles = makeStyles((t) => ({

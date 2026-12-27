@@ -21,12 +21,14 @@ const useStyles = makeStyles((t) => ({ body: { gap: t.space.sm } }));
 export type BoardSubmitSheetProps = {
   /** null — closed. */
   rows: readonly HandInRow[] | null;
+  /** The AI has looked for the number: without it nobody tried, and «не получилось определить сам» would not be true. */
+  tried: boolean;
   busy: boolean;
   onPick: (itemId: string) => void;
   onClose: () => void;
 };
 
-export function BoardSubmitSheet({ rows, busy, onPick, onClose }: BoardSubmitSheetProps) {
+export function BoardSubmitSheet({ rows, tried, busy, onPick, onClose }: BoardSubmitSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.whiteboard.submit;
@@ -43,11 +45,13 @@ export function BoardSubmitSheet({ rows, busy, onPick, onClose }: BoardSubmitShe
   return (
     <BottomSheet visible={visible} onClose={onClose} closeLabel={m.common.actions.close} title={t.chooseTitle} scroll>
       <View style={styles.body}>
-        <Hint>
-          <Text variant="caption" color="textMuted">
-            {t.chooseHint}
-          </Text>
-        </Hint>
+        {tried ? (
+          <Hint>
+            <Text variant="caption" color="textMuted" testID="board-submit-choose-hint">
+              {t.chooseHint}
+            </Text>
+          </Hint>
+        ) : null}
         <View>
           {shown.map((row, index) => {
             const { itemId } = row;

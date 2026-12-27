@@ -8,11 +8,13 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
 import { QueryObserver, dehydrate, onlineManager, type QueryClient, type QueryObserverResult } from "@tanstack/react-query";
+import { persistQueryClientRestore } from "@tanstack/react-query-persist-client";
 
 import { ApiError, isNetworkError } from "@/api/errors";
 import { PERSIST_STORAGE_KEY } from "@/services/query/persist-policy";
 import { createAppQueryClient, createPersistOptions, markRestoredQueriesStale, removePersistedQueries } from "@/services/query/query-client";
 import { createMemoryStorage } from "@/mock/store/persistence";
+import { createTestMock } from "@/mock/testing";
 import { isPullRefreshing } from "@/services/query/use-pull-refresh";
 
 const NETWORK_TEXT = "Нет связи с сервером.";
@@ -239,6 +241,66 @@ describe("what of the cache is written to the disk", () => {
     const kept = (await persister.restoreClient())?.clientState.queries ?? [];
     assert.deepEqual(kept.map(({ queryKey }) => queryKey[2]).sort(), ["lost", "read"]);
     for (const { state } of kept) assert.deepEqual([state.status, state.error, state.fetchFailureCount], ["success", null, 0]);
+    client.clear();
+  });
+
+  // The review of the sync 100: the snapshot has the time of its last write, so a card opened once was copied from day to day and outlived the «no» of a
+  // parent by weeks. The policy promises seven days.
+  it("an answer nobody has asked for again is gone after seven days, though the app is opened all the time; what only the phone knows is not", async () => {
+    const start = Date.parse("2026-12-01T09:00:00.000Z");
+    const day = 24 * 60 * 60 * 1000;
+    const card = ["teacherStudents", "getStudentOverview", "usr_ilya"];
+    const lists = ["teacherStudents", "listStudents", {}];
+    const own = ["planner.wish", "par_1"];
+    const storage = createMemoryStorage();
+    const { persister, dehydrateOptions, buster, maxAge } = createPersistOptions(storage);
+    const realNow = Date.now;
+    const stored: Record<number, string[]> = {};
+    try {
+      for (const today of [0, 4, 7, 8]) {
+        Date.now = () => start + today * day;
+        const client = createAppQueryClient();
+        if (today === 0) {
+          client.setQueryData(card, { portrait: "решает быстро, но невнимательно" });
+          client.setQueryData(own, "что просил");
+        }
+        await persistQueryClientRestore({ queryClient: client, persister, buster, maxAge });
+        stored[today] = client.getQueryCache().getAll().map((query) => String(query.queryKey[1]));
+        await markRestoredQueriesStale(client, Date.now());
+        // The list is read every time, the card never again.
+        client.setQueryData(lists, { students: [] });
+        await persister.persistClient({ buster: buster ?? "", timestamp: Date.now(), clientState: dehydrate(client, dehydrateOptions) });
+        // The persister writes at most once a second, by the real clock.
+        await new Promise((resolve) => setTimeout(resolve, 1_050));
+        client.clear();
+      }
+    } finally {
+      Date.now = realNow;
+    }
+    assert.deepEqual(stored[7]?.sort(), ["getStudentOverview", "listStudents", "par_1"].sort(), "the seventh day still has it");
+    assert.deepEqual(stored[8]?.sort(), ["listStudents", "par_1"]);
+  });
+
+  // A parent's link is his right to answer (100 §7.4): it is on no disk, whoever has seen it.
+  it("never holds an answer about the AI, a name of a parent or his link", async () => {
+    const mock = createTestMock({ consents: "fixtures" });
+    await mock.signIn("teacher@example.com");
+    const client = createAppQueryClient();
+    const { consent, teacherStudents } = mock.api;
+    await client.fetchQuery({ queryKey: ["consent", "listStudentConsents", { scope: "all" }], queryFn: () => consent.listStudentConsents({ scope: "all" }) });
+    const view = await client.fetchQuery({ queryKey: ["consent", "getStudentConsent", "usr_ilya"], queryFn: () => consent.getStudentConsent("usr_ilya") });
+    await client.fetchQuery({ queryKey: ["teacherStudents", "listStudents", {}], queryFn: () => teacherStudents.listStudents() });
+    await client.fetchQuery({ queryKey: ["teacherStudents", "getStudentCard", "usr_ilya"], queryFn: () => teacherStudents.getStudentCard("usr_ilya") });
+    // «Новый ученик»: the answer of a mutation carries the link as well.
+    await client.getMutationCache().build(client, { mutationKey: ["teacherStudents", "createStudent"], mutationFn: () => teacherStudents.createStudent({ name: "Глеб Орлов", login: "gleb.orlov", password: "Orlov-beku4725" }) }).execute(undefined);
+
+    const { persister, dehydrateOptions, buster } = createPersistOptions(createMemoryStorage());
+    await persister.persistClient({ buster: buster ?? "", timestamp: Date.now(), clientState: dehydrate(client, dehydrateOptions) });
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    const restored = await persister.restoreClient();
+    assert.ok((restored?.clientState.queries.length ?? 0) > 0, "the pages of the students are kept");
+    const written = JSON.stringify(restored);
+    for (const secret of ["/s/", view.parentLink.split("/").at(-1)!, ...view.answers.map((answer) => answer.signerName), '"consent"']) assert.equal(written.includes(secret), false, secret);
     client.clear();
   });
 });

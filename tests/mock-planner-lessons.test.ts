@@ -376,7 +376,7 @@ describe("planner.getLessonNewForm", () => {
     const form = await mock.api.planner.getLessonNewForm({ studentId: "usr_ilya" });
     assert.equal(form.aiAvailable, true);
     assert.deepEqual(form.member, { id: "usr_ilya", name: "Илья Смирнов", login: null, speed: 6 });
-    assert.deepEqual(Object.keys(form).sort(), ["aiAvailable", "composeTopics", "member"]);
+    assert.deepEqual(Object.keys(form).sort(), ["aiAvailable", "aiByNoteOnly", "composeTopics", "member"]);
 
     const topics = form.composeTopics;
     assert.deepEqual(topics.map((topic) => [topic.id, topic.totalNumbers, topic.conditionsLoaded]), [
@@ -885,7 +885,7 @@ describe("planner.getLessonBoard", () => {
     // The developer's block «Ведущие»: primary first, then co-leaders; every teacher by name in the picker.
     assert.deepEqual((await dev.api.planner.getLessonBoard("les_live")).leaderControl, {
       leaders: [{ id: "usr_anna", name: "Анна Петрова", isTeacher: true }, { id: "usr_igor", name: "Игорь Соколов", isTeacher: true }],
-      teachers: [{ id: "usr_anna", name: "Анна Петрова" }, { id: "usr_igor", name: "Игорь Соколов" }, { id: "usr_olga", name: "Ольга Новикова" }],
+      teachers: [{ id: "usr_anna", name: "Анна Петрова" }, { id: "usr_igor", name: "Игорь Соколов" }, { id: "usr_olga", name: "Ольга Новикова" }, { id: "usr_svetlana", name: "Светлана Громова" }],
     });
     assert.deepEqual((await dev.api.planner.getLessonBoard("les_orphan")).leaderControl?.leaders, []);
     assert.equal((await dev.api.planner.getLessonBoard("les_dev_demo")).participants[0]?.studentName, "Лев Без-Учителя");
@@ -1305,7 +1305,7 @@ describe("planner.getSchedule (staff)", () => {
     assert.deepEqual(pick("les_anna_sofia").slice(0, 3), ["PLANNED", null, true]);
     assert.ok(lessons.every((lesson) => lesson.signup === null && lesson.enrolled === false));
     assert.deepEqual(Object.keys(byId.get("les_live")!).sort(), [
-      "autoTitle", "boardPdfUntil", "canOpenBoard", "capacity", "durationMinutes", "enrolled", "hasTeacher", "id", "isOpen", "lead", "manage", "nameNearTime", "openForWork", "otherTeacherNames", "signup", "startsAt", "status", "studentNames", "taken", "teacherNames", "title", "topicTitles",
+      "autoTitle", "boardPdfUntil", "callSeatsShort", "canOpenBoard", "capacity", "durationMinutes", "enrolled", "hasTeacher", "id", "isOpen", "lead", "manage", "nameNearTime", "openForWork", "otherTeacherNames", "signup", "startsAt", "status", "studentNames", "taken", "teacherNames", "title", "topicTitles",
     ]);
 
     // A co-leader has the board and may release before the start.

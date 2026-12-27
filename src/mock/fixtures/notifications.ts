@@ -10,7 +10,15 @@ import { assignmentTopicsTitle } from "@/domain/homework-topics";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "@/domain/moscow-time";
 import { compareHomeworkNumbers } from "@/domain/numbers";
 
-import { HOMEWORK_SUBMITTED_TYPE, describeSubmission, homeworkNoticeHref, homeworkNoticeId } from "../rules/homework-notice";
+import {
+  HOMEWORK_REVIEWED_TYPE,
+  HOMEWORK_SUBMITTED_TYPE,
+  describeReview,
+  describeSubmission,
+  homeworkNoticeHref,
+  homeworkNoticeId,
+  reviewedNoticeId,
+} from "../rules/homework-notice";
 import { boardPdfTimes } from "./boards";
 import type { FixtureBuilder } from "./builder";
 import { USER } from "./ids";
@@ -69,6 +77,15 @@ export function addNotifications(b: FixtureBuilder): void {
   b.notification({ userId: USER.dasha, type: "homework-assigned", createdAt: b.at(-3, 12), href: `${HOMEWORKS}/hw_dasha_first`, params: { variant: "assigned", topic: "Линейные уравнения", numbers: "112, 113", count: 2, deadlineAt: b.at(2, 20) } });
   b.notification({ userId: USER.sofia, type: "homework-assigned", createdAt: b.at(-2, 12), href: `${HOMEWORKS}/hw_sofia_1`, params: { variant: "assigned", topic: "Производная и исследование функций", numbers: "308, 310", count: 2, deadlineAt: b.at(4, 20) } });
   // Тимур and Ольга: none.
+  // 100 sync: Лев and Артём got the homeworks nobody checks but the teacher.
+  for (const [userId, id, topic, numbers, count, day, deadlineAt] of [
+    [USER.orphan, "hw_orphan_late", "Производная и исследование функций", "301, 302", 2, -5, b.at(-1, 20)],
+    [USER.orphan, "hw_orphan_sent", "Квадратные функции", "204, 207, 211", 3, -4, b.at(3, 20)],
+    [USER.orphan, "hw_orphan_checked", "Линейные уравнения", "118, 120", 2, -3, b.at(2, 20)],
+    [USER.artem, "hw_artem_sent", "Текстовые задачи", "507, 508, 509", 3, -4, b.at(-1, 20)],
+  ] as const) {
+    b.notification({ userId, type: "homework-assigned", createdAt: b.at(day, 12), read: true, href: `${HOMEWORKS}/${id}`, params: { variant: "assigned", topic, numbers, count, deadlineAt } });
+  }
 
   // ── Teachers get no parent-call reminders (they only see the states in «Звонки»).
 
@@ -158,9 +175,8 @@ function addDecemberSyncNotifications(b: FixtureBuilder): void {
 function addHomeworkNotices(b: FixtureBuilder): void {
   const { tables } = b;
 
-  const notice = (assignmentId: string, { read = false }: { read?: boolean } = {}) => {
+  const factsOf = (assignmentId: string) => {
     const assignment = tables.homeworks.find((row) => row.id === assignmentId)!;
-    const recipient = tables.users.find((row) => row.id === assignment.issuedById)!;
     const topicOf = (topicId: string) => {
       const topic = tables.topics.find((row) => row.id === topicId)!;
       return { id: topic.id, title: topic.title };
@@ -180,7 +196,7 @@ function addHomeworkNotices(b: FixtureBuilder): void {
         return [number.id, changedAt ? new Date(changedAt) : null] as const;
       }),
     );
-    const { params } = describeSubmission({
+    const facts = {
       assignmentId,
       studentName: tables.users.find((row) => row.id === assignment.studentId)!.name,
       title: assignment.title,
@@ -194,7 +210,14 @@ function addHomeworkNotices(b: FixtureBuilder): void {
         .map((event) => ({ homeworkNumberId: event.homeworkNumberId, createdAt: new Date(event.createdAt), status: event.status, context: event.context })),
       checks,
       markedAt,
-    });
+    };
+    return { assignment, photos, checks, facts };
+  };
+
+  const notice = (assignmentId: string, { read = false }: { read?: boolean } = {}) => {
+    const { assignment, photos, checks, facts } = factsOf(assignmentId);
+    const recipient = tables.users.find((row) => row.id === assignment.issuedById)!;
+    const { params } = describeSubmission(facts);
     // The row was raised by the last photo or, after a check, by its end.
     const lastPhoto = photos.map((photo) => photo.createdAt).sort().at(-1);
     b.notification({
@@ -224,4 +247,21 @@ function addHomeworkNotices(b: FixtureBuilder): void {
   notice("hw_maria_legacy", { read: true });
   // ── Игорь: his own homework of Илья, who is nobody's but Анна's favourite.
   notice("hw_ilya_open");
+
+  // ── 100 sync. Work sent without the AI waits for the teacher; what Игорь has checked is read, and Лев has heard of it — unread.
+  notice("hw_artem_sent", { read: true });
+  notice("hw_orphan_sent", { read: true });
+  notice("hw_orphan_late", { read: true });
+  notice("hw_orphan_checked", { read: true });
+  {
+    const { assignment, facts } = factsOf("hw_orphan_checked");
+    b.notification({
+      id: reviewedNoticeId(assignment.id),
+      userId: assignment.studentId,
+      type: HOMEWORK_REVIEWED_TYPE,
+      createdAt: facts.teacherMarks.map((mark) => mark.createdAt.toISOString()).sort().at(-1)!,
+      href: `${HOMEWORKS}/${assignment.id}`,
+      params: describeReview(facts)!,
+    });
+  }
 }

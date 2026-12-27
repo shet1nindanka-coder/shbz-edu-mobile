@@ -475,7 +475,7 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
       {more}
       <Hint>
         <Text variant="small" color="textMuted" style={panels ? styles.rule : null} testID="calls-rule">
-          {format(m.calls.list.rule, { due: PARENT_CALL_DUE_DAYS, overdue: PARENT_CALL_OVERDUE_DAYS })}
+          {format(t.hint, { due: PARENT_CALL_DUE_DAYS, overdue: PARENT_CALL_OVERDUE_DAYS })}
         </Text>
       </Hint>
     </>

@@ -1036,6 +1036,7 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
           visible={aiFor !== null}
           hasItems={aiParticipant.items.length > 0}
           target={lesson.isOpen ? 'open' : 'solo'}
+          byNoteOnly={aiParticipant.aiByNoteOnly}
           studentName={aiParticipant.studentName}
           initialNote={aiParticipant.items.length === 0 ? (classTopic(participants, aiParticipant.id) ?? '') : ''}
           waitSeconds={controller.waits.plan.seconds}

@@ -47,6 +47,7 @@ import {
 } from '@/ui';
 
 import { DetailAppBar } from './DetailAppBar';
+import { DemoConsentSection } from './demo-consent-section';
 import { NotFoundScreen } from './NotFoundScreen';
 
 type DemoBackend = NonNullable<ReturnType<typeof getDemoBackend>>;
@@ -67,7 +68,7 @@ const LATENCY_OPTIONS: SelectOption<string>[] = [
 ];
 
 // `pdfBusy` is for the PDF methods: `studentWork` / `teacherStudents.downloadHomeworkPdf`, `planner.getHandoutUrl`.
-const FORCED_ERRORS: ForcedError[] = ['sessionExpired', 'unauthorized', 'notFound', 'rateLimited', 'serviceUnavailable', 'pdfBusy', 'network'];
+const FORCED_ERRORS: ForcedError[] = ['sessionExpired', 'unauthorized', 'legalRequired', 'notFound', 'rateLimited', 'serviceUnavailable', 'pdfBusy', 'network'];
 const PLAN_OUTCOMES: ForcedPlanOutcome[] = ['unavailable', 'studentMissing', 'noCandidates', 'homeworkNoCandidates', 'homeworkParams', 'emptyPlan', 'failed'];
 // `verdicts` is read by index of the numbers the check finds (90-addendum-6 §9), and a check finds at most
 // one number per photo. An "all …" preset therefore names its verdict for every possible index; a shorter
@@ -390,6 +391,8 @@ export function DemoDataScreen() {
             </View>
           </View>
         </SectionCard>
+
+        <DemoConsentSection backend={backend} parentAnswer={controls.parentAnswer} onChanged={refresh} />
 
         <SectionCard title="AI plans">
           <View style={styles.stack}>

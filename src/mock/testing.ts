@@ -64,6 +64,8 @@ export function createTestMock(
   let online = true;
 
   const api = createMockApiClient({
+    // A parent has allowed the AI for everybody, unless the test is about the consents: `createTestMock({ consents: "fixtures" })` (100 R34).
+    consents: "all",
     latency: 0,
     saveDebounceMs: 0,
     ...clientOptions,

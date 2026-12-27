@@ -187,7 +187,7 @@ describe("developer.getPanel", () => {
       aiCostDayRub: 3.8,
       aiCostMonthRub: Math.round(monthCost * 100) / 100,
       studentsCount: 15,
-      teachersCount: 3,
+      teachersCount: 4,
       topicsCount: mock.store.topics.count(),
       numbersCount: mock.store.numbers.count(),
       filesCount: files.length,
@@ -222,6 +222,7 @@ describe("developer.getPanel", () => {
       { id: "usr_anna", name: "Анна Петрова" },
       { id: "usr_igor", name: "Игорь Соколов" },
       { id: "usr_olga", name: "Ольга Новикова" },
+      { id: "usr_svetlana", name: "Светлана Громова" },
     ]);
     assert.equal(panel.callsConfigured, true);
     // A server that does not answer is configured; a switched-off one is not (96 R9).
@@ -433,6 +434,14 @@ describe("developer.saveSettings", () => {
     assert.equal((await loose({ aiDailyLimit: " 42 " })).settings.aiDailyLimit, 42);
   });
 
+  // 100 R25: an error of the server, as on the site (`reportAiVendorMismatch` has an empty context) — not a deed of the developer who saved the settings.
+  it("a model of another vendor is saved, and the journal has the error without an author", async () => {
+    const mock = await developerMock();
+    assert.equal((await mock.api.developer.saveSettings({ aiModel: "claude-opus-5" })).settings.aiModel, "claude-opus-5");
+    const rows = mock.store.auditLogs.filter((row) => row.targetId === "legal.ai_vendor_mismatch");
+    assert.deepEqual(rows.map((row) => [row.action, row.outcome, row.actorId, row.actorName, row.actorRole]), [["server.error", "failed", null, null, null]]);
+  });
+
   it("trims and cuts texts, validates the effort and reads the switches", async () => {
     const mock = await developerMock();
     const long = "м".repeat(260);
@@ -493,10 +502,9 @@ describe("developer.saveSettings", () => {
     it("asks first: nothing is saved, the answer is the question and the stored values", async () => {
       const mock = await developerMock();
       const before = mock.store.auditLogs.count();
-      // 0 is «не удалять» — the longest term, so any number is shorter.
       const asked = await mock.api.developer.saveSettings({ photoRetentionDays: 20, aiDailyLimit: 7 });
       assert.deepEqual([asked.ok, asked.message, asked.settings], [false, "", SEEDED_SETTINGS]);
-      assert.deepEqual([asked.retention?.days, asked.retention?.previousDays], [20, 0]);
+      assert.deepEqual([asked.retention?.days, asked.retention?.previousDays], [20, 365]);
       assert.ok((asked.retention?.photos ?? 0) > 0);
       assert.deepEqual(mock.store.settings, SEEDED_SETTINGS);
       assert.equal(mock.store.auditLogs.count(), before);
@@ -512,6 +520,8 @@ describe("developer.saveSettings", () => {
 
     it("asks with 0 photos too, and not at all for a longer term, «не удалять» or a body without the term", async () => {
       const mock = await developerMock();
+      // 0 is «не удалять» — the longest term, so any number is shorter.
+      mock.store.patchSettings({ photoRetentionDays: 0 });
       const nobody = await mock.api.developer.saveSettings({ photoRetentionDays: 3650 });
       assert.deepEqual(nobody.retention, { photos: 0, days: 3650, previousDays: 0 });
       await mock.api.developer.saveSettings({ photoRetentionDays: 100 }, { confirmedRetentionDays: 100 });
@@ -1465,7 +1475,7 @@ describe("developer.getJournal", () => {
     const failedLogin = idOf((row) => row.action === "auth.login" && row.outcome === "failed");
     assert.match(pick(russian, failedLogin).summary!, /^Неудачный вход: \S+@\S+$/);
     assert.match(pick(english, failedLogin).summary!, /^Failed sign-in: \S+@\S+$/);
-    assert.deepEqual([pick(english, failedLogin).actorName, pick(english, failedLogin).actorRole, pick(english, failedLogin).actionLabel], [null, null, "Sign in"]);
+    assert.deepEqual([pick(english, failedLogin).actorName, pick(english, failedLogin).actorRole, pick(english, failedLogin).actionLabel], [null, null, "Signed in"]);
 
     // A date parameter is formatted in Moscow time for the language.
     const scheduled = idOf((row) => row.action === "lesson.schedule");

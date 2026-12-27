@@ -44,4 +44,6 @@ test("safeFileTitle: без запрещённых в имени файла си
   assert.equal(safeFileTitle('Повтор: "дроби" / проценты?'), "Повтор дроби проценты");
   assert.equal(safeFileTitle("..скрытое"), "скрытое");
   assert.equal(safeFileTitle("а".repeat(200)).length, 121);
+  // Обрезка пришлась на эмодзи: имя уходит в заголовок ответа, а половинка символа там — ошибка.
+  assert.equal(safeFileTitle(`${"а".repeat(119)}😀 повторение`), `${"а".repeat(119)}…`);
 });

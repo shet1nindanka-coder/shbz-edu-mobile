@@ -12,16 +12,20 @@ import {
   describeBrowser,
   hasCallSeat,
   isCallRemovalActive,
+  LESSON_CALL_MAX_STUDENTS,
   lessonCallPhase,
   lessonCallRoomName,
   lessonCallsEnabled,
   lessonCallWindow,
   lessonIdFromCallRoom,
   parseCallFailure,
-  parseIdList
+  parseIdList,
+  seatsExceedCall
 } from "@/domain/lesson-call";
 import { lessonCallPath, safeCallNextPath } from "@/domain/lesson-call-link";
 import { SITE_HOST } from "@/domain/site-host";
+import { plural } from "@/lib/i18n";
+import { ru } from "@/lib/i18n/dictionaries/ru";
 
 const START = Date.UTC(2026, 11, 23, 15, 0);
 const MIN = 60_000;
@@ -52,6 +56,21 @@ test("комнаты: стенд и прод различаются приста
   assert.equal(lessonIdFromCallRoom("stage", "stage-"), null);
   assert.throws(() => lessonCallRoomName("", "abc"));
   assert.throws(() => lessonCallRoomName("a-b", "abc"));
+});
+
+test("открытое занятие: мест больше, чем помещается в звонок, — об этом сказано, если звонки включены", () => {
+  assert.equal(seatsExceedCall(LESSON_CALL_MAX_STUDENTS, true), false);
+  assert.equal(seatsExceedCall(String(LESSON_CALL_MAX_STUDENTS + 1), true), true);
+  assert.equal(seatsExceedCall("30", false), false);
+  // Поле пустое или недописанное.
+  assert.equal(seatsExceedCall("", true), false);
+  assert.equal(seatsExceedCall("-", true), false);
+  assert.equal(plural("ru", LESSON_CALL_MAX_STUDENTS, ru.schedule.form.callSeatsForms), "В видеозвонок помещаются 11 учеников");
+  // Ученику — на карточке занятия, до записи: в звонок попадёт не каждый записавшийся.
+  assert.equal(
+    plural("ru", LESSON_CALL_MAX_STUDENTS, ru.schedule.card.callSeatsForms),
+    "В видеозвонок помещаются 11 учеников, место занимает тот, кто вошёл раньше"
+  );
 });
 
 test("выключатель: никому, выбранным ведущим, всем", () => {

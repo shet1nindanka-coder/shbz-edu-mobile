@@ -196,7 +196,7 @@ describe('the actions of a homework', () => {
     const asked = textAt(app, 'cancel-homework-dialog');
     expect(asked).toMatch(/^Отменить «ДЗ 1 · Производная и исследование функций»\?/);
     expect(textAt(app, 'cancel-homework-deadline')).toMatch(/^до .+, \d\d:\d\d$/);
-    expect(asked).toMatch(/Оставить.*Отменить ДЗ$/);
+    expect(asked).toMatch(/Не отменять.*Отменить ДЗ$/);
     expect(asked).not.toContain('дедлайн');
   });
 

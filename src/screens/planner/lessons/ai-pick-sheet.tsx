@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { Keyboard, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Keyboard, View, type TextInputInstance } from 'react-native';
 
 import type { ParticipantPlanRequest } from '@/api/types';
 import { META_LIMITS } from '@/api/types/limits';
+import { AiByNoteOnly } from '@/components/ai-by-note-only';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { useI18n } from '@/i18n';
 import { Hint } from '@/providers';
@@ -23,6 +24,8 @@ export type AiPickSheetProps = {
   hasItems: boolean;
   /** Whose set it is: an open lesson may be replaced too, a homework draft is edited or picked anew (`aiPickModes`). */
   target: AiPickTarget;
+  /** The AI may not read about this student (`aiByNoteOnly`): it picks by the wish alone (100 §6.5). */
+  byNoteOnly: boolean;
   /** The student's name: the sheet's title says whose set it is. */
   studentName: string;
   /** What the set was picked by the last time: a pick of a whole set begins with these words, an edit of the set does not. */
@@ -49,12 +52,15 @@ export type AiPickSheetProps = {
  * also replace the set. A homework draft is edited by request or picked anew (owner 23.12.2026). Why an edit is safe is a hint;
  * that a new pick loses the set is a warning and stays visible.
  *
+ * Of a student the AI may not read about, a new pick and an edit need a wish: until there is one the main button is «Написать просьбу» and
+ * leads into the field. More numbers can be added to his set without a word: the set itself says what it is about.
+ *
  * The sheet closes only when the pick is accepted (owner 24.12.2026, 99 §7.6). A refusal — the AI's limit, a full queue, no
  * connection — is said here, under the fields: the wish is still in its field, and the next change of the form takes the refusal
  * away. Said over the board, it was past the edge of the screen and the words were lost. Closed without sending, the wish waits for this
  * student (`draft`).
  */
-export function AiPickSheet({ visible, hasItems, target, studentName, initialNote = '', waitSeconds, draft, onDraftChange, onClose, onClosed, onSubmit }: AiPickSheetProps) {
+export function AiPickSheet({ visible, hasItems, target, byNoteOnly, studentName, initialNote = '', waitSeconds, draft, onDraftChange, onClose, onClosed, onSubmit }: AiPickSheetProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m } = useI18n();
@@ -73,6 +79,8 @@ export function AiPickSheet({ visible, hasItems, target, studentName, initialNot
   const appending = current === 'append';
   const note = typed ?? (editing || appending ? '' : initialNote);
   const request = aiPickRequest({ mode: current ?? 'append', note, addCount }, hasItems, target);
+  const asksWish = byNoteOnly && !appending && note.trim() === '';
+  const field = useRef<TextInputInstance>(null);
 
   /** A change of the form: what was refused is not what stands in it any more. */
   const change = (patch: Partial<AiPickDraft>) => {
@@ -80,6 +88,10 @@ export function AiPickSheet({ visible, hasItems, target, studentName, initialNot
     onDraftChange({ ...(draft ?? EMPTY_DRAFT), ...patch });
   };
   const submit = async () => {
+    if (asksWish) {
+      field.current?.focus();
+      return;
+    }
     if (!request || sending) return;
     // The answer comes under the fields, where the keyboard was.
     Keyboard.dismiss();
@@ -114,12 +126,12 @@ export function AiPickSheet({ visible, hasItems, target, studentName, initialNot
       title={`${hasItems ? t.reopen : t.open} · ${studentName}`}
       footer={
         <Button
-          label={editing ? t.submitEdit : appending ? t.submitAppend : t.submit}
+          label={asksWish ? m.common.actions.writeWish : editing ? t.submitEdit : appending ? t.submitAppend : t.submit}
           variant="dark"
-          leftIcon="sparkles"
+          leftIcon={asksWish ? 'edit' : 'sparkles'}
           fullWidth
           loading={sending}
-          disabled={request === null || waitSeconds > 0}
+          disabled={(request === null && !asksWish) || waitSeconds > 0}
           onPress={submit}
           testID="lesson-ai-pick-submit"
         />
@@ -140,15 +152,19 @@ export function AiPickSheet({ visible, hasItems, target, studentName, initialNot
             testID="lesson-ai-pick-mode"
           />
         ) : null}
-        <TextArea
-          label={editing ? t.editLabel : t.noteLabel}
-          placeholder={editing ? texts.editPlaceholder : m.common.aiWish}
-          value={note}
-          onChangeText={(value) => change({ typed: value })}
-          maxLength={META_LIMITS.maxTeacherNoteLength}
-          disabled={sending}
-          testID="lesson-ai-pick-note"
-        />
+        <View style={styles.wish}>
+          {byNoteOnly ? <AiByNoteOnly testID="lesson-ai-pick-by-note" /> : null}
+          <TextArea
+            ref={field}
+            label={editing ? t.editLabel : t.noteLabel}
+            placeholder={editing ? texts.editPlaceholder : byNoteOnly ? t.notePlaceholder : m.common.aiWish}
+            value={note}
+            onChangeText={(value) => change({ typed: value })}
+            maxLength={META_LIMITS.maxTeacherNoteLength}
+            disabled={sending}
+            testID="lesson-ai-pick-note"
+          />
+        </View>
         {appending ? (
           <View style={styles.field}>
             <Text variant="label">{t.addCountLabel}</Text>
@@ -187,4 +203,5 @@ export function AiPickSheet({ visible, hasItems, target, studentName, initialNot
 const useStyles = makeStyles((t) => ({
   content: { gap: t.space.field },
   field: { gap: t.space.xxs },
+  wish: { gap: t.space.sm },
 }));

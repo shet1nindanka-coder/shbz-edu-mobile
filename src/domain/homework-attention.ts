@@ -13,6 +13,8 @@ export type AttentionHomework = {
   deadlineAt: DateLike | null;
   numbers: { status: HomeworkNumberStatus | null }[];
   latestCheck?: { status: string; results: { verdict: string }[] } | null;
+  /** Сдано до срока и ждёт учителя (awaitsTeacherCheck, ./teacher-marks). */
+  handedIn?: boolean;
 };
 
 // «Срок скоро» — дедлайн в ближайшие трое суток.
@@ -39,7 +41,7 @@ export function isAttentionHomeworkCompleted(homework: AttentionHomework): boole
 
 /**
  * Ранг внимания: чем меньше, тем выше в списке.
- * 0 — просрочено; 1 — ИИ оставил вердикты «на проверке»; 2 — есть неотмеченные
+ * 0 — просрочено; 1 — ИИ оставил вердикты «на проверке» или сданное вовремя ждёт учителя; 2 — есть неотмеченные
  * номера; 3 — дедлайн в ближайшие 72 часа; 4 — остальное; 5 — выполненные.
  */
 export function homeworkAttentionRank(homework: AttentionHomework, now: number): number {
@@ -50,7 +52,8 @@ export function homeworkAttentionRank(homework: AttentionHomework, now: number):
   const deadline = toTime(homework.deadlineAt);
 
   if (deadline !== null && deadline < now) {
-    return 0;
+    // Ученик успел, а отметить ещё должен учитель — так бывает у всех, кому решения проверяет не нейросеть.
+    return homework.handedIn ? 1 : 0;
   }
 
   const latestCheck = homework.latestCheck ?? null;
@@ -96,6 +99,16 @@ export function sortHomeworksByAttention<T extends AttentionHomework>(homeworks:
 
     return (toTime(right.createdAt) ?? 0) - (toTime(left.createdAt) ?? 0);
   });
+}
+
+/**
+ * Показать ученику «Сдано, ждёт проверки». До срока у того, кого проверяет нейросеть, — нет: фото прикреплены, но проверку
+ * он запускает сам, и пометка читалась бы как «больше ничего не нужно».
+ */
+export function showsHandedIn(homework: { handedIn: boolean; deadlineAt: DateLike | null }, aiChecks: boolean, now = Date.now()) {
+  const deadline = toTime(homework.deadlineAt);
+
+  return homework.handedIn && (!aiChecks || (deadline !== null && deadline < now));
 }
 
 /**

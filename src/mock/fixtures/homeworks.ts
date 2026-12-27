@@ -413,4 +413,57 @@ export function addHomeworks(b: FixtureBuilder): void {
     deadlineAt: b.at(5, 20),
     createdAt: b.at(-2, 12),
   });
+
+  // ───────────────────────────── 100 sync: homeworks nobody checks but the teacher ─────────────────────────────
+
+  // Лев works without the AI (the school switched it off, consents.ts): his homeworks in all four states — sent before the deadline, sent
+  // after it, checked by the teacher, not begun (`hw_orphan_1`).
+  b.homework({
+    id: "hw_orphan_sent",
+    studentId: USER.orphan,
+    topicId: TOPIC.quadratic,
+    title: null,
+    numbers: ["204", "207", "211"],
+    issuedById: USER.igor,
+    deadlineAt: b.at(3, 20),
+    createdAt: b.at(-4, 12),
+    // More than a check takes: without the AI up to 30 may be attached.
+    photos: Array.from({ length: 25 }, (_, index) => ({ at: b.at(-1, 17, index) })),
+  });
+  b.homework({
+    id: "hw_orphan_late",
+    studentId: USER.orphan,
+    topicId: TOPIC.derivative,
+    title: null,
+    numbers: ["301", "302"],
+    issuedById: USER.igor,
+    deadlineAt: b.at(-1, 20),
+    createdAt: b.at(-5, 12),
+    // This morning, but always before he came to the running lesson of Игорь.
+    photos: [{ at: b.at(0, 8, 30) < b.rel(-HOUR_MS) ? b.at(0, 8, 30) : b.rel(-HOUR_MS) }],
+  });
+  b.homework({
+    id: "hw_orphan_checked",
+    studentId: USER.orphan,
+    topicId: TOPIC.linear,
+    title: null,
+    numbers: ["118", "120"],
+    issuedById: USER.igor,
+    deadlineAt: b.at(2, 20),
+    createdAt: b.at(-3, 12),
+    // Игорь's marks after them are in progress.ts.
+    photos: [{ at: b.at(-2, 18) }, { at: b.at(-2, 18, 1) }],
+  });
+  // Артём may use the AI and sent his photos in time without a check: with him it is not red any more, Анна has it «на проверку».
+  b.homework({
+    id: "hw_artem_sent",
+    studentId: USER.artem,
+    topicId: TOPIC.word,
+    title: null,
+    numbers: ["507", "508", "509"],
+    issuedById: USER.anna,
+    deadlineAt: b.at(-1, 20),
+    createdAt: b.at(-4, 12),
+    photos: [{ at: b.at(-1, 17, 30) }, { at: b.at(-1, 17, 31) }],
+  });
 }

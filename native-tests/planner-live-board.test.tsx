@@ -25,7 +25,8 @@ describe('lesson board: the solution of an unchecked submission', () => {
     await app.settle();
     expect(hasTestId(app, 'lesson-review-sheet')).toBe(true);
     const text = plain(visibleText(app));
-    expect(text).toContain('не запускалась: лимит ИИ на проверки в занятиях на сегодня кончился');
+    // Whatever the cause is, it is not named (100 §2.5).
+    expect(text).toContain('не запускалась, отметьте номер сами');
     // Nothing was read and nothing was judged: no recognised answer, no comment.
     expect(hasTestId(app, 'lesson-review-recognized')).toBe(false);
     expect(hasTestId(app, 'lesson-review-comment')).toBe(false);

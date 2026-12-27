@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError, hasErrorCode, isNetworkError, qk, useApi } from '@/api';
 import type { GetHomeworkResponse, GetHomeworksResponse, StudentCheckDto } from '@/api/types';
@@ -22,13 +22,27 @@ export type HomeworkCheckState = {
   /** Five polls in a row failed: the screen no longer knows the status. */
   pollBroken: boolean;
   retryPoll: () => void;
-  start: () => void;
+  /**
+   * Hands the homework in. `aiChecks` — with a check; without the AI what is on the phone goes up, and that is all: the photos are with the teacher then.
+   * `handedIn` — they are with him before the press, and only the check begins.
+   */
+  start: (aiChecks: boolean, handedIn?: boolean) => void;
   /** The last hand-in has not come through, and that is still true: also after the page has been left. */
   failure: HandInFailure | null;
+  /** What has not been done, in words: «ДЗ не сдано, фото на месте»; null without a failure. */
+  failureTitle: string | null;
   dismissFailure: () => void;
+  /**
+   * The AI was not allowed any more, or switched off, when he pressed: nothing has failed, his photos are with the teacher. The server's words, once —
+   * until the next press or the ✕; the page says by itself then who checks (100 R11).
+   */
+  refused: string | null;
+  dismissRefused: () => void;
   /** Cool-down after `429 rateLimited` (hourly limit, daily budget) or `503 queueFull`. */
   limit: RetryWait;
 };
+
+type Press = Pick<HandInFailure, 'checkId' | 'photos' | 'handedIn'> & { aiChecks: boolean };
 
 /**
  * Some photos have not reached the server, or it will not take them (`rejected`, a damaged file): nothing is handed in without them, or
@@ -45,7 +59,7 @@ class PhotosLeftError extends Error {
  * starting it and following it with the site's polling loop. A poll answer carries only the check into the
  * cached detail; when the check ends (DONE / FAILED) the detail is read again, as the site's
  * `router.refresh()` does — the batch and the statuses of the poll answer may be older than an upload or
- * a deletion made on this screen meanwhile (`applyLatestCheck`).
+ * a deletion made on this screen meanwhile (`applyLatestCheck`). Without the AI (100 §5.6) the same press sends the photos alone.
  */
 export function useHomeworkCheck(options: {
   assignmentId: string;
@@ -54,7 +68,7 @@ export function useHomeworkCheck(options: {
   loaded: boolean;
   /** The check is done and the marks it has set are still being read (`isSettling`): its end is told with them. */
   settling: boolean;
-  /** Everything a hand-in takes now, attached or on the phone alone. */
+  /** Everything a hand-in takes now, attached or on the phone alone; without the AI 0 when nothing is left on the phone — all is handed in. */
   photos: number;
   /** Photos wait that the running check does not have: they are what is said of it. */
   others: boolean;
@@ -67,8 +81,9 @@ export function useHomeworkCheck(options: {
   const { assignmentId, check, loaded, settling, photos, others, live, outcomeOf, onGone } = options;
   const api = useApi();
   const queryClient = useQueryClient();
-  const { m } = useI18n();
+  const { dict, m } = useI18n();
   const copy = m.studentWork.check;
+  const { startFailed } = dict.student.check;
   const limit = useRetryWait();
 
   const poll = useCallback(async () => {
@@ -108,17 +123,33 @@ export function useHomeworkCheck(options: {
   const inFlight = isCheckRunning(check?.status);
   const poller = usePoller({ active: inFlight && live, poll, resetKey: check?.id ?? null });
 
+  // The site's live region: a screen reader hears what the page now shows — only while this
+  // screen is in front; a change met in the background (the stack stays mounted and keeps polling) is
+  // held and the latest one is spoken on return.
+  const announce = useEventAnnouncement(live);
+  const [refused, setRefused] = useState<string | null>(null);
+
   const checkId = check?.id ?? null;
   const start = useMutation({
-    mutationFn: async (_press: Pick<HandInFailure, 'checkId' | 'photos'>) => {
+    mutationFn: async ({ aiChecks }: Press) => {
       // Without the internet nothing sets off: «Загружаем… 0%» would only come and go.
       if (!isOnline()) throw ApiError.network('');
       const { left, rejected } = await unsentPhotos.send(assignmentId);
       if (left > 0 || rejected > 0) throw new PhotosLeftError(rejected);
-      return api.studentWork.startHomeworkCheck(assignmentId);
+      return aiChecks ? api.studentWork.startHomeworkCheck(assignmentId) : null;
     },
-    onMutate: () => keepHandInFailure(queryClient, assignmentId, null),
+    onMutate: () => {
+      setRefused(null);
+      keepHandInFailure(queryClient, assignmentId, null);
+    },
     onSuccess: (result) => {
+      if (result === null) {
+        // With the teacher: there is nothing to follow, the page is read again and says who checks.
+        announce(copy.sent);
+        void refreshQueries(queryClient, { queryKey: qk('studentWork', 'getHomework', assignmentId), exact: true });
+        void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'listHomeworks') });
+        return;
+      }
       mergeLocalWrite<GetHomeworkResponse>(queryClient, qk('studentWork', 'getHomework', assignmentId), (detail) =>
         applyStartedCheck(detail, result.check),
       );
@@ -130,14 +161,22 @@ export function useHomeworkCheck(options: {
     // Written down by the options of the mutation, not of the press: they run also when the page is gone by then.
     onError: (failure, press) => {
       if (hasErrorCode(failure, 'homeworkNotFound')) return onGone();
+      // The page did not know that the AI is off for him: read again, it says who checks, and his photos are there.
+      if (hasErrorCode(failure, 'noConsent', 'checkDisabled')) {
+        void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'getHomework', assignmentId) });
+        void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'listHomeworks') });
+        const said = serverReason(failure);
+        setRefused(said);
+        if (said) announce(said);
+        return;
+      }
       const rejected = failure instanceof PhotosLeftError ? failure.rejected : 0;
-      keepHandInFailure(queryClient, assignmentId, { ...press, photos: press.photos - rejected, reason: serverReason(failure), rejected: rejected > 0, spoken: false });
+      keepHandInFailure(queryClient, assignmentId, { checkId: press.checkId, photos: press.photos - rejected, reason: serverReason(failure), rejected: rejected > 0, handedIn: press.handedIn, spoken: false });
       limit.note(failure);
       // Only the answer may have been lost: a check newer than the press says that it was handed in.
       if (isNetworkError(failure)) void refreshQueries(queryClient, { queryKey: qk('studentWork', 'getHomework', assignmentId), exact: true });
-      // The server sees another state than the screen (a check already runs, the batch changed, the
-      // switch was turned off): read it again.
-      if (hasErrorCode(failure, 'alreadyRunning', 'attachPhotosFirst', 'photosChanged', 'noNumbers', 'checkDisabled')) {
+      // The server sees another state than the screen (a check already runs, the batch changed): read it again.
+      if (hasErrorCode(failure, 'alreadyRunning', 'attachPhotosFirst', 'photosChanged', 'noNumbers')) {
         void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'getHomework', assignmentId) });
       }
     },
@@ -145,10 +184,6 @@ export function useHomeworkCheck(options: {
 
   const running = inFlight && !poller.broken;
 
-  // The site's live region: a screen reader hears what the page now shows — only while this
-  // screen is in front; a change met in the background (the stack stays mounted and keeps polling) is
-  // held and the latest one is spoken on return.
-  const announce = useEventAnnouncement(live);
   const announced = useRef<string | null>(null);
   useEffect(() => {
     if (!loaded || settling) return;
@@ -173,6 +208,7 @@ export function useHomeworkCheck(options: {
   // It stands until it has been handed in, closed, or is about other photos by now.
   const kept = useHandInFailure(assignmentId);
   const failure = !loaded || !handInFailureStands(kept, { checkId, photos }) ? null : kept;
+  const failureTitle = failure === null ? null : failure.rejected ? copy.failedRejected : failure.handedIn ? startFailed : copy.failed;
   const over = loaded && kept !== null && failure === null;
   useEffect(() => {
     if (over) keepHandInFailure(queryClient, assignmentId, null);
@@ -180,8 +216,8 @@ export function useHomeworkCheck(options: {
   useEffect(() => {
     if (!live || !failure || failure.spoken) return;
     keepHandInFailure(queryClient, assignmentId, { ...failure, spoken: true });
-    announce([failure.rejected ? copy.failedRejected : copy.failed, failure.reason].filter(Boolean).join('. '));
-  }, [announce, assignmentId, copy, failure, live, queryClient]);
+    announce([failureTitle?.replace(/\.$/, ''), failure.reason].filter(Boolean).join('. '));
+  }, [announce, assignmentId, failure, failureTitle, live, queryClient]);
 
   const { mutate, isPending } = start;
   return {
@@ -189,11 +225,17 @@ export function useHomeworkCheck(options: {
     starting: isPending,
     pollBroken: inFlight && poller.broken,
     retryPoll: poller.retry,
-    start: useCallback(() => {
-      if (!isPending) mutate({ checkId, photos });
-    }, [checkId, isPending, mutate, photos]),
+    start: useCallback(
+      (aiChecks, handedIn = false) => {
+        if (!isPending) mutate({ checkId, photos, aiChecks, handedIn });
+      },
+      [checkId, isPending, mutate, photos],
+    ),
     failure,
+    failureTitle,
     dismissFailure: useCallback(() => keepHandInFailure(queryClient, assignmentId, null), [assignmentId, queryClient]),
+    refused,
+    dismissRefused: useCallback(() => setRefused(null), []),
     limit,
   };
 }

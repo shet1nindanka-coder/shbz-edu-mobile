@@ -11,6 +11,7 @@ import { guardApiClient } from "@/services/session/guard-api-client";
 
 const expired = () => new ApiError({ code: "sessionExpired", status: 401, message: "Сессия истекла. Войдите заново." });
 const refused = () => new ApiError({ code: "unauthorized", status: 403, message: "Недостаточно прав." });
+const rules = () => new ApiError({ code: "legalRequired", status: 403, message: "Сначала прими правила платформы." });
 const other = () => new ApiError({ code: "lessonNotFound", status: 404, message: "Урок не найден." });
 
 type Shape = (error: () => unknown) => (...args: unknown[]) => unknown;
@@ -46,13 +47,16 @@ function fakeClient(error: () => unknown): Record<string, Record<string, (...arg
 }
 
 function guarded(error: () => unknown) {
-  const seen = { expired: 0, refused: 0 };
+  const seen = { expired: 0, refused: 0, rules: 0 };
   const client = guardApiClient(fakeClient(error) as unknown as ApiClient, {
     onSessionExpired: () => {
       seen.expired += 1;
     },
     onRoleRefused: () => {
       seen.refused += 1;
+    },
+    onLegalRequired: () => {
+      seen.rules += 1;
     },
   }) as unknown as Record<string, Record<string, (...args: unknown[]) => unknown>>;
   return { client, seen };
@@ -86,17 +90,29 @@ describe("guardApiClient: every method shape", () => {
       const role = guarded(refused);
       for (const member of API_MEMBERS) await failureOf(() => role.client[member]![shape]!());
       await new Promise<void>((resolve) => setImmediate(resolve));
-      assert.deepEqual(role.seen, { expired: 0, refused: API_MEMBERS.length });
+      assert.deepEqual(role.seen, { expired: 0, refused: API_MEMBERS.length, rules: 0 });
 
       const plain = guarded(other);
       for (const member of API_MEMBERS) await failureOf(() => plain.client[member]![shape]!());
       const bug = guarded(() => new TypeError("bug"));
       for (const member of API_MEMBERS) assert.ok((await failureOf(() => bug.client[member]![shape]!())) instanceof TypeError);
       await new Promise<void>((resolve) => setImmediate(resolve));
-      assert.deepEqual(plain.seen, { expired: 0, refused: 0 });
-      assert.deepEqual(bug.seen, { expired: 0, refused: 0 });
+      assert.deepEqual(plain.seen, { expired: 0, refused: 0, rules: 0 });
+      assert.deepEqual(bug.seen, { expired: 0, refused: 0, rules: 0 });
     });
   }
+
+  it("403 legalRequired shows the rules of the platform: nobody is signed out and no role is read again (100 §8.1)", async () => {
+    for (const shape of Object.keys(SHAPES)) {
+      const { client, seen } = guarded(rules);
+      for (const member of API_MEMBERS) {
+        const error = await failureOf(() => client[member]![shape]!());
+        assert.ok(error instanceof ApiError && error.code === "legalRequired", `${member}.${shape}`);
+      }
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.deepEqual(seen, { expired: 0, refused: 0, rules: API_MEMBERS.length }, shape);
+    }
+  });
 
   it("a synchronous throw stays synchronous (no promise in its place)", () => {
     const { client, seen } = guarded(expired);
@@ -110,7 +126,7 @@ describe("guardApiClient: every method shape", () => {
       assert.equal(client[member]!.syncValue!(), `${member}:value`);
       assert.equal(await client[member]!.asyncValue!(), `${member}:value`);
     }
-    assert.deepEqual(seen, { expired: 0, refused: 0 });
+    assert.deepEqual(seen, { expired: 0, refused: 0, rules: 0 });
   });
 });
 

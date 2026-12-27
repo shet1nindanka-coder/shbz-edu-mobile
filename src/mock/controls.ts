@@ -24,7 +24,7 @@ export type LimiterPin = {
  * `studentWork.downloadHomeworkPdf`, `teacherStudents.downloadHomeworkPdf`, `planner.getHandoutUrl`: the server is
  * building too many files, and the in-process mock never gets there by itself (96 R47).
  */
-export const FORCED_ERRORS = ["sessionExpired", "unauthorized", "notFound", "rateLimited", "serviceUnavailable", "pdfBusy", "network"] as const;
+export const FORCED_ERRORS = ["sessionExpired", "unauthorized", "legalRequired", "notFound", "rateLimited", "serviceUnavailable", "pdfBusy", "network"] as const;
 export type ForcedError = (typeof FORCED_ERRORS)[number];
 
 /** Generation-time plan errors that can be forced for the next generated participant. */
@@ -77,6 +77,10 @@ export const MOCK_CALL_EVENTS = [
 ] as const;
 export type MockCallEvent = (typeof MOCK_CALL_EVENTS)[number];
 
+/** What the parent answers 45 s after the link was sent to him (100 §4.4); "silent" — he never does. */
+export const PARENT_ANSWERS = ["withAi", "withoutAi", "silent"] as const;
+export type ParentAnswer = (typeof PARENT_ANSWERS)[number];
+
 export type MockControls = {
   /** Simulated latency of every method: `minMs + (callCounter × 137) % (maxMs − minMs + 1)`. Default 200..600. */
   latency: { minMs: number; maxMs: number };
@@ -123,6 +127,8 @@ export type MockControls = {
   callNextJoin: null | CallJoinOutcome;
   /** Problems of the device in the check before a call; null = the real camera and microphone decide. */
   callDevices: { camera: MediaErrorKind | null; mic: MediaErrorKind | null };
+  /** What the next parent says who gets the link. Default `withAi`. */
+  parentAnswer: ParentAnswer;
 };
 
 /** One row of the limiter list shown on the demo screen. */
@@ -177,6 +183,19 @@ export interface MockControlActions {
   rearmSoonLesson(): void;
   /** Does something to the running call of the signed-in user; false when he is not in a call. */
   callEvent(event: MockCallEvent): boolean;
+  /**
+   * «Answer as the parent» of the section «Consent to the AI» (100 §4.4): writes his answer through the same rules as the server — by the link that
+   * is in force, `studentDevice` — from the pupil's own browser. Returns what came of it; `missing` also for a withdrawal of an answer that was never
+   * given, or is withdrawn already (`parentCanWithdraw`).
+   */
+  answerAsParent(studentId: string, answer: "withAi" | "withoutAi" | "withdraw", options?: { studentDevice?: boolean }): "saved" | "missing" | "blocked";
+  parentCanWithdraw(studentId: string): boolean;
+  /** The row of the table of 100 §4.1 the pupil is in, 1 … 12. */
+  consentRow(studentId: string): number;
+  /** «A week later»: runs the nightly sweep for this pupil with now + 7 days (his own «no» erases what the AI wrote). */
+  consentWeekLater(studentId: string): void;
+  /** «Forget the rules this teacher has accepted»: the signed-in teacher or developer meets `auth.terms` again. */
+  forgetAcceptedTerms(): void;
   /** Buckets with their remaining time, for the "Limits" block. */
   listLimiters(): MockLimiterBucketInfo[];
   /** Age of the dataset and the re-seed setting. */
@@ -220,5 +239,6 @@ export function defaultMockControls(latency: { minMs: number; maxMs: number } = 
     callCrowd: false,
     callNextJoin: null,
     callDevices: { camera: null, mic: null },
+    parentAnswer: "withAi",
   };
 }

@@ -6,7 +6,8 @@ import { failedActionText, isNetworkError, qk, useApi } from '@/api';
 import type { CreateOpenLessonInput } from '@/api/types';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { keepDashes } from '@/domain/keep-together';
-import { useI18n } from '@/i18n';
+import { LESSON_CALL_MAX_STUDENTS, seatsExceedCall } from '@/domain/lesson-call';
+import { plural, useI18n } from '@/i18n';
 import { useAppNavigation, useStillHere } from '@/navigation';
 import { useCurrentUser } from '@/providers';
 import { useNowTick } from '@/services/clock';
@@ -19,7 +20,7 @@ import { invalidateAroundLesson } from '../shared/invalidate';
 import { noteNewLesson } from '../shared/known-lesson';
 import { CountStepper } from './count-stepper';
 import { LessonWhenFields } from './lesson-when-fields';
-import { CAPACITY_MAX, CAPACITY_MIN, buildOpenLessonInput, lessonWhenProblem, type LessonWhen } from './new-lesson-logic';
+import { CAPACITY_MAX, CAPACITY_MIN, buildOpenLessonInput, lessonWhenProblem, targetQuery, type LessonWhen } from './new-lesson-logic';
 import { useNoticeReveal } from './use-notice-reveal';
 
 export type OpenLessonFormProps = {
@@ -30,13 +31,16 @@ export type OpenLessonFormProps = {
 const NO_TEACHER = '';
 /** Every teacher fits one read: the site's picker lists them all. */
 const TEACHERS_SHOWN = 300;
+/** What the list of students behind the other tab asks for as it opens: it says whether the viewer has video calls. */
+const FIRST_TARGETS = targetQuery({ scope: null, q: '', show: null });
 
 /**
  * The open lesson with sign-up (the site's `OpenLessonCreateForm`, 93-sync-lessons §2.5.4): the same card as
  * the individual lesson — **who** (the places, 1…30, and for a developer the leader, or none for a teacher to
  * take), **when** (start, duration, title) — and the pinned main button, «Поставить время» until there is a time
  * ahead. A teacher leads it himself. Success opens the board of the new lesson in place of the form (owner 09.12.2026). Until then what has
- * been typed waits, as in the form of one student.
+ * been typed waits, as in the form of one student. More places than a video call holds — whoever comes twelfth will not get in — is said under
+ * them, when the chosen leader has calls at all (100 §6, file S §2.6): a consequence, so not a hint, and nothing is forbidden.
  */
 export function OpenLessonForm({ header }: OpenLessonFormProps) {
   const styles = useStyles();
@@ -47,7 +51,7 @@ export function OpenLessonForm({ header }: OpenLessonFormProps) {
   const navigation = useAppNavigation();
   const stillHere = useStillHere();
   const user = useCurrentUser();
-  const { dict, m, zone } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.schedule.form;
   const wait = useRetryWait();
 
@@ -78,6 +82,9 @@ export function OpenLessonForm({ header }: OpenLessonFormProps) {
     enabled: isDeveloper,
   });
   const teacherRows = teachers.data?.role === 'teachers' ? teachers.data.rows : [];
+  // The viewer as the leader; of a lesson that has none yet the school's own switch.
+  const targets = useQuery({ queryKey: qk('planner', 'getLessonTargets', FIRST_TARGETS), queryFn: () => api.planner.getLessonTargets(FIRST_TARGETS) });
+  const callsEnabled = teacherRows.find((teacher) => teacher.id === teacherId)?.callsEnabled ?? targets.data?.callsEnabled ?? false;
 
   const create = useMutation({
     mutationFn: (input: CreateOpenLessonInput) => api.planner.createOpenLesson(input),
@@ -128,6 +135,11 @@ export function OpenLessonForm({ header }: OpenLessonFormProps) {
           disabled={busy}
           testID="open-lesson-capacity"
         />
+        {seatsExceedCall(capacity, callsEnabled) ? (
+          <Text variant="small" color="textMuted" accessibilityLiveRegion="polite" testID="open-lesson-call-seats">
+            {plural(locale, LESSON_CALL_MAX_STUDENTS, t.callSeatsForms)}
+          </Text>
+        ) : null}
       </View>
       {isDeveloper ? (
         <Select

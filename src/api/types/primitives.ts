@@ -98,6 +98,19 @@ export const ERROR_KINDS = [
  */
 export type ErrorKind = (typeof ERROR_KINDS)[number];
 
+/**
+ * May the AI look at this pupil's solutions (site `lib/legal/consent.ts`, 100 §4): "on" — yes; "ask" — nobody has answered yet, the pupil
+ * allows it himself at his first hand-in to the AI; "off" — somebody is against, or the check is switched off for everybody. Always for
+ * one kind of work (homework / lesson) and a part of the answer it explains, never of `/me` (100 R12).
+ */
+export type { AiMode } from "@/domain/consent";
+
+/**
+ * Whose word has switched the AI off for this pupil, for the line under his homework. "parent" is also the school's `parent-asked`: the
+ * pupil never learns which of them. null — the mode is not "off", or it is off for everybody.
+ */
+export type AiOff = { by: "student" | "parent" | "underAge" } | null;
+
 export const PLAN_ERROR_CODES = [
   "unavailable", "studentMissing", "noCandidates", "homeworkNoCandidates",
   "homeworkParams", "emptyPlan", "failed", "budgetExhausted", "queueFull",
@@ -117,6 +130,8 @@ export type PlanErrorRaw = string | null;
 
 export const CHECK_ERROR_CODES = [
   "interrupted", "disabled", "timeout", "quota", "unavailable", "queue", "image", "unknown",
+  /** The pupil's consent went while the check waited: his photos stay attached, the teacher looks (100 §4.2). */
+  "noConsent",
 ] as const;
 /**
  * Class of a FAILED AI check as sent to a student. Non-null iff `status === "FAILED"`.
@@ -141,6 +156,8 @@ export type ProgressDecisionReason = (typeof PROGRESS_DECISION_REASONS)[number];
 
 export const NOTIFICATION_TYPES = [
   "homework-assigned", "homework-checked",
+  /** The teacher has marked numbers of a homework that was handed in; one row per homework (100 §7.4). */
+  "homework-reviewed",
   /** Staff: a student has sent a homework solution; one row per homework and recipient (98 R22). */
   "homework-submitted",
   "lesson-cancelled",

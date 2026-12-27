@@ -12,9 +12,9 @@ const ru = {
     // The empty slot (replaces `dict.topics.importPanel.dropTitle`: no drag & drop on a phone) and a pasted text in it.
     slot: "JSON-файл",
     textLoaded: "Текст вставлен",
-    // The panel's one hint (replaces the two sentences of `dict.topics.importPanel.hintCreate` / `hintAdd`).
+    // The panel's one hint (replaces the two sentences of `dict.topics.importPanel.hintCreate`).
     hint: "Промпт и задачник — в чат с ИИ, его ответ — сюда.",
-    // The switch; `dict.topics.importPanel.overwriteLabel` is its spoken name.
+    // The switch; `overwriteLabel` is its spoken name.
     overwrite: "Перезаписать заполненные",
     sharePrompt: "Поделиться промптом",
     // replaces `dict.topics.importPrompt.clipboardDenied` ("the browser blocked…")
@@ -22,7 +22,14 @@ const ru = {
     clipboardEmpty: "В буфере обмена нет текста.",
     // iOS: the clipboard holds text but the read came back empty — the system paste prompt was refused
     pasteRefused: "Не удалось вставить текст из буфера обмена. Если система спрашивает разрешение — разрешите вставку.",
-    hideText: "Скрыть поле"
+    hideText: "Скрыть поле",
+    // The import into a topic that exists already: the site's panel only creates topics since 26.12.2026 and has lost the words of this one
+    // (100 R28). Its old texts, word for word.
+    overwriteLabel: "Перезаписывать уже заполненные условия и ответы",
+    overwriteWarning: "Ручные правки этих номеров ({count} шт.) будут потеряны.",
+    apply: "Импортировать",
+    done: "Готово: добавлено {created}, заполнено {filled}, перезаписано {overwritten}",
+    doneSkipped: ", пропущено заполненных {skipped}"
   },
   reorder: {
     // The sheet's title and the spoken name of the header mark that opens it.
@@ -62,9 +69,7 @@ const ru = {
     answerSaved: "Ответ сохранён.",
     answerDeleted: "Ответ удалён.",
     // Spoken name of the mark next to «Сохранить».
-    resetDraft: "Вернуть сохранённое",
-    // The screen's one hint (replaces `dict.topics.answerManager.latexHint*`).
-    latexHint: "Формулы: $...$ в строке, $$...$$ отдельным блоком."
+    resetDraft: "Вернуть сохранённое"
   },
   edit: {
     // Without an answer: the site's line is about the database.
@@ -104,7 +109,12 @@ const en: typeof ru = {
     clipboardDenied: "Could not access the clipboard.",
     clipboardEmpty: "The clipboard has no text.",
     pasteRefused: "Could not paste text from the clipboard. If the system asks for permission, allow pasting.",
-    hideText: "Hide the field"
+    hideText: "Hide the field",
+    overwriteLabel: "Overwrite statements and answers that are already filled",
+    overwriteWarning: "Manual edits to these problems ({count}) will be lost.",
+    apply: "Import",
+    done: "Done: added {created}, filled {filled}, overwritten {overwritten}",
+    doneSkipped: ", skipped filled {skipped}"
   },
   reorder: {
     title: "Topic order",
@@ -137,8 +147,7 @@ const en: typeof ru = {
     conditionDeleted: "Statement deleted.",
     answerSaved: "Answer saved.",
     answerDeleted: "Answer deleted.",
-    resetDraft: "Restore the saved text",
-    latexHint: "Formulas: $...$ inline, $$...$$ as a block."
+    resetDraft: "Restore the saved text"
   },
   edit: {
     saveFailed: "Could not save the changes. Please try again.",

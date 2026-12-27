@@ -156,6 +156,8 @@ export type ScheduleLesson = {
   topicTitles: string[];
   capacity: number | null;
   taken: number;
+  /** Ученику: мест на занятии больше, чем в его видеозвонке, — об этом лучше узнать до записи, а не на входе. */
+  callSeatsShort?: boolean;
   /** Для ученика: что можно сделать с занятием; null — зритель не ученик или урок не открытый. */
   signup: SignupState | null;
   /** Ученик — участник (записался сам или назначен учителем). */
@@ -187,7 +189,7 @@ export function isOwnScheduleLesson(
 }
 
 /** Подписи двух частей списка занятий. `own` пусто — подписывать нечего: своих нет или только они. */
-export type ScheduleListParts = { own: string | null; other: string };
+export type ScheduleListParts = { own: string | null; other: string; otherHint: string | null };
 
 /**
  * Свои занятия и остальные стоят двумя частями: вперемешку чужое принимали за своё (тестировщики, 23.12.2026).
@@ -196,7 +198,8 @@ export type ScheduleListParts = { own: string | null; other: string };
 export function scheduleListParts(
   lessons: readonly Pick<ScheduleLesson, "enrolled" | "canOpenBoard" | "signup" | "lead">[],
   viewerRole: Exclude<ScheduleViewerRole, "DEVELOPER">,
-  texts: { mine: string; open: string; canSignUp: string; canLead: string }
+  // [MOBILE] The hints are optional: the staff's schedule says in the sheet of a lesson what leading means (100 R27) and passes none.
+  texts: { mine: string; open: string; canSignUp: string; canLead: string; canSignUpHint?: string; canLeadHint?: string }
 ): ScheduleListParts {
   const others = lessons.filter((lesson) => !isOwnScheduleLesson(lesson, viewerRole));
   const student = viewerRole === "STUDENT";
@@ -208,6 +211,7 @@ export function scheduleListParts(
 
   return {
     own: others.length > 0 && others.length < lessons.length ? texts.mine : null,
-    other: canTake ? (student ? texts.canSignUp : texts.canLead) : texts.open
+    other: canTake ? (student ? texts.canSignUp : texts.canLead) : texts.open,
+    otherHint: canTake ? ((student ? texts.canSignUpHint : texts.canLeadHint) ?? null) : null
   };
 }

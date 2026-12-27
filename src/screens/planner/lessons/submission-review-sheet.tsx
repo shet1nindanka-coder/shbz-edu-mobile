@@ -163,14 +163,14 @@ export function SubmissionReviewSheet({ visible, item, studentName, redo, result
 /** «Автопроверка: Не распознано, уверенность 41%» in one line, or why there is no verdict. */
 function Verdict({ submission }: { submission: NonNullable<LessonBoardItem['submission']> }) {
   const styles = useStyles();
-  const { dict, m } = useI18n();
+  const { dict } = useI18n();
   const t = dict.planner.lessonBoard.review;
   const verdict = submission.status === 'DONE' && !submission.checkSkipped ? submission.verdict : null;
   const confidence =
     verdict && submission.confidence !== null && Number.isFinite(submission.confidence)
       ? format(t.confidence, { n: Math.round(Math.min(1, Math.max(0, submission.confidence)) * 100) })
       : null;
-  const word = submission.checkSkipped ? m.planner.lessonBoard.checkSkipped : submission.status === 'FAILED' ? t.failed : verdict ? t.verdicts[verdict] : null;
+  const word = submission.checkSkipped ? t.skipped : submission.status === 'FAILED' ? t.failed : verdict ? t.verdicts[verdict] : null;
   if (!word) return null;
   return (
     <View accessible accessibilityLabel={accessibilityLabelOf([t.aiVerdict, word, confidence])} style={styles.verdict} testID="lesson-review-verdict">

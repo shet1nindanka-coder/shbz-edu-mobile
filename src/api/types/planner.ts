@@ -1,7 +1,7 @@
 /**
  * Planner: lessons, live board, homework drafts, open lessons and the schedule (owner spec 05).
  * Source: docs/spec/00-unified-contract.md §1.4.6 as changed by 91-sync-lessons.md §3.1, 92-sync-contract.md,
- * 93-sync-lessons.md §3.1, 94 §2.2, 95-sync-lessons.md §3.1, 96 §2.2, 98 §4 and 99 §3.2 (+ `ComposeBoardTopic`, declared once here
+ * 93-sync-lessons.md §3.1, 94 §2.2, 95-sync-lessons.md §3.1, 96 §2.2, 98 §4, 99 §3.2 and 100 §7.3 (+ `ComposeBoardTopic`, declared once here
  * and used by 04).
  * Every lesson `title` below is the display title, rendered by the server in the session locale and the device
  * zone (94 R1); no DTO carries `subject`. A lesson a list or a board shows carries `LessonNaming` (98 R13). The schedule
@@ -109,6 +109,8 @@ export type LessonTargetChooser = {
   /** `login`: only when another student of the shown list has the same full name; null otherwise. */
   students: { id: string; name: string; login: string | null; favorite: boolean }[];
   nextShow: number | null;
+  /** Video calls are on for the lessons the viewer leads: how many seats «Открытое занятие» may promise (100 R30). */
+  callsEnabled: boolean;
 };
 
 /** `login`: only when another student of the platform has the same full name; null otherwise. */
@@ -142,6 +144,8 @@ export type ComposeBoardTopic = {
 /** `GET /teacher/lessons/new-form?studentId=` — the only mode (individual lesson; no topic picker for the AI). */
 export type LessonNewFormModel = {
   member: LessonFormMember;
+  /** The AI picks for him by the wish alone: he has not allowed it, or somebody is against (`!hasAiConsent`, 100 §6.5). */
+  aiByNoteOnly: boolean;
   /** Runtime switch: AI planner enabled and configured. */
   aiAvailable: boolean;
   /** Manual compose board (statements of the first topic only). */
@@ -192,7 +196,7 @@ export type LessonBoardSubmission = {
   aiComment: string | null;
   confidence: number | null;
   errorNote: string | null;
-  /** Accepted without an AI check: the day's limit was over (`isCheckSkipped`). It waits for the teacher. */
+  /** Accepted without an AI check: the day's limit, a switch or the consent (`isCheckSkipped`). It waits for the teacher. */
   checkSkipped: boolean;
 };
 
@@ -202,6 +206,7 @@ export type LessonBoardItem = {
   number: string;
   conditionLatex: string | null;
   reason: AssignmentReason;
+  /** [MOBILE] `minutes`, `comment` and `submission.checkedAt` are not sent by the site since 353c6d2b. */
   minutes: number | null;
   comment: string | null;
   isExtra: boolean;
@@ -225,7 +230,10 @@ export type LessonBoardParticipant = {
   id: string;
   studentId: string;
   studentName: string;
+  /** [MOBILE] not sent by the site since 353c6d2b. */
   speed: number | null;
+  /** As in `LessonNewFormModel`. */
+  aiByNoteOnly: boolean;
   planSummary: string | null;
   planGeneratedAt: IsoDateTime | null;
   planError: PlanErrorRaw;
@@ -450,7 +458,7 @@ export type HomeworkPlanNewModel = {
   /** «По итогам занятия «…»» with a source lesson (its display title, 94 R1), else null. */
   kicker: string | null;
   /** `login`: only when another student of the platform has the same full name; null otherwise. */
-  members: { id: string; name: string; login: string | null }[];
+  members: { id: string; name: string; login: string | null; /** As in `LessonNewFormModel`. */ aiByNoteOnly: boolean }[];
   sourceLessonId: string | null;
   /** The number picker of a set made by hand: with the marks of the only member, without marks for several. */
   topics: ComposeBoardTopic[];
@@ -487,6 +495,8 @@ export type HomeworkPlanParticipant = {
   studentName: string;
   /** Only when another student of the platform has the same full name; null otherwise. */
   studentLogin: string | null;
+  /** As in `LessonNewFormModel`. */
+  aiByNoteOnly: boolean;
   planSummary: string | null;
   planGeneratedAt: IsoDateTime | null;
   planError: PlanErrorRaw;

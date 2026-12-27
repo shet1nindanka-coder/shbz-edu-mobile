@@ -267,7 +267,7 @@ export class BoardPointer {
         if (boxContains(this.host.boundsOf(list[index]), world.x, world.y)) return list[index];
       }
     }
-    const id = topStrokeAt(onPage, world.x, world.y, 8 / this.view.scale, strokeHit);
+    const id = topStrokeAt(onPage, world.x, world.y, 8 / this.view.scale);
     return id ? (this.engine.items.get(id) ?? null) : null;
   }
 

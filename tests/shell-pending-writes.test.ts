@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ApiError, isNetworkError } from "@/api/errors";
-import { isPendingWriteRetryable, keepPendingWriteRefusal, summarizePendingWrites } from "@/services/query/pending-write-errors";
+import { isPendingWriteHeld, isPendingWriteRetryable, keepPendingWriteRefusal, summarizePendingWrites } from "@/services/query/pending-write-errors";
 import {
   PENDING_WRITES_STORAGE_KEY,
   createPendingWritesQueue,
@@ -392,7 +392,7 @@ function appHarness(options: { initial?: Record<string, string> } = {}) {
     getOwnerId: () => state.ownerId,
     // The rules the app passes (src/providers/pending-writes.ts).
     isRetryable: isPendingWriteRetryable,
-    isHeld: (error) => error instanceof ApiError && error.code === "sessionExpired",
+    isHeld: isPendingWriteHeld,
     keepRefused: keepPendingWriteRefusal,
     onRejected: (write) => rejected.push(write),
     retryDelaysMs: [5000, 15000, 30000, 60000],
@@ -660,7 +660,7 @@ describe("the teacher's note about a student goes through the same queue", () =>
     /** One run of the app: its own memory over the same disk. */
     const run = () => {
       const queryClient = new QueryClient();
-      const queue = createPendingWritesQueue<{ api: ApiClient; queryClient: QueryClient }>({ storage, getContext: () => ({ api, queryClient }), getUserId: () => user.id, isRetryable: isPendingWriteRetryable, keepRefused: keepPendingWriteRefusal });
+      const queue = createPendingWritesQueue<{ api: ApiClient; queryClient: QueryClient }>({ storage, getContext: () => ({ api, queryClient }), getUserId: () => user.id, isRetryable: isPendingWriteRetryable, isHeld: isPendingWriteHeld, keepRefused: keepPendingWriteRefusal });
       queue.register<StudentProfilePayload>(STUDENT_PROFILE_WRITE, sendStudentProfile, isStudentProfilePayload);
       return { queue, queryClient };
     };
@@ -687,6 +687,23 @@ describe("the teacher's note about a student goes through the same queue", () =>
     assert.deepEqual(writes, [{ speed: 7, aiNote: "путает знаки" }]);
     const kept = second.queryClient.getQueryData<StudentOverviewResponse>(overviewKey(id));
     assert.deepEqual([kept?.speed, kept?.aiNote], [7, "путает знаки"]);
+  });
+
+  // The review of the sync 100: on the day of the release every teacher meets the rules once, and one with an unsent note lost it to «отклонено».
+  it("met by the rules of the platform, it waits and goes once he has accepted them; nothing is refused", async () => {
+    const { mock, id, writes, run } = await teacher();
+    const { queue } = run();
+    mock.setOnline(false);
+    await queue.submit(STUDENT_PROFILE_WRITE, id, { speed: 5, aiNote: "без звонка не решает" });
+    mock.setOnline(true);
+    mock.api.controls.forgetAcceptedTerms();
+    assert.deepEqual(await queue.flush(), { sent: 0, rejected: 0, remaining: 1 });
+    assert.equal(queue.get(STUDENT_PROFILE_WRITE, id)?.refusal, undefined);
+    // Typed on before the rules have come up over the page: it waits as well.
+    assert.equal((await queue.submit(STUDENT_PROFILE_WRITE, id, { speed: 5, aiNote: "без звонка не решает, 27.12" })).status, "queued");
+    await mock.api.shell.acceptTerms();
+    assert.deepEqual(await queue.flush(), { sent: 1, rejected: 0, remaining: 0 });
+    assert.deepEqual(writes, [{ speed: 5, aiNote: "без звонка не решает, 27.12" }]);
   });
 
   it("an entry of another shape is dropped when read; nothing changed is nothing to send", () => {

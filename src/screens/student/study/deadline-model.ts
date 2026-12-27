@@ -3,6 +3,7 @@
 // days, 91-sync-student §2.12), the rows of the overview in `home-model.ts`. No React.
 import type { HomeworkDeadlineSummary } from "@/api/types";
 import { homeworkAssignmentLabel, homeworkLabelTopics } from "@/domain/homework-label";
+import { pickNextDeadline } from "@/domain/schedule-view";
 import { isHomeworkOverdue } from "@/domain/statuses";
 import { mapStudentHomeworksToDeadlineItems } from "@/domain/student-deadline-groups";
 import { zonedDayKey, type DisplayZone } from "@/domain/time-zone";
@@ -26,6 +27,23 @@ export function toDeadlineItems(items: readonly HomeworkDeadlineSummary[], local
     const own = homework?.title?.trim() ? homework : null;
     return { ...item, name: own ? homeworkAssignmentLabel(own, locale) : item.label, topics: own && homeworkLabelTopics(own) };
   });
+}
+
+/**
+ * The homework the top of «Расписание» shows (site `pickNextDeadline`), and the ones it was picked from. One that says «сдано, ждёт проверки»
+ * without a deadline (`waits: "alone"`) calls to nobody: it was in time and the time is over, or the AI has left all of it to the teacher.
+ * Another one stands there while there is any, else that one — its row is true. Before its deadline it is not left out: the first photo is not
+ * the whole homework, and the rest go by the same deadline. `states` — what the rows say (`useHomeworkStates`).
+ */
+export function nextDeadlineOf(
+  items: readonly DeadlineItem[],
+  states: ReadonlyMap<string, { waits: "alone" | "beside" | null }> | undefined,
+  now: number,
+): { next: { item: DeadlineItem; overdue: boolean } | null; asking: DeadlineItem[] } {
+  const asking = items.filter((item) => states?.get(item.assignmentId)?.waits !== "alone");
+  // The rows know more than the server: a photo that is on this phone alone is not handed in, whatever went before it.
+  const known = asking.map((item) => ({ ...item, handedIn: states === undefined && item.handedIn }));
+  return { next: pickNextDeadline(known, now) ?? pickNextDeadline(items, now), asking };
 }
 
 /**

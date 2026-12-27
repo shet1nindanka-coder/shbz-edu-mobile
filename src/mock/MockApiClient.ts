@@ -25,9 +25,10 @@ import { mockSampleUrl, type MockDocumentRequest } from "./assets";
 import { createSystemClock, type MockClock } from "./clock";
 import { createMockContext, type MockContext } from "./context";
 import { DEFAULT_MOCK_LATENCY, type ForcedError, type MockControlActions, type MockControls } from "./controls";
-import { FIXTURES_REVISION, buildFixtures } from "./fixtures";
+import { FIXTURES_REVISION, buildFixtures as buildDataset, type BuildFixturesOptions, type ConsentFixtures } from "./fixtures";
 import { createBoard } from "./members/board";
 import { createCalls } from "./members/calls";
+import { createConsentMember } from "./members/consent";
 import { createContent } from "./members/content";
 import { createDeveloper } from "./members/developer";
 import { createDeveloperAccounts } from "./members/developer-accounts";
@@ -49,6 +50,11 @@ import { MockStore } from "./store/store";
 import { readPickedFileBytes } from "./upload-bytes";
 
 export type MockApiClientOptions = {
+  /**
+   * Whose answers about the AI the dataset has: `"fixtures"` (default) — every state of 100 §4.1, one pupil each; `"all"` — a parent has allowed
+   * the AI for everybody (the site's `demoConsentRow`): the tests of everything that is older than the consents (100 R34).
+   */
+  consents?: ConsentFixtures;
   /** Where the store is kept between app starts. Default: memory only (lost on restart). */
   storage?: MockStorageAdapter;
   /** Key prefix inside `storage` (default `"shbz-mock"`). */
@@ -177,6 +183,7 @@ const MEMBER_NOT_FOUND: Record<ApiMember, NotFoundErrorCode> = {
   developer: "topicNotFound",
   board: "lessonNotFound",
   lessonCalls: "lessonNotFound",
+  consent: "studentNotFound",
 };
 
 /** Methods whose 404 differs from their member's default. */
@@ -252,6 +259,7 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
   const getLocale = options.getLocale ?? (() => "ru" as const);
   const isOnline = options.isOnline ?? (() => true);
   const defaultLatency = resolveLatency(options.latency);
+  const buildFixtures = (t0: number, seed: BuildFixturesOptions) => buildDataset(t0, { ...seed, consents: options.consents });
   const reseedAfterMs = options.reseedAfterMs === undefined ? DAY_MS : options.reseedAfterMs;
   // Demo-control changes not saved yet: replayed onto the other writer's data when a save finds that data
   // newer (web tabs), so the change survives while the stale rest of this copy does not.
@@ -479,6 +487,8 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
         return ctx.errors.sessionExpired();
       case "unauthorized":
         return ctx.errors.unauthorized();
+      case "legalRequired":
+        return ctx.errors.legalRequired();
       case "notFound":
         return ctx.errors.notFound(METHOD_NOT_FOUND[method] ?? MEMBER_NOT_FOUND[member]);
       case "rateLimited":
@@ -556,6 +566,8 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
         if (forced) throw forcedErrorFor(member, fullName, forced);
         // Lazy transitions: checks and plan generations that became due are applied inside this call.
         ctx.jobs.runDue();
+        // The nightly sweep of the server, on the first call of a Moscow day (100 §4.3).
+        ctx.consent.sweepDaily();
         const cleaned = args.map((argument) => storableArgument(argument)) as A;
         return await runAs(issuedWith, () => method(...cleaned));
       } catch (error) {
@@ -590,6 +602,7 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
     developer: wrapMember("developer", createDeveloper(ctx)),
     board: wrapMember("board", createBoard(ctx)),
     lessonCalls: wrapMember("lessonCalls", createLessonCalls(ctx)),
+    consent: wrapMember("consent", createConsentMember(ctx)),
   };
 
   // ───────────────────────────── mock controls ─────────────────────────────
@@ -682,6 +695,23 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
       if (done) persistence.schedule(store);
       return done;
     },
+    answerAsParent(studentId, answer, answerOptions) {
+      const result = ctx.consent.answerAsParent(studentId, answer, answerOptions);
+      persistence.schedule(store);
+      return result;
+    },
+    parentCanWithdraw: (studentId) => ctx.consent.canParentWithdraw(studentId),
+    consentRow: (studentId) => ctx.consent.tableRow(studentId),
+    consentWeekLater(studentId) {
+      ctx.consent.sweep(ctx.now() + 7 * DAY_MS, studentId);
+      persistence.schedule(store);
+    },
+    forgetAcceptedTerms() {
+      const user = runAs(token, () => ctx.auth.currentUser());
+      if (!user) return;
+      ctx.legal.forget(user.id);
+      persistence.schedule(store);
+    },
     listLimiters: () => ctx.limits.list(),
     datasetInfo: () => ({
       t0: new Date(store.meta.t0).toISOString(),
@@ -714,6 +744,7 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
       ctx.realtime.dispose();
       ctx.board.dispose();
       ctx.lessonCalls.dispose();
+      ctx.consent.dispose();
     },
     backend: ctx,
   };

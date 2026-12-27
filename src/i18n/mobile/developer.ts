@@ -98,7 +98,7 @@ const en: typeof ru = {
     budgetSpent: "{name}: {percent}% of today's runs",
     files: "Files",
     lessonsOpen: "Lessons open",
-    lessonsOpenHint: "entry from 5 min before the start to 20 min after the end"
+    lessonsOpenHint: "open to join from 5 min before the start to 20 min after the end"
   },
   ai: {
     title: "AI",
@@ -125,7 +125,7 @@ const en: typeof ru = {
     run: "Run",
     resetBudgetTitle: "Reset the AI run counters?",
     resetBudgetBody: "All four of today's counters are reset: homework checks, lesson submissions, selection and summaries.",
-    unfreezeTitle: "Clear the stale checks?",
+    unfreezeTitle: "Unfreeze the stuck checks?",
     unfreezeBody:
       "Homework checks and lesson submissions that have waited for more than 15 minutes will be marked as failed — students start them again."
   },
@@ -133,8 +133,8 @@ const en: typeof ru = {
     pickStudents: "Choose students",
     sendCount: "Send · {n}",
     notSent: "Not sent",
-    noAnswer: "No answer. Check the journal before sending again",
-    openJournal: "Journal"
+    noAnswer: "No answer. Check the log before sending again",
+    openJournal: "Log"
   },
   settings: {
     rangeError: "Enter a number from {min} to {max}",
@@ -147,7 +147,7 @@ const en: typeof ru = {
   },
   journal: {
     resetFilters: "Reset filters",
-    periodForms: ["For {n} day", "For {n} days"],
+    periodForms: ["Last {n} day", "Last {n} days"],
     refreshFailed: "Could not refresh the log. Showing the previous entries.",
     exportLimit: "up to {max} entries",
     exportFailed: "Could not export the log. Please try again.",

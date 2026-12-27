@@ -68,7 +68,7 @@ import { createRepeatGuard } from "@/domain/repeat-guard";
 import { REPORT_PERIOD_META, parseReportPeriod } from "@/domain/report-period";
 import { ERROR_KIND_GROUP } from "@/domain/solution-check-parse";
 import { completionPercent, getStatusCounts } from "@/domain/statuses";
-import { isStorableDate } from "@/domain/storable";
+import { clippedText, isStorableDate } from "@/domain/storable";
 import {
   compareStudentListRows,
   matchesStudentListFilters,
@@ -84,6 +84,7 @@ import { buildAttentionQueue, isLessonDoubtAwaitingTeacher, type AttentionHomewo
 import { teacherReviewOf } from "@/domain/teacher-marks";
 import { PULSE_EXPANDED_LIMIT, PULSE_LIMIT, calendarDaysAgo, pickLessonsToday, sortStudentsPulse } from "@/domain/teacher-pulse";
 import { calendarDaysBetweenZoned, DEVICE_ZONE, SCHOOL_ZONE } from "@/domain/time-zone";
+import { editSummary } from "@/domain/lesson-plan";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { getMobileDictionary } from "@/i18n/mobile";
 import type { Dictionary } from "@/lib/i18n/dictionary";
@@ -250,6 +251,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       aiEdit: aiEditView(assignment),
       checks,
       latestCheck: checks[0] ?? null,
+      handedIn: q.isHandedIn(assignment.id),
       ...progress,
       totalNumbers,
       progressPercent: completionPercent(progress.markedCount, totalNumbers),
@@ -303,6 +305,8 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
           const row = q.status(studentId, number.id);
           return { homeworkNumberId: number.id, status: row?.status ?? null, statusChangedAt: row?.statusChangedAt ?? null };
         }),
+        // Its deadline is over and he had sent it in time: all its open numbers wait for the teacher, it is not «просрочено».
+        handedIn: assignment.deadlineAt !== null && Date.parse(assignment.deadlineAt) < ctx.now() && q.isHandedIn(assignment.id),
         latestCheck: latest
           ? {
               status: latest.status,
@@ -455,6 +459,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
           deadlineAt: assignment.deadlineAt ? new Date(assignment.deadlineAt) : null,
           total: numbers.length,
           ...counts,
+          handedIn: q.isHandedIn(assignment.id),
         };
       });
 
@@ -541,6 +546,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         untouched: homework.untouched,
         state: homework.state,
         overdue: homework.overdue,
+        handedIn: homework.handedIn ?? false,
       })),
     },
     level: { ...overview.level, solvedByWeek: [...overview.level.solvedByWeek], weekStarts: overview.level.weekStarts.map((date) => date.toISOString()) },
@@ -647,6 +653,8 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
   ctx.jobs.handle(PORTRAIT_JOB, (job) => {
     const studentId = job.refId;
     if (!q.student(studentId)) return;
+    // The consent has gone since it was asked for: nothing is written and nothing has failed.
+    if (!ctx.ai.hasConsent(studentId)) return;
     const locale = job.payload.locale === "en" ? "en" : "ru";
     if (job.payload.fail === true) {
       portraitFailedAt.set(studentId, ctx.now());
@@ -758,15 +766,23 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     const addedNumbers = homeworkNumbersLabel(plan.add, labelsOf(plan.add));
     const removedNumbers = homeworkNumbersLabel(plan.remove, labelsOf(plan.remove));
     const script = getMobileDictionary(locale).teacher.aiEditScript;
-    const said = [
+    const counted = [
       removedNumbers && format(plan.remove.length > 1 ? script.removedMany : script.removedOne, { numbers: removedNumbers }),
       addedNumbers && format(plan.add.length > 1 ? script.addedMany : script.addedOne, { numbers: addedNumbers }),
     ]
       .filter(Boolean)
       .join(", ");
+    // Without a consent the model does not know what he has worked on; the site keeps those numbers and says so itself.
+    const dict = getDictionary(locale);
+    const kept = labelsOf([...new Set(wish.remove)].filter((id) => locked.has(id))).map((number) => number.number);
+    const summary = editSummary(
+      counted.charAt(0).toUpperCase() + counted.slice(1),
+      { consented: ctx.ai.hasConsent(assignment.studentId), kept },
+      { keptWorked: dict.planner.common.keptWorked, numberSign: dict.common.numberSign },
+    );
     store.homeworks.update(assignment.id, {
       topicId,
-      aiEdit: { ...state, status: "done", finishedAt, summary: said.charAt(0).toUpperCase() + said.slice(1), removed: plan.remove.length, added: plan.add.length },
+      aiEdit: { ...state, status: "done", finishedAt, summary, removed: plan.remove.length, added: plan.add.length },
       updatedAt: now,
     });
     ctx.notify.create({
@@ -954,6 +970,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         total: matching.length,
         students: matching.slice(0, params.show).map((student) => studentRow(user, student, now)),
         nextShow: nextStudentListShow(params.show, matching.length),
+        consents: ctx.consent.countsFor(user),
       };
     },
 
@@ -1013,6 +1030,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
             password: parsed.password,
           });
           store.favorites.insert({ id: `${user.id}|${row.id}`, teacherId: user.id, studentId: row.id, createdAt: now });
+          ctx.consent.newLink(row.id);
           return row;
         });
 
@@ -1027,15 +1045,14 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         });
         ctx.emit({ kind: "students-changed" });
 
-        return { student: { id: student.id, name: student.name, email: student.email } };
+        return { student: { id: student.id, name: student.name, email: student.email, parentLink: ctx.consent.parentLink(student.id) } };
       });
     },
 
     async deleteStudent(studentId) {
       // DEVELOPER only since students are shared (a TEACHER → `403 developerRightsRequired`).
       const user = auth.requireDeveloper();
-      const notices = noticesFor(user);
-      const student = guard.student(user, ctx.validate.id(studentId) ?? "", "studentNotFound", (dict) => notices(dict).studentDeleteMissing);
+      const student = guard.student(user, ctx.validate.id(studentId) ?? "", "studentNotFound", (dict) => dict.students.accounts.notices.studentDeleteMissing);
 
       const lessons = store.transaction(() =>
         deleteStudentAccount(
@@ -1046,6 +1063,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
             // The whiteboard and the call open half an hour before the start: the cascade closes them for whoever is there.
             deleteLesson: (id) => ctx.cascade.deleteLesson(id),
             removeFileIfUnreferenced: (fileId) => ctx.files.removeIfUnreferenced(fileId),
+            endConsent: (id) => ctx.consent.endOfDeleted(id),
           },
           student.id,
           ctx.now(),
@@ -1136,7 +1154,9 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       const overview = buildStudentOverview(input);
       const profile = q.profile(student.id);
       const portrait = portraitStatus(student.id);
-      const aiAvailable = ctx.settings().aiEnabled;
+      // «Обновить» needs both: the AI is on, and it may read about him (100 R38).
+      const aiConsent = ctx.ai.hasConsent(student.id);
+      const aiAvailable = ctx.settings().aiEnabled && aiConsent;
       const updatedAt = profile?.portraitUpdatedAt ? new Date(profile.portraitUpdatedAt) : null;
       return {
         student: { id: student.id, name: student.name },
@@ -1149,6 +1169,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
           !portrait.pending &&
           needsPortraitRefresh({ portrait: profile?.aiPortrait?.trim() || null, portraitUpdatedAt: updatedAt, lastChangeAt, hasWorkFacts: overview.hasWorkFacts, now }),
         aiAvailable,
+        aiConsent,
       };
     },
 
@@ -1167,6 +1188,11 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       if (portraitPending(student.id)) return { pending: true };
       if (!ctx.settings().aiEnabled) {
         return errors.fail({ status: 503, code: "plannerUnavailable", message: (dict) => dict.apiPlanner.lessons.plannerUnavailable });
+      }
+      // Without a consent there is nothing to read about him: a press is told so, the page's own request is silent.
+      if (!ctx.ai.hasConsent(student.id)) {
+        if (force !== true) return { pending: false };
+        return errors.fail({ status: 409, code: "noConsent", message: (dict) => dict.students.about.portrait.noConsent });
       }
       const now = ctx.now();
       const { input, lastChangeAt } = overviewInputOf(student.id, now);
@@ -1198,7 +1224,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       const rawSpeed: unknown = input?.speed;
       const speed = rawSpeed === null || rawSpeed === undefined ? null : ctx.validate.integer(rawSpeed, LIMITS.speed.min, LIMITS.speed.max);
       if (speed === undefined) throw errors.invalidData();
-      const aiNote = (typeof input?.aiNote === "string" ? input.aiNote.trim().slice(0, LIMITS.aiNoteMaxLength) : "") || null;
+      const aiNote = clippedText(input?.aiNote, LIMITS.aiNoteMaxLength) || null;
       const before = q.profile(student.id);
       const previousSpeed = before?.speed ?? null;
       const noteChanged = (before?.aiNote ?? null) !== aiNote;
@@ -1250,6 +1276,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         assignmentsEnabled: true,
         notesEnabled: true,
         aiEditAvailable: settings.aiEnabled && settings.homeworkPlanEnabled,
+        aiConsent: ctx.ai.hasConsent(student.id),
         assignments: sortHomeworksByAttention(assignments, ctx.now()),
       };
     },
@@ -1406,6 +1433,8 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       );
       ctx.emit({ kind: "student-progress-changed", studentId: owner.id, topicId: number.topicId });
       ctx.notify.teacherMarked(owner.id, number.id, user.id);
+      // The student hears that what he sent has been checked: of this homework, or of all with this number (100 §7.4).
+      ctx.notify.homeworkReviewed(owner.id, number.id, references.assignmentId ?? null);
 
       return {
         status: written.decision.status,
@@ -1418,7 +1447,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     async requestHomeworkAiEdit(assignmentId, instruction) {
       const user = auth.requireStaff();
       limits.enforce("api:homework-ai-edit");
-      const text = typeof instruction === "string" ? instruction.trim().slice(0, LIMITS.maxTeacherNoteLength) : "";
+      const text = clippedText(instruction, LIMITS.maxTeacherNoteLength);
       if (!text) {
         return errors.fail({ status: 400, code: "editInstructionRequired", message: (dict) => dict.apiPlanner.lessonItems.editInstructionRequired });
       }

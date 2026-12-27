@@ -11,10 +11,8 @@ import assert from "node:assert/strict";
 import {
   buildTeacherRows,
   collapseFinalDot,
-  describeAccountAge,
   describeRiskReason,
   describeTrend,
-  isIdleNewcomer,
   isIdleTeacher,
   parseTeacherSort,
   riskChipLabel,
@@ -171,8 +169,6 @@ test("riskReasons: пороги просрочки, «не решено», пр�
   assert.deepEqual(riskReasons(student({ overdueDeadlines: [daysAgo(2), daysAgo(9)] }), NOW), [
     { kind: "overdue", count: 2, oldestDeadline: daysAgo(9) }
   ]);
-  assert.equal(isIdleNewcomer(student({ lastActiveAt: null, createdAt: daysAgo(13) }), NOW), true);
-  assert.equal(isIdleNewcomer(student({ lastActiveAt: null, createdAt: daysAgo(15) }), NOW), false);
 });
 
 test("describeRiskReason: причины словами с датой последней активности", () => {
@@ -196,7 +192,7 @@ test("describeRiskReason: причины словами с датой после
   );
   assert.equal(
     describeRiskReason({ kind: "overdue", count: 1, oldestDeadline: daysAgo(1) }, enContext),
-    "1 homework overdue · due 1 day ago"
+    "1 overdue assignment · deadline passed 1 day ago"
   );
 });
 
@@ -218,12 +214,7 @@ test("describeRiskReason: [MOBILE] дни и дата — в поясе чита
   );
 });
 
-test("describeAccountAge и collapseFinalDot", () => {
-  const context = { now: NOW, locale: "ru" as const, zone: SCHOOL_ZONE, texts: ru.risk.reasons };
-
-  assert.equal(describeAccountAge(NOW, context), "аккаунт создан сегодня");
-  assert.equal(describeAccountAge(daysAgo(3), context), "аккаунт создан 3 дня назад");
-  assert.equal(describeAccountAge(daysAgo(1), { ...context, locale: "en" as const, texts: en.risk.reasons }), "account created 1 day ago");
+test("collapseFinalDot", () => {
   assert.equal(collapseFinalDot("с 30 днями до них: вс, 11 окт. — вт, 10 нояб.."), "с 30 днями до них: вс, 11 окт. — вт, 10 нояб.");
   assert.equal(collapseFinalDot("до 10 ноября."), "до 10 ноября.");
   assert.equal(collapseFinalDot("1–30 нояб.. Сравниваем: 2–31 окт.."), "1–30 нояб. Сравниваем: 2–31 окт.");

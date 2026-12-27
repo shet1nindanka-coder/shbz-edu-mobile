@@ -19,31 +19,74 @@ import { isCheckRunning } from './logic';
  * them up — they stand here only until the homework is read again; after a failed one the same photos can be changed and sent
  * once more.
  */
-export function splitBatch<T extends { createdAt: string }>(
+export function splitBatch<T extends { createdAt: string; fileId?: string }>(
   photos: readonly T[],
   check: Pick<StudentCheckDto, 'status' | 'createdAt'> | null,
+  snapshot: {
+    /** The files the server says the check has (`photoGallery.checked`); null — it has not been read since the check began. */
+    files?: ReadonlySet<string> | null;
+    /** `limits.maxPhotosPerAssignment`: a check takes no more, the oldest first (100 §5.4: 25 attached without the AI, then it was allowed). */
+    limit?: number;
+  } = {},
 ): { sent: T[]; waiting: T[] } {
-  const startedAt = check && check.status !== 'FAILED' ? Date.parse(check.createdAt) : Number.NaN;
-  const taken = (photo: T) => Date.parse(photo.createdAt) <= startedAt;
-  return { sent: photos.filter(taken), waiting: photos.filter((photo) => !taken(photo)) };
+  if (!check || check.status === 'FAILED') return { sent: [], waiting: [...photos] };
+  const startedAt = Date.parse(check.createdAt);
+  const { files = null, limit = Infinity } = snapshot;
+  const there = photos.filter((photo) => Date.parse(photo.createdAt) <= startedAt);
+  const taken = new Set(files ? there.filter((photo) => photo.fileId !== undefined && files.has(photo.fileId)) : there.slice(0, limit));
+  return { sent: photos.filter((photo) => taken.has(photo)), waiting: photos.filter((photo) => !taken.has(photo)) };
+}
+
+/**
+ * «Сдано вовремя» as the server says it (`handedIn`), and what it cannot have said yet: a photo attached on this visit in time. Until the homework is
+ * read again the page would turn red at the deadline over a photo that had come before it. `here` — the files of this visit.
+ */
+export function isSentInTime(
+  homework: { handedIn: boolean; photosReviewed: boolean; deadlineAt: string | null },
+  waiting: readonly { fileId: string; createdAt: string }[],
+  here: Readonly<Record<string, unknown>>,
+): boolean {
+  if (homework.handedIn || homework.photosReviewed) return homework.handedIn;
+  const { deadlineAt } = homework;
+  return waiting.some((photo) => photo.fileId in here && (deadlineAt === null || Date.parse(photo.createdAt) <= Date.parse(deadlineAt)));
 }
 
 /** «8 из 10» is said when the limit is near, like the counter of a text field. */
 const COUNTER_FROM = 0.8;
 
+/** More than the limit — attached without the AI, and it was allowed since — is no fraction: the line of the limit says what a check takes. */
 export function photoCounterShown(count: number, max: number): boolean {
-  return max > 0 && count >= max * COUNTER_FROM;
+  return max > 0 && count >= max * COUNTER_FROM && count <= max;
 }
 
 /**
  * The one button of the homework: a check runs → `checking`; photos are attached → `check`; else `photo`. A homework whose every
  * number is solved calls to nothing: without a photo there is no button (null), and a photo that is there may still be handed in
  * (`optional`) — quietly, in its own card, not with the main button of the page.
+ *
+ * Without the AI (100 §5.6) an attached photo is handed in: only what lies on the phone is still to go, and one more is his own wish (`add`, quiet).
+ * Once the teacher has looked at everything there is, the rest is his work again: `photo`.
  */
-export type HandInStep = 'photo' | 'check' | 'optional' | 'checking' | null;
+export type HandInStep = 'photo' | 'check' | 'optional' | 'checking' | 'add' | null;
 
-export function handInStep(state: { running: boolean; attached: number; completed: boolean }): HandInStep {
+export function handInStep(state: {
+  running: boolean;
+  /** Photos on the page, wherever they lie. */
+  attached: number;
+  completed: boolean;
+  /** Default — true. */
+  aiChecks?: boolean;
+  /** … of them on the phone alone. Asked without the AI. */
+  onPhone?: number;
+  /** `photosReviewed`. */
+  reviewed?: boolean;
+}): HandInStep {
   if (state.running) return 'checking';
+  if (state.aiChecks === false) {
+    if ((state.onPhone ?? 0) > 0) return state.completed ? 'optional' : 'check';
+    if (state.completed) return null;
+    return state.attached > 0 && !state.reviewed ? 'add' : 'photo';
+  }
   if (state.attached > 0) return state.completed ? 'optional' : 'check';
   return state.completed ? null : 'photo';
 }
@@ -54,6 +97,21 @@ export function saysPreparing(step: HandInStep): boolean {
 }
 
 // ───────────────────────────── the end of a check ─────────────────────────────
+
+/**
+ * Whether the end of a check has a line over the numbers at all. One that ended because the AI is not allowed any more has none: nothing has failed,
+ * the photos are with the teacher (100 R11; it is said once, over the button). Without the AI an earlier check is not what he waits for: its result is told
+ * to one who came for it (`cameFor`: from the bell, or it has just ended here), a failure and «ни одного номера» — never.
+ */
+export function hasResultLine(check: Pick<StudentCheckDto, 'status' | 'errorCode' | 'results'>, known: { aiChecks: boolean; cameFor: boolean }): boolean {
+  if (isWithoutConsent(check)) return false;
+  return known.aiChecks || (known.cameFor && check.status === 'DONE' && check.results.length > 0);
+}
+
+/** The AI was switched off, or not allowed any more, while the check waited. */
+export function isWithoutConsent(check: Pick<StudentCheckDto, 'status' | 'errorCode'>): boolean {
+  return check.status === 'FAILED' && check.errorCode === 'noConsent';
+}
 
 /**
  * The poll has said that the check is done, and the homework with its new marks is still on its way: the page goes on saying

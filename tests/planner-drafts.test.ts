@@ -75,6 +75,7 @@ const participant = (id: string, patch: Partial<HomeworkPlanParticipant> = {}): 
   studentId: `usr_${id}`,
   studentName: id,
   studentLogin: null,
+  aiByNoteOnly: false,
   planSummary: null,
   planGeneratedAt: iso(-DAY),
   planRequestedAt: iso(-DAY),
@@ -243,7 +244,7 @@ test("draftTotalTime: only the figure is one piece, the words around it may go t
 test("formPickerTopics: a counted number is locked with its reason; several students — the bank without marks", () => {
   const number = (id: string, status: "GREEN" | "YELLOW" | "RED" | null) => ({ id, number: id, status, lessonMark: "past" as const, inHomeworkUntil: iso(DAY), conditionLatex: null });
   const topics: ComposeBoardTopic[] = [{ id: "t", title: "T", totalNumbers: 4, conditionsLoaded: true, numbers: [number("1", "GREEN"), number("2", "YELLOW"), number("3", "RED"), number("4", null)] }];
-  const member = (id: string) => ({ id, name: id, login: null });
+  const member = (id: string) => ({ id, name: id, login: null, aiByNoteOnly: false });
   const solo = formPickerTopics({ topics, members: [member("a")] }, "уже засчитан");
   assert.deepEqual(solo[0]?.numbers.map((entry) => [entry.status, entry.blockedReason]), [["GREEN", "уже засчитан"], ["YELLOW", "уже засчитан"], ["RED", null], [null, null]]);
   const several = formPickerTopics({ topics, members: [member("a"), member("b")] }, "уже засчитан");
@@ -263,7 +264,7 @@ test("formPickerTopics: a counted number is locked with its reason; several stud
   assert.deepEqual(ahead[0]?.numbers.slice(2).map((entry) => entry.lessonMark), ["planned", null]);
 });
 
-const formOf = (members: { id: string; name: string }[], topics: ComposeBoardTopic[]) => ({ members: members.map((member) => ({ ...member, login: null })), topics });
+const formOf = (members: { id: string; name: string }[], topics: ComposeBoardTopic[]) => ({ members: members.map((member) => ({ ...member, login: null, aiByNoteOnly: false })), topics });
 const composeTopic = (id: string, title: string, numbers: [string, "GREEN" | "YELLOW" | "RED" | null][]): ComposeBoardTopic => ({
   id,
   title,

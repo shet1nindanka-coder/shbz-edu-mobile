@@ -211,7 +211,7 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
             testID="theory-list"
           >
             {shown.length === 0 ? (
-              <EmptyState variant="plain" inset={theme.space.card} title={dict.planner.common.nothingFound} testID="theory-filter-empty" />
+              <EmptyState variant="plain" inset={theme.space.card} title={m.common.nothingFound} testID="theory-filter-empty" />
             ) : (
               shown.map((topic, index) => {
                 const card = (
@@ -281,7 +281,7 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
             <>
               {topics.length >= FILTER_FROM ? filterField : null}
               {shown.length === 0 ? (
-                <EmptyState title={dict.planner.common.nothingFound} testID="theory-filter-empty" />
+                <EmptyState title={m.common.nothingFound} testID="theory-filter-empty" />
               ) : (
                 <ListCard testID="theory-list">
                   {shown.map((topic, index) => {

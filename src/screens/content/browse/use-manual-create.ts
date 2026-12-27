@@ -8,7 +8,7 @@ import { useKeptForm } from '@/services/kept-forms';
 
 import { EMPTY_NEW_TOPIC, isNewTopicEmpty, isNewTopicForm } from '../edit/topic-edit';
 
-import { createHint, type CreateHint } from './create-hint';
+import { createHint, type CreateHintKey } from './create-hint';
 import { useUploadSlot, type UploadSlot } from './use-upload-slot';
 
 export type ManualCreateState = {
@@ -22,8 +22,8 @@ export type ManualCreateState = {
   setNumbers: (value: string) => void;
   theory: UploadSlot;
   homework: UploadSlot;
-  /** What «Создать тему» waits for, and whether it is drawn or only spoken. */
-  hint: CreateHint;
+  /** What «Создать тему» waits for. */
+  hint: CreateHintKey;
   canSubmit: boolean;
   submitting: boolean;
   error: string | null;

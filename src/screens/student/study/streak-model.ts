@@ -28,6 +28,23 @@ export type WeeklyCopy = {
 // Moved to `@/domain/student-streak` so the app bar's streak pill reads the same day as the home widget.
 export { streakForDay } from "@/domain/student-streak";
 
+/** What lights the flame (`igniteToday`) and what keeps it (`keepAlive`), for this student. */
+export type FlameTexts = Pick<WeeklyCopy, "keepAlive" | "igniteToday">;
+
+/**
+ * With the AI — handing in a homework or a number at a lesson; the lesson alone (`atLesson`) while nothing is left to hand in: «Сдай ДЗ на
+ * проверку» asked for what is not there (Мария). Without the AI (site `byTeacher`) a solution alone neither lights the flame nor keeps it: the mark
+ * of the teacher does, at a lesson as well.
+ */
+export function flameTexts(
+  weekly: FlameTexts & { keepAliveTeacher: string; igniteTeacher: string },
+  atLesson: FlameTexts,
+  { hasHomework, byTeacher }: { hasHomework: boolean; byTeacher: boolean },
+): FlameTexts {
+  if (byTeacher) return { keepAlive: weekly.keepAliveTeacher, igniteToday: weekly.igniteTeacher };
+  return hasHomework ? { keepAlive: weekly.keepAlive, igniteToday: weekly.igniteToday } : atLesson;
+}
+
 export type StreakTexts = {
   /** «3 дня подряд» / «Зажги первый день». */
   headline: string;

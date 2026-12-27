@@ -290,17 +290,18 @@ export function countdownParts(msLeft: number): { days: number; hours: number; m
 
 /* ── Ближайший дедлайн ───────────────────────────────────────────────────── */
 
-type DeadlineLike = { deadlineAt: string; status: "DONE" | "IN_PROGRESS" | "NOT_STARTED" };
+type DeadlineLike = { deadlineAt: string; status: "DONE" | "IN_PROGRESS" | "NOT_STARTED"; handedIn?: boolean };
 
 /**
  * ДЗ для карточки «Ближайший дедлайн»: несданное с ближайшим сроком впереди; если впереди
- * таких нет — самое свежее просроченное. Выполненные ДЗ не показываются.
+ * таких нет — самое свежее просроченное. Выполненные не показываются, а сданное вовремя не становится просроченным. До
+ * срока оно на месте: первое же фото — это ещё не всё ДЗ, и досылать остальное надо к тому же сроку.
  */
 export function pickNextDeadline<T extends DeadlineLike>(items: readonly T[], now: number): { item: T; overdue: boolean } | null {
   const pending = items
     .filter((item) => item.status !== "DONE")
     .map((item) => ({ item, at: new Date(item.deadlineAt).getTime() }))
-    .filter((entry) => Number.isFinite(entry.at));
+    .filter((entry) => Number.isFinite(entry.at) && !(entry.item.handedIn && entry.at < now));
   const ahead = pending.filter((entry) => entry.at >= now).sort((left, right) => left.at - right.at)[0];
 
   if (ahead) {

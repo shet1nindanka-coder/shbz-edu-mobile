@@ -38,6 +38,7 @@ function lesson(patch: Partial<ScheduleLessonDto> & { id: string }): ScheduleLes
     otherTeacherNames: ["Анна Смирнова"],
     studentNames: [],
     topicTitles: [],
+    callSeatsShort: false,
     boardPdfUntil: null,
     manage: null,
     ...patch,
@@ -45,6 +46,7 @@ function lesson(patch: Partial<ScheduleLessonDto> & { id: string }): ScheduleLes
 }
 
 const SAT = "2026-12-12";
+const OTHER_HINT = ru.schedule.sections.canSignUpHint;
 const SUN = "2026-12-13";
 
 describe("«Расписание»: the one list of the lessons ahead (97-sync-student-shell §2.6)", () => {
@@ -60,7 +62,7 @@ describe("«Расписание»: the one list of the lessons ahead (97-sync-s
     const layout = layoutOf([lesson({ id: "open" }), own({ id: "mine", startsAt: "2026-12-13T15:00:00.000Z" })], "2026-12-01");
     assert.equal(layout.openFirst, false);
     assert.deepEqual(ids(layout), ["mine", "open"]);
-    assert.deepEqual(layout.parts, { own: "Мои занятия", other: "Можно записаться" });
+    assert.deepEqual(layout.parts, { own: "Мои занятия", other: "Можно записаться", otherHint: OTHER_HINT });
   });
 
   it("only own ahead: one list without a title", () => {
@@ -81,7 +83,7 @@ describe("«Расписание»: the one list of the lessons ahead (97-sync-s
 
   it("nothing to sign up for among the others: «Открытые занятия»", () => {
     const layout = layoutOf([own({ id: "mine" }), lesson({ id: "no", status: "ACTIVE", signup: "declined" })], "2026-12-01");
-    assert.deepEqual(layout.parts, { own: "Мои занятия", other: "Открытые занятия" });
+    assert.deepEqual(layout.parts, { own: "Мои занятия", other: "Открытые занятия", otherHint: null });
   });
 
   // Left out without a word, the lessons of the chosen day were taken for cancelled by five people of ten (26.12.2026).
@@ -103,7 +105,7 @@ describe("«Расписание»: the one list of the lessons ahead (97-sync-s
   it("everything ahead is on the chosen day: both parts stay, with that row alone", () => {
     const layout = layoutOf([own({ id: "mine" }), lesson({ id: "open" })], SAT, { nextUpShown: false });
     assert.deepEqual([ids(layout), layout.empty], [["day", "day"], false]);
-    assert.deepEqual(layout.parts, { own: "Мои занятия", other: "Можно записаться" });
+    assert.deepEqual(layout.parts, { own: "Мои занятия", other: "Можно записаться", otherHint: OTHER_HINT });
   });
 
   it("the place of the list is held for the visit: signing up does not send it under the month", () => {

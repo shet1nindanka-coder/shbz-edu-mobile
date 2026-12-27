@@ -13,7 +13,7 @@ import { serverClockOffset } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenLive } from '@/navigation';
 import type { ScreenParams } from '@/navigation';
-import { DetailAppBar, NotFoundScreen, NumberSearchButton } from '@/screens/shell';
+import { DetailAppBar, NotFoundScreen, NumberSearchButton, useHomeworkNews } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
@@ -26,6 +26,7 @@ import { RefreshError, staleDataFailure } from './study/refresh-error';
 import { useNumberVerdict } from './study/use-number-verdict';
 import { isCheckRunning } from './work/logic';
 import { marksOrigin } from './work/sync-model';
+import { useHomeworkRowWords } from './work/use-homework-row-state';
 import { useLessonChecks } from './work/use-lesson-checks';
 import { useHasLessonSpoken, useHearLessonWord, useLessonWord } from './work/use-lesson-word';
 
@@ -90,6 +91,8 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   const lessonItem = before?.item ?? liveItem;
   const shown = known && before ? { id: known.id, status: before.status } : known;
   const spoken = useHasLessonSpoken(known?.id ?? '', lessonItem);
+  const news = useHomeworkNews();
+  const wordsOf = useHomeworkRowWords(homeworks.data?.assignments ?? [], homeworks.data?.aiMode ?? 'on');
   const { check, at: checkedAt, reading } = useNumberVerdict(place?.homework?.assignment ?? null, shown, spoken);
   // A solution of this number handed in on the lesson: its check is followed here as well, or the page said nothing of it until «Занятие»
   // was opened.
@@ -120,11 +123,15 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
     const named = Boolean(assignment.title?.trim());
     const words = done ? (named ? t.wasInNamedHomework : t.wasInHomework) : named ? t.inNamedHomework : t.inHomework;
     const deadline = done ? null : deadlineCaption(assignment.deadlineAt, false, nowMs, locale, m.common.deadline, zone, { withTime: true });
+    // The one word for it (100 §3.1): what was sent in time stood here as «просрочено 1 день», in red.
+    const state = done ? null : wordsOf(assignment, news.get(assignment.id), nowMs);
+    const isCalm = state?.settled === true;
     return {
       // As its row in «дз» is called: with all its topics, or with the name the teacher gave it.
       text: format(words, { homework: keepLead((named ? homeworkAssignmentLabel : homeworkAssignmentLabelWithTopics)(assignment, locale)) }),
-      caption: deadline?.text,
-      tone: deadline?.attention ? 'attention' : deadline?.urgent ? 'warning' : 'muted',
+      waits: state?.waits ? state.text : undefined,
+      caption: state?.waits === 'alone' ? undefined : deadline?.text,
+      tone: isCalm ? 'muted' : deadline?.attention ? 'attention' : deadline?.urgent ? 'warning' : 'muted',
       onOpen: () => navigation.open({ screen: 'student.homework', assignmentId: assignment.id, number: data.number.number }),
     };
   })();
@@ -160,7 +167,8 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
       detail={number}
       status={statusOf(number)}
       markIsSaid={markIsSaid}
-      markOrigin={isOfOtherWork ? marksOrigin({ ...homeworkOpen, numbers: [{ status: statusOf(number) }] }) : null}
+      // With all its photos before him the teacher has marked it: the mark is of this work.
+      markOrigin={isOfOtherWork && !homeworkOpen.photosReviewed ? marksOrigin({ ...homeworkOpen, numbers: [{ status: statusOf(number) }] }) : null}
       check={check}
       checkReading={reading || isAwaited}
       lessonWord={word}

@@ -13,6 +13,7 @@
  */
 import type { CheckErrorCode, ErrorKind, HomeworkNumberStatus, Locale, SolutionVerdict } from "@/api/types";
 import { compareHomeworkNumbers } from "@/domain/numbers";
+import { NO_AI_CONSENT_ERROR } from "@/domain/solution-check-error-text";
 import { holdVerdictsOnInjection, normalizeCheckResultsByConfidence, type ParsedCheckResult } from "@/domain/solution-check-parse";
 
 import type { ScriptedResult } from "./store/schema";
@@ -164,10 +165,12 @@ export function failedCheckError(errorClass: CheckErrorCode, target: "homework" 
       return "Не удалось прочитать фото решения из хранилища.";
     case "unknown":
       return "Модель не вернула вердикт по номеру.";
+    case "noConsent":
+      return NO_AI_CONSENT_ERROR;
   }
 }
 
 /** A failure of these classes happens before the model stage and gives the daily budget slot back (90-addendum-3 §9 item 3). */
 export function failureRefundsBudget(errorClass: CheckErrorCode): boolean {
-  return errorClass === "disabled" || errorClass === "image";
+  return errorClass === "disabled" || errorClass === "image" || errorClass === "noConsent";
 }

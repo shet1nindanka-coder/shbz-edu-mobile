@@ -5,7 +5,8 @@
 // disk cache under the file id, a missing or forbidden file is `404 fileNotFound` (the access check
 // of `lookup` runs before anything is resolved, picked files included), and no valid session is
 // `401 sessionExpired`, reported to `onSessionExpired` so the user is signed out like after any API call
-// (the site's /files/[fileId] answers 401 without a user).
+// (the site's /files/[fileId] answers 401 without a user). A teacher who has not accepted the rules of the platform
+// gets `403 legalRequired`, reported to `onLegalRequired`.
 import type { DownloadableFile, FileService } from '@/api/client';
 import { ApiError } from '@/api/errors';
 import { getDictionary } from '@/i18n/get-dictionary';
@@ -17,8 +18,11 @@ import { resolveLocalFile } from './local-file-store';
 import { materialiseMockSample, mockSampleUri } from './mock-sample-store';
 import { pickMockPhoto, pickMockSample, type MockFileMeta } from './mock-samples';
 
-/** Readable metadata, `'sessionExpired'` (no valid session — 401) or null (missing / not theirs — 404). */
-export type MockFileLookup = (fileId: string) => Omit<MockFileMeta, 'id'> | 'sessionExpired' | null;
+/** Why a file is not opened that is not «no such file»: no valid session (401), or the rules of the platform come first (403). */
+export type MockFileRefusal = 'sessionExpired' | 'legalRequired';
+
+/** Readable metadata, a refusal, or null (missing / not theirs — 404). */
+export type MockFileLookup = (fileId: string) => Omit<MockFileMeta, 'id'> | MockFileRefusal | null;
 
 export type MockFileServiceOptions = {
   /**
@@ -34,6 +38,8 @@ export type MockFileServiceOptions = {
    * `source` (synchronous, called during render) returns an empty uri and reports after the render.
    */
   onSessionExpired?: (error: ApiError) => void;
+  /** Told about every `403 legalRequired`, in the same way. */
+  onLegalRequired?: (error: ApiError) => void;
   /**
    * Resolves when the backend behind `lookup` has loaded its data (`MockApiClient.ready`). Until then
    * `download` / `describe` wait and `source` answers an empty uri: the store still holds the fresh
@@ -56,7 +62,7 @@ function wait(ms: number): Promise<void> {
 }
 
 export function createMockFileService(options: MockFileServiceOptions = {}): FileService {
-  const { lookup, locale, latencyMs = 600, onSessionExpired, ready } = options;
+  const { lookup, locale, latencyMs = 600, onSessionExpired, onLegalRequired, ready } = options;
   let loaded = !ready;
   const whenLoaded = ready
     ? ready().then(
@@ -78,24 +84,26 @@ export function createMockFileService(options: MockFileServiceOptions = {}): Fil
       message: getMobileDictionary(locale?.() ?? DEFAULT_LOCALE).common.errors.fileNotFound,
     });
 
-  const sessionExpired = () =>
-    new ApiError({ code: 'sessionExpired', status: 401, message: getDictionary(locale?.() ?? DEFAULT_LOCALE).apiCommon.sessionExpired });
+  const errorOf = (refusal: MockFileRefusal) =>
+    new ApiError({ code: refusal, status: refusal === 'sessionExpired' ? 401 : 403, message: getDictionary(locale?.() ?? DEFAULT_LOCALE).apiCommon[refusal] });
 
-  /** The 401 for a call that can reject: reported, then thrown by the caller. */
-  const expired = (): ApiError => {
-    const error = sessionExpired();
-    onSessionExpired?.(error);
+  const report = (error: ApiError) => (error.code === 'sessionExpired' ? onSessionExpired : onLegalRequired)?.(error);
+
+  /** The refusal for a call that can reject: reported, then thrown by the caller. */
+  const refused = (refusal: MockFileRefusal): ApiError => {
+    const error = errorOf(refusal);
+    report(error);
     return error;
   };
 
   // `source` runs during render, often for a whole grid of thumbnails: one deferred report per tick.
   let reportQueued = false;
-  const reportExpiredLater = () => {
-    if (!onSessionExpired || reportQueued) return;
+  const reportLater = (refusal: MockFileRefusal) => {
+    if (reportQueued) return;
     reportQueued = true;
     queueMicrotask(() => {
       reportQueued = false;
-      onSessionExpired(sessionExpired());
+      report(errorOf(refusal));
     });
   };
 
@@ -106,7 +114,7 @@ export function createMockFileService(options: MockFileServiceOptions = {}): Fil
     // account that may not read its row.
     await whenLoaded;
     const known = lookup ? lookup(file.id) : { mimeType: file.mimeType, originalName: file.originalName };
-    if (known === 'sessionExpired') throw expired();
+    if (typeof known === 'string') throw refused(known);
     if (!known) throw notFound();
 
     const local = resolveLocalFile(file.id);
@@ -155,8 +163,8 @@ export function createMockFileService(options: MockFileServiceOptions = {}): Fil
       const known = lookup(fileId);
       // `source` is synchronous and feeds image components: an unreadable file is an image that fails
       // to load, not an exception thrown during render.
-      if (known === 'sessionExpired') {
-        reportExpiredLater();
+      if (typeof known === 'string') {
+        reportLater(known);
         return { uri: '', headers: {} };
       }
       if (!known) return { uri: '', headers: {} };
@@ -171,7 +179,7 @@ export function createMockFileService(options: MockFileServiceOptions = {}): Fil
       // device layer) nothing is known about an id, which reads as a missing file.
       await whenLoaded;
       const known = lookup ? lookup(fileId) : null;
-      if (known === 'sessionExpired') throw expired();
+      if (typeof known === 'string') throw refused(known);
       if (!known) throw notFound();
       return { id: fileId, originalName: known.originalName ?? '', mimeType: known.mimeType, size: known.size ?? 0 };
     },

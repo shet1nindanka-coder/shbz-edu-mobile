@@ -115,10 +115,12 @@ describe('a number counted in a homework and handed in on the lesson (Софья
     expect(textIn(app, 'lesson-solved-in-homework-204')).toBe('В ДЗ уже засчитан. Отметку за занятие поставит учитель');
     await tap(app, '#lesson-tile-312');
     expect(hasTestId(app, 'lesson-solved-in-homework-312')).toBe(false);
-    // The checks of the lessons are over, those of the homework are not: she thought there was no use to hand it in.
-    expect(textIn(app, 'lesson-comment-312')).toBe('Автопроверки на занятиях на сегодня закончились. В ДЗ они считаются отдельно');
+    // Taken without a check: who looks at it, and not a word of the checks — of «закончились на сегодня» she thought there was no use to hand the
+    // homework in; the reason may be any of three by now (100 §3.1).
+    expect(textIn(app, 'lesson-outcome-312')).toBe('Проверит учитель');
+    expect(hasTestId(app, 'lesson-comment-312')).toBe(false);
     await go(app, '/student/numbers/312');
-    expect(textIn(app, 'number-lesson-remark')).toBe('Автопроверки на занятиях на сегодня закончились. В ДЗ они считаются отдельно');
+    expect(plain(visibleText(app))).not.toContain('закончились');
   });
 });
 

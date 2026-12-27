@@ -127,9 +127,9 @@ describe("planner.getHomeworkPlanNewForm", () => {
     assert.deepEqual(rest, {
       kicker: `По итогам занятия «${title}»`,
       members: [
-        { id: "usr_artem", name: "Артём Кузнецов", login: null },
-        { id: "usr_kirill", name: "Кирилл Зайцев", login: null },
-        { id: "usr_polina", name: "Полина Морозова", login: null },
+        { id: "usr_artem", name: "Артём Кузнецов", login: null, aiByNoteOnly: false },
+        { id: "usr_kirill", name: "Кирилл Зайцев", login: null, aiByNoteOnly: false },
+        { id: "usr_polina", name: "Полина Морозова", login: null, aiByNoteOnly: false },
       ],
       sourceLessonId: "les_g4",
       aiAvailable: true,
@@ -141,7 +141,7 @@ describe("planner.getHomeworkPlanNewForm", () => {
 
     // Entry from a student card: homework for that participant only.
     const single = await p.getHomeworkPlanNewForm({ lessonId: "les_g4", studentId: "usr_polina" });
-    assert.deepEqual(single.members, [{ id: "usr_polina", name: "Полина Морозова", login: null }]);
+    assert.deepEqual(single.members, [{ id: "usr_polina", name: "Полина Морозова", login: null, aiByNoteOnly: false }]);
     await rejects(p.getHomeworkPlanNewForm({ lessonId: "les_g4", studentId: "usr_ilya" }), "studentNotFound", 404);
     assert.equal((await p.getHomeworkPlanNewForm({ lessonId: "les_unscheduled" })).members.length, 3);
 
@@ -155,7 +155,7 @@ describe("planner.getHomeworkPlanNewForm", () => {
     const p = mock.api.planner;
     const student = await p.getHomeworkPlanNewForm({ studentId: "usr_dasha" });
     // The student stands in the field «Ученик», not over the title.
-    assert.deepEqual([student.kicker, student.members, student.sourceLessonId], [null, [{ id: "usr_dasha", name: "Даша Белова", login: null }], null]);
+    assert.deepEqual([student.kicker, student.members, student.sourceLessonId], [null, [{ id: "usr_dasha", name: "Даша Белова", login: null, aiByNoteOnly: false }], null]);
     // The only student: the picker has his marks — the same grid as «Новое занятие».
     assert.deepEqual(student.topics, (await p.getLessonNewForm({ studentId: "usr_dasha" })).composeTopics);
     assert.ok(student.topics.some((topic) => topic.numbers.some((number) => number.status !== null)));
@@ -581,7 +581,7 @@ describe("planner.getHomeworkPlanBoard", () => {
     assert.deepEqual(board.participants.map((participant) => participant.studentName), ["Илья Смирнов", "Мария Волкова"]);
     const ilya = board.participants[0]!;
     assert.deepEqual(Object.keys(ilya).sort(), [
-      "createdAt", "editedAfterPlan", "id", "inHomeworkUntil", "issuedAssignmentId", "issuedAt", "items", "planError", "planGeneratedAt", "planRequestedAt", "planSummary",
+      "aiByNoteOnly", "createdAt", "editedAfterPlan", "id", "inHomeworkUntil", "issuedAssignmentId", "issuedAt", "items", "planError", "planGeneratedAt", "planRequestedAt", "planSummary",
       "statuses", "studentId", "studentLogin", "studentName",
     ]);
     // Every mark of the student and the numbers of his active homework: the picker blocks a counted number.

@@ -168,7 +168,7 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
               <>
                 {/* The screen's one hint: how formulas are written. */}
                 <Hint>
-                  <Text variant="hint">{m.content.number.latexHint}</Text>
+                  <Text variant="hint">{dict.topics.edit.answersDescription}</Text>
                 </Hint>
                 <Panels>
                   {/* Both editors stay mounted: a draft typed in one survives a look at the other. */}

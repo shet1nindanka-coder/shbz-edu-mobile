@@ -233,8 +233,7 @@ const ru = {
     pastMine: "Мои прошедшие занятия ({n})",
     // Spoken of a finished lesson whose PDF is still kept: the glyph of a file at the right of its row.
     hasPdf: "есть PDF доски",
-    // The title of the lessons to sign up for (the site's `sections.canSignUp`), and the line over the month that leads to them.
-    canSignUp: "Можно записаться",
+    // The line over the month that leads to the lessons one can sign up for, under the name of that part of the list.
     toSignUp: "{title} · {n}"
   }
 };
@@ -288,7 +287,7 @@ const en: typeof ru = {
     wasInHomework: "Was in {homework}",
     wasInNamedHomework: "Was in the homework “{homework}”",
     atLesson: "Assigned at the lesson",
-    nowhere: "This problem isn’t in your homework now",
+    nowhere: "This problem isn't in your homework now",
     nowhereMarked: "Not in your homework now: the mark is from a lesson or your teacher",
     neverSet: "Marked at a lesson or by your teacher",
     markedAtLesson: "Marked at a lesson",
@@ -302,7 +301,7 @@ const en: typeof ru = {
   },
   info: {
     threshold: "Pass mark: {primary} raw = {secondary} scaled (framed)",
-    level: "EGE: Unified State Exam, Year 11, advanced maths"
+    level: "EGE: final school exam at 17–18, advanced maths"
   },
   schedule: {
     card: {
@@ -311,7 +310,7 @@ const en: typeof ru = {
       assignedBadge: "Scheduled by your teacher",
       signUp: "Sign up for this lesson",
       cancel: "Leave this lesson",
-      cancelStarted: "The lesson is on, you can’t leave it",
+      cancelStarted: "The lesson is on, you can't leave it",
       cancelConfirmTitle: "Leave this lesson?",
       cancelConfirmKeep: "Stay"
     },
@@ -378,7 +377,6 @@ const en: typeof ru = {
     deadlineMore: "and {n} more",
     pastMine: "My past lessons ({n})",
     hasPdf: "whiteboard PDF available",
-    canSignUp: "Open lessons",
     toSignUp: "{title} · {n}"
   }
 };

@@ -53,9 +53,6 @@ const ru = {
     checkerNote: "на фото приписка для проверяющего",
     checkerNoteTitle: "На фото приписка для проверяющего",
     checkerNoteQuoted: "На фото приписка для проверяющего: «{note}»",
-    // in place of `review.skipped` («дневной лимит ИИ»): lessons have a limit of their own, and half an hour later the AI checked the same
-    // student's homework
-    checkSkipped: "не запускалась: лимит ИИ на проверки в занятиях на сегодня кончился",
     // under a number of the set that counts as done in a homework of the student: «уже в ДЗ до 31 дек.» sent him to solve it again
     solvedInHomework: "в ДЗ уже решено",
     countedInHomework: "в ДЗ уже засчитано, с ошибками",
@@ -285,7 +282,6 @@ const en: typeof ru = {
     checkerNote: "a note to the checker on the photo",
     checkerNoteTitle: "A note to the checker on the photo",
     checkerNoteQuoted: "A note to the checker on the photo: “{note}”",
-    checkSkipped: "not run: today's AI limit for lesson checks is used up",
     solvedInHomework: "already solved in homework",
     countedInHomework: "already counted in homework, with mistakes",
     homeworkLater: "Homework comes after the lesson",
@@ -386,7 +382,7 @@ const en: typeof ru = {
   },
   draftNew: {
     forStudent: "Homework for — name or login",
-    lessonNote: "You can leave it empty: the AI takes this lesson’s topics",
+    lessonNote: "You can leave it empty: the AI takes this lesson's topics",
     discard: "Discard the started homework"
   },
   drafts: {

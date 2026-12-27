@@ -294,6 +294,10 @@ describe('the lists beside their panels', () => {
     const untimed = lessons.map((text) => text.includes('время не назначено'));
     expect(untimed).toEqual([...untimed].sort());
     expect(lessons.at(-1)).toMatch(/время не назначено$/);
+    // Sent in time, its deadline over (100 §3.1): neither red nor a bare day that is past — whose move it is, in the words of the overview and of his «ДЗ».
+    const sent = textAt(app, 'student-summary-homework-hw_artem_sent');
+    expect(sent).toMatch(/на проверку.*3 номера/);
+    expect(sent).not.toContain('просрочено');
     await tap(app, '#student-actions-usr_artem');
     await slide(app);
     await tap(app, '#student-actions-assign');

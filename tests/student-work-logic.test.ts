@@ -74,6 +74,9 @@ function hw(id: string, solvedCount: number, totalNumbers: number, extra: Partia
     mistakesCount: 0,
     solvedPercent: totalNumbers ? Math.round((solvedCount / totalNumbers) * 100) : 0,
     photosCount: 0,
+    handedIn: false,
+    photosReviewed: false,
+    sentWithoutAi: false,
     attentionRank: 2,
     latestCheckStatus: null,
     numbers: [],
@@ -139,7 +142,7 @@ describe("homework list: what a row and the line over it say", () => {
     assert.equal(hiddenOverdue([...ahead.slice(0, 2), ...late], NOW, new Set()), null);
     assert.equal(hiddenOverdue(ahead, NOW, new Set()), null);
     assert.equal(hiddenOverdue([], NOW, new Set()), null);
-    // One that is wholly with the teacher has nothing for him to do: its row says «у учителя».
+    // One that is wholly with the teacher has nothing for him to do: its row says «сдано, ждёт проверки».
     assert.deepEqual(hiddenOverdue([...ahead, ...late], NOW, new Set(["late"]))?.map((item) => item.id), ["later"]);
     assert.equal(hiddenOverdue([...ahead, ...late], NOW, new Set(["late", "later"])), null);
   });
@@ -202,10 +205,43 @@ describe("homework list: what a row and the line over it say", () => {
   it("a homework with nothing of his own left is with the teacher", () => {
     const left = { totalNumbers: 3, solvedCount: 2, photosCount: 0, latestCheckStatus: "DONE" as const, numbers: marks("GREEN", "GREEN", null) };
     const isChecked = { isNew: false, isChanged: false, isChecked: true };
-    assert.equal(homeworkRowState(left, isChecked, { withTeacher: true }), "teacher");
-    assert.equal(homeworkRowState(left, undefined, { withTeacher: true, isOverdue: true }), "teacher");
-    assert.equal(homeworkRowState({ ...left, photosCount: 1 }, undefined, { withTeacher: true }), "unsent");
-    assert.equal(homeworkRowState(left, isChanged, { withTeacher: true }), "changed");
+    assert.equal(homeworkRowState(left, isChecked, { allLeftToTeacher: true }), "waits");
+    assert.equal(homeworkRowState(left, undefined, { allLeftToTeacher: true, isOverdue: true }), "waits");
+    assert.equal(homeworkRowState({ ...left, photosCount: 1 }, undefined, { allLeftToTeacher: true }), "unsent");
+    assert.equal(homeworkRowState(left, isChanged, { allLeftToTeacher: true }), "changed");
+  });
+
+  // 100 §3: sent in time, or without the AI. It stands before the news of the homework, but for a photo that is on the phone alone.
+  it("a homework that was sent and waits says so, whatever the bell has of it", () => {
+    const sent = { totalNumbers: 3, solvedCount: 0, photosCount: 2, latestCheckStatus: null, numbers: marks(null, null, null) };
+    assert.equal(homeworkRowState(sent, isNew, { aiChecks: false, isSent: true }), "waits");
+    assert.equal(homeworkRowState(sent, isChanged, { aiChecks: false, isSent: true, isOverdue: true }), "waits");
+    assert.equal(homeworkRowState(sent, undefined, { aiChecks: true, isSent: true, isOverdue: true }), "waits");
+    assert.equal(homeworkRowState(sent, undefined, { aiChecks: false, isSent: true, onPhone: true }), "unsent");
+    // With the AI on and the deadline ahead he still has to start the check.
+    assert.equal(homeworkRowState(sent, undefined, { aiChecks: true }), "unsent");
+  });
+
+  it("what the teacher has checked by hand is to be done again while a number is red", () => {
+    const checked = { totalNumbers: 2, solvedCount: 1, photosCount: 2, photosReviewed: true, latestCheckStatus: null, numbers: marks("GREEN", "RED") };
+    const isChecked = { isNew: false, isChanged: false, isChecked: true };
+    assert.equal(homeworkRowState(checked, isChecked, { aiChecks: false }), "redo");
+    // The notice «new» of the day it was set says nothing any more; no red number is left — his answer is news.
+    assert.equal(homeworkRowState(checked, isNew, { aiChecks: false }), "redo");
+    assert.equal(homeworkRowState({ ...checked, numbers: marks("GREEN", null) }, isChecked, { aiChecks: false }), "checked");
+  });
+
+  // The review of the sync 100: right after «Учитель проверил ДЗ» the list of a pupil WITH the AI said «фото не сдано» of the photos she had just marked.
+  it("photos the teacher has marked are never «фото не сдано», with the AI on as without it", () => {
+    const checked = { totalNumbers: 2, solvedCount: 1, photosCount: 2, photosReviewed: true, latestCheckStatus: null, numbers: marks("GREEN", "RED") };
+    const isChecked = { isNew: false, isChanged: false, isChecked: true };
+    for (const aiChecks of [true, false, undefined]) {
+      assert.equal(homeworkRowState(checked, isChecked, { aiChecks, isOverdue: true }), "redo");
+      assert.equal(homeworkRowState({ ...checked, numbers: marks("GREEN", null) }, isChecked, { aiChecks, isOverdue: true }), "checked");
+      assert.equal(homeworkRowState({ ...checked, numbers: marks("GREEN", null) }, undefined, { aiChecks, isOverdue: true }), "stillOpen");
+    }
+    // A new photo is one nobody has looked at.
+    assert.equal(homeworkRowState({ ...checked, photosCount: 3, photosReviewed: false }, isChecked, { aiChecks: true }), "unsent");
   });
 
   // Кирилл, round 8: «просрочено 9 дней» in red alone, and that it is still taken was said only inside.
@@ -220,11 +256,20 @@ describe("homework list: what a row and the line over it say", () => {
   });
 
   it("a photo taken off is out of the row at once, also without a connection", () => {
-    const list = { serverNow: "", available: true, limits: { maxPhotosPerAssignment: 10 }, assignments: [hw("a", 0, 3, { photosCount: 1 }), hw("b", 0, 3)] };
+    const list = { serverNow: "", available: true, limits: { maxPhotosPerAssignment: 10 }, aiMode: "on" as const, assignments: [hw("a", 0, 3, { photosCount: 1 }), hw("b", 0, 3)] };
     const next = applyPhotosCountToList(list, "a", 0);
     assert.deepEqual(next.assignments.map((item) => homeworkRowState(item)), [null, null]);
     assert.equal(applyPhotosCountToList(next, "a", 0), next);
     assert.equal(applyPhotosCountToList(list, "gone", 0), list);
+  });
+
+  // Without the AI a photo is the hand-in: the last one taken off, there is nothing with the teacher any more.
+  it("with its last photo «сдано, ждёт проверки» goes, with one of two it stays", () => {
+    const list = { serverNow: "", available: true, limits: { maxPhotosPerAssignment: 30 }, aiMode: "off" as const, assignments: [hw("a", 0, 3, { photosCount: 2, handedIn: true })] };
+    assert.deepEqual([1, 0].map((left) => applyPhotosCountToList(list, "a", left).assignments[0]?.handedIn), [true, false]);
+    const page = detail();
+    const handedIn = { ...page, assignment: { ...page.assignment, handedIn: true } };
+    assert.equal(applyDeletedPhoto(handedIn, "p1", 0).assignment.handedIn, false);
   });
 
   // Мария and Саша, round 2: «фото не отправлено» at a homework under «Выполненные»; «новое» at one that had been checked.
@@ -239,7 +284,7 @@ describe("homework list: what a row and the line over it say", () => {
 
   // Саша, round 2: the list beside the homework went on saying «фото не отправлено» after the hand-in.
   it("an accepted hand-in is in the list at once", () => {
-    const list = { serverNow: "", available: true, limits: { maxPhotosPerAssignment: 10 }, assignments: [hw("a", 0, 3, { photosCount: 1 }), hw("b", 0, 3)] };
+    const list = { serverNow: "", available: true, limits: { maxPhotosPerAssignment: 10 }, aiMode: "on" as const, assignments: [hw("a", 0, 3, { photosCount: 1 }), hw("b", 0, 3)] };
     const next = applyCheckToList(list, "a", "PENDING");
     assert.deepEqual(next.assignments.map((item) => homeworkRowState(item)), ["running", null]);
     assert.equal(next.assignments[1], list.assignments[1]);
@@ -283,7 +328,8 @@ function detail(): GetHomeworkResponse {
     serverNow: "2026-11-16T10:00:00.000Z",
     limits: { maxPhotosPerAssignment: 10, noteMaxLength: 240 },
     notesEnabled: true,
-    aiCheckAvailable: true,
+    aiMode: "on",
+    aiOff: null,
     assignment: {
       ...hw("hw", 1, 3, { photosCount: 1, latestCheckStatus: null }),
       photos: [{ id: "p1", fileId: "f1", originalName: "IMG_1.jpg", mimeType: "image/jpeg", createdAt: "2026-11-16T09:00:00.000Z" }],
@@ -420,7 +466,7 @@ function lesson(items: LessonItemDto[]): GetLessonResponse {
   return {
     serverNow: "2026-11-16T10:00:00.000Z",
     limits: { maxPhotosPerSubmission: 3 },
-    lessonCheckAvailable: true,
+    aiMode: "on",
     active: {
       lessonId: "les",
       title: "Индивидуальное · Системы уравнений",
@@ -589,7 +635,7 @@ describe("live lesson", () => {
     assert.deepEqual(planGroups([]), []);
   });
 
-  const words = { accepted: "принято", partial: "засчитано", redo: "перерешай", skipped: "не успел", correct: "верно", teacher: "проверит", unclear: "не разобрали, проверит учитель", skippedToday: "на занятиях закончились, в ДЗ отдельно" };
+  const words = { accepted: "принято", partial: "засчитано", redo: "перерешай", skipped: "не успел", correct: "верно", teacher: "проверит", unclear: "не разобрали, проверит учитель" };
   const of = (verdict: "CORRECT" | "INCORRECT" | "UNCERTAIN", comment: string | null, extra = {}) => submission("a", { status: "DONE", verdict, comment, ...extra });
   const outcome = (result: LessonItemDto["result"], hand: LessonItemDto["submission"]) => {
     const found = lessonOutcome({ result, submission: hand }, words);
@@ -622,8 +668,8 @@ describe("live lesson", () => {
     assert.deepEqual(outcome(null, of("INCORRECT", "Ошибка в знаке.")), ["RED", "перерешай", "Ошибка в знаке."]);
     // One line, not «Проверит учитель» over the statement and the same once more under it (Софья, round 2).
     assert.deepEqual(outcome(null, of("UNCERTAIN", "Покажи его учителю.")), ["waiting", "не разобрали, проверит учитель", null]);
-    // Accepted without a check: why, and that the homework has checks of its own (Софья, round 7) — not the server's «на сегодня закончились».
-    assert.deepEqual(outcome(null, of("UNCERTAIN", "Лимит на сегодня.", { checkSkipped: true })), ["waiting", "проверит", "на занятиях закончились, в ДЗ отдельно"]);
+    // Accepted without a check: who will look, and nothing of why — the limit of the day, the AI is off, he does without it (100 §3.1).
+    assert.deepEqual(outcome(null, of("UNCERTAIN", "Решение отправлено без автопроверки, его посмотрит учитель.", { checkSkipped: true })), ["waiting", "проверит", null]);
   });
 
   // Артём, round 2: 010213 was counted in his homework a minute ago, and the lesson asked for it without a word.

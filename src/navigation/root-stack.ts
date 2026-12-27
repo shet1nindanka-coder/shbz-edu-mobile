@@ -8,22 +8,29 @@
  * its state, and a screen pushed right after the back is replaced by the role's home.
  *
  * `normalizeRootStack` says how to fix such a stack: a launch route that is not the focused one is swapped
- * for the session's own bottom route (the role tree, or `login` when signed out), or dropped when that route
+ * for the session's own bottom route (the role tree, `login` when signed out, `consent` while the rules of the platform wait to be
+ * accepted), or dropped when that route
  * is already in the stack. Pure: `navigate.ts` applies the result to the live navigation state.
  */
-import type { UserRole } from "@/api/types";
+import type { LegalStatus, UserRole } from "@/api/types";
+
+type LegalGate = LegalStatus["gate"];
 
 /** Route name of the launch redirect (`src/app/index.tsx`). */
 export const LAUNCH_ROUTE = "index";
 
 /** Root routes that exist without a session (the guards of `src/app/_layout.tsx`). */
-const SIGNED_OUT_ROUTES: readonly string[] = [LAUNCH_ROUTE, "login", "demo", "dev-ui", "dev-math", "+not-found"];
+const SIGNED_OUT_ROUTES: readonly string[] = [LAUNCH_ROUTE, "login", "legal/index", "legal/[slug]", "demo", "dev-ui", "dev-math", "+not-found"];
+
+/** The rules of the platform (`auth.terms`): instead of the role tree while `gate` is «accept» (100 §8.1). */
+const TERMS_ROUTE = "consent";
 
 export type RootStackRoute = { key?: string; name: string; params?: object; state?: unknown };
 export type RootStackState = { index: number; routes: readonly RootStackRoute[] };
 
-/** The route that must be the bottom of the root stack for the session: the role tree, or the login form. */
-export function sessionBottomRoute(role: UserRole | null): string {
+/** The route that must be the bottom of the root stack for the session: the role tree, the rules in its place, or the login form. */
+export function sessionBottomRoute(role: UserRole | null, gate: LegalGate = "ok"): string {
+  if (role !== null && gate !== "ok") return TERMS_ROUTE;
   if (role === "STUDENT") return "(student)";
   if (role === "TEACHER") return "(teacher)";
   if (role === "DEVELOPER") return "(developer)";
@@ -50,17 +57,19 @@ export function overlaysAboveTree(state: RootStackState): number {
 export function normalizeRootStack(
   state: RootStackState,
   role: UserRole | null,
+  gate: LegalGate = "ok",
 ): RootStackState | null {
   const stale = state.routes.some((route, index) => route.name === LAUNCH_ROUTE && index !== state.index);
   if (!stale) return null;
-  const bottom = sessionBottomRoute(role);
+  const bottom = sessionBottomRoute(role, gate);
   // The bottom route of another session state is still there: the guards are swapping the trees (sign-in,
   // sign-out) and the launch route is about to redirect; act on the settled stack only.
-  // The same while the role this was called with lags behind the guards: a signed-out stack never holds a
+  // The same while the role this was called with lags behind the guards: a signed-out stack, and one behind the rules, never holds a
   // signed-in screen (settings, sheets, modals).
-  const others = ["login", ...ROLE_TREES].filter((name) => name !== bottom);
+  const others = ["login", TERMS_ROUTE, ...ROLE_TREES].filter((name) => name !== bottom);
   if (state.routes.some((route) => others.includes(route.name))) return null;
-  if (role === null && state.routes.some((route) => !SIGNED_OUT_ROUTES.includes(route.name))) return null;
+  const closed = role === null || gate !== "ok";
+  if (closed && state.routes.some((route) => route.name !== bottom && !SIGNED_OUT_ROUTES.includes(route.name))) return null;
   // A focused launch route is about to become the bottom route itself. The stack then holds two of them (a link behind
   // the sign-in opened signed out: the guards leave `[launch, launch]`), and the stale one only goes: a bottom route
   // put in its place would stay as a second login form under the first.

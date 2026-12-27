@@ -110,6 +110,45 @@ describe("submitRegion: which number it is", () => {
     assert.equal(hits(mock, SHARE, ID.polina), 1);
   });
 
+  it("a «no» that comes while the picture is drawn: nothing is asked of the AI any more, he names the number himself", async () => {
+    let drawn = 0;
+    const mock: TestMock = boardMock({
+      renderBoardRegion: async () => {
+        drawn += 1;
+        mock.api.controls.answerAsParent(ID.polina, "withoutAi");
+        return { uri: "file:///cache/region.png", size: 48_000 };
+      },
+    });
+    await as(mock, LOGIN.polina);
+    const result = await mock.api.board.submitRegion(LIVE, { page: 0, box: CARD_AND_LINES });
+    assert.deepEqual([drawn, result.status], [1, "needsChoice"]);
+    assert.deepEqual([hits(mock, SHARE, ID.polina), hits(mock, BUDGET, "global")], [0, 0], "no call of the AI is counted");
+  });
+
+  it("a picture drawn whole for the teacher never goes to the AI, though it is allowed meanwhile", async () => {
+    const requests: MockBoardRegionRequest[] = [];
+    // Her card and lines with Артём's own line over them.
+    const WITH_ARTEM: WhiteboardBox = { ...CARD_AND_LINES, minY: ARTEM_LINE.minY };
+    const mock: TestMock = boardMock({
+      renderBoardRegion: async (request) => {
+        requests.push(request);
+        mock.store.patchSettings({ lessonCheckEnabled: requests.length === 1 });
+        return { uri: "file:///cache/region.png", size: 48_000 };
+      },
+    });
+    mock.store.patchSettings({ lessonCheckEnabled: false });
+    mock.api.controls.answerAsParent(ID.artem, "withoutAi");
+    await as(mock, LOGIN.polina);
+    const whole = submitted(await mock.api.board.submitRegion(LIVE, { page: 0, box: WITH_ARTEM, itemId: itemId(mock, ID.polina, "010205") }));
+    assert.equal(mock.ctx.submissions.aiCheckOf(ID.polina), true, "allowed while the picture was drawn");
+    assert.deepEqual([whole.submission.status, whole.submission.checkSkipped], ["DONE", true]);
+    assert.deepEqual([hits(mock, SHARE, ID.polina), hits(mock, BUDGET, "global")], [0, 0]);
+    // The other way round: drawn for the AI, and it is off by the time of the hand-in.
+    const refused = submitted(await mock.api.board.submitRegion(LIVE, { page: 0, box: WITH_ARTEM, itemId: itemId(mock, ID.polina, "010206") }));
+    assert.deepEqual([refused.submission.status, refused.submission.checkSkipped], ["DONE", true]);
+    assert.ok(requests[0]!.strokes.length > requests[1]!.strokes.length, "only the picture for the teacher holds the line of Артём, whose parent is against the AI");
+  });
+
   it("no AI left — the student's share or the school's budget: the question instead of an error, then a hand-in without a check", async () => {
     for (const [scope, identifier] of [
       [SHARE, ID.polina],
@@ -235,17 +274,17 @@ describe("submitRegion: refusals", () => {
     await rejectsWith(mock.api.board.submitRegion("les_dasha_soon", { page: 0, box: ARTEM_LINE }), "lessonNotActive", 409);
   });
 
-  it("the AI or the lesson check is off — 503 checkDisabled; the queue is full — 503 queueFull with a pause, before the limit", async () => {
+  it("the queue is full — 503 queueFull with a pause, before the limit; without the AI nothing waits in it", async () => {
     const mock = boardMock();
     await as(mock, LOGIN.artem);
-    mock.store.patchSettings({ lessonCheckEnabled: false });
-    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 0, box: ARTEM_LINE }), "checkDisabled", 503);
-    mock.store.patchSettings({ lessonCheckEnabled: true });
     const spent = hits(mock, "api:lesson-checks", ID.artem);
     mock.api.controls.set("checkQueueFull", true);
     const full = await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 0, box: ARTEM_LINE }), "queueFull", 503);
     assert.equal(full.retryAfterSeconds, 120);
     assert.equal(hits(mock, "api:lesson-checks", ID.artem), spent);
+    mock.store.patchSettings({ lessonCheckEnabled: false });
+    const taken = await mock.api.board.submitRegion(LIVE, { page: 0, box: ARTEM_LINE });
+    assert.ok(taken.status === "needsChoice" || taken.submission.checkSkipped);
   });
 
   it("every call counts, the second one too, in the hourly limit shared with photos", async () => {

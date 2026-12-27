@@ -38,7 +38,7 @@ export function ReviewAssignmentPanel({ studentId, assignment, folded, now, aiEd
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   useReadHomeworkNews(assignment.id, useScreenFocused());
-  const summary = reviewSummary(assignment, now, locale, dict, m, zone, { doubts: review.doubts, marked: review.marked, read: review.read, lost: review.lost.size, missing: review.missing });
+  const summary = reviewSummary(assignment, now, locale, dict, m, zone, { doubts: review.doubts, marked: review.marked, read: review.read, lost: review.lost.size, missing: review.missing, aiConsent: review.aiConsent });
   const aiEdit = useHomeworkAiEdit(assignment.id, assignment.aiEdit);
   const pdf = useHomeworkPdf(assignment.id, summary.title, onOpenViewer);
 
@@ -70,6 +70,7 @@ export function ReviewAssignmentPanel({ studentId, assignment, folded, now, aiEd
           </>
         }
         aiEditAvailable={aiEditAvailable}
+        aiByNoteOnly={!review.aiConsent}
         aiEdit={aiEdit}
         pdf={pdf}
         onCancel={onCancel}

@@ -87,6 +87,8 @@ export type MockCallAccess = {
 export interface MockLessonCalls extends DemoCallBackend {
   /** Access + switch + phase; null = 404. */
   access(user: MockUser, lessonId: string): MockCallAccess | null;
+  /** Calls are on for a lesson these people lead: `callsEnabled` of the forms and `callSeatsShort` of the schedule (100 R30). */
+  isOnFor(leaderIds: readonly string[]): boolean;
   /** `call` of the lesson DTOs: null when calls are not enabled for the lesson. */
   view(user: MockUser, lesson: Lesson): LessonCallView | null;
   page(user: MockUser, lessonId: string): LessonCallPage;
@@ -180,7 +182,8 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
   const isRemoved = (participant: LessonParticipant) =>
     isCallRemovalActive(participant.callRemovedAt ? new Date(participant.callRemovedAt) : null, core.now());
 
-  const isEnabled = (lesson: Lesson) => store.controls.videoServer !== "off" && lessonCallsEnabled(store.settings, q.leaderIds(lesson));
+  const isOnFor = (leaderIds: readonly string[]) => store.controls.videoServer !== "off" && lessonCallsEnabled(store.settings, leaderIds);
+  const isEnabled = (lesson: Lesson) => isOnFor(q.leaderIds(lesson));
 
   function access(user: MockUser, lessonId: string): MockCallAccess | null {
     const lesson = ID.test(lessonId) ? store.lessons.get(lessonId) : undefined;
@@ -609,6 +612,7 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
 
   return {
     access,
+    isOnFor,
     view(user, lesson) {
       const found = access(user, lesson.id);
       return found?.enabled ? { role: found.role, phase: found.phase, ...windowOf(lesson, found.role) } : null;

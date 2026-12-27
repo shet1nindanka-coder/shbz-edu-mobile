@@ -31,6 +31,7 @@
  *   `presence` event to the others).
  */
 import type {
+  AiMode,
   ApplyBoardOpsResult,
   BoardImageFile,
   BoardStreamEvent,
@@ -56,6 +57,7 @@ import { lessonClosesAt, lessonOpensAt } from "@/domain/lesson-status";
 import {
   WHITEBOARD_MAX_PAGES,
   canDrawOnWhiteboard,
+  itemsForAi,
   parseLiveChunk,
   parseWhiteboardOps,
   whiteboardOpHasCard,
@@ -189,11 +191,12 @@ export interface MockBoards {
   recheck(lessonId: string): void;
   /**
    * What the frame of «Сдать» holds: the visible items of the page that meet it, plus every text of the page (its real
-   * size is not known); `"empty"` when nothing meets it.
+   * size is not known); `"empty"` when nothing meets it. `forAi`: the AI will read it — without the lines of the students who do not allow it and
+   * without the photos of the leaders (`itemsForAi`). Otherwise only a teacher sees it, and it is whole.
    */
-  region(lessonId: string, page: number, box: WhiteboardBox): WhiteboardItem[] | "empty";
+  region(lessonId: string, page: number, box: WhiteboardBox, forAi?: boolean): WhiteboardItem[] | "empty";
   /** The picture of that area, drawn by the device hook `renderBoardRegion`; null when it could not be drawn. */
-  snapshotRegion(lessonId: string, page: number, box: WhiteboardBox): Promise<FileUpload | null>;
+  snapshotRegion(lessonId: string, page: number, box: WhiteboardBox, forAi?: boolean): Promise<FileUpload | null>;
   /**
    * Until when the PDF of the lesson's closed board is kept; null when there is none or it has expired. The fact only:
    * whether the viewer may download it is the caller's question.
@@ -262,6 +265,9 @@ export type MockBoardDeps = {
    * a student, at his stream's handshake and every 20 s. Never for the scripted participant.
    */
   notePresence: (userId: string, lessonId: string) => void;
+  /** `ctx.ai` of the pupil who hands in from the board, and of everybody whose lines are in the frame. */
+  aiMode: (studentId: string) => AiMode;
+  hasAiConsent: (studentId: string) => boolean;
   /** Draws a framed area for `snapshotRegion`; absent without a device layer (tests): a bundled sample stands in. */
   renderRegion?: RenderBoardRegion;
 };
@@ -862,11 +868,26 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
 
   // ───────────────────────────── «Сдать решение»: the framed area ─────────────────────────────
 
-  const region = (lessonId: string, page: number, box: WhiteboardBox): WhiteboardItem[] | "empty" =>
-    whiteboardRegionItems(visibleRows(lessonId).map(toItem), page, box);
+  /** What the AI may see of the board (the site's `selectItemsForAi`): who made an item, and whether the AI is allowed for this student. */
+  const forTheAi = (items: readonly WhiteboardItem[]): WhiteboardItem[] => {
+    const leaders = new Set<string>();
+    const students = new Set<string>();
+    for (const { authorId } of items) {
+      const author = q.user(authorId);
+      if (!author) continue;
+      if (author.role !== "STUDENT") leaders.add(author.id);
+      else if (deps.hasAiConsent(author.id)) students.add(author.id);
+    }
+    return itemsForAi(items, { leaders, students });
+  };
 
-  const snapshotRegion = async (lessonId: string, page: number, box: WhiteboardBox): Promise<FileUpload | null> => {
-    const items = region(lessonId, page, box);
+  const region = (lessonId: string, page: number, box: WhiteboardBox, forAi = false): WhiteboardItem[] | "empty" => {
+    const items = visibleRows(lessonId).map(toItem);
+    return whiteboardRegionItems(forAi ? forTheAi(items) : items, page, box);
+  };
+
+  const snapshotRegion = async (lessonId: string, page: number, box: WhiteboardBox, forAi = false): Promise<FileUpload | null> => {
+    const items = region(lessonId, page, box, forAi);
     if (items === "empty") return null;
     const uris = new Map<string, string>();
     for (const item of items) {
@@ -947,10 +968,10 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
   };
   const script = createBoardScript(core, { q, host: scriptHost });
 
-  /** When a student hands solutions in from the board: the lesson is open for work and the check is on (A1.3). */
+  /** When a student hands solutions in from the board: while the lesson is open for work. The AI has nothing to do with it (100 §7.2). */
   const submitWindowOf = (lesson: Lesson): BoardView["submitWindow"] => {
     const closesAt = lesson.startsAt ? lessonClosesAt(lesson) : null;
-    if (!store.settings.aiEnabled || !store.settings.lessonCheckEnabled || !lesson.startsAt || !closesAt) return null;
+    if (!lesson.startsAt || !closesAt) return null;
     return { opensAt: lessonOpensAt(lesson.startsAt).toISOString(), closesAt: closesAt.toISOString() };
   };
 
@@ -1039,6 +1060,7 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
         conditions: open && role === "leader" ? conditions(lesson.id) : null,
         pageLimit: Math.max(store.boards.get(lesson.id)?.pageCount ?? 1, pageLimitOf(lesson)),
         submitWindow: role === "student" ? submitWindowOf(lesson) : null,
+        aiMode: role === "student" ? deps.aiMode(user.id) : "off",
       };
     },
     applyOps,

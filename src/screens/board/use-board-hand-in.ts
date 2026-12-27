@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
 import { qk, useApi } from '@/api';
+import type { AiMode } from '@/api/types';
 import type { WhiteboardItem } from '@/domain/whiteboard';
 
 import { framedNumbers, handInQuestion, type HandInQuestion, type LessonNumber } from './board-hand-in';
@@ -17,6 +18,11 @@ export type BoardHandIn = {
   question: HandInQuestion;
   /** The statement of the number the frame is handed in as; null — not known, or it has none. */
   condition: string | null;
+  /**
+   * May the AI check what he hands in, as the lesson says it — when it was read after the board: the board is not read again under a drawing hand, and he
+   * may have answered on another page, or here a moment before he left. Null — the board knows better.
+   */
+  aiMode: AiMode | null;
 };
 
 export function useBoardHandIn(input: {
@@ -28,10 +34,12 @@ export function useBoardHandIn(input: {
   /** The texts of the page the frame is on. */
   items: readonly WhiteboardItem[];
   area: BoardSubmitArea | null;
+  /** When the board was read. */
+  readAt: number;
 }): BoardHandIn {
-  const { lessonId, enabled, chosen, items, area } = input;
+  const { lessonId, enabled, chosen, items, area, readAt } = input;
   const api = useApi();
-  const { data, refetch } = useQuery({
+  const { data, dataUpdatedAt, refetch } = useQuery({
     queryKey: qk('studentWork', 'getLiveLesson'),
     queryFn: ({ signal }) => api.studentWork.getLiveLesson({ signal }),
     enabled,
@@ -45,5 +53,5 @@ export function useBoardHandIn(input: {
   const framed = area ? framedNumbers(items, area) : [];
   const question = handInQuestion(numbers, framed);
   const condition = question.kind === 'number' ? (numbers?.find((item) => item.id === question.itemId)?.conditionLatex?.trim() ?? '') : '';
-  return { numbers, framed, question, condition: condition || null };
+  return { numbers, framed, question, condition: condition || null, aiMode: enabled && data && dataUpdatedAt > readAt ? data.aiMode : null };
 }

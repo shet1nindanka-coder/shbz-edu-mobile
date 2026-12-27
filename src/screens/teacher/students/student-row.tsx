@@ -46,7 +46,6 @@ export function StudentRow({ student, now, onPress, onToggleFavorite, selected =
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const panelRow = usePanelRow();
-  const t = dict.students.list;
   const { caption, details } = studentRowTexts(student, { asked, namesake, withOther, now, locale, zone }, dict, m);
 
   const panelProps = panel ? panelRow(selected, divider ?? true) : null;
@@ -66,8 +65,7 @@ export function StudentRow({ student, now, onPress, onToggleFavorite, selected =
         divider={divider}
         {...panelProps}
         onPress={() => onPress(student)}
-        accessibilityLabel={[student.name, `${t.loginLabel}: ${student.email}`, details].filter(Boolean).join('. ')}
-        accessibilityHint={t.viewProgress}
+        accessibilityLabel={[student.name, `${dict.students.credentials.login}: ${student.email}`, details].filter(Boolean).join('. ')}
         testID={`student-open-${student.id}`}
       />
       <View style={[styles.star, { right: inset + (panel ? theme.space.sm : 0) }]} pointerEvents="box-none">

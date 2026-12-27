@@ -26,7 +26,7 @@ import { HomeworkCheckFollower } from './homework-check-follower';
 import { useKeepLessonMoves } from './lesson-moves';
 import { useKeepLessonRecords } from './lesson-records';
 import { usePreferences } from './preferences-provider';
-import { useSession } from './session-provider';
+import { useOpenRole, useSession } from './session-provider';
 import { useKeepUnsentPhotos } from './unsent-photos';
 
 /** How often "now" is re-read for planning (a reminder whose time has passed drops out on the next tick). */
@@ -43,8 +43,9 @@ const DUE_CALLS = { scope: 'all', show: STUDENT_LIST_MAX } as const;
  * bridge, the local reminders, the check of a student's homework, his moved lessons, his unsent photos and what opens after a sign-in. Renders nothing.
  */
 export function ShellEffects() {
-  const { status, user, restored } = useSession();
-  const role = status === 'signedIn' ? (user?.role ?? null) : null;
+  const { user, landing } = useSession();
+  // Nothing of his is read before the rules of the platform are accepted (100 §8.1).
+  const role = useOpenRole();
   useRealtimeBridge(role, role === null ? null : (user?.id ?? null));
   if (role === null) return null;
   return (
@@ -54,7 +55,7 @@ export function ShellEffects() {
       {role === 'STUDENT' ? <LessonMoveKeeper /> : null}
       {role === 'STUDENT' ? <LessonRecordKeeper /> : null}
       {role === 'STUDENT' ? <UnsentPhotosKeeper /> : null}
-      {restored ? null : <SignInLanding role={role} />}
+      {landing ? <SignInLanding role={role} /> : null}
     </>
   );
 }
@@ -80,7 +81,8 @@ function UnsentPhotosKeeper() {
 /**
  * Opens what the person who has just signed in came for: the call whose link he followed, else the settings when his
  * password is easy to guess, else nothing (95-sync-shell §2.3). It waits for the role's home, so «back» leads there,
- * and runs once per sign-in: it is mounted by the sign-in and leaves with the session.
+ * and runs once per sign-in: it is mounted by the sign-in and leaves with the session. The same after the rules of the platform were
+ * accepted, also in a restored session (100 §8.1).
  */
 function SignInLanding({ role }: { role: UserRole }) {
   const { passwordWeak } = useSession();

@@ -5,7 +5,8 @@ Public API of the shared layers, as reported by the agents that built them. Area
 The section **«After the first walk of the test people»** right below lists the small shared pieces of the rounds (`docs/qa/`), among them
 **«The eighth walk»** — the one look of an empty place, the teacher's contact —, **«The seventh walk»** — what is known of a number for one student —, **«The sixth walk»** — a tablet that is turned or split — and **«The
 fifth walk»** — what survives a lost connection and a closed app;
-**«Sync of 24.12.2026 (99)»** — what the latest sync (`docs/spec/99-sync-contract.md`) added to the shared layers; **«Sync of 23.12.2026, evening (98)»** after it, the sync before it; **«Sync of 23.12.2026 (96)»**, the video call's engine, provider and
+**«Sync of 27.12.2026 (100)»** — what the latest sync (`docs/spec/100-sync-contract.md`) added to the shared layers: consent to the AI, the
+legal documents, the rules of the platform, work without the AI; **«Sync of 24.12.2026 (99)»** — the sync before it; **«Sync of 23.12.2026, evening (98)»** after it, the sync before it; **«Sync of 23.12.2026 (96)»**, the video call's engine, provider and
 host, `ctx.submissions`, `ctx.lessonCalls`, the personal AI shares; **«December sync (94)»**, what the sync of 21.12.2026 did.
 Where an older line further down disagrees with one of them, the newer section wins.
 
@@ -325,7 +326,7 @@ A tablet: held upright, on its side, sharing its screen. The rule of a window th
 - **`BottomSheet`** with `scroll` lays a hairline over the upper edge of its body while something is hidden above it (test id `sheet-line-title`); another `scrollKey` begins without
   it. `useHiddenEdges()` is exported from `@/ui` for a scroller of one's own.
 - **`TeacherContact`** (its props are in the list of the first walk) stands under the form of the sign-in, in a student's profile and on an empty «дз».
-- **`useFirstHandIn()`** (`student/work/use-first-hand-in`) — no homework of his has ever had a check: «Реши в тетради и сфотографируй» is then said plainly on the card of an unsolved number, later
+- **`useFirstHandIn()`** (`student/work/use-first-hand-in`) — no homework of his has ever had a check, nor photos that went to the teacher without the AI: «Реши в тетради и сфотографируй» is then said plainly on the card of an unsolved number, later
   it is a hint. False while the homeworks have not been read.
 - **`useStudentNumberFacts`** also knows the lessons ahead: `noteOf` says «На занятии завтра, 19:00» of a prepared one — one that has begun within 7 days wins, else the nearest —, `isOnLesson(id)` is true
   of a begun lesson alone and `isOnLessonAhead(id)` of one ahead; each takes the bank's own mark away (`lessonMark` `past` / `planned`), or a card says one lesson twice.
@@ -336,9 +337,9 @@ A tablet: held upright, on its side, sharing its screen. The rule of a window th
 - **`checkSummary`** lines carry `opens?` — the first number of a line that is the student's move, for a press on it; `missingNumbers` is its rule of «Ещё сдать» / «На фото не нашли», shared with the card.
 - `ListRow titleColor?` — a title that is a state in the colour of that state («Ждём ответа учителя»).
 - **`NumbersOverview` / `AllNumbersSheet` `waitingIds?`** — the numbers whose last solution waits for the teacher: outlined, and said so (`useNumberTile`). `waitingSaid?: 'aside' | 'caption'` puts
-  the small outlined tile (`WaitingGlyph`, `@/components/numbers`) before the words that count them; the line of a lesson has the same one.
-- **`useLeftToTeacher(homeworks)`** (`student/work/use-homework-row-state`) — the ids of the homeworks with nothing left of the student's own. Whatever counts or colours overdue ones asks it: the line
-  «Просрочено: 1», «Все ДЗ» of «Обзор»; the month and the top of «Расписание» have it as `HomeworkRowWords.withTeacher`.
+  the small outlined tile (`WaitingGlyph`, `@/components/numbers`; never without an outlined tile) before the words that count them; the line of a lesson has the same one.
+- **`useWaitingHomeworks(homeworks, aiMode, now)`** (`student/work/use-homework-row-state`; `useLeftToTeacher` until the sync of 27.12) — the ids of the homeworks that wait for the teacher and in which nothing is
+  red. Whatever counts or colours overdue ones asks it: the line «Просрочено: 1», «Все ДЗ» of «Обзор»; the month and the top of «Расписание» have it as `HomeworkRowWords.settled`.
 - **`ScheduleRequests`** (`student/study`) — the one look of «Ждём ответа учителя»; **`AskTeacherRow`** — the question of a number before it is opened, in a homework and on the page of the number: the page
   keeps which one is open, a tablet that is split draws the field anew.
 - **`Select status?`** — what has become of the last choice («Сохранено»), in the box before the arrow, so that nothing moves.
@@ -346,6 +347,80 @@ A tablet: held upright, on its side, sharing its screen. The rule of a window th
   wish for the AI, in its three forms.
 - **`useTeacherScheduleRead()`** — the teacher's schedule, null when it did not come: who waits for it waits no longer. `useStudentRowRead().reading` is false then as well.
 - **`LessonCallButtonProps.leaderName?`** — of a student's lesson: a tablet keeps the room for «· Анна +1» in the button (`callButtonRoom`).
+
+## Sync of 27.12.2026 (100)
+
+What the sync to the site at `353c6d2b` (`docs/spec/100-sync-contract.md`) added to the shared layers. Its themes: a pupil's work goes to the AI
+only with a consent, a solution without the AI is accepted and waits for the teacher, one word for that state everywhere, the documents are data,
+a teacher and the developer accept the rules of the platform once.
+
+### API: 13 members, 145 methods, 44 screens
+
+- ★ Member `consent` (7): `getAiConsent`, `setAiConsent({ allow, version })` of the pupil; `listStudentConsents`, `getStudentConsent`,
+  `markConsentLinkSent`, `turnStudentAiOff`, `cancelConsentAnswer` of the staff. ★ `shell.getLegalDocuments` (open to everybody), `shell.acceptTerms`.
+- `legal: LegalStatus { gate, termsAcceptedAt }` of `login` and `getMe`. **`403 legalRequired`** — a teacher or the developer has not accepted the
+  rules; it never signs out and is not a role error (`isLegalRequired`; `onLegalRequired` of `guardApiClient` and of the mock `FileService`).
+  The pending-writes queue holds a note that meets it (`isPendingWriteHeld`), and the session sends it once they are accepted; before that nothing is flushed.
+- `aiMode: "on" | "off" | "ask"` in place of `aiCheckAvailable` / `lessonCheckAvailable`; `aiOff: AiOff | null` says whose word it is.
+  `handedIn` / `photosReviewed` / `sentWithoutAi` of a homework (the last is the app's own: sent while somebody was against the AI, it stays handed in), `aiConsent` / `aiByNoteOnly` for the staff, `parentLink` of a created pupil, `callSeatsShort`, `callsEnabled`.
+- Refusals: `409 noConsent` (a homework check, the summary on request), `409 aiConsentBlocked`, `409 consentChanged`. A hand-in at a lesson has no `checkDisabled`.
+- **A parent's link is his right to answer.** It is in `parentLink` alone: never in a list, an event, a journal row, a notification, an error or a title; the
+  member `consent` is memory-only (`persist-policy`), and mutations are never written to the disk. `PERSIST_BUSTER` is `shbz-query-v5`.
+  An answer of the server lives on the disk 7 days from the day it was READ (`isPastItsTime`), however often the app is opened: what was erased after a «no» goes with it. What
+  only the device knows (keys that are no `member.method`) has no such term.
+
+### Domain and copied modules (imported by path)
+
+- ★ `consent` (who is above whom: `aiMode`, `aiRefusal`, `canStudentAllowAi`, `parentState`, `sortByParentState`, `isEraseDue`, `studentAiConsentOf`,
+  `syncPageAiMode`), ★ `consent-text` (`consentActions`, `parentMessage`, the lines of the staff), ★ `legal-acceptance`.
+- ★ `homework-wait` — **`homeworkWait(homework, known, now)`**: does a homework wait for the teacher as a whole, and may the deadline stand beside the
+  word: `none` · `muted` · `red`; `isOverdueForStudent`. A new caller passes `sentWithoutAi` too. The staff ask `handedIn` alone. Rows and pages read it through
+  `useHomeworkRowWords(homeworks, aiMode)` / `useWaitingHomeworks(…)` (`student/work/use-homework-row-state`).
+- `unfinishedHomeworkNumbers` (`@/components/student-number-facts`) gives `{ until, sent }`: of a homework that was sent in time a card of the bank says «Уже в ДЗ до 25 дек., ждёт проверки», never «просрочено».
+- `dashboard-refresh`, one difference from the site: `/students/consents` is a page of its own, not a student of that name — `students-changed` and `student-deadlines-changed` (a changed answer about the AI)
+  read it again, so the answer of a parent comes to the open page.
+- ★ `homework-photo-limit` (30 photos of a homework), ★ `availability-errors`; `clippedText` / `storableText` (`storable`) for every text that is cut.
+- ★ `src/lib/legal/**` — copied by `npm run sync:i18n` with the dictionaries, not to be edited; `facts.ts` alone is the app's (no Prisma types).
+  `CONSENT_VERSION` goes with every answer.
+
+### Mock context
+
+- **`ctx.ai`** — the ONLY «may the AI»: `mode(studentId, "homework" | "lesson")` (the switches of the panel first, then the answers) for a check, a hand-in and
+  every page of the pupil; `off(studentId)`; `hasConsent(studentId)` (the answers alone) for a pick, an edit and the summary. Ask it twice: before the
+  slot of a limit is taken, and again when the job runs. `acceptLessonItemSubmission({ aiCheck })` takes the answer the photos were made ready by.
+- **`ctx.consent`** (`rules/consent.ts`) — the only writer of answers and links: `record`, `cancel`, `markSent`, `newLink` (in the transaction that makes a
+  pupil), `endOfDeleted`, `eraseIfDue`, `sweepDaily`; `row` / `view` / `countsFor` for the staff. The parent of the demo answers 45 s after the link was
+  sent (`controls.parentAnswer`; `answerAsParent`, `consentWeekLater`, `consentRow` for the screen «Demo data»).
+- **`ctx.legal`** — `status(user)`, `accept`, `documents`; `ctx.auth.requireUser` refuses before the rules are accepted. A method that has to
+  answer before that is put into `OPEN` of `tests/mock-legal-gate.test.ts` by hand.
+- `ctx.q.isHandedIn(assignmentId)` — sent in time and not looked at: the only «сдано», overdue nowhere; `ctx.q.arePhotosReviewed`.
+  `ctx.notify.homeworkReviewed(studentId, numberId, assignmentId | null)` — «Учитель проверил ДЗ», right after `teacherMarked`.
+- Fixtures: `FIXTURES_REVISION = 11` for the whole sync (do not bump again within it). `fixtures/consents.ts` — a pupil for every state of the consent (table of
+  100 §9); Лев is the pupil without the AI, Светлана (`teacher4@example.com`) has not accepted the rules. `createTestMock()` and `launch()` of the native
+  tests give everybody a consent; `{ consents: "fixtures" }` — the demo data as they are.
+
+### Navigation and session
+
+- ★ `auth.terms` `/consent` (T · D), `legal.index` `/legal`, `legal.document { slug }` `/legal/[slug]` (everybody, signed in or not), `teacher.consents`
+  `/teacher|developer/students/consents` (T · D). `navigateTo` / `routeFor` take `role: null`: the legal documents alone. `legalTarget(href)` — a link inside a document.
+- `useSession()` → `legal`, `applyLegal(legal)`, `landing`; **`useOpenRole()`** — the role once its tree is open, null while signed out and while the rules
+  wait: whatever starts with a role (bell, reminders, stream, call) asks it, not `user.role`. `sessionBottomRoute(role, gate)` puts `consent` where the
+  tree would be. The cached user keeps `legal`; an older cache lets him in, the first `403` shows the rules.
+
+### Kit, components, services
+
+- **`useAiConsent(aiMode)`** (`@/components/ai-consent`) → `{ mode, ask, answered, sheet }`: a page that gives a solution to the AI calls `await ask()` while
+  `mode` is `ask`, goes on after `on` and `off`, does nothing after `dismissed`; `sheet` is a sibling of `<Screen>`, or inside the window it lies over. A new
+  place that gives a solution to the AI opens it too. Its words and both buttons are LEGAL TEXTS. An answer that was written and has not turned the AI on (the words of an old app no longer count, 100 R7) is no «on»:
+  the window says `st.failed` and stays.
+- `@/components/legal` — `LegalDocumentView`, `LegalDocumentSheet` (over another window; the consent from the app, every other document from the server alone), `LegalLinks` (the foot of the sign-in and of the rules), `LegalText`.
+- `<AiByNoteOnly names?>` over the wish of an AI pick · `<ConsentCounterRow consents all>` over a list of pupils; it has the side padding of a row: in a panel it stands outside the padded header, a hairline under it.
+- The screens: `src/screens/legal` (`legal.index`, `legal.document`) · `TermsScreen` and `<LanguageSwitch>` (RU / EN, the sign-in and the rules) in `src/screens/shell` · `useAiSetting()` (`shell/settings`) → `{ card, windows }`
+  of the profile · `CreatedCredentials.parent?: { studentId, link }` — the second message of the window of a new pupil, kept in memory alone · `src/screens/teacher/consents` (`ConsentLine`, `ConsentDialogs`, `useSendConsent`).
+- The pupil's homework without the AI (`student/work`): `HomeworkByTeacher` — the first lines of its photo card —, the step `add` of `handInStep`, `isSentInTime` (what the server cannot have said yet), `hasResultLine` and
+  `isWithoutConsent` (what of a check is still told), `splitBatch` with the files the check has taken: with more photos than a check takes the oldest go first and the rest waits for the next one.
+- `shareText(message)` / `canShareText()` (`@/services/share`) · `PhotoSourceSheet.note` · `Button.labelLines` (null — never cut) · `ListRow.titleRight` (a chip in
+  the line of the name) · `MonthCalendar`: `calSentMark` and «сдано, ждёт проверки» in the legend · `/dev-ui?open=ai-consent`.
 
 ## Sync of 24.12.2026 (99)
 
@@ -945,10 +1020,10 @@ Shared pieces the areas added while porting their screens (each small and additi
 - Types `ApiProviderProps`, `ApiMethodParams`, `ApiQueryKeyArgs`, `ApiQueryKey`.
 
 **`@/api/client`** (no React — safe for mock code and tests):
-- Interfaces `ApiClient`, `ShellApi`, `StudentStudyApi`, `StudentHomeworkLessonApi`, `TeacherStudentsApi`, `DeveloperAccountsApi`, `TeacherPlannerApi`, `ParentCallsApi`, `StatisticsApi`, `ContentApi`, `DeveloperApi`, `BoardApi`, `LessonCallsApi`.
+- Interfaces `ApiClient`, `ShellApi`, `StudentStudyApi`, `StudentHomeworkLessonApi`, `TeacherStudentsApi`, `DeveloperAccountsApi`, `TeacherPlannerApi`, `ParentCallsApi`, `StatisticsApi`, `ContentApi`, `DeveloperApi`, `BoardApi`, `LessonCallsApi`, `ConsentApi`.
 - `FileService`, `PreferencesStore`, `AppServices`.
 - Helper types `Res<T>`, `Abortable`, `RealtimeSubscribeOptions`, `UploadFileOptions`, `DownloadableFile`, `ApiMember`, `ApiMethodName<M>`.
-- Values `API_MEMBERS`, `API_METHODS` (method names per member, compiler-checked against the interfaces — use it for the mock's 136-name completeness test), `API_METHOD_COUNT` (136).
+- Values `API_MEMBERS`, `API_METHODS` (method names per member, compiler-checked against the interfaces — use it for the mock's 145-name completeness test), `API_METHOD_COUNT` (145).
 
 **`@/api/errors`** (no React):
 - `class ApiError` — `new ApiError({ code, message, status, retryAfterSeconds?, params?, details? })`, `ApiError.fromBody(status, body)`, `ApiError.network(message)`, `.toBody()`.
@@ -1001,7 +1076,7 @@ Shared pieces the areas added while porting their screens (each small and additi
   - `controls`: `get`, `set(key, value)`, `resetDemoData`, `clearLimiters`, `exhaust(scope, id, rule?)`, `rearmSoonLesson`, `listLimiters`, `datasetInfo`, `setAutoReseed`
   - `backend: MockContext`
 - Clocks: `createSystemClock`, `createManualClock(start)` with `advance` / `set`.
-- Fixtures: `buildFixtures(t0)`, `USER`, `TOPIC`, `numberId(label)`, `DEMO_PASSWORDS`, `DEMO_PERSONAS` (18 rows for the demo screen), `MOCK_COVERAGE`, `FIXTURES_REVISION` (10).
+- Fixtures: `buildFixtures(t0)`, `USER`, `TOPIC`, `numberId(label)`, `DEMO_PASSWORDS`, `DEMO_PERSONAS` (20 rows for the demo screen), `MOCK_COVERAGE`, `FIXTURES_REVISION` (11).
 - Store: `MockStore`, `MockPersistence`, `createMemoryStorage`, `MockStorageAdapter`, row types (`MockUser`, `MockStoredFile`, `MockJob`, `MockRowScript`, `MockPlanScript`, `ScriptedResult`).
 - Controls and samples: `MockControls`, `MockControlActions`, `LimiterPin`, `ForcedError`; `MockFileSample`, `MOCK_DOCUMENT_SAMPLES`, `mockSampleUrl`, `parseMockSampleUrl`.
 - Rule V: `scriptVerdict`, `selectFoundNumbers`, `scriptHomeworkCheck`, `scriptLessonSubmission`, `scriptedResult`, `failedCheckError`, `failureRefundsBudget`, `MOCK_MODEL_NAME`.
@@ -1026,7 +1101,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `documents`: `download(kind, fileName)`, `url(kind, query)`
 - `switches`: `takeNextCheckOutcome()`, `takeNextPlanOutcome()`, `current()`
 
-**`@/mock/members/*`** — one file per `ApiClient` member: `createShell`, `createStudentStudy`, `createStudentHomeworkLesson`, `createTeacherStudents`, `createDeveloperAccounts`, `createPlanner`, `createCalls`, `createStats`, `createContent`, `createDeveloper`, `createBoard`, `createLessonCalls`. A method the mock does not implement yet rejects `501 notImplemented` (`ctx.errors.notImplemented`, 92 R19) and carries a `// SYNC-TODO(<area>)`.
+**`@/mock/members/*`** — one file per `ApiClient` member: `createShell`, `createStudentStudy`, `createStudentHomeworkLesson`, `createTeacherStudents`, `createDeveloperAccounts`, `createPlanner`, `createCalls`, `createStats`, `createContent`, `createDeveloper`, `createBoard`, `createLessonCalls`, `createConsentMember`. A method the mock does not implement yet rejects `501 notImplemented` (`ctx.errors.notImplemented`, 92 R19) and carries a `// SYNC-TODO(<area>)`.
 
 **`@/mock/testing`** — `createTestMock(options?)` returns `{ api, clock, storage, ctx, store, signIn(login, password?), signOut, setLocale, setOnline }` on a manual clock with zero latency; `TEST_T0`, `demoPasswordFor`.
 
@@ -1153,7 +1228,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - Local reminders are a mobile decision throughout (the site has none): all categories default OFF and the OS prompt appears when one is switched on; lead times are 24 h and 2 h before a homework deadline, 10 minutes before and at lesson start, 10:00 Moscow time on the day a parent call becomes due; at most 24 scheduled.
 - Parent-call reminders are scheduled only for calls that will BECOME due in the next 14 days; already due or overdue calls stay in the in-app bell only.
 - `app.json` sets `enableRemoteNotifications: false` for expo-notifications because remote push does not exist yet; flip it when `registerRemotePush` is implemented.
-- The persisted query cache excludes the `accounts` and `developer` members, parent-call overview and history (personal data), and polled statuses; everything else that succeeded is persisted for 7 days.
+- The persisted query cache excludes the `accounts` and `developer` members, parent-call overview and history (personal data), and polled statuses; everything else that succeeded is persisted for 7 days from its last read.
 - Biometric lock: 60-second background grace period, switching it on requires a successful biometric confirmation, and it is ignored (never locks) when nothing is enrolled. None of this is in the spec.
 - The streak pill is shown in the app bar on the student's non-home tab roots (next to the section title); the overview shows the logo and is expected to render the full widget.
 - Login: the placeholder `teacher@example.com` is stored in `m.shell.login.loginPlaceholder`; a countdown line is shown under the rate-limit notice; tapping a demo account folds the list so the form is visible.

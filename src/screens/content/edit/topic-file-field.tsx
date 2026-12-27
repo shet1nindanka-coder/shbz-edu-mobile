@@ -157,8 +157,6 @@ export function TopicFileField({ kind, topicId, file, slot, disabled, uploadsLim
         testID={`edit-${kind}-sheet`}
       >
         <View style={styles.sheet}>
-          {/* SPEC-GAP: the site adds «Предпросмотр скрыт…» under the name; the app never embeds a
-              document preview here (09 §5.2), so there is nothing to call hidden. */}
           {/* The attached file is a row pressed as a whole: its name, its type on the right. */}
           {file ? (
             <ListRow

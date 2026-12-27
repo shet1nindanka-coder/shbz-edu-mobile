@@ -48,6 +48,7 @@ import { allowedPhotoExtensions } from "@/domain/files";
 import { homeworkAttentionRank, sortHomeworksByAttention, type AttentionHomework } from "@/domain/homework-attention";
 import { canRequestHomeworkEdit } from "@/domain/homework-edit";
 import { homeworkPdfFileNames } from "@/domain/homework-pdf-name";
+import { homeworkPhotoLimit } from "@/domain/homework-photo-limit";
 import { buildHomeworkPhotoGallery } from "@/domain/homework-photos";
 import { deriveLessonStatus, lessonClosesAt, pickOpenLesson } from "@/domain/lesson-status";
 import { LESSON_SUBMISSION_MAX_PHOTOS, canSubmitLessonItem, isExtraPartUnlocked, isLessonItemClosed, isLessonItemPassed } from "@/domain/lesson-live";
@@ -56,7 +57,7 @@ import { compareHomeworkNumbers, normalizeHomeworkNumber } from "@/domain/number
 import type { ReferenceAnswer } from "@/domain/reference-answer-leak";
 import { createRecentMemory } from "@/domain/repeat-guard";
 import { lessonTopicTitles } from "@/domain/schedule-view";
-import { classifySolutionCheckError } from "@/domain/solution-check-error-text";
+import { NO_AI_CONSENT_ERROR, classifySolutionCheckError } from "@/domain/solution-check-error-text";
 import { selectCompletedCheckIdsToPrune } from "@/domain/solution-check-history";
 import {
   MAX_DECODED_PIXELS,
@@ -69,6 +70,7 @@ import {
   toJpegFileName,
 } from "@/domain/solution-photo-format";
 import { toStudentFacingResults } from "@/domain/solution-check-student-view";
+import { clippedText } from "@/domain/storable";
 import {
   MAX_ORIGINAL_FILE_NAME_LENGTH,
   MAX_UPLOAD_SIZE_BYTES,
@@ -178,6 +180,9 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       retryAfterSeconds: RETRY_AFTER_SECONDS.checkQueueFull,
     });
   };
+
+  /** How many photos may be attached to a homework of his now: without the AI no check ever takes the earlier ones away. */
+  const photoLimitOf = (studentId: string): number => homeworkPhotoLimit(ctx.settings(), ctx.ai.mode(studentId, "homework") !== "off");
 
   /** «не больше N фото» — the one `photoLimit` error of both upload endpoints (`params.max`). */
   const photoLimitError = (target: "homework" | "lesson", max: number): ApiError => {
@@ -424,6 +429,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
   const solvedCountOf = (numbers: readonly HomeworkNumberView[]): number => numbers.filter((entry) => entry.status === "GREEN" || entry.status === "YELLOW").length;
 
   const attentionInput = (view: Pick<HomeworkView, "assignment" | "numbers" | "latestCheck">): AttentionHomework => ({
+    handedIn: q.isHandedIn(view.assignment.id),
     createdAt: view.assignment.createdAt,
     deadlineAt: view.assignment.deadlineAt,
     numbers: view.numbers.map((entry) => ({ status: entry.status })),
@@ -471,6 +477,8 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
 
   const homeworkView = (assignment: HomeworkAssignment, now: number): HomeworkView => {
     const numbers = homeworkNumberViews(assignment);
+    const photos = q.homeworkPhotos(assignment.id);
+    const refusedAt = photos.length > 0 ? ctx.ai.lastRefusedAt(assignment.studentId) : null;
     const latestCheck = q.latestHomeworkCheck(assignment.id);
     const solvedCount = solvedCountOf(numbers);
     return {
@@ -489,7 +497,10 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
         solvedCount,
         mistakesCount: numbers.filter((entry) => entry.status === "YELLOW").length,
         solvedPercent: numbers.length > 0 ? Math.round((solvedCount / numbers.length) * 100) : 0,
-        photosCount: q.homeworkPhotos(assignment.id).length,
+        photosCount: photos.length,
+        handedIn: q.isHandedIn(assignment.id),
+        photosReviewed: q.arePhotosReviewed(assignment.id),
+        sentWithoutAi: refusedAt !== null && photos.every((photo) => Date.parse(photo.createdAt) <= refusedAt.getTime()),
         attentionRank: homeworkAttentionRank(attentionInput({ assignment, numbers, latestCheck }), now) as HomeworkSummaryDto["attentionRank"],
         latestCheckStatus: latestCheck?.status ?? null,
       },
@@ -519,12 +530,12 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
    */
   const failHomeworkCheck = (check: HomeworkCheck, rawError: string, preModel: boolean): void => {
     const assignment = q.homework(check.assignmentId);
-    store.homeworkChecks.update(check.id, { status: "FAILED", activeSlot: null, error: rawError.slice(0, 500), checkedAt: ctx.nowIso() });
+    store.homeworkChecks.update(check.id, { status: "FAILED", activeSlot: null, error: clippedText(rawError, 500), checkedAt: ctx.nowIso() });
     store.rowScripts.delete(check.id);
     if (preModel) {
       limits.releaseBudget(HOMEWORK_BUDGET);
       if (assignment) limits.releaseStudentAiSlot("homework", assignment.studentId);
-    } else if (assignment) {
+    } else if (assignment && rawError !== NO_AI_CONSENT_ERROR) {
       ctx.audit.write({
         category: "AI",
         action: "solution.check",
@@ -543,6 +554,11 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
     if (assignment) pruneCompletedChecks(assignment.studentId);
   };
 
+  const hasConsentFor = (check: HomeworkCheck): boolean => {
+    const studentId = q.homework(check.assignmentId)?.studentId;
+    return studentId !== undefined && ctx.ai.hasConsent(studentId);
+  };
+
   /** PENDING → CHECKING — the worker picks the task up; a check that cannot run fails here, before the model. */
   const beginHomeworkCheck = (checkId: string): void => {
     const check = store.homeworkChecks.get(checkId);
@@ -551,6 +567,8 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
     if (q.checkPhotos(check.id).length === 0 || q.homeworkNumbers(check.assignmentId).length === 0) {
       return failHomeworkCheck(check, RAW_ERRORS.nothingToCheck, true);
     }
+    // The consent may have gone while the check waited in the queue: the photos stay with the homework, the teacher will look at them.
+    if (!hasConsentFor(check)) return failHomeworkCheck(check, NO_AI_CONSENT_ERROR, true);
     store.homeworkChecks.update(check.id, { status: "CHECKING", modelUsed: MOCK_MODEL_NAME });
   };
 
@@ -571,6 +589,8 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
     if (!check || check.status !== "CHECKING" || check.activeSlot !== 1) return;
     const assignment = q.homework(check.assignmentId);
     if (!assignment) return;
+    // Between two attempts the consent is read again. It is no failure of the site (no journal row), but the shares are spent.
+    if (!hasConsentFor(check)) return failHomeworkCheck(check, NO_AI_CONSENT_ERROR, false);
 
     const numbers = homeworkNumberViews(assignment);
     const snapshot = q.checkPhotos(check.id);
@@ -700,8 +720,6 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
 
   // ───────────────────────────── live lesson: projections ─────────────────────────────
 
-  const lessonCheckAvailable = (): boolean => ctx.settings().aiEnabled && ctx.settings().lessonCheckEnabled;
-
   const lessonItemViews = (participantId: string): LessonItemView[] =>
     q.items(participantId).map((item) => ({ item, latest: q.latestSubmission(item.id), state: liveItemState(q, item) }));
 
@@ -815,7 +833,8 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
         serverNow: ctx.nowIso(),
         // False only when the homework table is missing on a server — never in the mock.
         available: true,
-        limits: { maxPhotosPerAssignment: ctx.settings().maxPhotosPerAssignment },
+        limits: { maxPhotosPerAssignment: photoLimitOf(user.id) },
+        aiMode: ctx.ai.mode(user.id, "homework"),
         assignments: sorted.map(({ view }) => ({
           ...view.summary,
           numbers: view.numbers.map((entry) => ({ homeworkNumberId: entry.number.id, number: entry.number.number, status: entry.status })),
@@ -848,11 +867,12 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       });
       return {
         serverNow: ctx.nowIso(),
-        limits: { maxPhotosPerAssignment: ctx.settings().maxPhotosPerAssignment, noteMaxLength: LIMITS.noteMaxLength },
+        limits: { maxPhotosPerAssignment: photoLimitOf(user.id), noteMaxLength: LIMITS.noteMaxLength },
         // False only when the `note` column is missing on a server.
         notesEnabled: true,
-        // The condition the start endpoint tests; the mocked model is always "configured".
-        aiCheckAvailable: ctx.settings().aiEnabled,
+        // The switch of the panel and the answers: what the start endpoint tests; the mocked model is always "configured".
+        aiMode: ctx.ai.mode(user.id, "homework"),
+        aiOff: ctx.ai.off(user.id),
         assignment: {
           ...view.summary,
           photos: attachedPhotos(assignment.id),
@@ -867,7 +887,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       ctx.throwIfAborted(opts?.signal);
       const user = auth.requireStudent();
       limits.enforce("api:homework-submissions");
-      const max = ctx.settings().maxPhotosPerAssignment;
+      const max = photoLimitOf(user.id);
       const picked = await withBytes(requireFiles(files, "homework", max));
       ctx.throwIfAborted(opts?.signal);
 
@@ -944,6 +964,11 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       if (!ctx.settings().aiEnabled) {
         return errors.fail({ status: 503, code: "checkDisabled", message: (dict) => dict.apiStudent.homeworkChecks.disabled });
       }
+      // He has not allowed the AI yet (the page asks him before this request), or somebody has just switched it off: the photos are with the
+      // homework already, the teacher will look at them. Before a slot of any limit is taken.
+      if (!ctx.ai.hasConsent(user.id)) {
+        return errors.fail({ status: 409, code: "noConsent", message: (dict) => dict.apiStudent.homeworkChecks.noConsent });
+      }
 
       const owned = q.homework(assignmentId);
       // A teacher is editing this homework with AI right now (91-sync-student §2.7): verdicts are matched to the
@@ -981,7 +1006,8 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
           createdAt: ctx.nowIso(),
           checkedAt: null,
         });
-        photos.forEach((photo, order) => {
+        // At most what one check takes, the oldest first: more may be attached from the days without the AI, they wait for the next one.
+        photos.slice(0, ctx.settings().maxPhotosPerAssignment).forEach((photo, order) => {
           store.homeworkCheckPhotos.insert({ id: store.nextId("chp"), checkId: row.id, fileId: photo.fileId, order });
         });
         return row;
@@ -1066,7 +1092,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       return {
         serverNow: new Date(now).toISOString(),
         limits: { maxPhotosPerSubmission: LESSON_SUBMISSION_MAX_PHOTOS },
-        lessonCheckAvailable: lessonCheckAvailable(),
+        aiMode: ctx.ai.mode(user.id, "lesson"),
         active: active ? activeLessonDto(user, active.lesson, active.participant, active.startsAtIso) : null,
         upcoming: upcoming
           ? {
@@ -1099,12 +1125,11 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
     async submitLessonItem(lessonId, itemId, files, opts) {
       ctx.throwIfAborted(opts?.signal);
       const user = auth.requireStudent();
-      assertQueueHasRoom("lesson");
+      // Without the AI nothing waits in its queue: the solution is taken and waits for the teacher.
+      const aiCheck = ctx.submissions.aiCheckOf(user.id);
+      if (aiCheck) assertQueueHasRoom("lesson");
       // Consumed before any validation.
       limits.enforce("api:lesson-checks");
-      if (!lessonCheckAvailable()) {
-        return errors.fail({ status: 503, code: "checkDisabled", message: (dict) => dict.apiStudent.lessonSubmissions.disabled });
-      }
       // All or nothing: the first refusal names its file, and nothing of the hand-in is stored (95-sync-student §2.2).
       const picked = await withBytes(requireFiles(files, "lesson", LESSON_SUBMISSION_MAX_PHOTOS));
       ctx.throwIfAborted(opts?.signal);
@@ -1115,6 +1140,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
         lessonId,
         itemId,
         photos: photos.map((photo) => ({ uri: photo.uri, name: photo.originalName, mimeType: photo.mimeType, size: photo.size })),
+        aiCheck,
         // The site stores the files (and checks their content) before its transaction looks for a running check.
         beforeStore() {
           photos.forEach(checkPhotoContent);

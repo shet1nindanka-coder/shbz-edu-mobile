@@ -7,7 +7,7 @@ import { useDurationLock, useWaitText } from '@/components/retry-wait';
 import { keepEnd } from '@/domain/keep-together';
 import { MAX_PASSWORD_LENGTH, passwordProblemText } from '@/domain/password-policy';
 import { format, useI18n } from '@/i18n';
-import { Hint, useCurrentUser, useSession } from '@/providers';
+import { useCurrentUser, useSession } from '@/providers';
 import { isOnline } from '@/services/network';
 import { makeStyles } from '@/theme';
 import { Button, Notice, PasswordField, Text, type PasswordFieldProps } from '@/ui';
@@ -220,11 +220,10 @@ export function PasswordSection({ weak = false, onAnswer }: PasswordSectionProps
           style={styles.button}
           testID="settings-update-password"
         />
-        <Hint>
-          <Text variant="hint" style={styles.hint}>
-            {t.passwordHint}
-          </Text>
-        </Hint>
+        {/* Not a hint: the other devices are signed out (owner 23.12.2026, 100 O15). */}
+        <Text variant="small" color="textMuted" style={styles.consequence} testID="settings-password-consequence">
+          {t.passwordHint}
+        </Text>
       </View>
     </View>
   );
@@ -234,5 +233,5 @@ const useStyles = makeStyles((t) => ({
   form: { gap: t.space.field },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.md },
   button: { alignSelf: 'flex-start' },
-  hint: { flexShrink: 1 },
+  consequence: { flexShrink: 1 },
 }));

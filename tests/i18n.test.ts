@@ -199,7 +199,7 @@ describe("site dictionaries", () => {
     for (const section of [
       "apiCommon", "apiStudent", "apiContent", "apiPlanner", "audit", "notifications",
       "student", "topics", "students", "planner",
-      "meta", "common", "roles", "status", "fileSize", "passwordPolicy", "progress", "nav", "login",
+      "meta", "common", "roles", "status", "consent", "legal", "passwordPolicy", "progress", "nav", "login",
       "numberSearch", "shells", "settings", "interface", "studentHome", "teacherHome"
     ]) {
       assert.ok(section in ru, `ru.${section}`);

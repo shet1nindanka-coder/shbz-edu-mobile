@@ -35,6 +35,7 @@ function homework(
     check?: AttentionHomeworkInput["latestCheck"];
     changedAt?: (string | null)[];
     createdAt?: string;
+    handedIn?: boolean;
   } = {}
 ): AttentionHomeworkInput {
   return {
@@ -46,7 +47,8 @@ function homework(
       status,
       statusChangedAt: extra.changedAt?.[index] ?? null
     })),
-    latestCheck: extra.check ?? null
+    latestCheck: extra.check ?? null,
+    handedIn: extra.handedIn
   };
 }
 
@@ -97,6 +99,18 @@ test("summarizeStudentAttention: просрочка — по самому дав
 
 test("summarizeStudentAttention: выполненное ДЗ с прошедшим сроком — не сигнал, ученик без сигналов не в очереди", () => {
   assert.equal(summarizeStudentAttention(artem, NOW), null);
+});
+
+test("summarizeStudentAttention: сданное вовремя после срока не просрочено, но из очереди не пропадает", () => {
+  const sent = homework("Дроби", DUE_OCT_23, [null, null, GREEN, RED], { handedIn: true });
+  const item = summarizeStudentAttention(student("a", "Алла", { homeworks: [sent] }), NOW);
+
+  assert.deepEqual([item?.reason, item?.level, item?.overdue, item?.review, item?.reviewLessonId], ["review", "warn", null, 3, null]);
+  assert.equal(describeAttentionItem(item!, "ru", ru.teacherHome).chip, "на проверку · 3 номера");
+  assert.equal(describeAttentionItem(item!, "ru", ru.teacherHome).href, "/teacher/students/a/review");
+  // Учитель всё отметил — ждать нечего.
+  const marked = homework("Дроби", DUE_OCT_23, [GREEN, YELLOW, GREEN, GREEN], { handedIn: true });
+  assert.equal(summarizeStudentAttention(student("a", "Алла", { homeworks: [marked] }), NOW), null);
 });
 
 test("summarizeStudentAttention: поздний вечер вчера по Москве — уже 1 день, сегодняшний срок — 0", () => {
@@ -261,14 +275,14 @@ test("describeAttentionItem: подписи строк по-русски", () =>
     title: "Кирилл Тестовый",
     chip: "ДЗ просрочено · 21 дн.",
     chipTone: "red",
-    details: ["3 ДЗ просрочены", "3 красных номера"]
+    details: ["3 ДЗ просрочены", "3 номера не решены"]
   });
   // Не больше трёх фактов: группа уходит первой; «решено 3 из 4» склеено неразрывными пробелами.
   // Сомнение с занятия названо местом: строка ведёт в карточку ученика, а отметить номер можно на доске.
   // Тот же сигнал, что у чипа «на проверку», назван так же.
-  assert.deepEqual(polinaRow.details, ["«Линейные уравнения»: решено\u00a03\u00a0из\u00a04", "1 номер с занятия на\u00a0проверку", "1 красный номер"]);
+  assert.deepEqual(polinaRow.details, ["«Линейные уравнения»: решено\u00a03\u00a0из\u00a04", "1 номер с занятия на\u00a0проверку", "1 номер не решён"]);
   assert.equal(polinaRow.href, "/teacher/students/polina/review");
-  assert.deepEqual(dashaRow.details, ["«Линейные уравнения»: решено\u00a03\u00a0из\u00a04", "1 красный номер"]);
+  assert.deepEqual(dashaRow.details, ["«Линейные уравнения»: решено\u00a03\u00a0из\u00a04", "1 номер не решён"]);
   assert.deepEqual(callsRow, {
     key: "calls",
     href: "/teacher/calls",
@@ -287,12 +301,12 @@ test("describeAttentionItem: главная причина — в чипе, в �
 
   assert.deepEqual(
     [describeAttentionItem(review, "ru", ru.teacherHome).chip, describeAttentionItem(review, "ru", ru.teacherHome).details],
-    ["на проверку · 3 номера", ["2 красных номера"]]
+    ["на проверку · 3 номера", ["2 номера не решены"]]
   );
   assert.equal(describeAttentionItem(review, "ru", ru.teacherHome).chipTone, "yellow");
   assert.deepEqual(
     [describeAttentionItem(red, "ru", ru.teacherHome).chip, describeAttentionItem(red, "ru", ru.teacherHome).details],
-    ["1 красный", []]
+    ["не решено · 1", []]
   );
   assert.equal(describeAttentionItem(today, "ru", ru.teacherHome).chip, "ДЗ просрочено");
 });
@@ -319,7 +333,7 @@ test("describeAttentionItem: подробности — не больше трё
   assert.deepEqual(describeAttentionItem(busy, "ru", ru.teacherHome).details, [
     "«Старая»: решено\u00a00\u00a0из\u00a02",
     "1 номер на\u00a0проверку",
-    "4 красных номера"
+    "4 номера не решены"
   ]);
 });
 
@@ -359,8 +373,8 @@ test("describeAttentionItem: подписи по-английски, звонк�
   ).map((item) => describeAttentionItem(item, "en", en.teacherHome));
 
   assert.equal(kirillRow.chip, "Homework overdue · 21 days");
-  assert.deepEqual(kirillRow.details, ["3 overdue assignments", "3 red problems"]);
-  assert.deepEqual(polinaRow.details, ["“Линейные уравнения”: 3\u00a0of\u00a04\u00a0solved", "1 lesson problem to\u00a0review", "1 red problem"]);
+  assert.deepEqual(kirillRow.details, ["3 overdue assignments", "3 problems marked not solved"]);
+  assert.deepEqual(polinaRow.details, ["“Линейные уравнения”: 3\u00a0of\u00a04\u00a0solved", "1 lesson problem to\u00a0review", "1 problem marked not solved"]);
   assert.equal(callsRow.chip, "Overdue · 1");
   assert.equal(callsRow.chipTone, "red");
   assert.deepEqual(callsRow.details, ["time to call: 1", "Кирилл, Даша"]);

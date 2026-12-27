@@ -22,6 +22,7 @@ export {
   isNetworkError,
   isNotFoundError,
   isRateLimited,
+  isLegalRequired,
   isRoleError,
   isSessionExpired,
   retryAfterOf,

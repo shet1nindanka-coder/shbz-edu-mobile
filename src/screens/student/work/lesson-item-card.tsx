@@ -29,7 +29,7 @@ export type LessonItemCardProps = {
   /** This item's photos are being uploaded. */
   uploading: boolean;
   uploadPercent: number;
-  /** The lesson check is switched off, or a limit is cooling down. A solution of another number on its way locks nothing here. */
+  /** A limit is cooling down, or a photo is being prepared. A solution of another number on its way locks nothing here. */
   submitDisabled: boolean;
   /** The cool-down that locks the button: said under it for as long as it lasts, whatever happens to the notice. */
   wait?: RetryWaitLineProps['wait'];

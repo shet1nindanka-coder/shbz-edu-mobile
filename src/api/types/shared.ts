@@ -2,12 +2,13 @@
  * Shared wire and client types.
  * Source: docs/spec/00-unified-contract.md §1.3 (error envelope: 90-addendum-1 A.2; files: 90-addendum-4 §3.8;
  * navigation: 90-addendum-2 B.5 – B.6; realtime: 90-addendum-6 §8.3); changed by 92-sync-contract.md,
- * 94-sync-contract.md §2.2, §3, §4.4, 96-sync-contract.md §2.2, §3 and 98-sync-contract.md §4.
+ * 94-sync-contract.md §2.2, §3, §4.4, 96-sync-contract.md §2.2, §3, 98-sync-contract.md §4 and 100-sync-contract.md §7.
  *
  * The `ApiError` class lives in `src/api/errors.ts`; `FileService` and `PreferencesStore` live in
  * `src/api/client.ts` (next to `ApiClient`, not members of it).
  */
 import type { NotificationParams, StoredFile } from "./entities";
+import type { LegalDocumentSlug, LegalStatus } from "./legal";
 import type { JoinDecision } from "./planner";
 import type {
   DateKey,
@@ -27,6 +28,7 @@ export const GLOBAL_ERROR_CODES = [
   "sessionExpired",
   "unauthorized",
   "developerRightsRequired",
+  "legalRequired",
   "invalidData",
   "rateLimited",
   "serviceUnavailable",
@@ -40,6 +42,8 @@ export const GLOBAL_ERROR_CODES = [
  * - `sessionExpired` 401 — no valid session; the ONLY code that signs the user out.
  * - `unauthorized` 403 — valid session, wrong role. Never signs out; the client re-fetches `GET /me`.
  * - `developerRightsRequired` 403 — developer-only endpoint.
+ * - `legalRequired` 403 — a teacher or a developer has not accepted the rules of the platform yet: every method of T and D but the open ones
+ *   (100 §8.1). Not a role error: never signs out; the app shows `auth.terms` instead of the role's tree.
  * - `invalidData` 400 — undifferentiated bad input.
  * - `rateLimited` 429 — `retryAfterSeconds` always present.
  * - `serviceUnavailable` 503 — `retryAfterSeconds: 5` (limiter store failure).
@@ -240,6 +244,10 @@ export type EndpointErrorCode =
   | "lessonCallElsewhere" /* 409 the caller is in the call from another device; `takeover: true` moves it here */
   | "lessonCallNotInCall" /* 409 the person to act on is not in the call */
   | "lessonCallServerDown" /* 503 WITHOUT retryAfterSeconds: the video server does not answer */
+  // 100 §7.4 consent to the AI (`consent.*`; `noConsent` also of a check and of the summary)
+  | "noConsent" /* 409 no consent to the AI: the photos stay, the teacher looks; the summary is not refreshed. Not repeatable */
+  | "aiConsentBlocked" /* 409 the pupil cannot lift the «no» of his parent or of the school */
+  | "consentChanged" /* 409 the answer the teacher was cancelling has been closed or replaced meanwhile: read again */
   // 92 R19: a mock method the area implementer has not written yet
   | "notImplemented" /* 501 */;
 
@@ -333,9 +341,10 @@ export type LoginResponse = {
   user: AuthenticatedUser;
   /** The password is made from the user's name or login (old accounts): the app asks to change it. */
   passwordWeak?: true;
+  legal: LegalStatus;
 };
 /** `sessionExpiresAt` slides: any authenticated call extends the session to now + 30 days (owner 22.12.2026). */
-export type MeResponse = { user: AuthenticatedUser; sessionExpiresAt: IsoDateTime };
+export type MeResponse = { user: AuthenticatedUser; sessionExpiresAt: IsoDateTime; legal: LegalStatus };
 export type ChangePasswordRequest = { currentPassword: string; newPassword: string; confirmPassword: string };
 /** Rotated session: every other session of the user is deleted and the stored token must be replaced. */
 export type ChangePasswordResponse = { token: string; expiresAt: IsoDateTime };
@@ -379,13 +388,13 @@ export const DEFAULT_INTERFACE_PREFERENCES: InterfacePreferences = { locale: "ru
 
 // ───────────────────────────── navigation ─────────────────────────────
 
-/** The 40 registered screens (9 shared, 8 student, 23 staff). Registry: `src/navigation/registry.ts` (96 §4.1). */
+/** The 44 registered screens (12 shared, 8 student, 24 staff). Registry: `src/navigation/registry.ts` (96 §4.1, 100 §8.3). */
 export type ScreenId =
-  | "auth.launch" | "auth.login" | "shell.notifications" | "shell.settings" | "shell.numberSearch" | "shared.fileViewer"
+  | "auth.launch" | "auth.login" | "auth.terms" | "legal.index" | "legal.document" | "shell.notifications" | "shell.settings" | "shell.numberSearch" | "shared.fileViewer"
   | "board.main" | "board.pdf" | "lessonCall.main"
   | "student.home" | "student.lesson" | "student.homeworks" | "student.homework" | "student.deadlines"
   | "student.theory" | "student.info" | "student.number"
-  | "teacher.home" | "teacher.students" | "teacher.student.about" | "teacher.student.review" | "teacher.student.assign"
+  | "teacher.home" | "teacher.students" | "teacher.consents" | "teacher.student.about" | "teacher.student.review" | "teacher.student.assign"
   | "teacher.student.lessons"
   | "content.topics" | "content.topic" | "content.topicEdit" | "content.number"
   | "planner.lessons" | "planner.drafts" | "planner.lessonNew" | "planner.lessonBoard" | "planner.draftNew" | "planner.draftBoard"
@@ -426,6 +435,8 @@ export type NavTarget =
   | { screen: "calls.list"; scope: "all" }
   /** `whiteboard-pdf` (`/board/{id}/pdf`), every role. */
   | { screen: "board.pdf"; lessonId: string }
+  /** One of the four legal documents (`/legal/{slug}`), every role and signed out: a link inside the text of a document. */
+  | { screen: "legal.document"; slug: LegalDocumentSlug }
   /** The shared link of a lesson's video call (`/call/{id}`), every role. */
   | { screen: "lessonCall.main"; lessonId: string }
   | { screen: "developer.panel"; tab: DeveloperPanelTab }
@@ -512,6 +523,11 @@ export type NotificationParamsByType = {
     /** Legacy rows only; nothing creates it now. */
     | { variant: "deadline"; topic: string | null; topicCount?: number; numbers: string; count: number; deadlineAt: IsoDateTime };
   "homework-checked": { correct: number; incorrect: number; uncertain: number; applied: number };
+  /**
+   * The teacher has marked a homework that was handed in (100 §7.4). `title`, `order`, `topics` name it as in `homework-submitted`; the
+   * three figures are the marks he has put on what was sent, a zero is not said.
+   */
+  "homework-reviewed": { title: string | null; order: number; topics: string; solved: number; mistakes: number; unsolved: number };
   /** Staff: a student has sent a homework solution. One row per homework and recipient, raised again by news (98 §6). */
   "homework-submitted": {
     assignmentId: string;

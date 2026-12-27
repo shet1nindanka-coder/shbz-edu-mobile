@@ -25,12 +25,12 @@ export type ScheduleCalendarProps = {
 /**
  * The student's month (the shared `MonthCalendar`): a solid dot is a lesson the student is in, a ring an open
  * lesson to sign up for, a diamond a homework deadline (red while something due that day is to be done by him: one that is wholly with the
- * teacher was red here, and «у учителя» in the row the day opens — Вера, round 8).
+ * teacher was red here, and «сдано, ждёт проверки» in the row the day opens — Вера, round 8).
  */
 export function ScheduleCalendar({ lessonsByDay, deadlinesByDay, homeworkStates, month, todayKey, ...rest }: ScheduleCalendarProps) {
   const { dict } = useI18n();
   const weeks = useMemo(
-    () => buildScheduleWeeks(month, lessonsByDay, deadlinesByDay, todayKey, (homework) => homeworkStates.get(homework.assignmentId)?.withTeacher === true),
+    () => buildScheduleWeeks(month, lessonsByDay, deadlinesByDay, todayKey, (homework) => homeworkStates.get(homework.assignmentId)?.settled === true),
     [month, lessonsByDay, deadlinesByDay, todayKey, homeworkStates],
   );
   return <MonthCalendar {...rest} weeks={weeks} month={month} ownLessonLabel={dict.schedule.calendar.legendMineStudent} testID="schedule-calendar" />;

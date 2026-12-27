@@ -16,10 +16,11 @@ import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { factsOf, keepTimes } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useScreenFocused } from '@/navigation';
+import { Hint, useHintsEnabled } from '@/providers';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { EmptyState, FactLine, ListCard, ListRow, LoadingState, Notice, Panel, Panels, useEventAnnouncement } from '@/ui';
+import { EmptyState, FactLine, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Text, useEventAnnouncement } from '@/ui';
 
 import { unbrokenFacts } from '../facts-line';
 import { useLatched } from '../students/use-latched';
@@ -343,6 +344,17 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
 
   const refreshFailure = data ? refreshFailureOf(homeworks) : null;
   const hasNotices = notice !== null || refreshFailure !== null || (data !== undefined && !data.assignmentsEnabled);
+  // What the site says over its list (100 §2.2): how a card is opened — beside the list of a tablet one is open already —, and whose the marks are.
+  const hintsOn = useHintsEnabled();
+  const hintText = order.active.length === 0 ? '' : [tablet ? null : t.expandHint, (assignments ?? []).some((assignment) => assignment.checks.length > 0) ? t.aiMarksHint : null].filter(Boolean).join(' ');
+  const hasHint = hintsOn && data !== undefined && hintText !== '';
+  const hint = hasHint ? (
+    <Hint>
+      <Text variant="small" color="textMuted" style={tablet ? null : styles.hint} testID="review-hint">
+        {hintText}
+      </Text>
+    </Hint>
+  ) : null;
   const notices = (
     <>
       {notice ? (
@@ -426,6 +438,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     waitSeconds: review.wait.seconds,
     sheetNumberId: numbersFor?.assignmentId === assignment.id ? numbersFor.numberId : null,
     aiEditAvailable: data?.aiEditAvailable ?? false,
+    aiConsent: data?.aiConsent ?? true,
     // The homework of this very render: the mark says up to which photo the teacher has seen it.
     onStatus: (homeworkNumberId: string, status: HomeworkNumberStatus | null) => mark(assignment, homeworkNumberId, status),
     onCancel: () => setCancelFor(assignment),
@@ -480,13 +493,14 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
         renderItem={renderRow}
         // Everything a card shows besides its homework: expansion, lesson mode, the clock, the request states
         // and the number whose sheet is open.
-        extraData={[expandedIds, lessonMode, now, flashId, review.savingIds, review.numberErrors, review.lost, review.wait.seconds, numbersFor, data?.aiEditAvailable, review.doubts, review.markedHere, review.checked, read, seen, allRowsOf]}
+        extraData={[expandedIds, lessonMode, now, flashId, review.savingIds, review.numberErrors, review.lost, review.wait.seconds, numbersFor, data?.aiEditAvailable, data?.aiConsent, review.doubts, review.markedHere, review.checked, read, seen, allRowsOf]}
         // Nothing to say — no header: an empty one would still add its padding above the first card.
         ListHeaderComponent={
-          hasNotices || hasTop ? (
+          hasNotices || hasTop || hasHint ? (
             <View style={styles.header}>
               {notices}
               {top}
+              {hint}
             </View>
           ) : null
         }
@@ -512,6 +526,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
       <>
         {notices}
         {inPanel && data && draftsUnread ? draftsBlock : null}
+        {hint}
         {rows.length === 0 ? (
           <>
             {top}
@@ -529,7 +544,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
                     </View>
                   );
                 }
-                const summary = reviewSummary(row.assignment, now, locale, dict, m, zone, { doubts: review.doubts.get(row.assignment.id), marked: review.markedHere, read, lost: lostHere(review.lost, row.assignment.id).size, missing: missingOf(row.assignment) });
+                const summary = reviewSummary(row.assignment, now, locale, dict, m, zone, { doubts: review.doubts.get(row.assignment.id), marked: review.markedHere, read, lost: lostHere(review.lost, row.assignment.id).size, missing: missingOf(row.assignment), aiConsent: data?.aiConsent });
                 return (
                   <View key={row.key} onLayout={(event) => rowTops.current.set(row.assignment.id, event.nativeEvent.layout.y)}>
                     <ListRow
@@ -672,6 +687,8 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
 
 const useStyles = makeStyles((t) => ({
   header: { gap: t.space.block, paddingBottom: t.space.block },
+  // On the page, a little inside the edge of the cards.
+  hint: { paddingHorizontal: t.space.xxs },
   item: { paddingBottom: t.space.block },
   completed: { paddingHorizontal: t.space.xxs, paddingBottom: t.space.sm },
   // Rows bring their own height and hairlines; the panel adds the card's top and bottom room.

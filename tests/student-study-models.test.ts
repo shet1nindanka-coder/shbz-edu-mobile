@@ -22,13 +22,13 @@ import {
   normalizeNoteDraft,
   noteStatus,
 } from "../src/screens/student/study/note-model";
-import { streakTexts, weekCells } from "../src/screens/student/study/streak-model";
+import { flameTexts, streakTexts, weekCells } from "../src/screens/student/study/streak-model";
 
 const ru = getDictionary("ru");
 const en = getDictionary("en");
 
 function homework(patch: Partial<HomeworkDeadlineSummary> & { id: string }): HomeworkDeadlineSummary {
-  return { title: null, orderInTopic: 1, mainTopicTitle: "Логарифмы", topicTitle: "Логарифмы", deadlineAt: "2026-11-20T20:59:00.000Z", totalNumbers: 8, solvedCount: 0, mistakesCount: 0, ...patch };
+  return { title: null, orderInTopic: 1, mainTopicTitle: "Логарифмы", topicTitle: "Логарифмы", deadlineAt: "2026-11-20T20:59:00.000Z", totalNumbers: 8, solvedCount: 0, mistakesCount: 0, handedIn: false, ...patch };
 }
 
 /** A row of `listHomeworks`; `day` — when it was set, the later the newer. */
@@ -39,6 +39,8 @@ function summary(patch: Partial<HomeworkSummaryDto> & { id: string }, day = 1): 
     createdAt: `2026-11-${String(day).padStart(2, "0")}T09:00:00.000Z`,
     solvedPercent: 0,
     photosCount: 0,
+    photosReviewed: false,
+    sentWithoutAi: false,
     attentionRank: 2,
     latestCheckStatus: null,
     numbers: [],
@@ -106,6 +108,14 @@ describe("homeworks of the overview (S1)", () => {
     assert.deepEqual(more(items.filter((item) => item.id !== "late")), { overdue: 0 });
     // The review of round 8: all that is left of it waits for the teacher, and the row called to him in red.
     assert.deepEqual(more(items, now, undefined, ["late"]), { overdue: 0 });
+  });
+
+  it("something is left to hand in while one homework of all does not wait for the teacher", () => {
+    const asks = (...waiting: string[]) => upcomingHomeworks(items, now, new Set(waiting)).asks;
+    assert.equal(asks(), true);
+    assert.equal(asks("a", "b", "c", "d", "late"), true);
+    assert.equal(asks("a", "b", "c", "d", "e", "late"), false);
+    assert.equal(upcomingHomeworks([summary({ id: "done", solvedCount: 8 })], now, new Set()).asks, false);
   });
 });
 
@@ -236,7 +246,7 @@ describe("what a lesson has said of a number, on its page", () => {
   const HANDED = "2026-11-16T09:00:00.000Z";
   const now = Date.parse("2026-11-16T10:00:00.000Z");
   const texts: LessonWordTexts = {
-    outcome: { accepted: "Принято", partial: "Засчитано", redo: "Перерешай", skipped: "Не успел", correct: "Верно", teacher: "Проверит учитель", unclear: "Фото не разобрали", skippedToday: "Автопроверки кончились" },
+    outcome: { accepted: "Принято", partial: "Засчитано", redo: "Перерешай", skipped: "Не успел", correct: "Верно", teacher: "Проверит учитель", unclear: "Фото не разобрали" },
     checking: "Проверяется…",
     failure: (code) => `Сорвалась: ${code}`,
     handedIn: "Сдано {when}",
@@ -394,6 +404,16 @@ describe("streak block (S1)", () => {
     assert.equal(english.goalTitle, "Goal: 10 days in a row");
   });
 
+  it("without the AI the flame is the teacher's: neither a homework nor a lesson alone lights it", () => {
+    const weekly = ru.student.weekly;
+    const atLesson = { keepAlive: "урок держит", igniteToday: "урок зажжёт" };
+    const flame = (hasHomework: boolean, byTeacher: boolean) => flameTexts(weekly, atLesson, { hasHomework, byTeacher });
+    assert.deepEqual(flame(true, false), { keepAlive: weekly.keepAlive, igniteToday: weekly.igniteToday });
+    assert.deepEqual(flame(false, false), atLesson);
+    for (const hasHomework of [true, false]) assert.deepEqual(flame(hasHomework, true), { keepAlive: weekly.keepAliveTeacher, igniteToday: weekly.igniteTeacher });
+    assert.equal(weekly.igniteTeacher, "Огонёк загорится, когда учитель отметит номер");
+  });
+
   it("has no next goal at the top colour", () => {
     const top = streakTexts(streak({ currentStreak: 1000 }), ru.student.weekly, "ru");
     assert.equal(top.goalTitle, "Максимальный цвет");
@@ -431,6 +451,10 @@ describe("personal note (S3)", () => {
     assert.equal(normalizeNoteDraft("  abc  "), "abc");
     assert.equal(normalizeNoteDraft(` ${"я".repeat(300)} `).length, NOTE_MAX_LENGTH);
     assert.equal(normalizeNoteDraft("   "), "");
+    // The site, 26.12.2026: an emoji cut by the limit goes whole, as the server keeps it, and is no change to be sent.
+    const cut = `${"я".repeat(NOTE_MAX_LENGTH - 1)}😀`;
+    assert.equal(normalizeNoteDraft(cut), "я".repeat(NOTE_MAX_LENGTH - 1));
+    assert.equal(isNoteDirty(cut.slice(0, NOTE_MAX_LENGTH), normalizeNoteDraft(cut)), false);
   });
 
   it("starts the field with a draft that still waits for a connection", () => {

@@ -1,7 +1,7 @@
 /**
  * Screen registry: every `ScreenId`, the roles it is registered for, its site route, and each role's
  * primary sections (label key, site path, placement) in site order.
- * Sources: docs/spec/96-sync-contract.md §4.1 on top of 94-sync-contract.md §4.1 and 92-sync-contract.md §4
+ * Sources: 100 §8.3 and docs/spec/96-sync-contract.md §4.1 on top of 94-sync-contract.md §4.1 and 92-sync-contract.md §4
  * (supersedes 90-addendum-2 B.4 – B.5 and 00 §3.1 – §3.2).
  *
  * Pure data + helpers: no React, no expo-router. The shell maps `ScreenId` → routes on top of this.
@@ -17,7 +17,7 @@ import type { NavSection, ScreenId, UserRole } from "@/api/types";
 
 export type { NavSection, ScreenId };
 
-/** Which part of the app a screen belongs to: 9 shared, 8 student, 23 staff (96 §4.1). */
+/** Which part of the app a screen belongs to: 12 shared, 8 student, 24 staff (96 §4.1, 100 §8.3). */
 export type ScreenArea = "shared" | "student" | "staff";
 
 export type ScreenDefinition = {
@@ -58,11 +58,16 @@ function screen(
   return { id, area, roles, deferredRoles, siteRoutes, owner };
 }
 
-/** The 40 registered screens (96 §4.1). */
+/** The 44 registered screens (96 §4.1, 100 §8.3). */
 export const SCREENS: Readonly<Record<ScreenId, ScreenDefinition>> = {
   // ── shell and shared ──
   "auth.launch": screen("auth.launch", "shared", ALL_ROLES, ["/", "/dashboard"], "01 §1.1"),
   "auth.login": screen("auth.login", "shared", ALL_ROLES, ["/login"], "01 §1.2"),
+  // The rules of the platform a teacher and a developer accept once: it stands instead of the role's tree (100 §8.1).
+  "auth.terms": screen("auth.terms", "shared", STAFF, ["/consent"], "100-consent §2.2"),
+  // The four legal documents: every role and signed out.
+  "legal.index": screen("legal.index", "shared", ALL_ROLES, ["/legal"], "100-consent §2.3"),
+  "legal.document": screen("legal.document", "shared", ALL_ROLES, ["/legal/{slug}"], "100-consent §2.3"),
   "shell.notifications": screen("shell.notifications", "shared", ALL_ROLES, [], "01 §1.4"),
   "shell.settings": screen(
     "shell.settings",
@@ -103,6 +108,8 @@ export const SCREENS: Readonly<Record<ScreenId, ScreenDefinition>> = {
   "teacher.student.review": screen("teacher.student.review", "staff", STAFF, ["/teacher/students/{studentId}/review"], "04 S3, S4, S8, 94 R4"),
   "teacher.student.assign": screen("teacher.student.assign", "staff", STAFF, ["/teacher/students/{studentId}/assign"], "04 S5, 94 R4"),
   "teacher.student.lessons": screen("teacher.student.lessons", "staff", STAFF, ["/teacher/students/{studentId}/lessons"], "04 S6, 94 R4"),
+  // «Согласия родителей»: who has got the link and who has answered.
+  "teacher.consents": screen("teacher.consents", "staff", STAFF, ["/teacher/students/consents"], "100-consent §2.9"),
   "planner.lessons": screen("planner.lessons", "staff", STAFF, ["/teacher/lessons"], "05 §1.1"),
   "planner.drafts": screen("planner.drafts", "staff", STAFF, ["/teacher/homework-plans"], "05 §1.5"),
   "planner.lessonNew": screen("planner.lessonNew", "staff", STAFF, ["/teacher/lessons/new", "/teacher/students/{studentId}/lessons/new"], "05 §1.2 (= 04 S7)"),

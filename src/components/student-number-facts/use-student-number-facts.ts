@@ -92,7 +92,7 @@ export function useStudentNumberFacts(studentId: string | null, enabled: boolean
         {
           lessonAt: onLessons.get(homeworkNumberId),
           // Given once more with a deadline ahead: that one is said by the card itself.
-          unfinishedUntil: inHomeworkUntil(homeworkNumberId) === null ? unfinished.get(homeworkNumberId) : undefined,
+          unfinished: inHomeworkUntil(homeworkNumberId) === null ? unfinished.get(homeworkNumberId) : undefined,
         },
         { days: dict.planner.common.days, facts: m.common.numberFacts },
         locale,

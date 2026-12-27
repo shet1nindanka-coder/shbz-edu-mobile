@@ -110,7 +110,7 @@ describe("domain barrel", () => {
       "resolveParentCallReminder", "summarizeDueParentCalls", "calendarDaysBetween",
       "decideProgressChange", "getStatusForAiVerdict", "isStatusDowngrade", "toStudentFacingResult",
       "planErrorText", "planErrorValue", "humanizeSolutionCheckError", "buildStudentStreak",
-      "groupStudentDeadlinesAsAssignments", "mapStudentHomeworksToDeadlineItems",
+      "mapStudentHomeworksToDeadlineItems",
       "academicYearStart", "reportPeriodStart", "parseReportPeriod",
       "mondayOf", "buildWeekBuckets", "countByWeek", "getDayOfWeekIndex",
       "validatePasswordStrength", "passwordProblemText",

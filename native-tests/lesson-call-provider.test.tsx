@@ -17,7 +17,9 @@ import { setOverlayCover } from '@/ui';
 import { setAppState } from './support/fakes';
 
 const mockLog: string[] = [];
-let mockSession: { status: string; user: { id: string } | null } = { status: 'signedIn', user: { id: 'usr_artem' } };
+type MockSession = { status: string; user: { id: string } | null; legal: { gate: 'ok' | 'accept' } };
+const mockSignedIn: MockSession = { status: 'signedIn', user: { id: 'usr_artem' }, legal: { gate: 'ok' } };
+let mockSession: MockSession = mockSignedIn;
 let engine: CallEngine & { to(patch: Partial<CallSnapshot>): void };
 
 function mockEngine(input: { lessonId: string; role: string }) {
@@ -74,7 +76,7 @@ const tree = () => (
 
 beforeEach(() => {
   mockLog.length = 0;
-  mockSession = { status: 'signedIn', user: { id: 'usr_artem' } };
+  mockSession = mockSignedIn;
   getQueryClient().clear();
 });
 
@@ -145,10 +147,14 @@ describe('LessonCallProvider', () => {
     jest.useRealTimers();
   });
 
-  it('a sign-out ends the call', async () => {
+  // The rules of the platform stand in front of everything of the platform, a call included (100 §8.1).
+  it.each([
+    ['a sign-out', { status: 'signedOut', user: null, legal: { gate: 'ok' } }],
+    ['the rules of the platform', { ...mockSignedIn, legal: { gate: 'accept' } }],
+  ] satisfies [string, MockSession][])('%s ends the call', async (_what, next) => {
     const screen = await render(tree());
     await act(async () => value.open(LESSON));
-    mockSession = { status: 'signedOut', user: null };
+    mockSession = next;
     await screen.rerender(tree());
     expect(screen.getByText('no call')).toBeTruthy();
     expect(mockLog).toContain('dispose');

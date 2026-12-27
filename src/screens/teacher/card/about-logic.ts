@@ -16,7 +16,7 @@ import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 
 import { asksAttendance, attendanceOutcome, hasResults, lessonMarks, skippedWord, type LessonMarks, type LessonOutcome } from './lesson-outcome';
 import { lessonsByStart, otherTeacherLessonAt } from './lessons-logic';
-import { isAssignmentCompleted } from './review-logic';
+import { homeworkWaits, isAssignmentCompleted, waitsWhole } from './review-logic';
 import { sentLate, sentMoments, type SentHomework } from './review-summary';
 
 type AboutDict = Dictionary['students']['about'];
@@ -211,7 +211,7 @@ export type HomeworkChip = {
   tone: 'red' | 'green' | 'yellow' | 'muted';
 };
 
-/** The chip after a recent homework: overdue wins over its state. */
+/** The chip after a recent homework: overdue wins over its state. One that was sent in time and waits for the teacher — `aboutHomeworks`. */
 export function overviewHomeworkChip(homework: { state: OverviewHomeworkState; overdue: boolean }, t: AboutDict): HomeworkChip {
   if (homework.overdue) return { label: t.current.state.overdue, tone: 'red' };
   const tone = homework.state === 'done' ? 'green' : homework.state === 'partial' ? 'yellow' : 'muted';
@@ -254,17 +254,20 @@ export function lateHomeworks(assignments: readonly WithPhotos[], now: number): 
  * praised a boy who had sent nothing (Анна). A number of what was handed in is yellow or red: the check has not said of what kind the
  * mistake is, and «ошибок не нашла» stood beside «с ошибками 3». Else it has found none. He has never been given any — that is said, and
  * not that he has sent nothing. `notDue` — he has sent nothing, and nothing had to be sent yet: one is at work, and no deadline has passed.
+ * `unchecked` — no check has looked at what he sent: the teacher checks it, and «ошибок не нашла» would be said of nobody's work (100 §1 O7).
  */
 export function noMistakesNamed(
   assignments: readonly (SentHomework & Counted & Pick<TeacherHomeworkAssignment, 'yellowCount' | 'redCount' | 'deadlineAt'>)[],
   now: number,
-): 'notIssued' | 'notDue' | 'nothingSent' | 'unnamed' | 'none' {
+): 'notIssued' | 'notDue' | 'nothingSent' | 'unchecked' | 'unnamed' | 'none' {
   if (assignments.length === 0) return 'notIssued';
   const lately = assignments.filter((assignment) => sentMoments(assignment).some((at) => now - Date.parse(at) <= LATELY_MS));
   if (lately.length === 0) {
     const due = assignments.some(({ deadlineAt }) => deadlineAt !== null && Date.parse(deadlineAt) < now);
     return !due && assignments.some((assignment) => !isAssignmentCompleted(assignment)) ? 'notDue' : 'nothingSent';
   }
+  const checked = lately.some(({ checks, photoGallery }) => checks.some((check) => check.status === 'DONE') || photoGallery.checked.some((batch) => batch.status === 'DONE'));
+  if (!checked) return 'unchecked';
   return lately.some((assignment) => assignment.yellowCount + assignment.redCount > 0) ? 'unnamed' : 'none';
 }
 
@@ -285,7 +288,8 @@ const OVERDUE_SHOWN = 3;
 
 /**
  * The homeworks a teacher has to speak of: every overdue one, the latest deadline first, then the newest of the overview, each once. The
- * overview has the three newest alone, and the overdue one was not among them. Not read yet — those three.
+ * overview has the three newest alone, and the overdue one was not among them. Not read yet — those three. One that was sent in time is not
+ * overdue: after its deadline it is «на проверку · 3 номера», the figure of the overview and of its card.
  */
 export function aboutHomeworks(
   homeworks: StudentOverviewDto['current']['homeworks'],
@@ -295,7 +299,8 @@ export function aboutHomeworks(
   { dict, m }: Texts,
 ): AboutHomework[] {
   const t = dict.students.about;
-  const isOverdue = (assignment: TeacherHomeworkAssignment) => !isAssignmentCompleted(assignment) && assignment.deadlineAt !== null && Date.parse(assignment.deadlineAt) < now;
+  const isOverdue = (assignment: TeacherHomeworkAssignment) =>
+    !isAssignmentCompleted(assignment) && !assignment.handedIn && assignment.deadlineAt !== null && Date.parse(assignment.deadlineAt) < now;
   const read = (assignment: TeacherHomeworkAssignment): AboutHomework => {
     const completed = isAssignmentCompleted(assignment);
     const isSent = sentMoments(assignment).length > 0;
@@ -307,7 +312,9 @@ export function aboutHomeworks(
       key: assignment.id,
       assignmentId: assignment.id,
       title: homeworkAssignmentLabel(assignment, locale),
-      chip: overviewHomeworkChip({ state: completed ? 'done' : untouched ? 'untouched' : 'partial', overdue: isOverdue(assignment) }, t),
+      chip: waitsWhole(assignment, now)
+        ? { label: plural(locale, homeworkWaits(assignment, undefined, now).numbers, m.teacher.review.toReviewForms), tone: 'yellow' }
+        : overviewHomeworkChip({ state: completed ? 'done' : untouched ? 'untouched' : 'partial', overdue: isOverdue(assignment) }, t),
       marks: { green: assignment.greenCount, yellow: assignment.yellowCount, red: untouched ? 0 : assignment.redCount, total: assignment.totalNumbers },
       deadlineAt: assignment.deadlineAt,
       photos: late === 'all' ? m.teacher.review.sentLate : late === 'last' ? m.teacher.review.sentLateLast : !completed && !isSent ? m.teacher.review.noPhotos : null,
@@ -317,6 +324,11 @@ export function aboutHomeworks(
     .filter(isOverdue)
     .sort((left, right) => Date.parse(right.deadlineAt ?? '') - Date.parse(left.deadlineAt ?? ''))
     .slice(0, OVERDUE_SHOWN);
+  /** The same word for it before «ДЗ» is read, by what the overview alone knows. */
+  const overviewChip = (homework: (typeof homeworks)[number]): HomeworkChip =>
+    homework.handedIn && homework.state !== 'done' && homework.deadlineAt !== null && Date.parse(homework.deadlineAt) < now
+      ? { label: plural(locale, homework.total - homework.green - homework.yellow, m.teacher.review.toReviewForms), tone: 'yellow' }
+      : overviewHomeworkChip(homework, t);
   const newest = homeworks.flatMap((homework, index): AboutHomework[] => {
     // The overview knows a homework by the moment it was issued.
     const match = assignments?.find((assignment) => Date.parse(assignment.createdAt) === Date.parse(homework.issuedAt));
@@ -326,7 +338,7 @@ export function aboutHomeworks(
         key: `${index}`,
         assignmentId: null,
         title: homework.topic?.trim() || t.current.noTopicHomework,
-        chip: overviewHomeworkChip(homework, t),
+        chip: overviewChip(homework),
         marks: homework,
         deadlineAt: homework.deadlineAt,
         photos: null,

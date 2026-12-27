@@ -11,11 +11,11 @@ import { useSyncExternalStore } from 'react';
 
 import { qk } from '@/api';
 import type { ApiClient, Res } from '@/api/client';
-import { isSessionExpired } from '@/api/errors';
 import type { AiProfileResponse, SaveNoteResponse } from '@/api/types';
 import { isOnline } from '@/services/network';
 import {
   createPendingWritesQueue,
+  isPendingWriteHeld,
   isPendingWriteRetryable,
   keepPendingWriteRefusal,
   summarizePendingWrites,
@@ -72,7 +72,7 @@ export function getPendingWrites(): PendingWritesQueue<PendingWriteContext> {
     getUserId: () => currentUserId,
     getOwnerId: () => heldUserId,
     isRetryable: isPendingWriteRetryable,
-    isHeld: isSessionExpired,
+    isHeld: isPendingWriteHeld,
     keepRefused: keepPendingWriteRefusal,
     retryDelaysMs: PENDING_WRITES_RETRY_DELAYS_MS,
     isOnline,

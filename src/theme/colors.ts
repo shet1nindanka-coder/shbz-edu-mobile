@@ -117,6 +117,8 @@ export const lightColors = {
   calLateBg: '#f4f5f6',
   calLateBorder: CLEAR,
   calLateMark: '#c2313c',
+  /** Sent, waits for the teacher (100 §3): the site's `--shbz-green`. */
+  calSentMark: '#1fae7b',
   calCellBg: '#f4f5f6',
   calCellBorder: CLEAR,
   calOutBg: CLEAR,
@@ -240,6 +242,7 @@ export const darkColors: ThemeColors = {
   calLateBg: '#191b1f',
   calLateBorder: CLEAR,
   calLateMark: '#ff6b75',
+  calSentMark: '#36e0a4',
   calCellBg: '#191b1f',
   calCellBorder: CLEAR,
   calOutBg: CLEAR,

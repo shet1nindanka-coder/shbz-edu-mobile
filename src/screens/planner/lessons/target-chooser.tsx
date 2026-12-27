@@ -116,10 +116,10 @@ export function TargetChooser({ header, searchPlaceholder, searchLabel = searchP
         {showTabs ? (
           <Segmented
             fill={!wide}
-            accessibilityLabel={s.tabsAria}
+            accessibilityLabel={dict.students.toolbar.panelTitle}
             options={[
-              { value: 'favorites', label: format(s.tabWithCount, { label: s.favorites, n: last.counts.favorites }) },
-              { value: 'all', label: format(s.tabWithCount, { label: s.all, n: last.counts.all }) },
+              { value: 'favorites', label: format(m.common.statuses.groupCount, { label: s.favorites, n: last.counts.favorites }) },
+              { value: 'all', label: format(m.common.statuses.groupCount, { label: s.all, n: last.counts.all }) },
             ]}
             value={state.scope ?? last.scope}
             onChange={(scope) => setState((prev) => ({ ...prev, scope, show: null }))}

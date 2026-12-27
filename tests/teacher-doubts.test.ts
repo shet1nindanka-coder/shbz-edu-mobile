@@ -24,7 +24,7 @@ describe("doubts of the AI: the overview and the card", () => {
         if (isDoubtOpen(candidate.checkedAt, entries)) open.set(candidate.assignmentId, (open.get(candidate.assignmentId) ?? new Set()).add(candidate.homeworkNumberId));
       }
       doubted += open.size;
-      const onCard = assignments.filter((entry) => !isAssignmentCompleted(entry)).reduce((sum, entry) => sum + homeworkWaits(entry, open.get(entry.id)).numbers, 0);
+      const onCard = assignments.filter((entry) => !isAssignmentCompleted(entry)).reduce((sum, entry) => sum + homeworkWaits(entry, open.get(entry.id), mock.clock.now()).numbers, 0);
       const item = attention.find((entry) => entry.kind === "student" && entry.id === student.id);
       const review = item?.kind === "student" ? item.review : 0;
       assert.ok(onCard <= review, `${student.name}: ${onCard} on the card, ${review} on the overview`);

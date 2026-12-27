@@ -16,6 +16,7 @@ import {
   type ServerMonitorPeriodDto,
   type ServerMonitorView,
 } from '@/api/types';
+import { availabilityErrorText } from '@/domain/availability-errors';
 import { SOURCE_LABELS } from '@/domain/availability-sources';
 import { formatInZone, shortDateTime } from '@/domain/dates';
 import { keepTimes, keepTogether } from '@/domain/keep-together';
@@ -358,10 +359,10 @@ export function availabilityNodesText(check: LatestCheck, t: ServerDict): string
   return keepTimes(line.split(' · ').map(keepTogether).join(' · '));
 }
 
-/** «Не открылось: ru3 (Connection timed out), …» — the first five failed nodes, as on the site. */
+/** «Не открылось: ru3 (нет соединения), …» — the first five failed nodes, as on the site; the reason in the language of the panel, an unknown one as it came. */
 export function failedNodesText(check: LatestCheck, t: ServerDict): string | null {
   if (check.failures.length === 0) return null;
-  return format(t.failedNodes, { list: check.failures.slice(0, 5).map((failure) => `${failure.node} (${failure.error})`).join(', ') });
+  return format(t.failedNodes, { list: check.failures.slice(0, 5).map((failure) => `${failure.node} (${availabilityErrorText(failure.error, t.errors)})`).join(', ') });
 }
 
 export type SourceLine = { key: string; text: string; reportUrl: string | null };
@@ -375,7 +376,7 @@ export function sourceLines(check: Pick<LatestCheck, 'sources'>, t: ServerDict):
     const source = SOURCE_LABELS[item.source];
     const text =
       item.status === 'UNKNOWN'
-        ? format(t.sourceSilent, { source, error: item.error ?? '—' })
+        ? format(t.sourceSilent, { source, error: item.error ? availabilityErrorText(item.error, t.errors) : '—' })
         : format(t.sourceNodes, { source, ok: item.okCount, total: item.totalCount });
     return { key: item.source, text, reportUrl: item.reportUrl };
   });
@@ -456,7 +457,7 @@ export function incidentRows(
     let caption: string;
     let when: string;
     if (point) {
-      caption = format(i.at, { from });
+      caption = from;
       when = caption;
     } else if (incident.to === null) {
       caption = `${format(withoutPart(i.since, 'duration'), { from })} · ${i.ongoing}`;

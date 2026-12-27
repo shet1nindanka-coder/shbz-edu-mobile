@@ -23,7 +23,7 @@ import { computeMirroredDeadlines } from "@/domain/homework-deadline-mirror";
 import { HOMEWORK_REPEAT_WINDOW_MS, MAX_HOMEWORK_NUMBERS, isSameNumberSet } from "@/domain/homework-repeat";
 import { assignmentTopics, pickMainTopicId } from "@/domain/homework-topics";
 import { compareHomeworkNumbers } from "@/domain/numbers";
-import { isStorableDate } from "@/domain/storable";
+import { clippedText, isStorableDate } from "@/domain/storable";
 import { format } from "@/lib/i18n/format";
 
 import type { MockUser } from "../store/schema";
@@ -139,7 +139,7 @@ export function createHomework(
     const studentId = String(input.studentId ?? "").trim();
     const preferredTopicId = String(input.topicId ?? "").trim() || null;
     const homeworkNumberIds = Array.from(new Set((input.homeworkNumberIds ?? []).map((value) => String(value ?? "").trim()).filter(Boolean)));
-    const title = input.title ? input.title.trim().slice(0, LIMITS.maxTitleLength) : "";
+    const title = clippedText(input.title, LIMITS.maxTitleLength);
     const deadline = input.deadlineAt instanceof Date ? input.deadlineAt : input.deadlineAt ? new Date(input.deadlineAt) : null;
 
     if (!studentId || homeworkNumberIds.length === 0 || !deadline || Number.isNaN(deadline.getTime()) || !isStorableDate(deadline)) {

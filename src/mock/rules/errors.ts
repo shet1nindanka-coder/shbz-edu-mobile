@@ -63,6 +63,8 @@ export interface MockErrors {
   unauthorized(message?: MessageSelector): ApiError;
   /** `403 developerRightsRequired` — developer-only endpoint. */
   developerRightsRequired(): ApiError;
+  /** `403 legalRequired` — a teacher or a developer has not accepted the rules of the platform (100 §8.1). Not a role error. */
+  legalRequired(): ApiError;
   /** `400 invalidData` — undifferentiated bad input; pass the endpoint's own text when the site has one. */
   invalidData(message?: MessageSelector): ApiError;
   /** `429 rateLimited` with `retryAfterSeconds` (always present). */
@@ -114,6 +116,7 @@ export function createErrors(getLocale: () => Locale): MockErrors {
     unauthorized: (message) => make({ status: 403, code: "unauthorized", message: message ?? ((dict) => dict.apiCommon.unauthorized) }),
     developerRightsRequired: () =>
       make({ status: 403, code: "developerRightsRequired", message: (dict) => dict.apiCommon.developerRightsRequired }),
+    legalRequired: () => make({ status: 403, code: "legalRequired", message: (dict) => dict.apiCommon.legalRequired }),
     invalidData: (message) => make({ status: 400, code: "invalidData", message: message ?? ((dict) => dict.apiCommon.invalidData) }),
     rateLimited: (retryAfterSeconds, message, params) =>
       make({

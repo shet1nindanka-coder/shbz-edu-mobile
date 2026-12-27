@@ -128,7 +128,7 @@ export function BoardItemCard({ item, markNow = null, busy, spentMinutes, now, l
           variant="ghost"
           // Quiet, as on the student card: red belongs to the results, and the removal can be undone.
           tint={theme.colors.textMuted}
-          accessibilityLabel={format(common.removeNumber, { n: item.number })}
+          accessibilityLabel={format(dict.planner.homeworkPlans.board.removeNumber, { n: item.number })}
           disabled={busy}
           onPress={onRemove}
           testID={`lesson-item-remove-${item.id}`}

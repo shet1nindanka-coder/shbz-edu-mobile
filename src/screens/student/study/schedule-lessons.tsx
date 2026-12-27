@@ -11,11 +11,11 @@ import { lessonRowDay } from '@/domain/lesson-when';
 import type { ScheduleListParts } from '@/domain/open-lesson';
 import { studentLessonName } from '@/domain/student-lesson-name';
 import { format, useI18n } from '@/i18n';
-import { useLessonMove } from '@/providers';
+import { Hint, useLessonMove } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, FactLine, Icon, ListCard, ListCardTitle, ListRow, useRowInset } from '@/ui';
+import { Button, FactLine, Icon, ListCard, ListCardTitle, ListRow, Text, useRowInset } from '@/ui';
 
-import { lessonBadge, lessonMeta, lessonRowFacts, ownStateOf, topicsLine, type ScheduleListRow } from './schedule-model';
+import { callSeatsLine, lessonBadge, lessonMeta, lessonRowFacts, ownStateOf, topicsLine, type ScheduleListRow } from './schedule-model';
 import { useLessonCardTexts } from './use-lesson-card-texts';
 
 export type ScheduleLessonRowProps = {
@@ -114,6 +114,8 @@ export function ScheduleLessonRow({ lesson, onPress, day, ownSaid, moved = false
         // Of a lesson that is over the row names no topics.
         lesson.enrolled && lesson.status !== 'FINISHED' ? topicsLine(lesson, dict.schedule.nextUp) : null,
         ...lessonMeta(lesson, t),
+        // A fact of its window (98 §3.5: a row has one): for the eye it is there.
+        callSeatsLine(lesson, locale, t.callSeatsForms),
         ...states,
       ]
         .filter(Boolean)
@@ -193,11 +195,12 @@ export type ScheduleLessonListProps = Pick<RowsProps, 'onOpenLesson' | 'dayPlace
  * panel the rows lie flat on its padding, on the page they bring the card's.
  */
 export function ScheduleLessonList({ rows, parts, noneOwn = false, otherRef, testID, ...where }: ScheduleLessonListProps) {
+  const theme = useTheme();
   const { dict, m } = useI18n();
   const inset = useRowInset();
   const groups = [
-    { key: 'own', title: parts.own, rows: rows.own },
-    { key: 'other', title: parts.other, rows: rows.other },
+    { key: 'own', title: parts.own, hint: null, rows: rows.own },
+    { key: 'other', title: parts.other, hint: parts.otherHint, rows: rows.other },
   ].filter((group) => group.rows.length > 0);
   return (
     // The spoken name of the whole list: what the titles inside do not say.
@@ -210,6 +213,14 @@ export function ScheduleLessonList({ rows, parts, noneOwn = false, otherRef, tes
           <ListCardTitle key={group.key} first={index === 0 && !noneOwn} testID={`schedule-part-${group.key}`}>
             {group.title}
           </ListCardTitle>
+        ) : null,
+        // Until when one can sign up, and what becomes of a lesson that is on: a newcomer was lost here (the site, 26.12.2026).
+        group.hint ? (
+          <Hint key={`${group.key}-hint`}>
+            <Text variant="hint" style={{ paddingHorizontal: inset ?? theme.space.card, paddingBottom: theme.space.xxs }} testID={`schedule-hint-${group.key}`}>
+              {group.hint}
+            </Text>
+          </Hint>
         ) : null,
         // The row over the second title keeps its hairline.
         <LessonRows key={`${group.key}-rows`} {...where} rows={group.rows} part={group.key} ownSaid={group.title !== null} last={index === groups.length - 1} inset={inset} />,

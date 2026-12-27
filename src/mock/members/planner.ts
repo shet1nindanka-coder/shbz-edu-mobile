@@ -52,8 +52,10 @@ import { daysUntil, normalizeHomeworkParams } from "@/domain/homework-plan";
 import { homeworkPlanList } from "@/domain/homework-plan-list";
 import { isCountedAsSolved } from "@/domain/homework-solved";
 import { pickMainTopicId } from "@/domain/homework-topics";
+import { seatsExceedCall } from "@/domain/lesson-call";
 import {
   collectAvailableNumbers,
+  editSummary,
   isGapCandidate,
   keepUnseenNumbers,
   LESSON_TOPIC_HEAD,
@@ -77,10 +79,11 @@ import { compareHomeworkNumbers } from "@/domain/numbers";
 import { leaderNamesExceptViewer, normalizeCapacity, OPEN_LESSON_DEFAULT_CAPACITY, resolveLeadState, seatsLeft } from "@/domain/open-lesson";
 import { planErrorValue, planSelectionCounts } from "@/domain/plan-error";
 import { planItemsOverLimit } from "@/domain/plan-items-limit";
-import { isStorableDate } from "@/domain/storable";
+import { clippedText, isStorableDate } from "@/domain/storable";
 import { countByDay, daySpan, monthSpan, parseScheduleAddress, type TimeSpan } from "@/domain/schedule-address";
 import { matchesUserSearch, namesakeIds, nextStudentListShow, parseStudentListParams, resolveStudentListScope } from "@/domain/student-list";
 import { DEVICE_ZONE, nextZonedMidnight, zonedDayKey, zonedDayStart } from "@/domain/time-zone";
+import { getDictionary } from "@/i18n/get-dictionary";
 import { format } from "@/lib/i18n/format";
 
 import type { MockContext } from "../context";
@@ -149,7 +152,7 @@ const MODEL_TEXTS: Record<Locale, { lesson: PlanTexts; homework: PlanTexts; gapC
 };
 
 /** «Набор поправлен по просьбе: убрано 1, добавлено 2.» — what was not done is not said (`joinCounts`, 98 O2). */
-function editSummary(locale: Locale, removed: number, added: number): string {
+function editCounts(locale: Locale, removed: number, added: number): string {
   const texts = MODEL_TEXTS[locale].edit;
   return format(texts.summary, { counts: joinCounts([[removed, texts.removed], [added, texts.added]]) });
 }
@@ -203,7 +206,7 @@ function normalizeParticipantParams(raw: unknown): ParticipantPlanParams | null 
         ),
       ).slice(0, MAX_PARTICIPANT_PLAN_TOPICS)
     : [];
-  const teacherNote = typeof record.teacherNote === "string" ? record.teacherNote.trim().slice(0, LIMITS.maxTeacherNoteLength) : "";
+  const teacherNote = clippedText(record.teacherNote, LIMITS.maxTeacherNoteLength);
   if (record.edit === true && teacherNote) return { topicIds, teacherNote, edit: true };
   const addCount = normalizeAppendCount(record.addCount);
   return addCount === null ? { topicIds, teacherNote } : { topicIds, teacherNote, addCount };
@@ -321,6 +324,9 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     return items;
   };
 
+  /** Without a consent a pick goes by the wish of the teacher alone: the forms say so over the field (100 R20, R23). */
+  const aiByNoteOnly = (studentId: string): boolean => !ctx.ai.hasConsent(studentId);
+
   /** Starts the timer of a seeded pending generation the first time the participant is returned to a client. */
   const touchPending = (participant: LessonParticipant): void => {
     if (q.isPlanPending(participant)) ctx.jobs.touch(participant.id);
@@ -344,6 +350,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       items: boardItems(lesson, participant, inHomeworkUntil),
       editedAfterPlan: editedAfterPlan(lesson.planParams, participant),
       inHomeworkUntil,
+      aiByNoteOnly: aiByNoteOnly(participant.studentId),
     };
   };
 
@@ -585,6 +592,30 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     };
   };
 
+  /**
+   * What a pick knows about the student (the site's `plannerStudent`, 100 §4.2): without a consent not a word — no speed, no marks, no history. The
+   * marks are wiped from the candidates BEFORE anything is chosen by them, so the set shows no gap of his; what he has solved the site has
+   * taken out by itself. Read when the job runs, not when it was asked for.
+   */
+  const knownAbout = (participant: LessonParticipant) => {
+    const consented = ctx.ai.hasConsent(participant.studentId);
+    return {
+      consented,
+      speed: consented ? normalizeSpeed(participant.speed ?? q.profile(participant.studentId)?.speed) : null,
+      candidates: (list: AvailableNumber[]): AvailableNumber[] =>
+        consented
+          ? list
+          : list.map((candidate) => ({ ...candidate, status: null, statusChangedAt: null, deadlineAt: null, assignedBefore: false, attemptedInLesson: false })),
+    };
+  };
+
+  /** The outcome of an edit in words; `kept` — what was asked to go and stays: the student has worked on it. */
+  const editOutcome = (locale: Locale, consented: boolean, removed: number, added: number, kept: readonly string[]): string | null => {
+    const dict = getDictionary(locale);
+    const numbers = kept.flatMap((id) => q.number(id)?.number ?? []);
+    return editSummary(editCounts(locale, removed, added), { consented, kept: numbers }, { keptWorked: dict.planner.common.keptWorked, numberSign: dict.common.numberSign });
+  };
+
   /** Minutes of one number for a student: the bank estimate (or 8) scaled by the speed 1..10 (5 = as is). */
   const minutesFor = (estimatedMinutes: number | null, speed: number | null): number => {
     const base = estimatedMinutes ?? DEFAULT_ITEM_MINUTES;
@@ -609,7 +640,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         homeworkNumberId: candidate.id,
         reason: gap ? "GAP" : "NEW",
         minutes: minutesFor(candidate.estimatedMinutes, options.speed),
-        comment: gap && options.gapComment ? options.gapComment.slice(0, LIMITS.aiItemCommentMaxLength) : null,
+        comment: gap && options.gapComment ? clippedText(options.gapComment, LIMITS.aiItemCommentMaxLength) : null,
       };
     };
 
@@ -629,14 +660,15 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     const hasGaps = picked.some((item) => item.reason === "GAP");
     const hasNew = picked.some((item) => item.reason === "NEW");
     const summary = hasGaps && hasNew ? options.texts.mixed : hasGaps ? options.texts.gapsOnly : options.texts.newOnly;
-    return { main, extra, summary: summary.slice(0, LIMITS.aiPlanSummaryMaxLength) };
+    return { main, extra, summary: clippedText(summary, LIMITS.aiPlanSummaryMaxLength) };
   };
 
   /** A seeded scripted outcome (`store.planScripts`) as a plan: exactly the listed numbers, in order. */
-  const scriptedPlan = (script: Extract<MockPlanScript["outcome"], { kind: "items" }>, studentId: string, speed: number | null, gapComment: string | null): PlanDraft => {
-    const statuses = q.statusMap(studentId);
+  const scriptedPlan = (script: Extract<MockPlanScript["outcome"], { kind: "items" }>, participant: LessonParticipant, gapComment: string | null): PlanDraft => {
+    const { consented, speed } = knownAbout(participant);
+    const statuses = q.statusMap(participant.studentId);
     const toItem = (homeworkNumberId: string): PlannedItem => {
-      const gap = statuses.get(homeworkNumberId) === "RED";
+      const gap = consented && statuses.get(homeworkNumberId) === "RED";
       return {
         homeworkNumberId,
         reason: gap ? "GAP" : "NEW",
@@ -675,13 +707,13 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     const params = normalizePlanParams({ ...merged, durationMinutes: raw.durationMinutes ?? lesson.durationMinutes });
     // Append and edit keep the set, so its numbers are taken; only a replacing pick may offer them again.
     const replacing = !personal?.edit && !personal?.addCount;
-    const available = collectAvailableNumbers(planContext(participant.studentId, replacing ? participant.id : null), { topicIds: lessonTopicIds(params) });
+    const { speed, candidates: known } = knownAbout(participant);
+    const available = known(collectAvailableNumbers(planContext(participant.studentId, replacing ? participant.id : null), { topicIds: lessonTopicIds(params) }));
     if (available.length === 0) return { kind: "error", code: "noCandidates", modelCalled: false, candidates: 0 };
     const { candidates, shortlist } = stageCandidates(available, ctx.settings().lessonPlanShortlistSize, LESSON_TOPIC_HEAD);
-    const speed = normalizeSpeed(participant.speed ?? q.profile(participant.studentId)?.speed);
     const maxMain = ctx.settings().lessonPlanMaxItems;
 
-    if (personal?.edit) return generateEdit(participant, personal.teacherNote, candidates, speed, locale);
+    if (personal?.edit) return generateEdit(participant, personal.teacherNote, candidates, locale);
     if (personal?.addCount) {
       // Append: as many as asked, up to the cap of the set; nothing is removed.
       const room = Math.max(0, maxMain - q.items(participant.id).length);
@@ -728,7 +760,8 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
    * A request with codes and no verb («010205 слишком длинный»): the one of the set is replaced, one outside it comes in.
    * Nothing to change → `editNoChanges`.
    */
-  const generateEdit = (participant: LessonParticipant, instruction: string, candidates: AvailableNumber[], speed: number | null, locale: Locale): GenerationOutcome => {
+  const generateEdit = (participant: LessonParticipant, instruction: string, candidates: AvailableNumber[], locale: Locale): GenerationOutcome => {
+    const { consented, speed } = knownAbout(participant);
     const items = q.items(participant.id);
     const inSet = new Set(items.map((item) => item.homeworkNumberId));
     const isUntouched = (item: (typeof items)[number]) => item.result === null && store.submissions.by("itemId", item.id).length === 0;
@@ -741,10 +774,9 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     });
     const mentioned = namesEditAction(instruction) ? [] : namedNumberLabels(instruction).flatMap((label) => q.findNumberByLabel(label)?.id ?? []);
     const goes = new Set([...wish.remove, ...mentioned]);
-    const removeItemIds = items
-      .filter((item) => goes.has(item.homeworkNumberId))
-      .filter(isUntouched)
-      .map((item) => item.id);
+    const asked = items.filter((item) => goes.has(item.homeworkNumberId));
+    const removeItemIds = asked.filter(isUntouched).map((item) => item.id);
+    const kept = asked.filter((item) => !isUntouched(item)).map((item) => item.homeworkNumberId);
     const named: PlannedItem[] = [...new Set([...wish.add, ...mentioned])]
       .filter((id) => !inSet.has(id))
       .map((id) => ({ homeworkNumberId: id, reason: "NEW", minutes: minutesFor(q.number(id)?.estimatedMinutes ?? null, speed), comment: null }));
@@ -755,7 +787,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     );
     const main = [...named, ...(comesInstead > 0 ? fill.main : [])];
     if (removeItemIds.length === 0 && main.length === 0) return { kind: "error", code: "editNoChanges", modelCalled: true, candidates: candidates.length };
-    const summary = editSummary(locale, removeItemIds.length, main.length);
+    const summary = editOutcome(locale, consented, removeItemIds.length, main.length, kept);
     return { kind: "plan", plan: { main, extra: [], summary, mode: "edit", removeItemIds }, candidates: candidates.length };
   };
 
@@ -806,17 +838,17 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     });
     const candidates = items.length + wish.add.length;
     if (!change) return { kind: "error", code: "editNoChanges", modelCalled: true, candidates };
-    const speed = normalizeSpeed(participant.speed ?? q.profile(participant.studentId)?.speed);
+    const { consented, speed } = knownAbout(participant);
     const main = change.add.map(
       (homeworkNumberId): PlannedItem => ({
         homeworkNumberId,
-        reason: statuses.get(homeworkNumberId) === "RED" ? "GAP" : "NEW",
+        reason: consented && statuses.get(homeworkNumberId) === "RED" ? "GAP" : "NEW",
         minutes: minutesFor(q.number(homeworkNumberId)?.estimatedMinutes ?? null, speed),
         comment: null,
       }),
     );
     const removeItemIds = items.filter((item) => change.remove.includes(item.homeworkNumberId)).map((item) => item.id);
-    const summary = editSummary(locale, removeItemIds.length, main.length);
+    const summary = editOutcome(locale, consented, removeItemIds.length, main.length, []);
     return { kind: "plan", plan: { main, extra: [], summary, mode: "edit", removeItemIds }, candidates };
   };
 
@@ -834,7 +866,8 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
     if (!params) return { kind: "error", code: "homeworkParams", modelCalled: false, candidates: 0 };
     if (personal?.edit && q.items(participant.id).length > 0) return generateDraftEdit(plan, participant, personal.teacherNote, locale);
 
-    const available = collectAvailableNumbers(planContext(participant.studentId, participant.id), { topicIds: homeworkTopicIds(params) });
+    const { speed, candidates: known } = knownAbout(participant);
+    const available = known(collectAvailableNumbers(planContext(participant.studentId, participant.id), { topicIds: homeworkTopicIds(params) }));
     if (available.length === 0) return { kind: "error", code: "homeworkNoCandidates", modelCalled: false, candidates: 0 };
     // The site trims a homework pool with the shortlist size as the per-topic head.
     const shortlistSize = ctx.settings().homeworkPlanShortlistSize;
@@ -848,7 +881,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       budgetMinutes: asked ? Number.POSITIVE_INFINITY : params.dailyMinutes * daysUntil(params.deadlineAt, ctx.nowDate()),
       maxMain: Math.min(asked ?? maxItems, maxItems),
       maxExtra: 0,
-      speed: normalizeSpeed(participant.speed ?? q.profile(participant.studentId)?.speed),
+      speed,
       texts: MODEL_TEXTS[locale].homework,
       // A homework item never carries a comment.
       gapComment: null,
@@ -964,8 +997,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const code = script.outcome.code;
       outcome = { kind: "error", code, modelCalled: code === "emptyPlan" || code === "failed", candidates: 0 };
     } else if (script?.outcome.kind === "items") {
-      const speed = normalizeSpeed(participant.speed ?? q.profile(participant.studentId)?.speed);
-      const plan = scriptedPlan(script.outcome, participant.studentId, speed, gapComment);
+      const plan = scriptedPlan(script.outcome, participant, gapComment);
       outcome = { kind: "plan", plan, candidates: plan.main.length + plan.extra.length };
     } else {
       outcome = lesson.kind === "HOMEWORK" ? generateHomeworkPlan(lesson, participant, locale) : generateLessonPlan(lesson, participant, locale);
@@ -1058,6 +1090,8 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         return errors.sessionExpired();
       case "unauthorized":
         return errors.unauthorized();
+      case "legalRequired":
+        return errors.legalRequired();
       case "notFound":
         return errors.notFound("lessonNotFound");
       case "rateLimited":
@@ -1146,6 +1180,8 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       // Staff see the students of a non-open lesson; an open lesson shows its seats instead.
       studentNames: lesson.isOpen ? [] : q.participants(lesson.id).map((participant) => studentName(participant.studentId)).filter(Boolean),
       topicTitles: [],
+      // More seats than a call holds; an unlimited lesson, too.
+      callSeatsShort: lesson.isOpen && seatsExceedCall(lesson.capacity ?? Number.POSITIVE_INFINITY, ctx.lessonCalls.isOnFor(q.leaderIds(lesson))),
       // The PDF of the closed board: for whoever may open the board itself (96 R27).
       boardPdfUntil: canOpenBoard ? boardPdfUntilOf(lesson) : null,
       manage: canOpenBoard ? manageAccessOf(viewer, lesson) : null,
@@ -1257,6 +1293,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         total: found.length,
         students: page.map((student) => ({ id: student.id, name: student.name, login: loginOf(student), favorite: favorites.has(student.id) })),
         nextShow: nextStudentListShow(params.show, found.length),
+        callsEnabled: ctx.lessonCalls.isOnFor([user.id]),
       };
     },
 
@@ -1268,6 +1305,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       return {
         // Here the namesakes are looked for on the whole platform: the form shows one student, not a list.
         member: { id: student.id, name: student.name, login: namesakeLogin(q.allStudents())(student), speed: q.profile(student.id)?.speed ?? null },
+        aiByNoteOnly: aiByNoteOnly(student.id),
         aiAvailable: plannerAvailable("LESSON"),
         composeTopics: composeTopics(student.id),
       };
@@ -1883,7 +1921,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const studentId = ctx.validate.id(source.studentId);
       const texts = ctx.dict().planner.homeworkPlans.new;
       const loginOf = namesakeLogin(q.allStudents());
-      const member = (student: MockUser) => ({ id: student.id, name: student.name, login: loginOf(student) });
+      const member = (student: MockUser) => ({ id: student.id, name: student.name, login: loginOf(student), aiByNoteOnly: aiByNoteOnly(student.id) });
       const aiAvailable = plannerAvailable("HOMEWORK");
 
       if (lessonId) {
@@ -2077,6 +2115,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
             items,
             statuses,
             inHomeworkUntil: q.activeHomeworkUntil(participant.studentId),
+            aiByNoteOnly: aiByNoteOnly(participant.studentId),
           };
         });
 

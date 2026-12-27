@@ -259,23 +259,29 @@ describe("the view: pages and «Сдать»", () => {
     assert.equal((await mock.api.board.getBoard("les_dasha_soon")).pageLimit, 2);
   });
 
-  it("submitWindow: a student while the check is on — 5 min before the start … 20 min after the end; nobody else", async () => {
+  it("submitWindow: a student — 5 min before the start … 20 min after the end, with the AI or without it; nobody else", async () => {
     const mock = boardMock();
     const lesson = mock.store.lessons.get(LIVE);
     assert.ok(lesson?.startsAt);
     const start = Date.parse(lesson.startsAt);
     await as(mock, LOGIN.artem);
-    assert.deepEqual((await mock.api.board.getBoard(LIVE)).submitWindow, {
+    const window = {
       opensAt: new Date(start - 5 * MINUTE_MS).toISOString(),
       closesAt: new Date(start + (lesson.durationMinutes + 20) * MINUTE_MS).toISOString(),
-    });
+    };
+    const seen = async () => {
+      const { submitWindow, aiMode } = await mock.api.board.getBoard(LIVE);
+      return [submitWindow, aiMode];
+    };
+    assert.deepEqual(await seen(), [window, "on"]);
     await as(mock, LOGIN.anna);
-    assert.equal((await mock.api.board.getBoard(LIVE)).submitWindow, null);
+    assert.deepEqual(await seen(), [null, "off"]);
+    // The AI is off: the solution is taken all the same, the teacher will look at it (100 §7.2).
     await as(mock, LOGIN.artem);
     mock.store.patchSettings({ lessonCheckEnabled: false });
-    assert.equal((await mock.api.board.getBoard(LIVE)).submitWindow, null);
+    assert.deepEqual(await seen(), [window, "off"]);
     mock.store.patchSettings({ lessonCheckEnabled: true, aiEnabled: false });
-    assert.equal((await mock.api.board.getBoard(LIVE)).submitWindow, null);
+    assert.deepEqual(await seen(), [window, "off"]);
   });
 });
 

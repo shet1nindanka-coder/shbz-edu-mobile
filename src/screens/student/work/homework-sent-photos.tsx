@@ -20,6 +20,8 @@ export type SentPhotosFold = { open: boolean; expanded: boolean };
 
 export type HomeworkSentPhotosProps = {
   gallery: StudentHomeworkGalleryDto;
+  /** Files that are attached now: a check that broke off has left them there, and they stand above (the site's rule: a photo is shown once). */
+  attached: ReadonlySet<string>;
   /** Photos of a running check stand right above: what lies in the fold was handed in before them. */
   running: boolean;
   fold: SentPhotosFold;
@@ -38,7 +40,7 @@ export type HomeworkSentPhotosProps = {
  * the photo over its batch (`useHomeworkPhotoWindows`), and the viewer says when that was handed in and, where one looks for the bin,
  * that it stays. Nothing is shown while no batch has been checked.
  */
-export function HomeworkSentPhotos({ gallery, running, fold: { open, expanded }, onFold, onOpen, reveal }: HomeworkSentPhotosProps) {
+export function HomeworkSentPhotos({ gallery, attached, running, fold: { open, expanded }, onFold, onOpen, reveal }: HomeworkSentPhotosProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -57,7 +59,12 @@ export function HomeworkSentPhotos({ gallery, running, fold: { open, expanded },
     wasOpen.current = open;
   }, [open]);
 
-  const checked = gallery.checked.filter((batch) => !isCheckRunning(batch.status));
+  const checked = gallery.checked.flatMap((batch) => {
+    if (isCheckRunning(batch.status)) return [];
+    // The viewer counts the photos of a batch by their places in it: they keep them.
+    const photos = batch.photos.flatMap((photo, index) => (attached.has(photo.fileId) ? [] : [{ ...photo, index }]));
+    return photos.length > 0 ? [{ ...batch, photos }] : [];
+  });
   if (checked.length === 0) return null;
 
   const total = checked.reduce((sum, batch) => sum + batch.photos.length, 0);
@@ -80,9 +87,9 @@ export function HomeworkSentPhotos({ gallery, running, fold: { open, expanded },
               {caption}
             </Text>
             <PhotoGrid
-              photos={batch.photos.map((photo, index) => ({ key: `${batch.checkId}-${index}`, fileId: photo.fileId, name: photo.originalName }))}
+              photos={batch.photos.map((photo) => ({ key: `${batch.checkId}-${photo.index}`, fileId: photo.fileId, name: photo.originalName }))}
               columns={theme.tablet ? TABLET_COLUMNS : undefined}
-              onOpen={(index) => onOpen(batch.checkId, index)}
+              onOpen={(index) => onOpen(batch.checkId, batch.photos[index].index)}
             />
           </View>
         );

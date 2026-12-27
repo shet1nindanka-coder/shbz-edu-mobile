@@ -120,19 +120,15 @@ export type CameraStepState = { step: number; badChecks: number; goodChecks: num
 export const CAMERA_STEP_START: CameraStepState = { step: 1, badChecks: 0, goodChecks: 0, holdChecks: 1 };
 
 /**
- * Раз в несколько секунд: крупный слой просят, а он не идёт (или еле ползёт) две проверки подряд —
+ * Раз в несколько секунд, пока крупный слой просят: он не идёт (или еле ползёт) две проверки подряд —
  * шаг вниз. Канал с запасом держится `holdChecks` проверок — шаг вверх; если наверху снова не
  * пошло, в следующий раз ждём вдвое дольше, чтобы картинка не прыгала туда-сюда.
  */
 export function nextCameraStep(
   state: CameraStepState,
   /** availableKbps: null — браузер не сообщает оценку канала (Firefox): поднимаемся на пробу. */
-  check: { wanted: boolean; fps: number; availableKbps: number | null }
+  check: { fps: number; availableKbps: number | null }
 ): CameraStepState {
-  if (!check.wanted) {
-    return { ...state, badChecks: 0, goodChecks: 0 };
-  }
-
   if (check.fps < 6) {
     if (state.badChecks < 1 || state.step === CAMERA_STEPS.length - 1) {
       return { ...state, badChecks: state.badChecks + 1, goodChecks: 0 };

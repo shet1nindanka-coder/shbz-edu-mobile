@@ -42,7 +42,9 @@ describe('student card headers name what tells them apart (#235)', () => {
     const today = labelOf(app, 'review-assignment-toggle-hw_ilya_today');
     expect(today).not.toBe(overdue);
     expect(today).not.toContain('просрочено');
-    expect(today).toContain('сегодня');
+    // Sent before its deadline: it is late for nobody, so how much is left is not said (100-sync-staff §2.1).
+    expect(today).not.toContain('сегодня');
+    expect(today).toMatch(/до \d+ .+, \d\d:\d\d$/);
     expect(byTestId(app, 'review-assignment-toggle-hw_ilya_overdue')?.props.accessibilityState).toMatchObject({ expanded: false });
   });
 

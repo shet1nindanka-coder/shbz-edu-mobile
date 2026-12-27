@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 
-import type { HomeworkSummaryDto } from '@/api/types';
+import type { AiMode, HomeworkSummaryDto } from '@/api/types';
 import { homeworkLabelWithTopics } from '@/domain/auto-title';
 import { deadlineCaption } from '@/domain/deadline-caption';
 import { format, useI18n } from '@/i18n';
@@ -15,10 +15,15 @@ import { useHomeworkRowWords } from './use-homework-row-state';
 
 /** What the row reads of a homework. */
 export type HomeworkCardHomework = Parameters<typeof homeworkLabelWithTopics>[0] &
-  Pick<HomeworkSummaryDto, 'id' | 'deadlineAt' | 'totalNumbers' | 'solvedCount' | 'mistakesCount' | 'photosCount' | 'latestCheckStatus' | 'numbers'>;
+  Pick<
+    HomeworkSummaryDto,
+    'id' | 'deadlineAt' | 'totalNumbers' | 'solvedCount' | 'mistakesCount' | 'photosCount' | 'photosReviewed' | 'sentWithoutAi' | 'handedIn' | 'latestCheckStatus' | 'numbers'
+  >;
 
 export type HomeworkCardProps<T extends HomeworkCardHomework> = {
   homework: T;
+  /** Who checks what he sends (`GetHomeworksResponse.aiMode`): without the AI attached photos are handed in. */
+  aiMode: AiMode;
   /** Server-corrected "now" — the overdue caption never trusts the device clock alone. */
   nowMs: number;
   onOpen: (homework: T) => void;
@@ -38,14 +43,14 @@ export type HomeworkCardProps<T extends HomeworkCardHomework> = {
 /**
  * Row of the homework list (docs/spec/03-student-homework-lesson.md §1 H1; layout: docs/design/
  * glass-over-paper.md §7, principles 2 – 3): «ДЗ N · topics», ONE caption — the deadline, in red when it
- * has passed and in yellow when a day or less is left (93-sync-student §2.4, 94 R25), or in its place the running check and «у учителя»;
+ * has passed and in yellow when a day or less is left (93-sync-student §2.4, 94 R25), or in its place the running check and «сдано, ждёт проверки»;
  * before it stands a state that waits for the student, «фото не сдано», «перерешать», «проверено», «новое», «изменено» or «можно сдать» of an
  * overdue one (design §1a) — and the neutral fact «37/50» on
  * the right. A homework with a name of the teacher's own has the name alone in bold and its topics grey under it: in one bold title
  * the two read as two homeworks (Полина, Саша). Days left and the numbers with mistakes are said to a screen reader only. The whole row opens the homework; the
  * numbers and their statuses live inside it.
  */
-export function HomeworkCard<T extends HomeworkCardHomework>({ homework, nowMs, onOpen, news, divider, selected, lit = false, inset, testID }: HomeworkCardProps<T>) {
+export function HomeworkCard<T extends HomeworkCardHomework>({ homework, aiMode, nowMs, onOpen, news, divider, selected, lit = false, inset, testID }: HomeworkCardProps<T>) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
 
@@ -56,14 +61,15 @@ export function HomeworkCard<T extends HomeworkCardHomework>({ homework, nowMs, 
   const deadline = deadlineCaption(homework.deadlineAt, completed, nowMs, locale, m.common.deadline, zone, { withTime: true });
   // SPEC-GAP: the site list has no "check running" mark; `latestCheckStatus` exists in the mobile DTO for
   // the list, so a homework whose check is in flight says so with the site's own wording.
-  const state = useHomeworkRowWords([homework])(homework, news, deadline.attention);
+  const state = useHomeworkRowWords([homework], aiMode)(homework, news, nowMs);
   const running = state?.running === true;
   const words = running ? null : (state?.text ?? null);
   const caption = running ? state.text : [words, deadline.text].filter(Boolean).join(', ');
   const own = homework.title?.trim() ? homeworkTitles(homework, dict.common) : null;
   const done = format(m.common.numbers.doneOf, { done: homework.solvedCount, total: homework.totalNumbers });
   const daysLeft = homeworkUrgency(homework.deadlineAt, completed, nowMs, zone);
-  const tone = deadlineTone(deadline.attention, daysLeft);
+  // What was sent asks for nothing before its deadline, however near it is.
+  const tone = state?.settled ? 'muted' : deadlineTone(deadline.attention, daysLeft);
   const mistakes = Math.min(homework.mistakesCount, homework.solvedCount);
   const a11y = [
     format(m.studentWork.list.rowA11y, { title, caption, done }),
@@ -76,7 +82,7 @@ export function HomeworkCard<T extends HomeworkCardHomework>({ homework, nowMs, 
   // A done homework sits under «Выполненные»: «выполнено» would repeat it (design §1 rule 4); it stays
   // in the accessible name.
   const line = completed && !running ? undefined : caption;
-  const stateLine = words ? <HomeworkStateCaption state={words} deadline={completed ? undefined : deadline.text} tone={tone} /> : undefined;
+  const stateLine = words ? <HomeworkStateCaption state={words} calm={state?.waits != null} deadline={completed ? undefined : deadline.text} tone={tone} /> : undefined;
   const lineTone = running ? 'muted' : tone;
 
   const row = (

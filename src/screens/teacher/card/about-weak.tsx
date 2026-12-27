@@ -34,7 +34,7 @@ export function AboutWeak({ weak, isNew, assignments, topics, now, onUnsolvedTop
   const t = dict.students.about;
   const mt = m.teacher.card;
   const mistakes = overviewMistakes(weak.mistakes, t);
-  const none = { notIssued: t.discipline.noHomework, notDue: mt.errorsNotDue, nothingSent: mt.errorsNothingSent, unnamed: mt.errorsUnnamed, none: mt.errorsNoneFound };
+  const none = { notIssued: t.discipline.noHomework, notDue: mt.errorsNotDue, nothingSent: mt.errorsNothingSent, unchecked: mt.errorsUnchecked, unnamed: mt.errorsUnnamed, none: mt.errorsNoneFound };
   // «— 1» does not go down to a line of its own.
   const count = (topic: string, n: number) => format(t.weak.topicCount, { topic, n }).replace(/ — (?=\d+$)/, '\u00a0—\u00a0');
   return (

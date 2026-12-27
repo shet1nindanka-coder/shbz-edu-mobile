@@ -53,6 +53,8 @@ export type AttentionHomeworkInput = {
     checkedAt: DateLike | null;
     results: { homeworkNumberId: string; verdict: string }[];
   } | null;
+  /** Сдано до срока и ждёт учителя: просроченным такое ДЗ не считается (`q.isHandedIn`). */
+  handedIn?: boolean;
 };
 
 export type AttentionStudentInput = {
@@ -131,8 +133,15 @@ const solvedCount = (homework: AttentionHomeworkInput) =>
     .length;
 
 /**
+ * Сколько номеров ДЗ ждут учителя. Срок вышел, а фото присланы вовремя и не просмотрены — все нерешённые: пока такое ДЗ
+ * считалось просроченным, оно стояло здесь красным, и просто пропасть из очереди не должно.
+ */
+const awaitingCount = (homework: AttentionHomeworkInput) =>
+  homework.handedIn ? homework.numbers.length - solvedCount(homework) : countHomeworkReview(homework);
+
+/**
  * Сигналы одного ученика. Порядок причин — как у списков ДЗ (homeworkAttentionRank):
- * просрочка, затем сомнения ИИ; красные номера — после них. Ученик без этих трёх
+ * просрочка, затем то, что ждёт учителя (сомнения ИИ и сданное вовремя); красные номера — после них. Ученик без этих трёх
  * сигналов в очередь не попадает: ДЗ в работе — подробность, а не повод.
  */
 export function summarizeStudentAttention(
@@ -144,7 +153,7 @@ export function summarizeStudentAttention(
   const ranked = sortHomeworksByAttention(student.homeworks, now);
   const overdue = ranked.filter((homework) => homeworkAttentionRank(homework, now) === 0);
   const pending = ranked.filter((homework) => homeworkAttentionRank(homework, now) < 5);
-  const homeworkReview = pending.reduce((sum, homework) => sum + countHomeworkReview(homework), 0);
+  const homeworkReview = pending.reduce((sum, homework) => sum + awaitingCount(homework), 0);
   const lessonReview = student.lessonReview?.count ?? 0;
   const review = homeworkReview + lessonReview;
   const [top] = overdue;

@@ -393,7 +393,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
     const until = item.inHomeworkUntil;
     const facts = factsInLine([
       numberNote(
-        { lessonAt: onLessons.get(item.id), unfinishedUntil: until === null ? unfinished.get(item.id) : undefined },
+        { lessonAt: onLessons.get(item.id), unfinished: until === null ? unfinished.get(item.id) : undefined },
         { days: dict.planner.common.days, facts: m.common.numberFacts },
         locale,
         now,

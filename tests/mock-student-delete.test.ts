@@ -168,8 +168,10 @@ describe("deleteStudent", () => {
     lessonCalls.close = (lessonId) => void closed.push(lessonId);
     lessonCalls.removeUser = (userId) => void removed.push(userId);
     await mock.api.teacherStudents.deleteStudent(USER.ilya);
-    assert.deepEqual([...forgotten].sort(), [...UPCOMING].sort());
-    assert.deepEqual([...closed].sort(), [...UPCOMING].sort());
+    // With the drafts of his homework he was alone in: they go the same way (100 O14).
+    const gone = [...UPCOMING, "hp_past", "hp_solo"].sort();
+    assert.deepEqual([...forgotten].sort(), gone);
+    assert.deepEqual([...closed].sort(), gone);
     assert.deepEqual(removed, [USER.ilya]);
   });
 });

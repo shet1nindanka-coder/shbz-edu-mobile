@@ -15,6 +15,8 @@ import type { ProfileEditor } from './use-profile-editor';
 export type AboutProfileEditorProps = {
   /** What is typed and what has become of it (`useProfileEditor`), kept by the page. */
   editor: ProfileEditor;
+  /** The AI may read about him: else the note is for the teachers alone, and the line under it says so. */
+  aiConsent: boolean;
   /** Keep the note in sight when the window changes (`useNoteInSight`). */
   cardRef: RefObject<ViewInstance | null>;
   noteRef: RefObject<TextInputInstance | null>;
@@ -34,7 +36,7 @@ const AI_NOTE_MAX = 300;
  * «Сохранено» in the corner over the speed was not taken for the note —: in the line of the name of the note, in the box of the speed. So nothing
  * moves; a refusal of the server is under the field.
  */
-export function AboutProfileEditor({ editor, cardRef, noteRef, onNoteFocus, onNoteBlur, onNoteChange, onNoteSelect }: AboutProfileEditorProps) {
+export function AboutProfileEditor({ editor, aiConsent, cardRef, noteRef, onNoteFocus, onNoteBlur, onNoteChange, onNoteSelect }: AboutProfileEditorProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const hintsOn = useHintsEnabled();
@@ -92,7 +94,7 @@ export function AboutProfileEditor({ editor, cardRef, noteRef, onNoteFocus, onNo
         />
         {/* Who reads the note is a consequence, not a hint: it stays with the hints off (98 O10). */}
         <Text variant="small" color="textMuted" testID="about-profile-visibility">
-          {keepTail(about.visibility, 2)}
+          {keepTail(aiConsent ? about.visibility : about.visibilityNoAi, 2)}
         </Text>
       </View>
     </Card>

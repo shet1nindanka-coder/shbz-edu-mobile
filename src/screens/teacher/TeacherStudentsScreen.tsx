@@ -5,6 +5,7 @@ import { View, type ScrollViewInstance } from 'react-native';
 import { errorText, isNetworkError, qk, useApi } from '@/api';
 import type { TeacherStudentRow } from '@/api/types';
 import { useChosenRow } from '@/components/chosen-row';
+import { ConsentCounterRow } from '@/components/consent-counter';
 import { useListPage } from '@/components/list-portions';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { UndoToast } from '@/components/undo-toast';
@@ -78,6 +79,8 @@ const NOTICE_SCROLL_DELAY_MS = 200;
  * «Показать ещё».
  *
  * What was chosen stays while the teacher goes over to «Звонки» (`useStudentListState`).
+ *
+ * Under the toolbar «Родители ответили: 5 из 9» leads to «Согласия родителей» (`ConsentCounterRow`) until everybody has answered.
  *
  * A row: the avatar, the name, one fact under it — what a filter was asked for, if one is on; the login for one of two namesakes; a
  * lesson with another teacher says so (`useOtherTeachers`) — and the star. A star taken off on the
@@ -326,6 +329,9 @@ export function TeacherStudentsScreen() {
   const emptyText = studentListEmpty(state, resolvedScope, dict.students);
   const beside = selected ?? (emptyText ? lastSelected : null);
   const filtered = state.activity !== null || state.hw !== null;
+  // Of everybody the teacher works with, whatever the list shows — an empty «★ Избранные» as well: it is the way to «Согласия родителей». Over the answer
+  // to a search or a filter it would be about other people.
+  const counter = page && state.q.trim() === '' && !filtered ? <ConsentCounterRow consents={page.consents} all={page.counts.all} /> : null;
 
   // Loading and failure never hide the header and the toolbar: adding a student does not depend on the list.
   const placeholder = list ? (
@@ -416,6 +422,8 @@ export function TeacherStudentsScreen() {
           <Panels testID="students-panels">
             <Panel edges weight={3} padded={false} scrollRef={panelRef} refreshing={refreshing} onRefresh={refresh} testID="students-list">
               <View style={styles.panelHead}>{toolbar}</View>
+              {/* A row of the panel, as in «Аккаунты»: a hairline parts it from the students. */}
+              {counter ? <View style={styles.counter}>{counter}</View> : null}
               {list && list.length > 0 ? (
                 <>
                   <View style={switching ? styles.stale : null}>{rows}</View>
@@ -443,6 +451,7 @@ export function TeacherStudentsScreen() {
         ) : (
           <>
             {toolbar}
+            {counter}
             {list && list.length > 0 ? (
               <>
                 <View style={switching ? styles.stale : null}>
@@ -507,6 +516,7 @@ export function TeacherStudentsScreen() {
 const useStyles = makeStyles((t) => ({
   // The list panel of a tablet, as on «Звонки»: the toolbar over rows that bring their own padding and hairlines.
   panelHead: { paddingHorizontal: t.space.card, paddingTop: t.space.lg, paddingBottom: t.space.xs },
+  counter: { borderBottomWidth: t.borders.hairline, borderBottomColor: t.colors.rowBorder },
   panelBody: { paddingHorizontal: t.space.card, paddingTop: t.space.md },
   // The lists stand off the button over them.
   summary: { paddingTop: t.space.lg },

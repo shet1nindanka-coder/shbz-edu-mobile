@@ -29,7 +29,7 @@ export function useTileNames(tiles: readonly CallTile[], student: boolean) {
   const spoken = (tile: CallTile) =>
     accessibilityLabelOf([
       nameOf(tile),
-      tile.role === 'leader' && !tile.self ? t.leader : null,
+      tile.role === 'leader' && !tile.self ? dict.schedule.form.teacherLabel : null,
       tile.screen || tile.micOn ? null : t.tile.micOff,
       tile.video ? null : t.tile.cameraOff,
       tile.speaking && !tile.self ? m.lessonCall.a11y.speaking : null,

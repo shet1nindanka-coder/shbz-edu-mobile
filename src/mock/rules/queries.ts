@@ -31,7 +31,7 @@ import { compareHomeworkNumbers, normalizeHomeworkNumber } from "@/domain/number
 import type { TimelineStatusRow } from "@/domain/progress-timeline";
 import { NEXT_LESSON_WINDOW_MS, nearestOpenHomeworkDue } from "@/domain/student-row-details";
 import { isTeacherFocusLesson, teacherFocusStudentIds } from "@/domain/teacher-focus";
-import type { TeacherMark } from "@/domain/teacher-marks";
+import { arePhotosReviewed, awaitsTeacherCheck, teacherReviewOf, type TeacherMark, type TeacherReview } from "@/domain/teacher-marks";
 
 import type { MockUser } from "../store/schema";
 import type { MockCore } from "./core";
@@ -134,6 +134,15 @@ export interface MockQueries {
   timelineRows(studentId: string): TimelineStatusRow[];
   /** The teachers' own marks on these numbers of the student, newest first (`loadTeacherMarks`; input of `teacherReviewOf`). */
   teacherMarks(studentId: string, homeworkNumberIds: readonly string[]): TeacherMark[];
+  /** What the teachers have seen of the homework, by their marks on its numbers; null — nobody has looked (`teacherReviewOf`). */
+  homeworkReview(assignmentId: string): TeacherReview | null;
+  /**
+   * «Сдано, ждёт проверки» (`awaitsTeacherCheck`, 100 §3): some photo attached now came by the deadline, and no teacher has marked a number
+   * since. The ONE judge — such a homework is overdue in no list, count or report of any role (R22); no member counts it itself.
+   */
+  isHandedIn(assignmentId: string): boolean;
+  /** Every photo attached now was before a teacher when he marked (`arePhotosReviewed`): none of them waits. */
+  arePhotosReviewed(assignmentId: string): boolean;
 
   // ── homework
   homework(id: string | null | undefined): HomeworkAssignment | undefined;
@@ -267,6 +276,33 @@ export function createQueries(core: MockCore): MockQueries {
     return new Set(teacherFocusStudentIds(viewerId, favoriteIds(viewerId), lessons, now));
   };
 
+  const teacherMarks = (studentId: string, homeworkNumberIds: readonly string[]): TeacherMark[] => {
+    const numbers = new Set(homeworkNumberIds);
+    return (
+      store.progressEvents
+        .by("studentId", studentId)
+        .filter((event) => event.source === "teacher" && numbers.has(event.homeworkNumberId))
+        // Of two marks at one instant the one written later is newer: a clock of tests does not move by itself.
+        .reverse()
+        .sort(byCreatedDesc)
+        .map((event) => ({
+          homeworkNumberId: event.homeworkNumberId,
+          createdAt: new Date(event.createdAt),
+          status: event.status,
+          context: { assignmentId: event.context.assignmentId, photosSeenAt: event.context.photosSeenAt },
+        }))
+    );
+  };
+
+  const attachedAt = (assignmentId: string) => store.homeworkPhotos.by("assignmentId", assignmentId).map((photo) => new Date(photo.createdAt));
+
+  const homeworkReview = (assignmentId: string): TeacherReview | null => {
+    const assignment = store.homeworks.get(assignmentId);
+    if (!assignment) return null;
+    const numberIds = store.homeworkNumbers.by("assignmentId", assignmentId).map((link) => link.homeworkNumberId);
+    return teacherReviewOf(teacherMarks(assignment.studentId, numberIds), assignmentId, numberIds);
+  };
+
   return {
     user: (id) => store.users.get(id),
     student: studentById,
@@ -315,23 +351,15 @@ export function createQueries(core: MockCore): MockQueries {
     },
     timelineRows: (studentId) =>
       store.statuses.by("studentId", studentId).map((row) => ({ status: row.status, statusChangedAt: row.statusChangedAt, updatedAt: row.updatedAt })),
-    teacherMarks(studentId, homeworkNumberIds) {
-      const numbers = new Set(homeworkNumberIds);
-      return (
-        store.progressEvents
-          .by("studentId", studentId)
-          .filter((event) => event.source === "teacher" && numbers.has(event.homeworkNumberId))
-          // Of two marks at one instant the one written later is newer: a clock of tests does not move by itself.
-          .reverse()
-          .sort(byCreatedDesc)
-          .map((event) => ({
-            homeworkNumberId: event.homeworkNumberId,
-            createdAt: new Date(event.createdAt),
-            status: event.status,
-            context: { assignmentId: event.context.assignmentId, photosSeenAt: event.context.photosSeenAt },
-          }))
-      );
+    teacherMarks,
+    homeworkReview,
+    isHandedIn(assignmentId) {
+      const assignment = store.homeworks.get(assignmentId);
+      const photos = attachedAt(assignmentId);
+      if (!assignment || photos.length === 0) return false;
+      return awaitsTeacherCheck(photos, assignment.deadlineAt === null ? null : new Date(assignment.deadlineAt), homeworkReview(assignmentId));
     },
+    arePhotosReviewed: (assignmentId) => arePhotosReviewed(attachedAt(assignmentId), homeworkReview(assignmentId)),
 
     homework: (id) => store.homeworks.get(id),
     homeworksOfStudent: (studentId) => store.homeworks.by("studentId", studentId).sort(byCreatedAsc),

@@ -147,6 +147,7 @@ describe("teacherStudents: the AI summary of a student", () => {
     const { student } = await api.createStudent({ name: "Глеб Орлов", login: "gleb.orlov", password: "Orlov-beku4725" });
     const number = (await api.getAssignBoard(student.id)).topics[0]!.numbers[0]!;
     await api.setNumberStatus(student.id, number.id, "GREEN");
+    mock.ctx.consent.record({ studentId: student.id, givenBy: "student", signerName: student.name, aiAllowed: true });
     const summaryOf = async (locale: "ru" | "en") => {
       mock.setLocale(locale);
       await api.requestStudentPortrait(student.id, true);

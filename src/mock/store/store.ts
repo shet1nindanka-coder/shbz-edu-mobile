@@ -42,6 +42,9 @@ export class MockStore implements Tables {
   readonly profiles!: Tables["profiles"];
   readonly favorites!: Tables["favorites"];
   readonly parentCalls!: Tables["parentCalls"];
+  readonly consentAnswers!: Tables["consentAnswers"];
+  readonly consentLinks!: Tables["consentLinks"];
+  readonly legalAcceptances!: Tables["legalAcceptances"];
   readonly files!: Tables["files"];
   readonly topics!: Tables["topics"];
   readonly numbers!: Tables["numbers"];

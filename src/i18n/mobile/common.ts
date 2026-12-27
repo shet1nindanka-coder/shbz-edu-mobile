@@ -14,8 +14,12 @@ const ru = {
     // The main button of a form whose numbers are not chosen yet (a new lesson, «Выдать»): it is live and leads to them.
     pickNumbers: "Выбрать номера",
     // … and what it says over itself when it is pressed, where they are before the eyes already.
-    tickNumbers: "Отметьте номера галочкой"
+    tickNumbers: "Отметьте номера галочкой",
+    // The same of the wish for the AI where nothing else is known (100 R21): a press puts the caret into the field.
+    writeWish: "Написать просьбу"
   },
+  // A list that is filtered by a typed word (the site's text of it went with its clean-up of 26.12.2026).
+  nothingFound: "Ничего не нашлось",
   // The wish for the AI, one field in three forms — a new lesson, a homework, the numbers of one student in a lesson: an empty one is an answer
   // too, and nobody knew it. The site has three examples, and none of them says so.
   aiWish: "Например: логарифмы, 2 уровень. Пусто\u00a0— темы выберет ИИ",
@@ -158,8 +162,9 @@ const ru = {
     onLesson: "На занятии {when}, ещё без отметки",
     // A prepared lesson that has not begun; {when} — «завтра, 19:00», «30 дек., 12:00».
     onLessonAhead: "На занятии {when}",
-    // A homework whose deadline has passed, and one that has none at all.
+    // A homework whose deadline has passed, one of them that was sent in time and waits for the teacher, and one that has no deadline at all.
     inOverdue: "Уже в ДЗ до {date}, просрочено",
+    inSent: "Уже в ДЗ до {date}, ждёт проверки",
     inHomework: "Уже в ДЗ"
   },
   // The row of a lesson in the lists of the staff (`@/components/lesson-row`).
@@ -235,8 +240,10 @@ const en: typeof ru = {
     showMore: "Show more",
     openSettings: "Open settings",
     pickNumbers: "Pick the problems",
-    tickNumbers: "Tick the problems in the list"
+    tickNumbers: "Tick the problems in the list",
+    writeWish: "Write a request"
   },
+  nothingFound: "Nothing found",
   states: {
     loading: "Loading…",
     saving: "Saving…"
@@ -347,6 +354,7 @@ const en: typeof ru = {
     onLesson: "At the lesson {when}, not marked yet",
     onLessonAhead: "At the lesson {when}",
     inOverdue: "Already in homework due {date}, overdue",
+    inSent: "Already in homework due {date}, awaiting a check",
     inHomework: "Already in homework"
   },
   lesson: {

@@ -9,6 +9,8 @@ import type {
   AuditLog,
   AvailabilityStatus,
   CheckErrorCode,
+  ConsentAnswer,
+  ConsentLink,
   ErrorKind,
   HomeworkAssignment,
   HomeworkAssignmentNumber,
@@ -17,6 +19,7 @@ import type {
   HomeworkCheckResult,
   HomeworkSubmissionPhoto,
   IsoDateTime,
+  LegalAcceptance,
   Lesson,
   LessonAssignmentItem,
   LessonCoTeacher,
@@ -75,6 +78,11 @@ export interface MockFavorite extends TeacherFavoriteStudent {
   id: string;
 }
 
+/** A parent's personal link (`ConsentLink`); `id` = `studentId`: one per pupil. */
+export interface MockConsentLink extends ConsentLink {
+  id: string;
+}
+
 /** A co-leader of a lesson (`LessonCoTeacher`); `id` = `"<lessonId>|<teacherId>"`. */
 export interface MockCoTeacher extends LessonCoTeacher {
   id: string;
@@ -117,6 +125,8 @@ export type MockJobKind =
   | "homeworkEdit"
   /** AI portrait of a student. `refId` = student id. */
   | "studentPortrait"
+  /** The parent of a demo pupil answers the link that was sent to him (100 §4.4). `refId` = student id, `payload.token` = that link. */
+  | "parentAnswer"
   /**
    * A manual availability check of the developer panel in flight (`runAction("check-availability")`);
    * `refId` = `AVAILABILITY_CHECK_REF` (one check for the whole site, as on the server). While it is pending a
@@ -264,6 +274,9 @@ export type MockTableRows = {
   profiles: StudentProfile;
   favorites: MockFavorite;
   parentCalls: ParentCallLog;
+  consentAnswers: ConsentAnswer;
+  consentLinks: MockConsentLink;
+  legalAcceptances: LegalAcceptance;
   files: MockStoredFile;
   topics: Topic;
   numbers: TopicHomeworkNumber;
@@ -320,6 +333,16 @@ export const TABLE_SCHEMAS: { [K in MockTableName]: TableSchema<MockTableRows[K]
     indexes: { teacherId: (row) => row.teacherId, studentId: (row) => row.studentId },
   },
   parentCalls: { indexes: { studentId: (row) => row.studentId, teacherId: (row) => row.teacherId } },
+  // At most one OPEN answer of a side per pupil (the site's partial index "ConsentAnswer_open_key").
+  consentAnswers: {
+    unique: { openSide: (row) => (row.studentId === null || row.endedAt !== null ? null : pair(row.studentId, row.givenBy)) },
+    indexes: { studentId: (row) => row.studentId },
+  },
+  consentLinks: { unique: { parentToken: (row) => row.parentToken } },
+  legalAcceptances: {
+    unique: { userDocumentVersion: (row) => (row.userId === null ? null : pair(row.userId, pair(row.document, row.version))) },
+    indexes: { userId: (row) => row.userId },
+  },
   files: { indexes: { uploadedById: (row) => row.uploadedById } },
   topics: {},
   numbers: {

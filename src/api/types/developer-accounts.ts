@@ -8,7 +8,7 @@
  * `teacherStudents.resetStudentPassword` (T · D).
  */
 import type { IsoDateTime } from "./primitives";
-import type { StudentListScope } from "./teacher-students";
+import type { ConsentCounts, StudentListScope } from "./teacher-students";
 
 export type AccountListRole = "students" | "teachers";
 
@@ -67,6 +67,8 @@ export type AccountTeacherRow = {
   testCount: number;
   /** Nearest led / co-led LESSON (not finished) with `startsAt` in [now, now + 60 days]. */
   nextLessonAt: IsoDateTime | null;
+  /** Video calls are on for the lessons he leads: «В видеозвонок помещаются 11 учеников» in «Открытое занятие» (100 R30). */
+  callsEnabled: boolean;
 };
 
 /** `GET /developer/accounts?role&q&activity&hw&lessons&sort&show`. */
@@ -86,10 +88,19 @@ type AccountListPageBase = {
   found: number;
   show: number;
   nextShow: number | null;
+  /** As in `TeacherStudentsPage.consents`; null on the tab of teachers. */
+  consents: ConsentCounts | null;
 };
 
 /** `POST /developer/accounts`. A developer account is never created from the app. */
 export type AccountCreateInput = { role: "STUDENT" | "TEACHER"; name: string; login: string; password: string };
 
 /** A STUDENT created by the developer lands in his favorites; a TEACHER is nobody's favorite. */
-export type CreatedAccount = { id: string; name: string; email: string; role: "STUDENT" | "TEACHER" };
+export type CreatedAccount = {
+  id: string;
+  name: string;
+  email: string;
+  role: "STUDENT" | "TEACHER";
+  /** Of a STUDENT, as `CreatedStudent.parentLink` (in memory only); null for a TEACHER. */
+  parentLink: string | null;
+};

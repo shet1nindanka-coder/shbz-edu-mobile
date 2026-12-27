@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 
 import type { AttachedPhoto, StudentHomeworkGalleryDto } from '@/api/types';
 import { FileViewerModal, PhotoSourceSheet } from '@/components/files';
-import { keepTogether } from '@/domain/keep-together';
+import { keepEnd, keepTogether } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import type { UnsentPhoto } from '@/services/unsent-photos';
 import { Dialog } from '@/ui';
@@ -118,6 +118,7 @@ export function useHomeworkPhotoWindows(options: {
           onSelect={source.select}
           // What of: whoever had never handed anything in pressed «Сдать фото» and read «Добавить фото».
           title={copy.titleOne}
+          note={keepEnd(dict.student.solutionFiles.noName)}
           cameraAccessibilityLabel={dict.student.photos.takePhotoAria}
         />
         {source.cropSheet}

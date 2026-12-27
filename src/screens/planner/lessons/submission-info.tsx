@@ -41,7 +41,7 @@ export type SubmissionInfoProps = {
  * line"; layout: mockup `T-board`): the photos, and next to them when it was sent and how long the problem took («11 мин назад» ·
  * «1 мин на номер»: a clock with «1 мин» beside the first one read as a second time of the hand-in), the check state and the
  * teacher-only remarks. Correct / incorrect verdicts set the result automatically, so only "not recognised", "not checked by the
- * AI" (the day's limit was over) and a note to the checker are spelled out — in red, because the number then waits for the
+ * AI" (whatever the cause: a limit is not named, 100 §2.5) and a note to the checker are spelled out — in red, because the number then waits for the
  * teacher, and in one short line each: what the note says stands in «Решение и ответ», beside the photo.
  *
  * On a tablet the handwriting is read right there (`photos`): under a stamp the size of a fingertip stood three hundred empty points.

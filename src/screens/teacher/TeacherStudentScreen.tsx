@@ -17,7 +17,7 @@ import { useOpenCall } from '@/screens/calls/use-open-call';
 import { useKeptForm } from '@/services/kept-forms';
 import { DetailAppBar, NotFoundScreen, useBackTitle } from '@/screens/shell';
 import { makeStyles, useTheme, WIDE_TABLET_MIN_WIDTH } from '@/theme';
-import { BottomSheet, Button, LoadingState, Notice, Screen, Segmented, Spinner, Text } from '@/ui';
+import { BottomSheet, Button, LoadingState, Notice, Screen, Segmented, Spinner, Text, useEventAnnouncement } from '@/ui';
 
 import { AboutTab } from './card/about-tab';
 import { EMPTY_ASSIGN_FORM, assignFormOf, isAssignForm, isAssignFormEmpty } from './card/assign-logic';
@@ -27,6 +27,9 @@ import { LessonsTab } from './card/lessons-tab';
 import { ReviewTab } from './card/review-tab';
 import { StudentMenuSheet, type StudentMenuAction } from './card/student-menu-sheet';
 import { useCardStar } from './card/use-card-star';
+import { ConsentDialogs, type ConsentQuestion } from './consents/consent-dialogs';
+import { useStudentConsent } from './consents/use-student-consent';
+import { consentLine } from './consents/words';
 import { useCardVisit } from './card/use-card-visit';
 import { useKnownName } from './card/use-known-name';
 import { useStudentReport } from './card/use-student-report';
@@ -51,11 +54,11 @@ const SCREEN = {
 } as const;
 
 /** The one sheet or dialog that is open; two modals are never on screen together. */
-type Overlay = 'menu' | 'reset' | 'credentials' | 'delete';
+type Overlay = 'menu' | 'reset' | 'credentials' | 'delete' | { consent: ConsentQuestion };
 
 /**
  * The student card: the header with the student's name, the "⋯" menu (the login, a parent call, the star, PDF reports, reset
- * password) and the four segments — «Сводка» (default), homework review, assigning a homework, lessons.
+ * password, the AI of this student and his parent's answer) and the four segments — «Сводка» (default), homework review, assigning a homework, lessons.
  * A DEVELOPER opens the same card from «Аккаунты» (`/developer/students/…`, 94 R4): his back button reads
  * «Аккаунты», and his «⋯» also deletes the student (94 R5; the dialog confirms, then the card goes back).
  * Results of the menu's actions appear as a short banner under the header: the site redirects to the students
@@ -68,7 +71,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   const navigation = useAppNavigation();
   const openCall = useOpenCall();
   const focused = useScreenFocused();
-  const { dict, m } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.students.detail;
   const isDeveloper = useCurrentUser().role === 'DEVELOPER';
   // The row he has pressed had the name: the page is called by it from the first moment, also without a connection.
@@ -78,7 +81,9 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
     queryKey: qk('teacherStudents', 'getStudentCard', studentId),
     queryFn: () => api.teacherStudents.getStudentCard(studentId),
   });
-  useRefetchOnFocus([card]);
+  // On every segment: the two rows of the menu are about it (100 R13), the line itself stands on «Сводка».
+  const consent = useStudentConsent(studentId);
+  useRefetchOnFocus([card, consent]);
   const cardFailure = loadFailureOf(card);
   // The memory of groups and places (the review, the lessons) lives for a visit; the file viewer (a photo, a PDF, the
   // report) and a lesson opened from here keep it.
@@ -94,6 +99,10 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   const [overlay, setOverlay] = useState<Overlay | null>(waiting ? 'credentials' : null);
   // What to do once the menu has finished closing.
   const queued = useRef<StudentMenuAction | null>(null);
+  // On «Сводка» the changed line is seen and has no banner: a screen reader hears it.
+  const announceEvent = useEventAnnouncement();
+  /** How many times the answers about the AI were changed from here: «Сводка» goes back to its first line, which says it. */
+  const [consentChanges, setConsentChanges] = useState(0);
   const [notice, setNotice] = useState<{
     tone: 'success' | 'error';
     text: string;
@@ -142,12 +151,19 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
     else if (action.kind === 'report') report.start(action.period);
     else if (action.kind === 'parentCall') openCall(studentId);
     else if (action.kind === 'star') star.toggle();
+    else if (action.kind === 'consent') setOverlay({ consent: action.question });
     else if (action.kind === 'deleteStudent') {
       // The question counts what will go: the facts of now, not of the moment the card was opened.
       void card.refetch();
       setOverlay('delete');
     }
     else setOverlay('reset');
+  };
+
+  /** Somebody else may have answered since the card was opened: the menu is drawn by what is known and asks again. */
+  const openMenu = () => {
+    setOverlay('menu');
+    void consent.refetch();
   };
 
   // The header stays readable when a refresh fails: say so instead of dropping the card (not a lost connection).
@@ -161,13 +177,14 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
         backTitle={backTitle}
         right={
           <>
-            <MoreButton variant="glass" name={student.name} onPress={() => setOverlay('menu')} testID="student-card-menu" />
+            <MoreButton variant="glass" name={student.name} onPress={openMenu} testID="student-card-menu" />
             {/* A window of its own, declared here for the row of the segment in front. */}
             <StudentMenuSheet
               visible={overlay === 'menu'}
               student={student}
               reportsBlocked={report.blocked}
               reportsWaitSeconds={report.waitSeconds}
+              consent={consent.data}
               starred={star.starred}
               canDelete={isDeveloper}
               segmentRow={menuRow}
@@ -260,7 +277,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   return (
     <>
       {segment === 'about' ? (
-        <AboutTab studentId={studentId} chrome={chrome} />
+        <AboutTab studentId={studentId} chrome={chrome} consentChanges={consentChanges} />
       ) : segment === 'review' ? (
         <ReviewTab studentId={studentId} assignmentId={assignmentId} chrome={chrome} visit={visit.n} onOpenViewer={visit.leavingForMoment} />
       ) : segment === 'assign' ? (
@@ -309,6 +326,25 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
           setOverlay(null);
           if (credentials) setNotice({ tone: 'success', text: format(credentials.changed ? m.teacher.students.passwordChanged : m.teacher.students.created, { name: credentials.name }) });
         }}
+      />
+
+      <ConsentDialogs
+        question={typeof overlay === 'object' && overlay !== null ? overlay.consent : null}
+        consent={consent.data}
+        onClose={() => setOverlay(null)}
+        // The banner is the new line itself. On «Сводка» that line stands right under it: there the page goes back to its top instead of saying it twice.
+        onDone={(answers) => {
+          setOverlay(null);
+          setConsentChanges((current) => current + 1);
+          const text = consentLine(answers, { texts: dict.consent.teacher, locale, zone, now: Date.now() });
+          if (segment === 'about') announceEvent(text);
+          else setNotice({ tone: 'success', text });
+        }}
+        onChanged={() => {
+          setOverlay(null);
+          setNotice({ tone: 'error', text: m.teacher.consents.changed });
+        }}
+        onMissing={() => setOverlay(null)}
       />
 
       {/* The developer's delete (94 R5). Done: back to «Аккаунты», whose list the dialog has invalidated. */}

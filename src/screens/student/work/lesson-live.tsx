@@ -4,12 +4,14 @@ import { View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 
 import { qk, useApi } from '@/api';
 import type { ActiveLessonDto, GetLessonResponse, LessonItemDto, ScheduleLessonDto } from '@/api/types';
+import { useAiConsent } from '@/components/ai-consent';
 import { PhotoSourceSheet } from '@/components/files';
 import { formatInZone } from '@/domain/dates';
-import { keepTogether } from '@/domain/keep-together';
+import { keepEnd, keepTogether } from '@/domain/keep-together';
 import { format, plural, useI18n } from '@/i18n';
 import { unsentPhotos, useUnsentOfLesson } from '@/providers';
 import { useServerNow } from '@/services/clock';
+import { isOnline } from '@/services/network';
 import type { UnsentPhoto } from '@/services/unsent-photos';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, Icon, Notice, Panel, Panels, PressableScale, Screen, Text, TextButton, floatingWindow, useDockInset, useEventAnnouncement, useFloatingInset } from '@/ui';
@@ -67,6 +69,9 @@ export type LessonLiveProps = {
  * The shots of a number lie in one place from the camera until the lesson has taken them (`@/services/unsent-photos`): the window that
  * shows them, a hand-in that has not arrived, another tab and a restart find the same ones, and only their own ✕ erases them.
  *
+ * Who checks is asked at the first hand-in (100 §5): the window about the AI stands between «Сдать на проверку» and the hand-in, over the shots; after
+ * either answer they go, closed without one they stay where they are. Without the AI a solution is taken all the same and waits for the teacher.
+ *
  * It draws the `Screen` itself, and its windows — the source of a photo, the crop, «Решение № 402» — beside it: a tablet that is split
  * swaps the panels for a page, and the number he was on and the shots he was looking at stay (round 6).
  */
@@ -76,6 +81,7 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
   const { dict, m, locale, zone } = useI18n();
   const t = dict.student.lessonView;
   const state = useLiveLesson(lesson, live);
+  const consent = useAiConsent(data.aiMode);
   // The phase line (91 §2.2 item 3, site `setInterval(tick, 15_000)`): the lesson is open 5 minutes before
   // its start and 20 minutes after its end; outside the schedule the tab says until when.
   const nowMs = useServerNow(serverOffsetMs, 15_000);
@@ -176,10 +182,24 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
     if (previewOpen) setPreviewOpen(false);
     setTimeout(() => setPreviewOpen(true), 0);
   };
+  /** The shots of a number go to the lesson, as both are now: it may have got a hand-in since the camera was opened, or while he was reading. */
+  const sendShots = (itemId: string) => {
+    const item = items.find((entry) => entry.id === itemId) ?? (target?.id === itemId ? target : null);
+    const shots = shotsOf(itemId);
+    if (item && shots.length > 0) state.submit(item, shots);
+  };
+  const sendShotsRef = useRef(sendShots);
+  useEffect(() => {
+    sendShotsRef.current = sendShots;
+  });
+  /** Closed without an answer nothing goes on. Without the internet he is not asked: the press is answered as ever. */
+  const withConsent = async (go: () => void) => {
+    if (consent.mode !== 'ask' || !isOnline() || (await consent.ask()) !== 'dismissed') go();
+  };
   const begin = (item: LessonItemDto) => {
     // A solution that has not arrived goes again as it is, in one press — after the one that is on its way: its window says so.
     if (goesAgain(item) && state.uploadingItemId === null) {
-      state.submit(item, shotsOf(item.id));
+      void withConsent(() => sendShotsRef.current(item.id));
       return;
     }
     // Shots taken before and not sent: the same window with them.
@@ -201,15 +221,17 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
     clearProblem();
   };
   const send = () => {
-    // The number as it is now: it may have got a hand-in since the camera was opened.
-    if (target && draft.length > 0) state.submit(items.find((item) => item.id === target.id) ?? target, draft);
-    closePreview();
+    if (!target || draft.length === 0) return closePreview();
+    void withConsent(() => {
+      sendShotsRef.current(target.id);
+      closePreview();
+    });
   };
 
   // `previewOpen` is deliberately not part of it: the open preview is a modal that covers the cards anyway,
   // and if it failed to appear the cards must stay usable — otherwise nothing on screen could reset it.
   // A solution on its way locks its own number alone: the camera of another one opens meanwhile, and its «Отправить» waits.
-  const submitDisabled = !data.lessonCheckAvailable || state.limit.waiting || source.preparing;
+  const submitDisabled = state.limit.waiting || source.preparing;
 
   const isTarget = current !== null && target?.id === current.id;
   const failure = current ? (state.failures[current.id] ?? null) : null;
@@ -272,9 +294,6 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
         </Text>
       ) : null}
       {refreshError ? <Notice tone="error" text={refreshError} testID="lesson-refresh-error" /> : null}
-      {!data.lessonCheckAvailable ? (
-        <Notice tone="warning" text={dict.apiStudent.lessonSubmissions.disabled} testID="lesson-check-disabled" />
-      ) : null}
       {state.pollBroken ? (
         <Notice
           tone="error"
@@ -442,12 +461,14 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
         onClose={source.closeSheet}
         onSelect={source.select}
         title={target ? format(m.studentWork.lesson.photoOf, { number: target.number }) : m.studentWork.photos.titleOne}
+        note={keepEnd(dict.student.solutionFiles.noName)}
         // The button is on the card of the number, in the upper half of a tablet.
         place="center"
         cameraAccessibilityLabel={target ? format(t.takePhotoAria, { number: target.number }) : undefined}
       />
-      {/* Photos added from the open preview are cropped in a window presented from the preview's own. */}
+      {/* Photos added from the open preview are cropped in a window presented from the preview's own, and he is asked about the AI there. */}
       {previewOpen ? null : source.cropSheet}
+      {previewOpen ? null : consent.sheet}
       <LessonSubmitSheet
         visible={previewOpen}
         number={target?.number ?? ''}
@@ -465,7 +486,14 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
         }}
         onSend={send}
         onClose={closePreview}
-        overlay={previewOpen ? source.cropSheet : null}
+        overlay={
+          previewOpen ? (
+            <>
+              {source.cropSheet}
+              {consent.sheet}
+            </>
+          ) : null
+        }
       />
     </>
   );

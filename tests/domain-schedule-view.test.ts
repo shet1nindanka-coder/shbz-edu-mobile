@@ -111,15 +111,19 @@ test("countdownParts: дни, часы и минуты, минуты округ�
 
 test("pickNextDeadline: ближайшее несданное ДЗ, иначе самое свежее просроченное", () => {
   const at = (minutes: number) => new Date(START + minutes * MIN).toISOString();
-  const done = { id: "done", deadlineAt: at(10), status: "DONE" as const };
-  const soon = { id: "soon", deadlineAt: at(600), status: "IN_PROGRESS" as const };
-  const later = { id: "later", deadlineAt: at(5000), status: "NOT_STARTED" as const };
-  const missedOld = { id: "missed-old", deadlineAt: at(-9000), status: "NOT_STARTED" as const };
-  const missedNew = { id: "missed-new", deadlineAt: at(-60), status: "IN_PROGRESS" as const };
+  const done = { id: "done", deadlineAt: at(10), status: "DONE" as const, handedIn: false };
+  const soon = { id: "soon", deadlineAt: at(600), status: "IN_PROGRESS" as const, handedIn: false };
+  const later = { id: "later", deadlineAt: at(5000), status: "NOT_STARTED" as const, handedIn: false };
+  const missedOld = { id: "missed-old", deadlineAt: at(-9000), status: "NOT_STARTED" as const, handedIn: false };
+  const missedNew = { id: "missed-new", deadlineAt: at(-60), status: "IN_PROGRESS" as const, handedIn: false };
 
   assert.deepEqual(pickNextDeadline([later, done, missedNew, soon], START), { item: soon, overdue: false });
   assert.deepEqual(pickNextDeadline([missedOld, done, missedNew], START), { item: missedNew, overdue: true });
   assert.equal(pickNextDeadline([done], START), null);
+  // Сдано вовремя и ждёт учителя — срок не «прошёл». А до срока ДЗ на месте: по первому фото не видно, всё ли прислано.
+  const begun = { ...soon, handedIn: true };
+  assert.deepEqual(pickNextDeadline([later, { ...missedNew, handedIn: true }, begun], START), { item: begun, overdue: false });
+  assert.equal(pickNextDeadline([{ ...missedNew, handedIn: true }], START), null);
 });
 
 test("клавиатура сетки: стрелки, начало и конец недели, соседний месяц", () => {

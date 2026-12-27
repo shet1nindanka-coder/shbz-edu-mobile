@@ -39,7 +39,7 @@ export function getRequestLocale(): Locale {
 }
 
 /**
- * Who reacts to `sessionExpired` and to role refusals. The API client is created before React renders,
+ * Who reacts to `sessionExpired`, to role refusals and to «accept the rules first». The API client is created before React renders,
  * so the session provider registers itself here once it is mounted.
  */
 let sessionErrorHandlers: SessionErrorHandlers | null = null;
@@ -106,10 +106,10 @@ export function getAppRuntime(): AppRuntime {
   const callDevice = createCallDeviceStore(storage);
 
   const tokenSlot = createSessionTokenSlot((token) => mock.setSessionToken(token));
-  // The generation in which a file lookup last answered "no session". The file service reports such a 401
+  // The generation in which a file lookup was last refused: "no session", or the rules of the platform first. The file service reports it
   // right after its lookup, or one microtask later (`source` during render): a report whose lookup belongs
-  // to an earlier generation concerns a session that is gone and must not sign out the current one.
-  let fileExpiredIn = -1;
+  // to an earlier generation concerns a session that is gone and must not touch the current one.
+  let fileRefusedIn = -1;
 
   runtime = {
     // Every call is observed for the two session-level errors (90-addendum-1 A.3 rules 1 – 2), and only an
@@ -119,6 +119,7 @@ export function getAppRuntime(): AppRuntime {
       {
         onSessionExpired: (error) => sessionErrorHandlers?.onSessionExpired(error),
         onRoleRefused: (error) => sessionErrorHandlers?.onRoleRefused?.(error),
+        onLegalRequired: (error) => sessionErrorHandlers?.onLegalRequired?.(error),
       },
       { generation: tokenSlot.generation },
     ),
@@ -126,12 +127,15 @@ export function getAppRuntime(): AppRuntime {
     files: createMockFileService({
       lookup: (fileId) => {
         const access = mock.backend.files.access(fileId);
-        if (access === 'sessionExpired') fileExpiredIn = tokenSlot.generation();
+        if (typeof access === 'string') fileRefusedIn = tokenSlot.generation();
         return access;
       },
       locale: getRequestLocale,
       onSessionExpired: (error) => {
-        if (fileExpiredIn === tokenSlot.generation()) sessionErrorHandlers?.onSessionExpired(error);
+        if (fileRefusedIn === tokenSlot.generation()) sessionErrorHandlers?.onSessionExpired(error);
+      },
+      onLegalRequired: (error) => {
+        if (fileRefusedIn === tokenSlot.generation()) sessionErrorHandlers?.onLegalRequired?.(error);
       },
       ready: () => mock.ready(),
     }),

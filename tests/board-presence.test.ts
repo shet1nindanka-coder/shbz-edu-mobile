@@ -157,6 +157,24 @@ describe("board presence", () => {
     assert.deepEqual(sent[0].view, { minX: 0, minY: 0, maxX: 10, maxY: 10 });
   });
 
+  // Site 66ab6fd8: a page was turned and the view moved at once; the view went out with the number of the page before and took the followers back there.
+  it("a view chosen right after a page was turned goes with its own page, and leaves the trail of the page before", async () => {
+    const { clock, presence, sent } = setup();
+    presence.handle({ type: "presence", members: [me] });
+    const near = { minX: 0, minY: 0, maxX: 10, maxY: 10 };
+    const wide = { minX: 0, minY: 0, maxX: 90, maxY: 90 };
+    presence.sendPointer(0, { x: 1, y: 1 }, 1);
+    presence.sendView(0, near);
+    presence.sendView(1, wide);
+    await clock.advance(400);
+    assert.deepEqual(sent.map(({ page, view, trail }) => ({ page, view, trail })), [{ page: 1, view: wide, trail: [] }]);
+    // On one page a newer view takes the place of the one that waits, as before.
+    presence.sendView(1, near);
+    presence.sendView(1, wide);
+    await clock.advance(400);
+    assert.deepEqual(sent.slice(1).map(({ page, view }) => ({ page, view })), [{ page: 1, view: wide }]);
+  });
+
   it("a member lost in the middle of a touch: the trail goes after 15 s without points", async () => {
     const { clock, presence } = setup();
     presence.handle({ type: "presence", members: [me, teacher] });

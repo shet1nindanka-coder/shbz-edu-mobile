@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   collectAvailableNumbers,
+  editSummary,
   MAX_PLAN_ITEMS,
   MAX_SHORTLIST,
   normalizePlanParams,
@@ -15,6 +16,7 @@ import {
   plannedItemEffect,
   type PlannedItemFact
 } from "@/domain/lesson-plan";
+import { getDictionary } from "@/i18n/get-dictionary";
 
 function buildNumber(id: string, number: string, displayOrder: number, extra: Record<string, unknown> = {}) {
   return {
@@ -294,4 +296,29 @@ test("plannedItemEffect: нетронутые номера набора, кот�
   assert.equal(plannedItemEffect(fact({ participantId: "me", result: "SOLVED" }), "me"), "excluded");
   // Чужой набор заменой своего не освобождается.
   assert.equal(plannedItemEffect(fact({ participantId: "other" }), "me"), "excluded");
+});
+
+test("текст модели обрезается без половинки эмодзи: её база не принимает, и готовый набор не записался бы", () => {
+  const plan = parseLessonPlanResponse(
+    JSON.stringify({ items: [{ index: 0, comment: `${"а".repeat(199)}🙂` }], summary: `${"б".repeat(399)}🙂 дальше` }),
+    1
+  );
+
+  assert.equal(plan.items[0]!.comment, "а".repeat(199));
+  assert.equal(plan.summary, "б".repeat(399));
+  // Целый значок остаётся, нулевой символ вырезается.
+  assert.equal(parseLessonPlanResponse('{"items":[],"summary":"Готово 🙂"}', 1).summary, "Готово 🙂");
+  assert.equal(parseLessonPlanResponse('{"items":[],"summary":"а\\u0000б"}', 1).summary, "аб");
+});
+
+test("editSummary: без согласия вместо слов модели сказано, какие номера остались", () => {
+  const texts = { keptWorked: getDictionary("ru").planner.common.keptWorked, numberSign: getDictionary("ru").common.numberSign };
+
+  assert.equal(editSummary("Заменил 101204.", { consented: true, kept: ["101204"] }, texts), "Заменил 101204.");
+  assert.equal(editSummary("Добавил два номера.", { consented: false, kept: [] }, texts), "Добавил два номера.");
+  assert.equal(editSummary("", { consented: false, kept: [] }, texts), null);
+  assert.equal(
+    editSummary("Заменил 101204.", { consented: false, kept: ["101204", "101205"] }, texts),
+    "Остались в наборе: № 101204, № 101205 — с ними ученик уже работал."
+  );
 });

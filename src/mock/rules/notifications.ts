@@ -16,6 +16,8 @@
  * `homework-submitted` (98 §6, the site's `lib/homework-submission-notify.ts`): the issuer of a homework learns that its
  * student has sent a solution. One row per homework, raised again by news; its bell rings with `notifications-changed`. A mark
  * of a teacher (`teacherMarked`, 99 §5.2) only rewrites the row: «проверено учителем», read for the one who marked.
+ * `homework-reviewed` (100 §7.4, the site's `lib/homework-reviewed-notify.ts`): the pupil hears that the teacher has checked what he sent —
+ * one row per homework, a new mark renews it, the last mark taken off removes it.
  * PRIVACY: parent-call comments never appear in a notification.
  */
 import type {
@@ -42,7 +44,16 @@ import { PARENT_CALL_NOTIFICATION_TYPE, summarizeDueParentCalls, type ParentCall
 import { resolveHrefTarget } from "@/navigation/targets";
 
 import type { MockCore } from "./core";
-import { HOMEWORK_SUBMITTED_TYPE, describeSubmission, homeworkNoticeHref, homeworkNoticeId, type SubmissionFacts } from "./homework-notice";
+import {
+  HOMEWORK_REVIEWED_TYPE,
+  HOMEWORK_SUBMITTED_TYPE,
+  describeReview,
+  describeSubmission,
+  homeworkNoticeHref,
+  homeworkNoticeId,
+  reviewedNoticeId,
+  type SubmissionFacts,
+} from "./homework-notice";
 import type { MockQueries } from "./queries";
 import type { RealtimeEventInput } from "./realtime";
 
@@ -168,8 +179,16 @@ export interface MockNotifications {
    */
   teacherMarked(studentId: string, homeworkNumberId: string, markedById: string): void;
   /**
+   * «Учитель проверил ДЗ» to the pupil: a teacher has set or taken off a mark. `markedIn` — on the card of which homework; null — not on a card
+   * (a lesson, the theory): then of every homework of his with this number. One row per homework: other figures renew it — unread, with the
+   * time of now —, the same ones are silent, none left removes it. Call it right after `teacherMarked`; a mark on the board of a lesson does
+   * not come here. Rings the pupil's bell alone; no reminder, no journal row. Never throws.
+   */
+  homeworkReviewed(studentId: string, homeworkNumberId: string, markedIn: string | null): void;
+  /**
    * Removes the rows that have nothing to say any more: the homework is gone (cancelled, its topic or student deleted), or
-   * it has neither photos nor a finished check. Call it after the write, like `homeworkSubmitted`. Never throws.
+   * it has neither photos nor a finished check; with it goes «Учитель проверил ДЗ» of the pupil. Call it after the write, like
+   * `homeworkSubmitted`. Never throws.
    */
   pruneHomeworkSubmitted(): void;
   /** Forgets the throttling marks (after a reset of the dataset). */
@@ -394,9 +413,37 @@ export function createNotifications(core: MockCore, q: MockQueries, { emit }: { 
         }
       });
     },
+    homeworkReviewed(studentId, homeworkNumberId, markedIn) {
+      quietly(() => {
+        let changed = false;
+        for (const { assignmentId } of store.homeworkNumbers.by("homeworkNumberId", homeworkNumberId)) {
+          if (markedIn !== null && assignmentId !== markedIn) continue;
+          const facts = submissionFacts(assignmentId);
+          if (!facts || facts.studentId !== studentId) continue;
+          const id = reviewedNoticeId(assignmentId);
+          const params = describeReview(facts);
+          const existing = store.notifications.get(id);
+          if (params === null) {
+            if (!existing) continue;
+            store.notifications.delete(id);
+          } else {
+            const text = renderNotificationText(HOMEWORK_REVIEWED_TYPE, params, "ru", SCHOOL_ZONE)!;
+            // The same mark once more: he is told nothing new.
+            if (existing?.body === text.body) continue;
+            const raised = { ...text, params, readAt: null, createdAt: core.nowIso() };
+            if (existing) store.notifications.update(id, raised);
+            else store.notifications.insert({ id, userId: studentId, type: HOMEWORK_REVIEWED_TYPE, href: homeworkHref(assignmentId), ...raised });
+          }
+          changed = true;
+        }
+        if (changed) ringBells([studentId]);
+      });
+    },
     pruneHomeworkSubmitted() {
       quietly(() => {
         const gone = store.notifications.filter((row) => {
+          // The id of the homework is in the id of the row.
+          if (row.type === HOMEWORK_REVIEWED_TYPE) return !q.homework(row.id.slice(HOMEWORK_REVIEWED_TYPE.length + 1));
           if (row.type !== HOMEWORK_SUBMITTED_TYPE) return false;
           const assignmentId = row.params?.assignmentId;
           if (typeof assignmentId !== "string" || !q.homework(assignmentId)) return true;

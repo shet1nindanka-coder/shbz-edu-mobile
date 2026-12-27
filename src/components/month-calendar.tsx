@@ -22,7 +22,7 @@ export type CalendarDayCell = {
   deadlines?: number;
   /** A homework due that day is not done: the diamond is red. */
   incomplete?: boolean;
-  /** None of it is the student's to do any more: the teacher will look. Spoken in place of «выполнено». */
+  /** What is open of it was sent and waits for the teacher: the diamond is green, spoken «Сдано, ждёт проверки» (100 §3). */
   withTeacher?: boolean;
   /**
    * The day is over and nothing of it can be done any more (the student's month): it steps back, but for the red of a homework
@@ -60,7 +60,8 @@ export type MonthCalendarProps = {
  * The month of a schedule — the student's and the staff's (site `components/deadlines-calendar.tsx`, after
  * Calendly / Cal.com): Monday first, no days of the neighbouring months. A day with something on it is filled,
  * the picked day is dark, today has a ring. Under the number: a dot for a lesson (solid — an own one, a ring —
- * any other) and a diamond for a homework deadline (red while something due that day is not done, grey when all is). The marks
+ * any other) and a diamond for a homework deadline (red while something due that day is his to do, green while all that is open waits for
+ * the teacher, grey when all is done). The marks
  * have no legend under the grid: a screen reader hears them with the day. A day of the student's month that is over is pale: as
  * bright as the days ahead, a lesson he had not signed up for looked like one he had missed. The picked day's panel follows in
  * the same card — there is no day popup.
@@ -87,12 +88,12 @@ export function MonthCalendar({
 
   const cellLabel = (cell: CalendarDayCell): string =>
     [
-      format(t.dayAria, { date: formatDayKey(cell.key, 'dayMonth', locale) ?? String(cell.day) }),
+      formatDayKey(cell.key, 'dayMonth', locale) ?? String(cell.day),
       cell.isToday ? t.today : null,
       cell.lessons > 0 ? format(t.dayAriaLessons, { n: cell.lessons }) : null,
       cell.ownLesson ? ownLessonLabel : null,
       cell.deadlines ? format(m.common.schedule.homeworks, { n: cell.deadlines }) : null,
-      cell.deadlines ? (cell.incomplete ? t.legendIncomplete : cell.withTeacher ? m.studentWork.list.withTeacher : m.common.deadline.done) : null,
+      cell.deadlines ? (cell.incomplete ? t.legendIncomplete : cell.withTeacher ? t.legendHandedIn : m.common.deadline.done) : null,
     ]
       .filter(Boolean)
       .join(', ');
@@ -188,8 +189,8 @@ function DayCell({ cell, selected, label, onPress }: { cell: CalendarDayCell; se
           ) : null}
           {deadlines > 0 ? (
             <View
-              testID={cell.incomplete ? 'calendar-mark-late' : 'calendar-mark-ok'}
-              style={[styles.diamond, { backgroundColor: cell.incomplete ? theme.colors.calLateMark : calm }]}
+              testID={cell.incomplete ? 'calendar-mark-late' : cell.withTeacher ? 'calendar-mark-sent' : 'calendar-mark-ok'}
+              style={[styles.diamond, { backgroundColor: cell.incomplete ? theme.colors.calLateMark : cell.withTeacher ? theme.colors.calSentMark : calm }]}
             />
           ) : null}
         </View>

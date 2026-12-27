@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { getDictionary } from "@/i18n/get-dictionary";
-import { humanizeSolutionCheckError } from "@/domain/solution-check-error-text";
+import { NO_AI_CONSENT_ERROR, humanizeSolutionCheckError } from "@/domain/solution-check-error-text";
 
 const ru = getDictionary("ru").student.checkErrors;
 const en = getDictionary("en").student.checkErrors;
@@ -45,9 +45,14 @@ test("humanizeSolutionCheckError: прерванная и выключенная
   assert.doesNotMatch(h("Модель вернула статус 500: <html>upstream</html>", en), /upstream/);
 });
 
+test("humanizeSolutionCheckError: согласие отозвали, пока проверка ждала, — решение проверит учитель", () => {
+  assert.equal(h(NO_AI_CONSENT_ERROR), ru.noConsent);
+  assert.match(h(NO_AI_CONSENT_ERROR, en), /your teacher will check/);
+});
+
 test("humanizeSolutionCheckError: готовый текст сервера компонент не переводит второй раз", () => {
   for (const messages of [ru, en]) {
-    for (const raw of ["Модель вернула статус 503: x", "Очередь проверок переполнена", "отключена", "weird unknown", null]) {
+    for (const raw of ["Модель вернула статус 503: x", "Очередь проверок переполнена", "отключена", NO_AI_CONSENT_ERROR, "weird unknown", null]) {
       const once = h(raw, messages);
 
       assert.equal(h(once, messages), once);

@@ -32,7 +32,7 @@ import { useRetryLock } from './use-retry-lock';
 /**
  * Broadcast tab (07 §1.9 as changed by 93-sync-developer C2; layout: docs/design/glass-over-paper.md §7, §1a):
  * a notification for all students or for the chosen ones — students only, shown to them as typed. Two cards:
- * the message (two fields with one name each; `TextField` / `TextArea` show their own counter near the limit,
+ * the message (two fields with one name each, the second one «необязательно»; `TextField` / `TextArea` show their own counter near the limit,
  * 94 R14), and the recipients — the «Всем ученикам / Выбранным» switch, the picked students, and the send
  * button that carries the number of recipients («Отправить · 10») — stacked on a phone, side by side on a
  * tablet. «Всем» asks first, as the site does; a hand-picked list sends at once. On success the texts and the
@@ -112,6 +112,15 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
           <TextArea
             ref={bodyRef}
             label={t.bodyLabel}
+            // Not a hint (the site, 26.12.2026): without the word one fills in what need not be filled in. The counter takes its place near the limit.
+            labelAside={
+              body.length === 0 ? (
+                <Text variant="small" color="textMuted" testID="broadcast-body-optional">
+                  {t.bodyHint}
+                </Text>
+              ) : undefined
+            }
+            accessibilityHint={t.bodyHint}
             value={body}
             onChangeText={(next) => form.change({ body: next })}
             maxLength={BROADCAST_BODY_MAX}

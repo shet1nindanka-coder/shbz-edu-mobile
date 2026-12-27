@@ -185,12 +185,10 @@ export function createBoard(ctx: MockContext): BoardApi {
       board.prune();
       // The checks of the request go in the order of `studentWork.submitLessonItem`; every call counts, also the second
       // one with the number picked by hand.
-      assertQueueHasRoom();
+      // Without the AI (off, or not allowed for him) it is taken all the same: the picture does not go to it, he names the number, the teacher looks.
+      const aiCheck = ctx.submissions.aiCheckOf(user.id);
+      if (aiCheck) assertQueueHasRoom();
       limits.enforce("api:lesson-checks");
-      const { aiEnabled, lessonCheckEnabled } = ctx.settings();
-      if (!aiEnabled || !lessonCheckEnabled) {
-        return errors.fail({ status: 503, code: "checkDisabled", message: (dict) => dict.apiStudent.lessonSubmissions.disabled });
-      }
       const frame = parseBoardRegion(input?.page, input?.box);
       if (!frame) throw errors.invalidData();
       const picked = typeof input.itemId === "string" ? input.itemId.trim() : "";
@@ -202,28 +200,32 @@ export function createBoard(ctx: MockContext): BoardApi {
         throw errors.make({ status: 409, code: "lessonNotActive", message: (dict) => dict.apiStudent.lessonSubmissions.lessonNotActive });
       }
 
+      const candidates = submittableItems(participant.id);
+      const only = candidates[0];
+      if (!picked && !only) {
+        throw errors.make({ status: 409, code: "boardNothingToSubmit", message: (dict) => dict.apiStudent.lessonSubmissions.boardNothingToSubmit });
+      }
+      // Without the AI the student names the number himself: asked before the picture, or the board would be drawn twice.
+      if (!picked && candidates.length > 1 && !aiCheck) return noted(user, lesson.id, { status: "needsChoice" as const, items: candidates });
+
       // The server draws the picture itself: a photo from elsewhere cannot be slipped in.
-      const items = board.region(lesson.id, frame.page, frame.box);
+      const items = board.region(lesson.id, frame.page, frame.box, aiCheck);
       if (items === "empty") throw errors.make({ status: 400, code: "boardEmptyArea", message: (dict) => dict.apiStudent.lessonSubmissions.boardEmptyArea });
       await serverWork(ctx.timings.boardSnapshotMs);
-      const photo = await board.snapshotRegion(lesson.id, frame.page, frame.box);
+      const photo = await board.snapshotRegion(lesson.id, frame.page, frame.box, aiCheck);
       if (!photo) {
         throw errors.make({ status: 503, code: "boardSnapshotFailed", message: (dict) => dict.apiStudent.lessonSubmissions.boardSnapshotFailed });
       }
       ctx.throwIfAborted(opts?.signal);
 
       let itemId = picked;
-      if (!itemId) {
-        const candidates = submittableItems(participant.id);
-        const only = candidates[0];
-        if (!only) {
-          throw errors.make({ status: 409, code: "boardNothingToSubmit", message: (dict) => dict.apiStudent.lessonSubmissions.boardNothingToSubmit });
-        }
+      if (!itemId && only) {
         if (candidates.length === 1) {
           itemId = only.id;
         } else {
-          // Several: the model looks at the picture. No AI left today is no error — the student picks the number himself.
-          const asked = takeAiSlot(user);
+          // Several: the model looks at the picture. No AI left today is no error — the student picks the number himself. So he does when somebody has
+          // said «no» while the picture was drawn (the site's `beforeSend: requireAiConsent`): asked again before anything is sent, and before the share.
+          const asked = ctx.submissions.aiCheckOf(user.id) && takeAiSlot(user);
           if (asked) await serverWork(ctx.timings.boardIdentifyMs);
           ctx.throwIfAborted(opts?.signal);
           const found = asked ? identifyBoardNumber(items, frame.box, candidates) : null;
@@ -233,7 +235,7 @@ export function createBoard(ctx: MockContext): BoardApi {
       }
 
       // From here it is an ordinary hand-in of one photo (96 R13).
-      const accepted = ctx.submissions.acceptLessonItemSubmission({ user, lessonId: lesson.id, itemId, photos: [photo] });
+      const accepted = ctx.submissions.acceptLessonItemSubmission({ user, lessonId: lesson.id, itemId, photos: [photo], aiCheck });
       return { status: "submitted", submission: ctx.submissions.toStudentDto(accepted.submission), number: accepted.number, identified: !picked };
     },
 
@@ -247,8 +249,9 @@ export function createBoard(ctx: MockContext): BoardApi {
     subscribe(lessonId, clientId, listener, options) {
       // Synchronous and never throws. Without a session nothing connects: the stream reports `closed` (a later
       // microtask, like every delivery) and the next API call of the screen answers `401 sessionExpired`.
+      // The same before the rules of the platform are accepted: `403 legalRequired` of that call.
       const signedIn = auth.session();
-      if (!signedIn) {
+      if (!signedIn || ctx.legal.status(signedIn.user).gate !== "ok") {
         let active = true;
         const onState = options?.onState;
         void Promise.resolve().then(() => {

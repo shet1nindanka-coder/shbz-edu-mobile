@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { TextData, WhiteboardItem } from "@/domain/whiteboard";
-import { cardNumber, framedNumbers, handInQuestion, handInRows, outcomesToTell, ownNumberRows, type LessonNumber } from "@/screens/board/board-hand-in";
+import { cardNumber, framedNumbers, handInQuestion, handInRows, openChoice, openNumbers, outcomesToTell, ownNumberRows, type LessonNumber } from "@/screens/board/board-hand-in";
 import { conditionCardText } from "@/screens/board/board-logic";
 
 const card = (id: string, sign: string, x: number, y: number, page = 0): WhiteboardItem => {
@@ -26,11 +26,29 @@ const handedIn = (verdict: "INCORRECT" | "UNCERTAIN", status: "DONE" | "CHECKING
   ({ id: "s", itemId: "i", status, verdict: status === "DONE" ? verdict : null, comment: null, errorCode: null, submittedAt: "", checkedAt: null, checkSkipped: false }) as const;
 const accepted = (number: string) => item(number, { canSubmit: false, closed: true, passed: true, result: "SOLVED" });
 
+describe("without the AI", () => {
+  const three = [item("010205"), item("010206"), accepted("010207"), item("118", { isExtra: true })];
+
+  it("he names the number himself when there are several, before anything is sent; with the AI it is looked for", () => {
+    const any = handInQuestion(three, []);
+    assert.deepEqual(any, { kind: "any" });
+    assert.deepEqual(openChoice(any, three, false)?.map(({ number, isExtra }) => [number, isExtra]), [["010205", false], ["010206", false], ["118", true]]);
+    assert.equal(openChoice(any, three, true), null);
+  });
+  it("a number that is known goes as it is, and of an unknown lesson the server asks", () => {
+    assert.equal(openChoice(handInQuestion(three, ["010206"]), three, false), null);
+    assert.equal(openChoice(handInQuestion([item("010205"), accepted("010206")], []), [item("010205"), accepted("010206")], false), null);
+    assert.equal(openChoice({ kind: "any" }, null, false), null);
+    assert.deepEqual(openNumbers(null), []);
+  });
+});
+
 describe("the cards in the frame", () => {
   it("are found by their first line, in either language of the leader", () => {
     assert.equal(cardNumber(card("a", "№ 010205", 0, 0)), "010205");
     assert.equal(cardNumber(card("a", "No. 204", 0, 0)), "204");
-    const free: WhiteboardItem = { ...card("a", "№ 5", 0, 0), data: { x: 0, y: 0, text: "№ 5", color: "#1f2328", size: 16 } };
+    // The type has cards alone now; a row of an old board may still hold a free text.
+    const free = { ...card("a", "№ 5", 0, 0), data: { x: 0, y: 0, text: "№ 5", color: "#1f2328", size: 16 } } as unknown as WhiteboardItem;
     assert.equal(cardNumber(free), null, "a text somebody typed is no card");
   });
   it("are read from the frame when their first line is in it", () => {

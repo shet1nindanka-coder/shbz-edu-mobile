@@ -3,7 +3,7 @@
  *
  * The persisted cache is what makes already-opened theory, statements and homework lists readable without
  * a connection. It is NOT a place for everything:
- * - personal data (parent-call comments, 06 §1.4) and developer tooling (journal, panel, accounts) never
+ * - personal data (parent-call comments, 06 §1.4; the answers of the parents and their links, 100 R23) and developer tooling (journal, panel, accounts) never
  *   leave memory;
  * - polled, short-lived states (check progress, live lesson state, plan status, who is in a video call) would
  *   only restore stale spinners and people;
@@ -13,9 +13,23 @@
 import type { ApiMember } from "@/api/client";
 
 import { isPassingFailure } from "./background-retry";
+import { isServerAnswer } from "./clear-answers";
 
-/** Lifetime of the persisted cache on disk; older snapshots are dropped at start. */
+/**
+ * Lifetime of the persisted cache on disk: of the snapshot (TanStack's `maxAge`), and of every answer in it by its own age (`isPastItsTime`). The policy
+ * promises it: what the server erases after a «no» about the AI is gone from every phone within it as well (100 R32). Do not raise it.
+ */
 export const PERSIST_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * An answer of the server that was read longer ago than that: it is neither written nor restored. The time of the snapshot is renewed by every write, so
+ * by `maxAge` alone an answer nobody asked for again — the card of a student with what the AI had written about him — was copied from day to day
+ * without end (the review of the sync 100). What only this device knows (`isServerAnswer`) can be got from nowhere and stays as long as the snapshot does.
+ */
+export function isPastItsTime(queryKey: readonly unknown[], dataUpdatedAt: number | undefined, now: number): boolean {
+  // Either way: a clock that stood a year ahead when it was read would keep it for a year.
+  return isServerAnswer(queryKey) && Math.abs(now - (dataUpdatedAt ?? 0)) > PERSIST_MAX_AGE_MS;
+}
 
 /** Unused queries stay in memory this long (so a restored query survives until its screen opens). */
 export const QUERY_GC_TIME_MS = 24 * 60 * 60 * 1000;
@@ -24,7 +38,7 @@ export const QUERY_GC_TIME_MS = 24 * 60 * 60 * 1000;
 export const QUERY_STALE_TIME_MS = 15_000;
 
 /** Bump to discard every persisted cache written by an older build (shape changes of responses). */
-export const PERSIST_BUSTER = "shbz-query-v4";
+export const PERSIST_BUSTER = "shbz-query-v5";
 
 export const PERSIST_STORAGE_KEY = "shbz-query-cache";
 
@@ -36,8 +50,11 @@ export const PERSIST_STORAGE_KEY = "shbz-query-cache";
 export const PERSIST_MAX_BYTES = 1536 * 1024;
 export const PERSIST_MAX_QUERY_BYTES = 768 * 1024;
 
-/** Members whose data never goes to disk. */
-const MEMORY_ONLY_MEMBERS: ReadonlySet<ApiMember> = new Set<ApiMember>(["accounts", "developer", "lessonCalls"]);
+/**
+ * Members whose data never goes to disk. `consent`: a parent's link is his right to answer, and his name is his — in memory, for as long as the page
+ * is there (100 R23).
+ */
+const MEMORY_ONLY_MEMBERS: ReadonlySet<ApiMember> = new Set<ApiMember>(["accounts", "developer", "lessonCalls", "consent"]);
 
 /** `member.method` pairs that never go to disk. */
 const MEMORY_ONLY_METHODS: ReadonlySet<string> = new Set([

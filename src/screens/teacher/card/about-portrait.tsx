@@ -15,6 +15,8 @@ import { isPortraitStale } from './about-logic';
 
 export type AboutPortraitProps = {
   studentId: string;
+  /** The AI may read about him. Without it the summary that is there stays, and a new one is not written (100 R38). */
+  aiConsent: boolean;
   portrait: StudentPortraitStatus;
   /** The overview says the summary is missing or stale: ask for a new one when the segment opens. */
   needsRefresh: boolean;
@@ -33,9 +35,10 @@ export const PORTRAIT_MAX_POLLS = 70;
  * the segment opens and polls while it is being written. The request goes from here, not from the overview
  * read — opening the list must not start the model. «Обновить» writes it again at once: the summary is rewritten once a day at most, and
  * one that is older than the last mark says so, or its words argue with the figures beside it (Игорь). A failed automatic
- * request stays silent (the facts are there without the summary); a failed «Обновить» says why.
+ * request stays silent (the facts are there without the summary); a failed «Обновить» says why. Without a consent it is grey, with the reason
+ * under it.
  */
-export function AboutPortrait({ studentId, portrait, needsRefresh, changedAt, now }: AboutPortraitProps) {
+export function AboutPortrait({ studentId, aiConsent, portrait, needsRefresh, changedAt, now }: AboutPortraitProps) {
   const styles = useStyles();
   const api = useApi();
   const queryClient = useQueryClient();
@@ -142,7 +145,7 @@ export function AboutPortrait({ studentId, portrait, needsRefresh, changedAt, no
             size="sm"
             variant="outline"
             loading={pending}
-            disabled={pending}
+            disabled={pending || !aiConsent}
             onPress={refresh}
             testID="about-portrait-refresh"
           />
@@ -169,16 +172,23 @@ export function AboutPortrait({ studentId, portrait, needsRefresh, changedAt, no
             {t.empty}
           </Text>
         )}
-        {error ? (
+        {!aiConsent ? (
+          // Why it is grey is no hint. A «no» that came while it was being written says the same, once.
+          <Text variant="small" color="textMuted" testID="about-portrait-no-consent">
+            {t.noConsent}
+          </Text>
+        ) : error ? (
           <Text variant="smallMedium" color="redText" accessibilityLiveRegion="polite" testID="about-portrait-error">
             {error}
           </Text>
         ) : null}
-        <Hint>
-          <Text variant="small" color="textMuted">
-            {t.hint}
-          </Text>
-        </Hint>
+        {aiConsent ? (
+          <Hint>
+            <Text variant="small" color="textMuted">
+              {t.hint}
+            </Text>
+          </Hint>
+        ) : null}
       </View>
     </Card>
   );

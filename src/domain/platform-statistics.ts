@@ -164,16 +164,6 @@ export type RiskReason =
   | { kind: "inactive"; since: Date | null }
   | { kind: "neverStarted"; createdAt: Date };
 
-/** Новичок, который ещё не начинал: активности не было, а аккаунту меньше RISK_INACTIVE_DAYS. */
-export function isIdleNewcomer(student: RiskStudentInput, now: Date): boolean {
-  return (
-    student.lastActiveAt === null &&
-    student.overdueDeadlines.length === 0 &&
-    student.recentMarked === 0 &&
-    student.createdAt.getTime() >= now.getTime() - RISK_INACTIVE_DAYS * DAY_MS
-  );
-}
-
 /** Причины в порядке важности: просрочка, «не решено», пропажа. Пусто — повода нет. */
 export function riskReasons(student: RiskStudentInput, now: Date): RiskReason[] {
   const nowMs = now.getTime();
@@ -303,13 +293,6 @@ export function describeRiskReason(reason: RiskReason, context: RiskTextContext)
     default:
       return plural(locale, zonedDaysAgo(reason.createdAt, now, zone), texts.neverStartedForms);
   }
-}
-
-/** «аккаунт создан 3 дня назад» / «сегодня» — подпись ученика, который ещё не начинал. */
-export function describeAccountAge(createdAt: Date, context: RiskTextContext): string {
-  const days = zonedDaysAgo(createdAt, context.now, context.zone);
-
-  return days === 0 ? context.texts.createdToday : plural(context.locale, days, context.texts.createdForms);
 }
 
 /** Журнал действий за дни периода: из имени учителя — его действия (QA 10.12.2026). */

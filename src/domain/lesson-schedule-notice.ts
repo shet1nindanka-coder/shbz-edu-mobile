@@ -1,4 +1,5 @@
-// Ported 1:1 from the site (lib/lesson-schedule-notice.ts) — only the imports differ.
+// Ported from the site (lib/lesson-schedule-notice.ts). [MOBILE] The site has narrowed it to a change of the time (26.12.2026: its callers
+// have checked the rest); here both callers of the mock still ask it, so the kind, the missing and the passed time stay in the rule.
 import { deriveScheduledLessonStatus } from "./lesson-status";
 
 /*

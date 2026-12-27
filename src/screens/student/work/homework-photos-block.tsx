@@ -20,6 +20,8 @@ export type HomeworkPhotosBlockProps = {
   windows: Pick<HomeworkPhotoWindows, 'open' | 'takeOff'>;
   /** `limits.maxPhotosPerAssignment`. */
   maxPhotos: number;
+  /** An AI checks them: at the limit these go first, then more. Without it there are no more: the limit is of the whole homework. */
+  aiChecks: boolean;
   /** «Фото ко всему ДЗ»; of a homework with one number — «Фото решения». */
   title: string;
   /** When the running check was sent; null — none runs. */
@@ -52,7 +54,7 @@ export type HomeworkPhotosBlockProps = {
  * says how many there are. Not red: nothing is broken and nothing is lost, it goes with the next press — «Загрузить» here, or the big
  * button. Red is a refusal of the server, with its reason and «Повторить»; it cannot be dismissed while such photos are there.
  */
-export function HomeworkPhotosBlock({ state, windows, maxPhotos, title, sentAt, handingIn, waitSaid, buttonSays }: HomeworkPhotosBlockProps) {
+export function HomeworkPhotosBlock({ state, windows, maxPhotos, aiChecks, title, sentAt, handingIn, waitSaid, buttonSays }: HomeworkPhotosBlockProps) {
   const styles = useStyles();
   const online = useIsOnline();
   const { dict, m, locale, zone } = useI18n();
@@ -181,7 +183,7 @@ export function HomeworkPhotosBlock({ state, windows, maxPhotos, title, sentAt, 
         // The limit is said when it is reached: it is why the add tile is switched off. «Сдай эти» under photos that had just been handed
         // in argued with «Сдано в 16:32» over them (Полина, round 6).
         <Text variant="small" color="textMuted" testID="homework-photos-limit">
-          {format(copy.limit, { max: maxPhotos })}
+          {format(aiChecks ? copy.limit : t.limitReachedTeacher, { max: maxPhotos })}
         </Text>
       ) : null}
     </View>

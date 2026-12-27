@@ -12,6 +12,8 @@ export type HandInFailure = {
   photos: number;
   /** The server would not take a photo of it at all: that one has gone, and «фото на месте» would not be true. */
   rejected?: boolean;
+  /** The homework was with the teacher already («сдано, ждёт проверки»): only the check of the AI has not begun, and «ДЗ не сдано» would not be true. */
+  handedIn?: boolean;
   /** A screen reader has heard of it. */
   spoken: boolean;
 };

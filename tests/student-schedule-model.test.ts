@@ -14,7 +14,7 @@ import { getDictionary } from "../src/i18n/get-dictionary";
 import { format } from "../src/lib/i18n";
 import { shell as shellStrings } from "../src/i18n/mobile/shell";
 import { student as studentStrings } from "../src/i18n/mobile/student";
-import { alsoPending, type DeadlineItem } from "../src/screens/student/study/deadline-model";
+import { alsoPending, nextDeadlineOf, type DeadlineItem } from "../src/screens/student/study/deadline-model";
 import { schedulePlaceOf, type SchedulePart } from "../src/screens/student/study/kept-place";
 import { GALLERY_COLLAPSED_LIMIT, collapseGallery } from "../src/screens/student/work/logic";
 import {
@@ -24,6 +24,7 @@ import {
   boardPdfNote,
   bucketByDay,
   buildScheduleWeeks,
+  callSeatsLine,
   cancelBlockedReason,
   clashLine,
   clashingLessons,
@@ -89,6 +90,7 @@ function lesson(patch: Partial<ScheduleLessonDto> & { id: string }): ScheduleLes
     otherTeacherNames: ["Анна Смирнова"],
     studentNames: [],
     topicTitles: [],
+    callSeatsShort: false,
     boardPdfUntil: null,
     manage: null,
     ...patch,
@@ -554,6 +556,18 @@ describe("a lesson row", () => {
     assert.deepEqual(meta({ isOpen: false }), ["Ведёт Анна Смирнова"]);
   });
 
+  // The site, 26.12.2026: he should know it before he signs up, not at the door of the call.
+  it("more people than the video call holds: said while the lesson is not over, and «мест хватит всем» is not", () => {
+    const line = (patch: Partial<ScheduleLessonDto>) => callSeatsLine(lesson({ id: "a", ...patch }), "ru", ru.schedule.card.callSeatsForms);
+    assert.equal(plain(line({ callSeatsShort: true, capacity: 30 }) ?? ""), "В видеозвонок помещаются 11 учеников, место занимает тот, кто вошёл раньше");
+    assert.equal(line({ callSeatsShort: false, capacity: 30 }), null);
+    assert.equal(line({ callSeatsShort: true, status: "FINISHED" }), null);
+    const meta = (patch: Partial<ScheduleLessonDto>) => lessonMeta(lesson({ id: "a", callSeatsShort: true, ...patch }), card).map(plain);
+    assert.deepEqual(meta({ capacity: 30 }), ["Ведёт Анна Смирнова", "Занято 4 из 30"]);
+    assert.deepEqual(meta({ capacity: null, taken: 2 }), ["Ведёт Анна Смирнова", "Записано: 2"]);
+    assert.deepEqual(meta({ capacity: null, taken: 0 }), ["Ведёт Анна Смирнова"]);
+  });
+
   // Илья, round 3: «Занято 2 из 10» of a lesson that was three days ago.
   it("a lesson that is over has no seats at all", () => {
     for (const patch of [{ enrolled: true }, { capacity: null }, {}]) {
@@ -798,6 +812,43 @@ describe("the nearest homework on top of the page", () => {
     assert.equal(alsoPending([tuesday], tuesday, false, NOON, MSK), 0);
     const late = item("late-2", "2026-12-21T17:00:00.000Z");
     assert.equal(alsoPending([late, ...items], late, true, NOON, MSK), 1);
+  });
+
+  const states = (words: Record<string, "alone" | "beside" | null>) => new Map(Object.entries(words).map(([id, waits]) => [id, { waits }]));
+  const own = (id: string, deadlineAt: string, handedIn = false) => ({ ...item(id, deadlineAt), assignmentId: id, handedIn }) as DeadlineItem;
+
+  // 100 §3.2: what was sent in time is overdue nowhere, and the time for more photos goes on until the deadline.
+  it("one that was sent stands there until its deadline, with the word, and is gone after it", () => {
+    const sent = own("sent", "2026-12-28T17:00:00.000Z", true);
+    const later = own("later", "2026-12-30T17:00:00.000Z");
+    const next = (now: number, words: Record<string, "alone" | "beside" | null>) => nextDeadlineOf([sent, later], states(words), now).next;
+    assert.deepEqual([next(NOON, { sent: "beside" })?.item.id, next(NOON, { sent: "beside" })?.overdue], ["sent", false]);
+    const after = Date.parse("2026-12-29T09:00:00.000Z");
+    assert.equal(next(after, { sent: "alone" })?.item.id, "later");
+    // The rows are not read yet: the deadlines know it themselves.
+    assert.equal(nextDeadlineOf([sent, later], undefined, after).next?.item.id, "later");
+    assert.equal(nextDeadlineOf([sent], undefined, after).next, null);
+    assert.equal(nextDeadlineOf([sent], states({ sent: "alone" }), after).next, null);
+  });
+
+  it("one that came late has its word and the red deadline, and is counted with the overdue ones", () => {
+    const late = own("late", "2026-12-24T17:00:00.000Z");
+    const other = own("other", "2026-12-23T17:00:00.000Z");
+    const { next, asking } = nextDeadlineOf([late, other], states({ late: "beside" }), NOON);
+    assert.deepEqual([next?.item.id, next?.overdue], ["late", true]);
+    assert.equal(alsoPending(asking, late, true, NOON, MSK), 1);
+  });
+
+  it("one the AI has left to the teacher gives its place to another, and keeps it when there is none", () => {
+    const left = own("left", "2026-12-28T17:00:00.000Z");
+    const later = own("later", "2026-12-30T17:00:00.000Z");
+    assert.equal(nextDeadlineOf([left, later], states({ left: "alone" }), NOON).next?.item.id, "later");
+    assert.equal(nextDeadlineOf([left], states({ left: "alone" }), NOON).next?.item.id, "left");
+  });
+
+  it("a second photo that is on the phone alone brings an overdue homework back: it is not handed in", () => {
+    const sent = own("sent", "2026-12-24T17:00:00.000Z", true);
+    assert.deepEqual(nextDeadlineOf([sent], states({ sent: null }), NOON).next?.overdue, true);
   });
 });
 

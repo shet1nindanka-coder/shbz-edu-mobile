@@ -57,7 +57,7 @@ export function BoardConditionsSheet({ visible, conditions, onClose, onPutText, 
                   subtitle={statement ? undefined : file ? `${t.noCondition}. ${file.label}` : t.noCondition}
                   subtitleNode={statement ? <BoardStatement value={statement} /> : undefined}
                   accessibilityLabel={`${number}. ${statement || t.noCondition}`}
-                  accessibilityHint={statement ? t.put : file?.label}
+                  accessibilityHint={statement ? t.title : file?.label}
                   disabled={!statement && !file}
                   divider={index < items.length - 1}
                   inset={0}

@@ -1,10 +1,11 @@
 /**
- * The `ApiClient` contract: twelve members, 136 methods, one method per server operation.
+ * The `ApiClient` contract: thirteen members, 145 methods, one method per server operation.
  * Sources: docs/spec/00-unified-contract.md §2 (tables) and §2.13 (signatures); 90-addendum-5 Part B.4; changed by
  * the site syncs — docs/spec/91-sync-*.md reconciled in docs/spec/92-sync-contract.md, then docs/spec/93-sync-*.md
  * reconciled in docs/spec/94-sync-contract.md, then docs/spec/95-sync-*.md reconciled in
- * docs/spec/96-sync-contract.md, then docs/spec/97-sync-*.md reconciled in docs/spec/98-sync-contract.md (authoritative on
- * conflicts).
+ * docs/spec/96-sync-contract.md, then docs/spec/97-sync-*.md reconciled in docs/spec/98-sync-contract.md, then
+ * docs/spec/99-sync-contract.md, then docs/spec/100-sync-{consent,student,staff}.md reconciled in
+ * docs/spec/100-sync-contract.md (authoritative on conflicts).
  *
  * Conventions (apply to every method unless its comment says otherwise):
  * - Paths are relative to `/api/mobile/v1`. Roles: S = STUDENT, T = TEACHER, D = DEVELOPER. Students are shared by
@@ -17,7 +18,9 @@
  * - "Errors" lists endpoint codes only. The global codes apply everywhere and are not repeated:
  *   `401 sessionExpired` (no valid session — the only code that signs the user out), `403 unauthorized`
  *   (wrong role; a DEVELOPER calling a TEACHER-only method), `403 developerRightsRequired` (developer-only
- *   endpoint called by a TEACHER), `400 invalidData`, `429 rateLimited` (+ `retryAfterSeconds`),
+ *   endpoint called by a TEACHER), `403 legalRequired` (100 §8.1: a TEACHER or a DEVELOPER has not accepted the rules of the platform yet —
+ *   every method but `getMeta`, `login`, `logout`, `getMe`, `getLegalDocuments`, `acceptTerms`, `suggestNumbers`, `subscribeRealtime`; the app
+ *   shows `auth.terms`, it is not a role error), `400 invalidData`, `429 rateLimited` (+ `retryAfterSeconds`),
  *   `503 serviceUnavailable` (`retryAfterSeconds: 5`), `503 migrationMissing`,
  *   `500 saveFailed | deleteFailed | internalError`, `501 notImplemented` (mock only, 92 R19), and the client-only
  *   `network` (`status: 0`: no response, timeout, aborted `signal`). An endpoint 403 (`deleteOnlyPrimary`,
@@ -54,6 +57,7 @@ import type {
   BroadcastResult,
   ChangePasswordRequest,
   ChangePasswordResponse,
+  ConsentListQuery,
   CreateHomeworkPlanInput,
   CreateHomeworkPlanResponse,
   CreateLessonInput,
@@ -97,6 +101,8 @@ import type {
   JournalFeed,
   JournalQuery,
   LatestHomeworkCheckResponse,
+  LegalDocumentsResponse,
+  LegalStatus,
   LessonBankTopic,
   LessonBoardItem,
   LessonBoardModel,
@@ -145,6 +151,7 @@ import type {
   RetentionConfirmation,
   SaveNoteResponse,
   SaveSettingsResult,
+  SchoolOffReason,
   ScheduleLessonResponse,
   ScheduleResponse,
   ServerMonitorView,
@@ -162,7 +169,10 @@ import type {
   StatsPeriodQuery,
   StoredFileRef,
   StreakResponse,
+  StudentAiConsent,
   StudentCardResponse,
+  StudentConsentsPage,
+  StudentConsentView,
   StudentCreateInput,
   StudentHomeworkDraft,
   StudentListQuery,
@@ -210,9 +220,9 @@ export type RealtimeSubscribeOptions = {
 /** Options of `content.uploadFile`. `previousFileId` = the file this upload replaces (deleted when unreferenced). */
 export type UploadFileOptions = UploadCallOptions & { previousFileId?: string };
 
-// ───────────────────────────── 1. shell — 00 §2.1 – §2.4 (11 methods) ─────────────────────────────
+// ───────────────────────────── 1. shell — 00 §2.1 – §2.4 + 100 §7.1 (13 methods) ─────────────────────────────
 
-/** Session, profile, notifications, streak, number search, realtime (owner spec 01). */
+/** Session, profile, notifications, streak, number search, realtime (owner spec 01), legal documents (100 §8). */
 export interface ShellApi {
   /** `GET /meta` · no auth · Errors: — */
   getMeta(): Promise<MetaResponse>;
@@ -288,6 +298,19 @@ export interface ShellApi {
    * three only when `studentId` is the caller.
    */
   subscribeRealtime(listener: (event: RealtimeEvent) => void, options?: RealtimeSubscribeOptions): () => void;
+
+  /**
+   * `GET /legal` · no auth · the four legal documents as they are today (the policy depends on the settings of the panel) and the
+   * operator. Errors: —
+   */
+  getLegalDocuments(): Promise<LegalDocumentsResponse>;
+
+  /**
+   * `POST /legal/terms` · T D · the rules of the platform are accepted, once; a repeat is a success. No version is sent: the text the
+   * button stands under is the server's own (100 R37). A STUDENT accepts nothing → `403 unauthorized`.
+   * Errors: `500 saveFailed` (`legal.gate.failed`).
+   */
+  acceptTerms(): Promise<LegalStatus>;
 }
 
 // ───────────────────────────── 2. studentStudy — 00 §2.5 + 91-sync-student + 94 R22 (10 methods) ─────────────────────────────
@@ -355,12 +378,12 @@ export interface StudentHomeworkLessonApi {
   /**
    * `GET /student/homeworks` · S · a missing table → `available: false`, not an error; items + `mistakesCount`,
    * numbers + `topicTasksFile`, `topicTheoryFile`; the student screens re-sort the active ones with
-   * `sortHomeworksForStudent` · Errors: —
+   * `sortHomeworksForStudent`; ✎ + `aiMode`, items + `handedIn`, `photosReviewed` (100 §7.3) · Errors: —
    */
   listHomeworks(opts?: Abortable): Promise<GetHomeworksResponse>;
 
   /**
-   * `GET /student/homeworks/{assignmentId}` · S · same additions as `listHomeworks` · Errors: `404 homeworkNotFound`
+   * `GET /student/homeworks/{assignmentId}` · S · same additions as `listHomeworks`, + `aiOff` · Errors: `404 homeworkNotFound`
    * (the screen replaces itself with `student.homeworks { gone: true }`).
    */
   getHomework(assignmentId: string, opts?: Abortable): Promise<GetHomeworkResponse>;
@@ -372,7 +395,7 @@ export interface StudentHomeworkLessonApi {
    * Errors: upload classes (`uploadInvalid`, `uploadNotMultipart`, `uploadLengthRequired`, `413 uploadTooLarge`,
    * `uploadUnsupportedType` (`params.name`), `uploadBadName`, `uploadRejected` (conversion failed or a frame over
    * 60 Mpx, `params.name`)) · `404 homeworkNotFound` ·
-   * `400 photoLimit` (`params.max`) · `409 concurrentChange` · `503 serverBusy` (`retryAfterSeconds: 60`) ·
+   * `400 photoLimit` (`params.max` = `homeworkPhotoLimit`: the setting while an AI checks, else 30) · `409 concurrentChange` · `503 serverBusy` (`retryAfterSeconds: 60`) ·
    * `429 uploadsInProgress` (`retryAfterSeconds: 15`).
    */
   uploadHomeworkPhotos(assignmentId: string, files: PhotoUpload[], opts?: UploadCallOptions): Promise<UploadHomeworkPhotosResult>;
@@ -381,11 +404,14 @@ export interface StudentHomeworkLessonApi {
   deleteHomeworkPhoto(assignmentId: string, photoId: string): Promise<DeleteHomeworkPhotoResult>;
 
   /**
-   * `POST /student/homeworks/{assignmentId}/checks` · S · starts an AI check of the current photo batch (status "PENDING").
-   * Errors: `503 queueFull` (`retryAfterSeconds: 120`) · `503 checkDisabled` · `404 homeworkNotFound` ·
+   * `POST /student/homeworks/{assignmentId}/checks` · S · starts an AI check of the attached photos (status "PENDING"), at most
+   * `maxPhotosPerAssignment` of them, the oldest first; the rest stay attached. The consent is read again when the check begins: gone — it
+   * ends `FAILED` / `noConsent` and the photos stay (100 §4.2).
+   * Errors, in this order: `503 queueFull` (`retryAfterSeconds: 120`) · `429 rateLimited` (hourly) · `503 checkDisabled` · `409 noConsent`
+   * (the photos are with the teacher: said once, not repeatable) · `404 homeworkNotFound` ·
    * `400 attachPhotosFirst` · `400 noNumbers` · `409 alreadyRunning` · `409 photosChanged` ·
    * `409 editInProgress` (a fresh AI edit of the homework is pending) ·
-   * `429 rateLimited` (per-student hourly limit OR the school-wide daily budget) · `429 dailyLimit` (the student's
+   * `429 rateLimited` (the school-wide daily budget) · `429 dailyLimit` (the student's
    * personal daily share; WITHOUT `retryAfterSeconds`: the control is not locked).
    */
   startHomeworkCheck(assignmentId: string): Promise<StartHomeworkCheckResult>;
@@ -410,9 +436,9 @@ export interface StudentHomeworkLessonApi {
 
   /**
    * `POST /student/lessons/{lessonId}/items/{itemId}/submissions` · S · multipart `files` × 1…3, all or nothing (the first
-   * refusal names the file). Status "PENDING"; no daily AI left is not an error: "DONE" + `checkSkipped`, the teacher
-   * will look at it.
-   * Errors: `503 queueFull` · `503 checkDisabled` · upload classes · `400 photoLimit` (`params.max = 3`) ·
+   * refusal names the file). Status "PENDING"; no daily AI left, the check switched off or no consent to the AI is not an error: "DONE" +
+   * `checkSkipped`, the teacher will look at it (100 §7.2).
+   * Errors: `503 queueFull` (only when the AI is to check it) · upload classes · `400 photoLimit` (`params.max = 3`) ·
    * `404 itemNotFound` · `409 lessonNotActive` · `409 alreadyAccepted` (`params.number`) · `409 extraPartLocked` ·
    * `409 alreadyRunning` · `409 concurrentChange` · `429 rateLimited` (the hourly limit only) · `503 serverBusy`
    * (`retryAfterSeconds: 60`).
@@ -452,7 +478,7 @@ export interface TeacherStudentsApi {
   /**
    * `GET /teacher/students?scope=&q=&activity=&hw=&sort=&show=` · T · scope favorites (default when he has any) or
    * all; a query searches all (transliterated); portions `show` 30..300; rows + `nextLessonAt`, `redCount`;
-   * `homeworkDueAt` and the `hw` filter = an OPEN homework with a deadline ahead · Errors: —
+   * `homeworkDueAt` and the `hw` filter = an OPEN homework with a deadline ahead; ✎ + `consents` (100 §6.3) · Errors: —
    */
   listStudents(query?: StudentListQuery): Promise<TeacherStudentsPage>;
 
@@ -462,6 +488,7 @@ export interface TeacherStudentsApi {
   /**
    * `POST /teacher/students` → 201 · T · the created student becomes his favorite; `loginAuto` = the suggested
    * login may be replaced by a free numbered one; a repeat of the same input within 2 min returns the first student.
+   * ✎ + `parentLink`: his parent's personal link, for the second message of the window — in memory only (100 R24).
    * Errors: `400 invalidData` (also a password made from the name) · `409 exists` · `429 rateLimited` (60 / 10 min).
    */
   createStudent(input: StudentCreateInput): Promise<{ student: CreatedStudent }>;
@@ -493,7 +520,8 @@ export interface TeacherStudentsApi {
 
   /**
    * `POST /teacher/students/{studentId}/portrait` · T · D · starts a portrait when missing / stale (`force` = now).
-   * Errors: `404 studentNotFound` · `429 budgetExhausted` · `503 plannerUnavailable` · `503 queueFull` · `429 rateLimited`.
+   * Without his consent to the AI nothing is written: `{ pending: false }`, with `force` → `409 noConsent` (100 §7.2).
+   * Errors: `404 studentNotFound` · `503 plannerUnavailable` (first) · `409 noConsent` · `429 budgetExhausted` · `503 queueFull` · `429 rateLimited`.
    */
   requestStudentPortrait(studentId: string, force?: boolean): Promise<{ pending: boolean }>;
 
@@ -502,7 +530,7 @@ export interface TeacherStudentsApi {
 
   /**
    * `GET /teacher/students/{studentId}/homeworks` · T · D (D: `canCancel` always true) · review tab (photo gallery,
-   * AI edit state); + `issuedByName`, `issuedByViewer` · Errors: `404 studentNotFound`.
+   * AI edit state); + `issuedByName`, `issuedByViewer`; ✎ + `aiConsent`, assignments + `handedIn` · Errors: `404 studentNotFound`.
    */
   getStudentHomeworks(studentId: string): Promise<TeacherStudentHomeworks>;
 
@@ -535,7 +563,7 @@ export interface TeacherStudentsApi {
 
   /**
    * `POST /teacher/homeworks/{assignmentId}/ai-edit` · the issuing TEACHER or D · applied without confirmation when
-   * ready; poll `getHomeworkAiEdit`. Errors: `404 homeworkNotFound` · `403 editNotIssuer` · `409 editWhileChecking` ·
+   * ready; poll `getHomeworkAiEdit`. Without his consent it runs on the wish alone (100 §6.5). Errors: `404 homeworkNotFound` · `403 editNotIssuer` · `409 editWhileChecking` ·
    * `400 editInstructionRequired` · `429 budgetExhausted` · `503 plannerUnavailable` · `503 queueFull` · `429 rateLimited`.
    */
   requestHomeworkAiEdit(assignmentId: string, instruction: string): Promise<{ edit: HomeworkAiEditView; alreadyRunning: boolean }>;
@@ -598,12 +626,12 @@ export interface DeveloperAccountsApi {
    * `GET /developer/accounts?role=&scope=&q=&activity=&hw=&lessons=&sort=&show=` · D · one tab per role, search
    * inside the tab, portions `show` 30..300. Students: `scope` (default favorites while the developer has any;
    * ignored with `q`), `counts.favorites`, rows + `favorite`, `nextLessonAt`, `redCount`; `homeworkDueAt` = an
-   * open homework · Errors: —
+   * open homework; ✎ + `consents` (students), teachers + `callsEnabled` · Errors: —
    */
   listAccounts(query?: AccountListQuery): Promise<AccountListPage>;
 
   /**
-   * `POST /developer/accounts` → 201 · D · a created STUDENT becomes the developer's favorite · Errors: `400 invalidData`
+   * `POST /developer/accounts` → 201 · D · a created STUDENT becomes the developer's favorite and brings `parentLink` · Errors: `400 invalidData`
    * (also a password made from the name) · `409 exists` · `429 rateLimited`.
    */
   createAccount(input: AccountCreateInput): Promise<{ account: CreatedAccount }>;
@@ -1000,7 +1028,8 @@ export interface DeveloperApi {
 
   /**
    * `PUT /developer/settings` · D · body `Partial<SiteSettings>` (the server clamps); the journal row text is the
-   * settings diff (`formatSettingChanges`). `retention` in the answer = nothing was saved: ask, then call again with the
+   * settings diff (`formatSettingChanges`). An AI model of a vendor the legal documents do not name is saved, too, and the server writes a
+   * `legal.ai_vendor_mismatch` failure into the journal (100 R25). `retention` in the answer = nothing was saved: ask, then call again with the
    * term the person confirmed · Errors: `500 saveFailed`.
    */
   saveSettings(values: Partial<SiteSettings>, confirmation?: RetentionConfirmation): Promise<SaveSettingsResult>;
@@ -1093,10 +1122,11 @@ export interface BoardApi {
   /**
    * ★ `POST /board/{lessonId}/submissions` · S only (T, D → `403 unauthorized`) · hands in a framed part of the board: the
    * server draws the picture, finds the number (or answers `needsChoice`) and submits it like
-   * `studentWork.submitLessonItem`. Scope `api:lesson-checks`, shared with that method. Never retried by itself.
-   * Errors: `503 queueFull` (`retryAfterSeconds: 120`) · `429 rateLimited` · `503 checkDisabled` · `400 invalidData` ·
-   * `404 itemNotFound` · `409 lessonNotActive` · `400 boardEmptyArea` · `503 boardBusy` (`retryAfterSeconds: 60`) ·
-   * `503 boardSnapshotFailed` · `409 boardNothingToSubmit` · `409 alreadyAccepted` (`params.number`) ·
+   * `studentWork.submitLessonItem`. Scope `api:lesson-checks`, shared with that method. Never retried by itself. Without the AI it is accepted
+   * all the same (`checkSkipped`), and of several numbers that are open he is asked (`needsChoice`) before the picture is made (100 §7.2).
+   * Errors: `503 queueFull` (`retryAfterSeconds: 120`; only when the AI is to check it) · `429 rateLimited` · `400 invalidData` ·
+   * `404 itemNotFound` · `409 lessonNotActive` · `409 boardNothingToSubmit` · `400 boardEmptyArea` · `503 boardBusy` (`retryAfterSeconds: 60`) ·
+   * `503 boardSnapshotFailed` · `409 alreadyAccepted` (`params.number`) ·
    * `409 extraPartLocked` · `409 alreadyRunning` · `409 concurrentChange`.
    */
   submitRegion(lessonId: string, input: BoardRegionInput, opts?: Abortable): Promise<SubmitBoardRegionResult>;
@@ -1161,11 +1191,57 @@ export interface LessonCallsApi {
   reportCallFailure(lessonId: string, input: LessonCallFailureReport): Promise<void>;
 }
 
+// ───────────────────────────── 13. consent — 100 §7.1 (7 methods) ─────────────────────────────
+
+/**
+ * Consent to the AI: the pupil's own answer, and the teacher's side of all three (100 §4, §6). MEMORY ONLY: names of parents and the
+ * parent's personal link — the right to answer for him — never reach the disk, a log, a title or the journal.
+ * Every change of an answer publishes `student-deadlines-changed`.
+ */
+export interface ConsentApi {
+  /** `GET /student/ai-consent` · S · the answers alone, without the switches of the panel. Errors: — */
+  getAiConsent(): Promise<StudentAiConsent>;
+
+  /**
+   * `POST /student/ai-consent` · S · `version` = the `CONSENT_VERSION` of the words he was shown; it is recorded, so nobody is written down
+   * as agreed to words he has not seen (100 R7): a text older than `CONSENT_VALID_SINCE` leaves the mode at "ask". `allow: false` is never
+   * refused; his open «no» again writes nothing, the same press within 60 s neither.
+   * Errors: `400 invalidData` · `409 aiConsentBlocked` (his parent or the school is against) · `429 rateLimited` (`allow: true` only,
+   * `apiStudent.aiConsent.tooOften`) · `500 saveFailed`.
+   */
+  setAiConsent(input: { allow: boolean; version: string }): Promise<StudentAiConsent>;
+
+  /** `GET /teacher/consents?scope=&q=&show=` · T D · sorted by the parent's state (remind → not sent → waiting → answered). Errors: — */
+  listStudentConsents(query?: ConsentListQuery): Promise<StudentConsentsPage>;
+
+  /** `GET /teacher/students/{studentId}/consent` · T D · makes the personal link when there is none. Errors: `404 studentNotFound`. */
+  getStudentConsent(studentId: string): Promise<StudentConsentView>;
+
+  /**
+   * `POST /teacher/students/{studentId}/consent/link-sent` body `{ kind }` · T D · after the message was shared or copied, never on a
+   * dismissed share sheet (100 R15). Errors: `404 studentNotFound` · `500 saveFailed` (`consent.teacher.markFailed`).
+   */
+  markConsentLinkSent(studentId: string, kind: "link" | "reminder"): Promise<StudentConsentView>;
+
+  /**
+   * `POST /teacher/students/{studentId}/consent/ai-off` body `{ reason }` · T D · the school's «no»; `under-age` also cancels a «yes» of the
+   * pupil. What the AI wrote about him is erased. Errors: `404 studentNotFound` · `500 saveFailed` (`consent.teacher.failed`).
+   */
+  turnStudentAiOff(studentId: string, reason: SchoolOffReason): Promise<StudentConsentView>;
+
+  /**
+   * `DELETE /teacher/students/{studentId}/consent/answers/{answerId}` · T D · the parent's answer (his link changes, his earlier answer is back)
+   * or the school's «no» — «Включить нейросеть».
+   * Errors: `404 studentNotFound` · `409 consentChanged` · `500 saveFailed` (`consent.teacher.failed`).
+   */
+  cancelConsentAnswer(studentId: string, answerId: string): Promise<StudentConsentView>;
+}
+
 // ───────────────────────────── composition ─────────────────────────────
 
 /** Every server operation of the app. Implemented by `MockApiClient` now and `HttpApiClient` later. */
 export interface ApiClient {
-  /** 01 — session, profile, notifications, streak, number search, realtime (11). */
+  /** 01 — session, profile, notifications, streak, number search, realtime, legal documents (13). */
   shell: ShellApi;
   /** 02 — deadlines, theory, number detail, note, schedule and signups, «Мой прогресс» (10). */
   studentStudy: StudentStudyApi;
@@ -1189,19 +1265,22 @@ export interface ApiClient {
   board: BoardApi;
   /** 95 — lesson video call (4). */
   lessonCalls: LessonCallsApi;
+  /** 100 — consent to the AI (7). */
+  consent: ConsentApi;
 }
 
 export type ApiMember = keyof ApiClient;
 export type ApiMethodName<M extends ApiMember> = keyof ApiClient[M] & string;
 
 /**
- * The complete method list (99 §3), checked by the compiler against the interfaces above: a missing or an
+ * The complete method list (100 §7.1), checked by the compiler against the interfaces above: a missing or an
  * extra name is a type error. Used by the completeness test of each implementation and by `qk`.
  */
 const API_METHOD_TABLE = {
   shell: {
     getMeta: true, login: true, logout: true, getMe: true, updateProfile: true, changePassword: true,
     listNotifications: true, markNotificationsRead: true, getStreak: true, suggestNumbers: true, subscribeRealtime: true,
+    getLegalDocuments: true, acceptTerms: true,
   },
   studentStudy: {
     getHomeworkDeadlines: true, getTheoryLibrary: true, getNumberDetail: true, saveNumberNote: true, getSchedule: true,
@@ -1249,16 +1328,20 @@ const API_METHOD_TABLE = {
     submitRegion: true, downloadPdf: true, subscribe: true,
   },
   lessonCalls: { getCall: true, issueCallToken: true, moderateCall: true, reportCallFailure: true },
+  consent: {
+    getAiConsent: true, setAiConsent: true, listStudentConsents: true, getStudentConsent: true, markConsentLinkSent: true,
+    turnStudentAiOff: true, cancelConsentAnswer: true,
+  },
 } as const satisfies { [M in ApiMember]: Record<keyof ApiClient[M], true> };
 
 function methodNames<M extends ApiMember>(member: M): readonly ApiMethodName<M>[] {
   return Object.keys(API_METHOD_TABLE[member]) as ApiMethodName<M>[];
 }
 
-/** The twelve member names, in composition order. */
+/** The thirteen member names, in composition order. */
 export const API_MEMBERS = Object.keys(API_METHOD_TABLE) as readonly ApiMember[];
 
-/** Method names per member — 11 + 10 + 11 + 24 + 4 + 31 + 3 + 3 + 19 + 7 + 9 + 4 = 136, each name unique within its member. */
+/** Method names per member — 13 + 10 + 11 + 24 + 4 + 31 + 3 + 3 + 19 + 7 + 9 + 4 + 7 = 145, each name unique within its member. */
 export const API_METHODS: { readonly [M in ApiMember]: readonly ApiMethodName<M>[] } = {
   shell: methodNames("shell"),
   studentStudy: methodNames("studentStudy"),
@@ -1272,9 +1355,10 @@ export const API_METHODS: { readonly [M in ApiMember]: readonly ApiMethodName<M>
   developer: methodNames("developer"),
   board: methodNames("board"),
   lessonCalls: methodNames("lessonCalls"),
+  consent: methodNames("consent"),
 };
 
-export const API_METHOD_COUNT = 136;
+export const API_METHOD_COUNT = 145;
 
 // ───────────────────────────── services that live next to ApiClient ─────────────────────────────
 

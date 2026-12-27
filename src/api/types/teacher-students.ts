@@ -1,7 +1,7 @@
 /**
  * Teacher: home, students, «Об ученике», homework review / assign / AI edit, progress history (owner spec 04).
  * Source: docs/spec/00-unified-contract.md §1.4.4 as changed by 91-sync-teacher-students.md §3.2,
- * 92-sync-contract.md, 93-sync-teacher-students.md §3.1, 94 §2.2, 95-sync-teacher-students.md §3.1 and 99 §3.2. Students are shared by the platform: any
+ * 92-sync-contract.md, 93-sync-teacher-students.md §3.1, 94 §2.2, 95-sync-teacher-students.md §3.1, 99 §3.2 and 100 §7.3. Students are shared by the platform: any
  * TEACHER sees any student; a DEVELOPER opens the same card (94 R4). Lesson titles are display titles (94 R1).
  */
 import type {
@@ -123,7 +123,12 @@ export type TeacherStudentsPage = {
   students: TeacherStudentRow[];
   /** The next `show` for «Показать ещё»; null = all shown or the 300 cap. */
   nextShow: number | null;
+  /** «Родители ответили: 5 из 9», over the viewer's favourites and the pupils of his lessons of the week (without any — everybody), whatever the list shows. */
+  consents: ConsentCounts | null;
 };
+
+/** Whose parents have answered about the AI (100 R17). null in a response — there is nobody to count. */
+export type ConsentCounts = { answered: number; total: number };
 
 /**
  * `POST /teacher/students`. `name` ≤ 120 («Имя Фамилия», `composeStudentName`), `login` ≤ 254, `password` per
@@ -131,7 +136,16 @@ export type TeacherStudentsPage = {
  */
 export type StudentCreateInput = { name: string; login: string; password: string; loginAuto?: boolean };
 /** `email` = the FINAL login (possibly numbered). The student lands in the creator's favorites. */
-export type CreatedStudent = { id: string; name: string; email: string };
+export type CreatedStudent = {
+  id: string;
+  name: string;
+  email: string;
+  /**
+   * The personal link of his parent; the message is built on the device (`parentMessage`, 100 R24). THE LINK IS THE RIGHT TO ANSWER FOR THE
+   * PARENT: in memory only, never logged, never on the disk, never in a title or a journal row.
+   */
+  parentLink: string | null;
+};
 
 export type TeacherStudentHeader = { id: string; name: string; email: string; createdAt: IsoDateTime };
 /** What a deletion erases and what it keeps — for the confirmation dialog (site `lib/student-delete.ts`, 96 R30). */
@@ -208,9 +222,12 @@ export type StudentOverviewDto = {
       untouched: number;
       state: OverviewHomeworkState;
       overdue: boolean;
+      /** [MOBILE] Sent in time and not looked at: it is not `overdue`, and after its deadline waits for the teacher (100 R22). */
+      handedIn: boolean;
     }[];
   };
   level: {
+    /** [MOBILE] not sent by the site since 353c6d2b. */
     speed: number | null;
     green: number;
     yellow: number;
@@ -218,6 +235,7 @@ export type StudentOverviewDto = {
     cleanPercent: number | null;
     /** 4 weeks, old → current (Moscow week buckets). */
     solvedByWeek: number[];
+    /** [MOBILE] not sent by the site since 353c6d2b. */
     weekStarts: IsoDateTime[];
     solvedLast7Days: number;
     solvedLast30Days: number;
@@ -254,8 +272,10 @@ export type StudentOverviewResponse = {
   portrait: StudentPortraitStatus;
   /** `aiAvailable && portraitNeedsRefresh({ …, hasWorkFacts })` — the screen requests one automatic refresh. */
   portraitNeedsRefresh: boolean;
-  /** `SiteSettings.aiEnabled`. */
+  /** `SiteSettings.aiEnabled` and the pupil's consent: «Обновить» works (100 R38). */
   aiAvailable: boolean;
+  /** `hasAiConsent`: false — an old summary stays readable, «Обновить» is grey with `about.portrait.noConsent`. */
+  aiConsent: boolean;
 };
 
 // ───────────────────────────── homework review ─────────────────────────────
@@ -289,6 +309,7 @@ export type TeacherHomeworkNumber = {
   /** The number's own topic (notes and statuses are keyed by it). */
   topicId: string;
   topicTitle: string;
+  /** [MOBILE] not sent by the site since 353c6d2b (the answer neither). */
   conditionLatex: string | null;
   answerLatex: string | null;
   status: HomeworkNumberStatus | null;
@@ -357,6 +378,8 @@ export type TeacherHomeworkAssignment = {
   progressPercent: number;
   solvedCount: number;
   solvedPercent: number;
+  /** Sent in time and not looked at (`awaitsTeacherCheck`): «на проверку · N номеров», overdue in no count (100 §3). */
+  handedIn: boolean;
 };
 
 /** `GET /teacher/students/{studentId}/homeworks`. `assignments` are attention-sorted. */
@@ -365,6 +388,8 @@ export type TeacherStudentHomeworks = {
   notesEnabled: boolean;
   /** `aiEnabled && homeworkPlanEnabled` — «Изменить с ИИ» is offered. */
   aiEditAvailable: boolean;
+  /** `hasAiConsent` of the pupil: false — «Изменить с ИИ» works by the wish alone (100 §6.5), and no AI has looked at his photos. */
+  aiConsent: boolean;
   assignments: TeacherHomeworkAssignment[];
 };
 

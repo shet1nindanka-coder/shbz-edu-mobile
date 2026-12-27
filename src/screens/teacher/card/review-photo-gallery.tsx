@@ -21,6 +21,8 @@ export type ReviewPhotoGalleryProps = {
   studentId: string;
   /** Its photos, its deadline — a batch sent after it is marked «после срока» —, its checks and its marks. */
   assignment: TeacherHomeworkAssignment;
+  /** The AI may look at his solutions: without it the attached ones are «Ждут проверки», and nobody has failed to check them. */
+  aiConsent: boolean;
   /** «Сейчас»: «сегодня, 16:37», «вчера, 16:37», «22 дек., 13:01». */
   now: number;
   /** A thumb was pressed: its index in `galleryPhotos(gallery)`. */
@@ -37,7 +39,7 @@ export type ReviewPhotoGalleryProps = {
  * while a number is left. When a check ended stands in «История проверок», not here a second time. A phone has small squares, which prove
  * that something is attached; a tablet has the room for whole pages: ten equal grey squares were opened one by one to find № 204.
  */
-export function ReviewPhotoGallery({ studentId, assignment, now, onOpen, testID }: ReviewPhotoGalleryProps) {
+export function ReviewPhotoGallery({ studentId, assignment, aiConsent, now, onOpen, testID }: ReviewPhotoGalleryProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -51,7 +53,13 @@ export function ReviewPhotoGallery({ studentId, assignment, now, onOpen, testID 
   const groups = photoGalleryGroups(
     photoGallery,
     deadlineAt,
-    { ...dict.student.photos.gallery, checkedByAi: mt.checkedByAi, checkedAndCorrected: mt.checkedAndCorrected, aiCheckingSent: mt.aiCheckingSent, aiNotChecked: mt.aiNotChecked },
+    {
+      ...dict.student.photos.gallery,
+      checkedByAi: mt.checkedByAi,
+      checkedAndCorrected: mt.checkedAndCorrected,
+      aiCheckingSent: mt.aiCheckingSent,
+      aiNotChecked: aiConsent ? mt.aiNotChecked : `${dict.student.photos.gallery.pending} · ${mt.photosAt}`,
+    },
     (iso) => pastMomentInWords(iso, now, locale, dict.planner.common.days, zone),
     {
       marked: done < totalNumbers ? keepTogether(format(mt.markedOf, { done, total: totalNumbers })) : null,

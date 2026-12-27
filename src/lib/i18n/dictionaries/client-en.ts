@@ -5,6 +5,7 @@ import { studentEn } from "@/lib/i18n/dictionaries/student";
 import { studentsEn } from "@/lib/i18n/dictionaries/students";
 import { topicsEn } from "@/lib/i18n/dictionaries/topics";
 import { callEn } from "@/lib/i18n/dictionaries/call";
+import { consentEn } from "@/lib/i18n/dictionaries/consent";
 import { whiteboardEn } from "@/lib/i18n/dictionaries/whiteboard";
 
 export const clientEn: ClientDictionary = {
@@ -15,6 +16,7 @@ export const clientEn: ClientDictionary = {
   schedule: scheduleEn,
   whiteboard: whiteboardEn,
   call: callEn,
+  consent: consentEn,
   brand: {
     name: "ShBZ School",
     short: "ShBZ",
@@ -26,10 +28,8 @@ export const clientEn: ClientDictionary = {
   },
   common: {
     save: "Save",
-    go: "Open",
     retry: "Try again",
     home: "Home",
-    noDate: "No date",
     moreActionsFor: "More actions: {name}",
     homeworkN: "Homework {n}",
     homeworkNTopic: "Homework {n} · {topic}",
@@ -60,7 +60,6 @@ export const clientEn: ClientDictionary = {
     YELLOW: { label: "with mistakes", shortLabel: "With mistakes" },
     RED: { label: "not solved", shortLabel: "Not solved" }
   },
-  fileSize: { bytes: "B", kilobytes: "KB", megabytes: "MB" },
   passwordPolicy: {
     tooShort: "The password must be at least 8 characters long.",
     tooLong: "The password must be at most {max} characters long.",
@@ -69,7 +68,7 @@ export const clientEn: ClientDictionary = {
     common: "This password is too common — choose another one."
   },
   progress: {
-    statuses: { GREEN: "Solved", YELLOW: "With mistakes", RED: "Not solved", none: "No mark" },
+    statuses: { GREEN: "Solved", YELLOW: "With mistakes", RED: "Not solved", none: "Not marked" },
     sources: {
       teacher: "Teacher's mark",
       homework_check: "Homework check",
@@ -92,31 +91,28 @@ export const clientEn: ClientDictionary = {
     sections: "Sections",
     menu: "Menu",
     settings: "Settings",
-    logout: "Log out",
+    logout: "Sign out",
     student: {
       overview: "overview",
       lesson: "lesson",
       homeworks: "homework",
       deadlines: "schedule",
       theory: "theory",
-      info: "info",
-      settings: "settings"
+      info: "info"
     },
     teacher: {
       overview: "overview",
       topics: "topics",
       students: "students",
       lessons: "lessons",
-      schedule: "schedule",
-      settings: "settings"
+      schedule: "schedule"
     },
     developer: {
       topics: "topics",
       accounts: "accounts",
       lessons: "lessons",
       schedule: "schedule",
-      panel: "dev panel",
-      settings: "settings"
+      panel: "dev panel"
     }
   },
   login: {
@@ -172,6 +168,58 @@ export const clientEn: ClientDictionary = {
     notFoundTitle: "Page not found",
     notFoundDescription: "This page may have been removed, or the link you followed is wrong."
   },
+  legal: {
+    title: "Documents",
+    languageNote: "The documents are published in Russian.",
+    version: "Version of {date}",
+    allDocuments: "All documents",
+    signIn: "Sign in",
+    toCabinet: "To the dashboard",
+    operator: {
+      title: "Who runs the platform",
+      inn: "INN (tax number)",
+      ogrn: "OGRN (registration number)",
+      address: "Address",
+      privacyEmail: "Requests: personal data, complaints about content, rightsholder notices",
+      contacts: "General enquiries"
+    },
+    footer: {
+      documents: "Documents",
+      privacy: "Personal data policy",
+      terms: "Terms of use",
+      navLabel: "Legal information"
+    },
+    documents: {
+      privacy: "Personal data policy",
+      terms: "Platform terms of use",
+      consent: "Consent to personal data processing",
+      recommendations: "Rules on recommendation technologies"
+    },
+    settings: {
+      title: "Documents",
+      termsAcceptedAt: "Terms accepted on {date}.",
+      requests: "To find out what data is stored or ask for it to be deleted: {email}."
+    },
+    gate: {
+      title: "Before you start",
+      lead: "A short note on the rules for handling student data.",
+      points: [
+        "On the platform you see students' personal data: names, work, marks, notes and the log of calls to parents.",
+        "This information must not be disclosed or used outside your work at the school.",
+        "Notes about a student and the call log must not contain information about health or family circumstances.",
+        "Do not write names in notes about a student or requests for problem selection: these texts are sent to the AI model, and the platform cannot cut out short forms such as “Vanya” or “Masha”."
+      ],
+      acceptTerms: "I accept the",
+      termsLink: "Platform terms of use",
+      pledge: "and undertake not to disclose student data",
+      missing: "Tick the box to continue.",
+      policyNote: "Details are in the",
+      submit: "Continue",
+      submitting: "Saving…",
+      failed: "Could not save. Please try again.",
+      logout: "Sign out"
+    }
+  },
   settings: {
     title: "Settings",
     notices: {
@@ -191,22 +239,22 @@ export const clientEn: ClientDictionary = {
     },
     personalInfo: "Personal information",
     name: "Name",
-    loginLabel: "Sign-in login",
+    loginLabel: "Login",
     loginCopyLabel: "Login",
-    nameHint: "The name in the header updates right away.",
+    nameHint: "This name is shown in lessons, homework and reports.",
     changePassword: "Change password",
     currentPassword: "Current password",
     newPassword: "New password",
     newPasswordPlaceholder: "8+ characters, letters and digits",
     repeatPassword: "Repeat the new password",
     updatePassword: "Update password",
-    passwordHint: "Sessions on other devices will be signed out; this one will be safely refreshed."
+    passwordHint: "You will need to sign in again on other devices."
   },
   interface: {
     title: "Interface",
     theme: {
       label: "Theme",
-      hint: "Light, dark or system appearance.",
+      hint: "System follows your device.",
       system: "System",
       systemShort: "System",
       light: "Light",
@@ -214,7 +262,7 @@ export const clientEn: ClientDictionary = {
     },
     hints: {
       label: "Hints",
-      hint: "Short explanations under forms and buttons on every page.",
+      hint: "Short explanations of forms and sections on every page.",
       on: "Shown",
       off: "Hidden"
     },
@@ -242,7 +290,7 @@ export const clientEn: ClientDictionary = {
     progress: {
       title: "My progress",
       hint: "Topics where some of your problems are marked. Tap a topic to see its problems.",
-      empty: "No marked problems yet. Once you solve problems in homework or in lessons, topics with colours will appear here.",
+      empty: "No marked problems yet. Once you solve problems in homework or in lessons, your topics will appear here, colour-coded.",
       statuses: { GREEN: "solved", YELLOW: "with mistakes", RED: "not solved", none: "not marked" },
       numberAria: "Problem {number}: {status}",
       barAria: "Solved {green}, with mistakes {yellow}, not solved {red}, not marked {none}"
@@ -278,7 +326,7 @@ export const clientEn: ClientDictionary = {
       overdueHint: "You could start the lesson by going over it.",
       overdueGroupForms: ["for {n} student: {names}", "for {n} students: {names}"],
       andMore: "{names} and {n} more",
-      openBoard: "Open lesson board",
+      openBoard: "Open board",
       backToLesson: "Back to the lesson",
       handout: "Handout PDF",
       emptyTitle: "No upcoming lessons",
@@ -296,7 +344,7 @@ export const clientEn: ClientDictionary = {
       overdueChipDays: "Homework overdue · {days}",
       dayForms: ["{n} day", "{n} days"],
       reviewChipForms: ["Needs review · {n} problem", "Needs review · {n} problems"],
-      redChipForms: ["{n} red", "{n} red"],
+      redChipForms: ["{n} not solved", "{n} not solved"],
       callsDueChip: "Time to call · {n}",
       callsOverdueChip: "Overdue · {n}",
       callsDueFact: "time to call: {n}",
@@ -305,19 +353,19 @@ export const clientEn: ClientDictionary = {
       overdueManyForms: ["{n} overdue assignment", "{n} overdue assignments"],
       reviewForms: ["{n} problem to\u00a0review", "{n} problems to\u00a0review"],
       reviewLessonForms: ["{n} lesson problem to\u00a0review", "{n} lesson problems to\u00a0review"],
-      redForms: ["{n} red problem", "{n} red problems"],
+      redForms: ["{n} problem marked not solved", "{n} problems marked not solved"],
       inProgressForms: ["{n} assignment in progress", "{n} assignments in progress"],
       andMore: "{names} and {n} more",
       waiting: "The rest can wait: {names}.",
       waitingCalls: "parent calls",
       emptyTitle: "All caught up",
-      emptyText: "No overdue homework, problems to review or red problems; parent calls are on schedule.",
+      emptyText: "No overdue homework, nothing to review, no unsolved problems; parent calls are on schedule.",
       callsTitle: "Parent calls"
     },
     pulse: {
       title: "Students",
       lessonToday: "lesson today at {time}",
-      meta: "{n} in 7 days · {last}",
+      meta: "{n} done in 7 days · {last}",
       metaIdle: "active {last}",
       metaSr: "{n} solved in the last 7 days, last active {last}",
       today: "today",
@@ -325,7 +373,7 @@ export const clientEn: ClientDictionary = {
       daysAgoForms: ["{n} day ago", "{n} days ago"],
       longAgo: "over a month ago",
       noActivity: "no marks yet",
-      redForms: ["{n} red problem", "{n} red problems"],
+      redForms: ["{n} problem marked not solved", "{n} problems marked not solved"],
       streakForms: ["Streak: {n} day", "Streak: {n} days"],
       all: "Student list",
       showMore: "Show {n} more",

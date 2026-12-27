@@ -26,11 +26,12 @@ import { asOfNow, countUpcomingOpenLessons, lessonWhen, splitStudentSchedule, wa
 import { ScheduleNextUp } from './study/schedule-next-up';
 import { ScheduleRequests } from './study/schedule-requests';
 import { StarterCard } from './study/starter-card';
+import { flameTexts } from './study/streak-model';
 import { useLessonSheet } from './study/use-lesson-sheet';
 import { useTopicSheet } from './study/use-topic-sheet';
 import { WeekCard } from './study/week-card';
 import { HomeworkCard } from './work/homework-card';
-import { useLeftToTeacher } from './work/use-homework-row-state';
+import { useWaitingHomeworks } from './work/use-homework-row-state';
 
 /** The clock of the next-up card (site `TICK_MS`): «Перейти к занятию» appears without a refetch. */
 const TICK_MS = 20_000;
@@ -99,8 +100,14 @@ export function StudentHomeScreen() {
   useScheduleChangeRefresh(schedule.data?.lessons, schedule.data?.serverNow, schedule.refetch);
 
   const assignments = homeworks.data?.assignments ?? [];
-  const withTeacher = useLeftToTeacher(assignments);
-  const { upcoming, more } = upcomingHomeworks(assignments, now, withTeacher);
+  const aiMode = homeworks.data?.aiMode ?? 'on';
+  const waiting = useWaitingHomeworks(assignments, aiMode, now);
+  const { upcoming, more, asks } = upcomingHomeworks(assignments, now, waiting);
+  const flame = flameTexts(
+    dict.student.weekly,
+    { keepAlive: m.student.home.keepAliveAtLesson, igniteToday: m.student.home.igniteAtLesson },
+    { hasHomework: asks, byTeacher: aiMode === 'off' },
+  );
   // As the clock has them: without a connection a lesson that is over went on being «Идёт сейчас».
   const lessons = asOfNow(schedule.data?.lessons ?? [], now);
   const { own } = splitStudentSchedule(lessons);
@@ -180,6 +187,7 @@ export function StudentHomeScreen() {
         <HomeworkCard
           key={homework.id}
           homework={homework}
+          aiMode={aiMode}
           nowMs={now}
           news={news.get(homework.id)}
           onOpen={openHomework}
@@ -217,7 +225,7 @@ export function StudentHomeScreen() {
       testID="home-streak-error"
     />
   ) : null;
-  const weekCard = streak.data ? <WeekCard streak={streak.data} today={streakToday} hasHomework={upcoming.length > 0} testID="home-streak" /> : streakFailure;
+  const weekCard = streak.data ? <WeekCard streak={streak.data} today={streakToday} flame={flame} testID="home-streak" /> : streakFailure;
   const progressCard = progress.data ? (
     <ProgressCard topics={progress.data.topics} onOpenTopic={topicSheet.open} testID="home-progress" />
   ) : isLoadFailed(progress) ? (
@@ -229,7 +237,7 @@ export function StudentHomeScreen() {
     />
   ) : null;
   const marks = unmarked ? (
-    <IgniteCard hasHomework={upcoming.length > 0} testID="home-ignite" />
+    <IgniteCard text={flame.igniteToday} testID="home-ignite" />
   ) : (
     <>
       {weekCard}

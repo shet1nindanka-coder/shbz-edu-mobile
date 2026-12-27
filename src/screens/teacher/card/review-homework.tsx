@@ -18,6 +18,8 @@ export type ReviewHomeworkProps = {
   studentId: string;
   /** The homework with the in-flight colours applied. */
   assignment: TeacherHomeworkAssignment;
+  /** The AI may look at the solutions of this student (`TeacherStudentHomeworks.aiConsent`). */
+  aiConsent: boolean;
   /** The marked numbers of it that wait for the teacher all the same (`useOpenDoubts`). */
   doubts: OpenDoubts;
   /** «На фото не нашли» (`missingNumbers`). */
@@ -69,6 +71,7 @@ const TILES_SHOWN = 9;
 export function ReviewHomework({
   studentId,
   assignment,
+  aiConsent,
   doubts,
   missing: notFound,
   marked,
@@ -192,6 +195,7 @@ export function ReviewHomework({
       <ReviewPhotoGallery
         studentId={studentId}
         assignment={assignment}
+        aiConsent={aiConsent}
         now={now}
         onOpen={onOpenPhoto}
         testID={`review-photos-${assignment.id}`}

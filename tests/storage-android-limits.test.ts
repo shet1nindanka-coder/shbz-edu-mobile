@@ -155,8 +155,12 @@ describe("chunked values", () => {
   });
 });
 
-/** A dehydrated query of about `size` bytes. */
-function query(name: string, size: number, updatedAt: number): PersistedClient["clientState"]["queries"][number] {
+/** Read within the last hour: an answer older than a week is not restored (`isPastItsTime`). */
+const HOUR_AGO = Date.now() - 60 * 60_000;
+
+/** A dehydrated query of about `size` bytes, read `order` ms after `HOUR_AGO`. */
+function query(name: string, size: number, order: number): PersistedClient["clientState"]["queries"][number] {
+  const updatedAt = HOUR_AGO + order;
   return {
     queryKey: ["content", "getTopic", name],
     queryHash: JSON.stringify(["content", "getTopic", name]),

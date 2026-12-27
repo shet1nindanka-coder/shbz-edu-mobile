@@ -63,16 +63,18 @@ describe("where a number stands already", () => {
   });
 
   it("a homework that is over and not done; one that is ahead or done is not of this list", () => {
-    const hw = (statuses: Record<string, HomeworkNumberStatus | null>, deadlineAt: string | null) => {
+    const hw = (statuses: Record<string, HomeworkNumberStatus | null>, deadlineAt: string | null, handedIn = false) => {
       const numbers = Object.entries(statuses).map(([homeworkNumberId, status]) => ({ homeworkNumberId, status }));
       const solvedCount = numbers.filter(({ status }) => status === "GREEN" || status === "YELLOW").length;
-      return { deadlineAt, numbers, solvedCount, totalNumbers: numbers.length } as unknown as TeacherHomeworkAssignment;
+      return { deadlineAt, handedIn, numbers, solvedCount, totalNumbers: numbers.length } as unknown as TeacherHomeworkAssignment;
     };
     const found = unfinishedHomeworkNumbers(
-      [hw({ n1: "RED", n2: null, n3: "GREEN" }, "2026-12-25T17:00:00.000Z"), hw({ n1: "RED" }, "2026-12-20T17:00:00.000Z"), hw({ n4: "YELLOW" }, "2026-12-20T17:00:00.000Z"), hw({ n5: null }, "2027-01-02T17:00:00.000Z"), hw({ n6: null }, null)],
+      [hw({ n1: "RED", n2: null, n3: "GREEN" }, "2026-12-25T17:00:00.000Z"), hw({ n1: "RED" }, "2026-12-20T17:00:00.000Z"), hw({ n4: "YELLOW" }, "2026-12-20T17:00:00.000Z"), hw({ n5: null }, "2027-01-02T17:00:00.000Z"), hw({ n6: null }, null), hw({ n2: null, n7: null }, "2026-12-26T17:00:00.000Z", true)],
       NOW,
     );
-    assert.deepEqual([...found], [["n1", "2026-12-25T17:00:00.000Z"], ["n2", "2026-12-25T17:00:00.000Z"], ["n6", null]]);
+    // The last one was sent in time: it is not overdue, and its later deadline is the one that is named.
+    const sent = { until: "2026-12-26T17:00:00.000Z", sent: true };
+    assert.deepEqual([...found], [["n1", { until: "2026-12-25T17:00:00.000Z", sent: false }], ["n2", sent], ["n6", { until: null, sent: false }], ["n7", sent]]);
   });
 });
 
@@ -80,25 +82,29 @@ describe("the line of a card", () => {
   const texts = (locale: "ru" | "en") => ({ days: getDictionary(locale).planner.common.days, facts: common[locale].numberFacts });
   const note = (facts: NumberFacts, locale: "ru" | "en" = "ru", zone = MSK) => numberNote(facts, texts(locale), locale, NOW, zone);
 
+  const over = (until: string | null, sent = false) => ({ until, sent });
+
   it("names the day of the lesson and the deadline that is over", () => {
     assert.equal(note({}), null);
     assert.equal(note({ lessonAt: "2026-12-27T13:00:00.000Z" }), "На занятии сегодня, ещё без отметки");
     assert.equal(note({ lessonAt: "2026-12-26T13:00:00.000Z" }), "На занятии вчера, ещё без отметки");
     assert.equal(note({ lessonAt: "2026-12-24T13:00:00.000Z" }), "На занятии 24 дек., ещё без отметки");
-    assert.equal(note({ unfinishedUntil: "2026-12-25T17:00:00.000Z" }), "Уже в ДЗ до 25 дек., просрочено");
-    assert.equal(note({ unfinishedUntil: null }), "Уже в ДЗ");
+    assert.equal(note({ unfinished: over("2026-12-25T17:00:00.000Z") }), "Уже в ДЗ до 25 дек., просрочено");
+    assert.equal(note({ unfinished: over("2026-12-25T17:00:00.000Z", true) }), "Уже в ДЗ до 25 дек., ждёт проверки");
+    assert.equal(note({ unfinished: over("2026-12-25T17:00:00.000Z", true) }, "en"), "Already in homework due 25 Dec, awaiting a check");
+    assert.equal(note({ unfinished: over(null) }), "Уже в ДЗ");
     // The page «Выдать» puts the deadline that is ahead after it (Анна, round 8: «…19:00 · Уже в ДЗ до 30 дек.»).
     assert.deepEqual(factsInLine(["На занятии завтра, 19:00", "Уже в ДЗ до 30 дек."]), ["На занятии завтра, 19:00", "уже в ДЗ до 30 дек."]);
     assert.deepEqual([factsInLine([null, "Уже в ДЗ до 30 дек."]), factsInLine([null, null])], [["Уже в ДЗ до 30 дек."], []]);
-    assert.equal(note({ lessonAt: "2026-12-27T13:00:00.000Z", unfinishedUntil: "2026-12-25T17:00:00.000Z" }), "На занятии сегодня, ещё без отметки · уже в ДЗ до 25 дек., просрочено");
-    assert.equal(note({ lessonAt: "2026-12-27T13:00:00.000Z", unfinishedUntil: null }, "en"), "At the lesson today, not marked yet · already in homework");
+    assert.equal(note({ lessonAt: "2026-12-27T13:00:00.000Z", unfinished: over("2026-12-25T17:00:00.000Z") }), "На занятии сегодня, ещё без отметки · уже в ДЗ до 25 дек., просрочено");
+    assert.equal(note({ lessonAt: "2026-12-27T13:00:00.000Z", unfinished: over(null) }, "en"), "At the lesson today, not marked yet · already in homework");
   });
 
   it("of a lesson ahead it says when, to the hour, and nothing of a mark; held together", () => {
     assert.equal(note({ lessonAt: "2026-12-28T16:00:00.000Z" }), "На занятии завтра,\u00a019:00");
     assert.equal(note({ lessonAt: "2026-12-27T16:00:00.000Z" }), "На занятии сегодня,\u00a019:00");
     assert.equal(note({ lessonAt: "2026-12-30T09:00:00.000Z" }), "На занятии 30\u00a0дек.,\u00a012:00");
-    assert.equal(note({ lessonAt: "2026-12-28T16:00:00.000Z", unfinishedUntil: "2026-12-25T17:00:00.000Z" }), "На занятии завтра,\u00a019:00 · уже в ДЗ до 25 дек., просрочено");
+    assert.equal(note({ lessonAt: "2026-12-28T16:00:00.000Z", unfinished: over("2026-12-25T17:00:00.000Z") }), "На занятии завтра,\u00a019:00 · уже в ДЗ до 25 дек., просрочено");
     assert.equal(note({ lessonAt: "2026-12-28T16:00:00.000Z" }, "en"), "At the lesson tomorrow,\u00a019:00");
     // The moment it begins it waits for its marks.
     assert.equal(note({ lessonAt: new Date(NOW).toISOString() }), "На занятии сегодня, ещё без отметки");
@@ -112,9 +118,9 @@ describe("the line of a card", () => {
 
   it("says it with the words of the page «Выдать»", () => {
     for (const locale of ["ru", "en"] as const) {
-      const { onLesson, inOverdue, inHomework } = teacher[locale].assign as unknown as Record<string, string>;
+      const { onLesson, inOverdue, inSent, inHomework } = teacher[locale].assign as unknown as Record<string, string>;
       // Once the page reads these very keys, there is nothing to compare.
-      if (onLesson !== undefined) assert.deepEqual({ onLesson, inOverdue, inHomework }, common[locale].numberFacts);
+      if (onLesson !== undefined) assert.deepEqual({ onLesson, inOverdue, inSent, inHomework }, common[locale].numberFacts);
     }
   });
 });

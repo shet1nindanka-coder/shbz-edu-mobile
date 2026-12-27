@@ -152,6 +152,7 @@ function board(patch: Partial<LessonBoardModel> = {}): LessonBoardModel {
         items: [item("1"), item("2", { isExtra: true })],
         editedAfterPlan: false,
         inHomeworkUntil: {},
+        aiByNoteOnly: false,
       },
       {
         id: "p2",
@@ -168,6 +169,7 @@ function board(patch: Partial<LessonBoardModel> = {}): LessonBoardModel {
         items: [],
         editedAfterPlan: false,
         inHomeworkUntil: {},
+        aiByNoteOnly: false,
       },
     ],
     aiAvailable: true,

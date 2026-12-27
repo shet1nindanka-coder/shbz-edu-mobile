@@ -254,6 +254,14 @@ export function entrySummary(entry: SummaryFields): string | null {
   return entry.summary;
 }
 
+/**
+ * The object of an entry as the interface writes a number: it is stored with «№», «№ 312 · Логарифмы», and stood like that in English too (site
+ * `JournalEntry`, 26.12.2026). `numberSign` — «№ {n}» / «No. {n}».
+ */
+export function entryTargetLabel(entry: Pick<JournalEntry, 'targetLabel'>, numberSign: string): string | null {
+  return entry.targetLabel?.replace(/^№\s*([^\s·]+)/, (_, n: string) => format(numberSign, { n })) ?? null;
+}
+
 type SublineFields = SummaryFields & Pick<JournalEntry, 'category' | 'progressTarget' | 'targetLabel' | 'error'>;
 
 /** What the error of an AI call means (`aiFailureText`); null for any other entry, whose own text stands. */
@@ -266,8 +274,8 @@ export function entryFailure(entry: Pick<JournalEntry, 'category' | 'error'>, m:
  * or the target already name it, the summary unless it repeats the action) and what went wrong: in words where they are known, else
  * the start of the error.
  */
-export function entrySubline(entry: SublineFields, m: MobileDictionary['developer']): string {
-  const subline = journalSubline({ progressTarget: entry.progressTarget, targetLabel: entry.targetLabel, summary: entrySummary(entry) });
+export function entrySubline(entry: SublineFields, m: MobileDictionary['developer'], numberSign: string): string {
+  const subline = journalSubline({ progressTarget: entry.progressTarget, targetLabel: entryTargetLabel(entry, numberSign), summary: entrySummary(entry) });
   if (!entry.error) return subline;
   const error = entryFailure(entry, m) ?? (entry.error.length > ERROR_PREVIEW_MAX ? `${entry.error.slice(0, ERROR_PREVIEW_MAX)}…` : entry.error);
   return subline ? `${subline} · ${error}` : error;
@@ -280,8 +288,8 @@ type StatusTexts = MobileDictionary['common']['statuses'];
  * · не решено → решено»: with the topic and the whole sentence of the site it was cut before it said so, and six rows of one
  * lesson looked alike. Both stand in the detail and are spoken.
  */
-export function entryRowLine(entry: SublineFields, m: { developer: MobileDictionary['developer']; common: { statuses: StatusTexts } }): string {
-  const full = entrySubline(entry, m.developer);
+export function entryRowLine(entry: SublineFields, m: { developer: MobileDictionary['developer']; common: { statuses: StatusTexts } }, numberSign: string): string {
+  const full = entrySubline(entry, m.developer, numberSign);
   const text = entry.action === 'progress.status' ? resolveAuditText(entry.meta) : null;
   const params: Record<string, unknown> = text?.key === 'progress.status' ? (text.params ?? {}) : {};
   if (entry.error || !entry.progressTarget || !('previousStatus' in params) || !('status' in params)) return full;

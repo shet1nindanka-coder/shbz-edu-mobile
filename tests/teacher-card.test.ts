@@ -71,6 +71,7 @@ import {
   freshestVerdicts,
   hasDiagnostics,
   homeworkWaits,
+  waitsWhole,
   injectionResults,
   isCorrection,
   isDoubtOpen,
@@ -173,6 +174,7 @@ function assignment(
     aiEdit: null,
     checks: [],
     latestCheck: null,
+    handedIn: false,
     greenCount: 0,
     yellowCount: 0,
     redCount: 0,
@@ -437,7 +439,7 @@ describe("review: whose word stands beside a number", () => {
 
 describe("review: status writes", () => {
   it("patches every homework that contains the number", () => {
-    const data = { assignmentsEnabled: true, notesEnabled: true, aiEditAvailable: true, assignments: [assignment("a", { "1": null }), assignment("b", { "1": null, "2": null }), assignment("c", { "7": null })] };
+    const data = { assignmentsEnabled: true, notesEnabled: true, aiEditAvailable: true, aiConsent: true, assignments: [assignment("a", { "1": null }), assignment("b", { "1": null, "2": null }), assignment("c", { "7": null })] };
     const next = patchHomeworkStatuses(data, [{ homeworkNumberId: "n1", status: "GREEN" }]);
     assert.equal(next.assignments[0].solvedCount, 1);
     assert.equal(next.assignments[1].solvedPercent, 50);
@@ -1409,6 +1411,30 @@ describe("review: whose turn it is with the attached photos", () => {
     }
   });
 
+  it("the AI may not look at his work: they wait, and nobody has failed to check them (100 §2.2)", () => {
+    const hw = sent([]);
+    const without = (at = now) => reviewSummary(hw, at, "ru", ru, mru, msk, { aiConsent: false }).aside;
+    assert.deepEqual(without(), { kind: "waiting", text: "ждут проверки · фото вчера" });
+    assert.equal(reviewSummary(hw, now, "en", getDictionary("en"), en, msk, { aiConsent: false }).aside?.text, "waiting for a check · photos yesterday");
+    // A check that is at them was begun while it might: it is said as it is.
+    assert.equal(reviewSummary(sent([run("CHECKING", ["f1", "f2"])]), now, "ru", ru, mru, msk, { aiConsent: false }).aside?.kind, "checking");
+  });
+
+  it("sent in time, not looked at, the deadline is over: it waits as a whole, and nothing of it is red (100 §3.1)", () => {
+    const hw = { ...sent([]), numbers: assignment("a", { "1": "GREEN", "2": "RED", "3": null }).numbers, totalNumbers: 3, solvedCount: 1, greenCount: 1, redCount: 1, markedCount: 2, handedIn: true, deadlineAt: "2026-11-15T20:59:00.000Z" };
+    assert.equal(waitsWhole(hw, now), true);
+    const summary = reviewSummary(hw, now, "ru", ru, mru, msk);
+    assert.deepEqual(summary.aside, { kind: "waiting", text: "на проверку · 2 номера" });
+    assert.deepEqual([summary.attention, summary.deadline?.tone, summary.caption], [false, "done", "до 15 ноября, 23:59"]);
+    // Before the deadline more may still come: the photos are what waits. Without a deadline nothing is over.
+    const before = Date.parse("2026-11-15T12:00:00.000Z");
+    assert.deepEqual([waitsWhole(hw, before), homeworkWaits(hw, undefined, before).numbers, waitsWhole({ ...hw, deadlineAt: null }, now)], [false, 0, false]);
+    // Everything in it is counted: nobody waits for anything.
+    assert.equal(waitsWhole({ ...hw, solvedCount: 3 }, now), false);
+    // Sent after it, it is overdue as ever.
+    assert.equal(reviewSummary({ ...hw, handedIn: false }, now, "ru", ru, mru, msk).attention, true);
+  });
+
   it("the teacher has marked after them: as before", () => {
     const hw = sent([run("FAILED", ["f1", "f2"])], "2026-11-16T08:00:00.000Z");
     assert.equal(attachedPhotos(hw), null);
@@ -1540,11 +1566,12 @@ describe("assign: what a number says before it is given twice", () => {
       ],
       now,
     );
-    assert.deepEqual([...found], [["n118", "2026-12-25T17:00:00.000Z"], ["n120", "2026-12-25T17:00:00.000Z"]]);
+    const over = { until: "2026-12-25T17:00:00.000Z", sent: false };
+    assert.deepEqual([...found], [["n118", over], ["n120", over]]);
   });
 
   it("a homework without a deadline is named without a date, unless another one has it", () => {
-    assert.deepEqual([...unfinishedHomeworkNumbers([hw({ "1": null, "2": null }, null), hw({ "2": "RED" }, "2026-12-25T17:00:00.000Z")], now)], [["n1", null], ["n2", "2026-12-25T17:00:00.000Z"]]);
+    assert.deepEqual([...unfinishedHomeworkNumbers([hw({ "1": null, "2": null }, null), hw({ "2": "RED" }, "2026-12-25T17:00:00.000Z")], now)], [["n1", { until: null, sent: false }], ["n2", { until: "2026-12-25T17:00:00.000Z", sent: false }]]);
   });
 
   it("the sheet of the topics counts what is «не решено», not what is unmarked", () => {

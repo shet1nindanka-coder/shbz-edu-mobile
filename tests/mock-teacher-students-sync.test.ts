@@ -141,7 +141,8 @@ describe("teacherStudents: row facts, filter and search (§2.3–§2.6)", () => 
   it("gives an idle pulse row its nearest lesson (and nothing when there are marks)", async () => {
     const mock = createTestMock();
     await mock.signIn(IGOR);
-    const home = await mock.api.teacherStudents.getTeacherHome();
+    // The unfolded block: a student without a red number is not among the first eight.
+    const home = await mock.api.teacherStudents.getTeacherHome({ students: "all" });
     const vera = home.pulse.rows.find((row) => row.id === "usr_vera");
     assert.ok(vera, "Вера is in Игорь's focus (his lesson this week)");
     assert.equal(vera.lastActiveAt, null);

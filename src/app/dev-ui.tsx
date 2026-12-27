@@ -1,10 +1,12 @@
 // Verification-only gallery of the design system: every primitive of `@/ui` in every state, in both
 // themes. Not linked from the app. Plain English labels are fine in this one file.
 import { LinearGradient } from 'expo-linear-gradient';
+import { useLocalSearchParams } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { AiConsentSheet } from '@/components/ai-consent';
 import { TileGrid } from '@/components/numbers';
 import { ScheduleRowTime } from '@/components/schedule-row-time';
 import { HeadingSwitch } from '@/screens/shell/HeadingSwitch';
@@ -950,14 +952,26 @@ function Gallery({ mode, onModeChange }: { mode: ThemeMode; onModeChange: (mode:
   );
 }
 
+const NO_ANSWER = () => Promise.resolve('Ответ не записался. Попробуй ещё раз.');
+
+/** `?open=ai-consent` — the window about the AI alone, with an answer that never arrives: the visual check opens addresses only (100 §11, S8). */
+function ConsentWindow() {
+  return (
+    <Screen>
+      <AiConsentSheet visible send={NO_ANSWER} onSettle={() => undefined} />
+    </Screen>
+  );
+}
+
 export default function DevUiRoute() {
+  const { open } = useLocalSearchParams<{ open?: string }>();
   const { loaded, error } = useAppFonts();
   const [mode, setMode] = useState<ThemeMode>('system');
   if (!loaded && !error) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider mode={mode}>
-        <Gallery mode={mode} onModeChange={setMode} />
+        {open === 'ai-consent' ? <ConsentWindow /> : <Gallery mode={mode} onModeChange={setMode} />}
       </ThemeProvider>
     </GestureHandlerRootView>
   );

@@ -17,6 +17,7 @@ import {
   scaleItemData,
   shapePoints,
   straightPath,
+  topStrokeAt,
   translateItemData
 } from "@/domain/whiteboard-select";
 
@@ -52,6 +53,13 @@ test("рамка выделяет задетое: линию через рамк
   const image: WhiteboardItem = { id: "img", page: 0, kind: "IMAGE", authorId: "u1", data: { x: 40, y: 40, w: 100, h: 100 }, createdAt: "" };
   const box = normalizeBox(60, 60, 30, 30);
   assert.deepEqual(itemsInMarquee([through, ring, outside, image], box, itemBounds).sort(), ["img", "through"]);
+});
+
+test("клик выбирает верхнюю линию под точкой, мимо линий — ничего", () => {
+  const strokes = [stroke("lower", [0, 0, 100, 0]), stroke("upper", [50, -50, 50, 50]), stroke("away", [0, 90, 100, 90])];
+  assert.equal(topStrokeAt(strokes, 50, 2, 8), "upper");
+  assert.equal(topStrokeAt(strokes, 10, 2, 8), "lower");
+  assert.equal(topStrokeAt(strokes, 10, 45, 8), null);
 });
 
 test("перенос и масштаб группы меняют данные так, как их примет сервер", () => {

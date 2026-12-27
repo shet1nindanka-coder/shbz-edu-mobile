@@ -45,7 +45,8 @@ export function CallRow({ student, canRecord, highlighted, namesake, unsaved, se
   const { locale, dict, m, zone } = useI18n();
   const t = dict.planner.calls;
   const chip = attentionChip(student.reminder.state, t, m.calls.row);
-  const caption = callRowCaption(student, t, m.calls.row, locale, { namesake, unsaved });
+  const { callsNote } = dict.consent.teacher;
+  const caption = callRowCaption(student, t, m.calls.row, locale, { namesake, unsaved, consentNote: callsNote });
   const id = student.studentId;
 
   // The highlight appears at once and fades out, like the site's row transition.
@@ -75,6 +76,8 @@ export function CallRow({ student, canRecord, highlighted, namesake, unsaved, se
         title={student.studentName}
         titleLines={large ? 2 : 1}
         subtitle={caption}
+        // «согласия ещё нет» at its end is never cut: it goes to a second line.
+        subtitleLines={2}
         left={<Avatar name={student.studentName} tone="neutral" />}
         right={chip ? <Chip tone={chip.tone} label={chip.label} /> : undefined}
         selected={selected}
@@ -85,9 +88,10 @@ export function CallRow({ student, canRecord, highlighted, namesake, unsaved, se
         accessibilityLabel={accessibilityLabelOf([
           unsaved ? m.calls.row.unsaved : null,
           action,
-          namesake ? `${dict.students.list.loginLabel}: ${student.studentLogin}` : null,
+          namesake ? `${dict.students.credentials.login}: ${student.studentLogin}` : null,
           reminderStateLabel(student.reminder, t),
           callMetaLine(student, t, locale, zone),
+          student.consentPending ? callsNote : null,
         ])}
         testID={canRecord ? `call-record-${id}` : `call-history-${id}`}
       />

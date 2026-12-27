@@ -6,6 +6,8 @@ export const apiCommonRu = {
   unauthorized: "Нет доступа.",
   developerRightsRequired: "Нужны права разработчика.",
   invalidData: "Некорректные данные.",
+  // Учитель или разработчик вошёл, но не принял правила — lib/legal/api-guard.ts.
+  legalRequired: "Правила платформы не приняты. Обновите страницу и примите их, чтобы продолжить.",
   rateLimited: "Слишком много запросов. Подождите немного и попробуйте снова.",
   // Страница вместо файла, открытого ссылкой (lib/document-refusal.ts); под заголовком — текст отказа.
   documentRefusal: { title: "Файл не скачался", retry: "Попробовать ещё раз", back: "Назад" },
@@ -57,6 +59,7 @@ export const apiCommonEn: typeof apiCommonRu = {
   unauthorized: "Access denied.",
   developerRightsRequired: "Developer rights are required.",
   invalidData: "Invalid data.",
+  legalRequired: "The platform terms have not been accepted. Reload the page and accept them to continue.",
   rateLimited: "Too many requests. Wait a moment and try again.",
   documentRefusal: { title: "The file wasn't downloaded", retry: "Try again", back: "Back" },
   serviceUnavailable: "The service is temporarily unavailable. Try again later.",

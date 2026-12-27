@@ -52,6 +52,7 @@ import { matchesUserSearch } from "@/domain/student-list";
 import type { MockContext } from "../context";
 import { defaultSiteSettings } from "../fixtures/journal";
 import { AVAILABILITY_CHECK_REF } from "../rules/jobs";
+import { aiVendorMatches } from "../rules/legal";
 import { AI_BUDGET_IDENTIFIER } from "../rules/rate-limit";
 import { AVAILABILITY_NO_ANSWER, buildServerMonitorView, mockAvailabilityCheck, withManualCheck } from "../rules/server-monitor";
 
@@ -224,6 +225,27 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
 
   /** Result without a journal row: the template in the developer's language (`panelResult`). */
   const panelResult = (ok: boolean, text: AuditText): PanelActionResult => ({ ok, message: renderAuditText(text, ctx.locale()) });
+
+  /**
+   * The site's `reportAiVendorMismatch`: an error of the server in the journal, at most one in five minutes. Nothing of it is on the screen, and nobody
+   * is its author: the site writes it down without a person, whoever has saved the settings.
+   */
+  const reportVendorMismatch = (): void => {
+    const event = "legal.ai_vendor_mismatch";
+    ctx.audit.throttled(`server.error:${event}`, 5 * MINUTE_MS, (suppressed) => {
+      ctx.audit.write({
+        category: "DATA",
+        action: "server.error",
+        outcome: "failed",
+        actor: null,
+        targetType: "Event",
+        targetId: event,
+        text: { key: "server.error", params: { title: "legal: ai vendor mismatch", event } },
+        error: null,
+        meta: { event, suppressed },
+      });
+    });
+  };
 
   /** Writes the journal row and answers with the same template (`auditReturn`). */
   const auditReturn = (
@@ -704,6 +726,8 @@ export function createDeveloper(ctx: MockContext): DeveloperApi {
         text: changes.length > 0 ? { key: "developer.settings_changed", params: { changes: formatSettingChanges(changes) } } : { key: "developer.settings_unchanged" },
         meta: { changes },
       });
+      // The policy and the consent name the vendor of the models: another one is saved, and the journal gets the site's error row (100 R25).
+      if (!aiVendorMatches(next)) reportVendorMismatch();
       const result = panelResult(true, { key: "developer.settings_saved" });
       // The clamped values, so the form can show what was really stored.
       return { ...result, settings: { ...ctx.settings() } };

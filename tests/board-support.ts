@@ -75,6 +75,7 @@ export function openView(items: WhiteboardItem[] = [], state: WhiteboardState = 
     conditions: [],
     pageLimit: 5,
     submitWindow: null,
+    aiMode: "off",
   };
 }
 

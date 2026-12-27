@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { hasErrorCode, isNetworkError, qk, useApi } from '@/api';
-import type { AttachedPhoto, GetHomeworkResponse, GetHomeworksResponse, StudentCheckDto } from '@/api/types';
+import type { AttachedPhoto, GetHomeworkResponse, GetHomeworksResponse, StudentCheckDto, StudentHomeworkGalleryDto } from '@/api/types';
 import { useRetryWait, type RetryWait } from '@/components/retry-wait';
 import type { LocalShot } from '@/domain/photo-batch';
 import { plural, useI18n } from '@/i18n';
@@ -20,7 +20,7 @@ import { usePhotoSource, type PhotoSourceFlow } from './use-photo-source';
 export type HomeworkPhotos = {
   /** Taken by the check that runs: they open, but cannot be taken back (`splitBatch`). */
   sent: AttachedPhoto[];
-  /** Attached and waiting for the next hand-in. */
+  /** Attached and waiting for the next hand-in; without the AI — for the teacher, who sees them. */
   waiting: AttachedPhoto[];
   /** On the phone alone, in the order they were taken; the one in the crop window is not here yet. */
   unsent: readonly UnsentPhoto[];
@@ -64,12 +64,16 @@ export function useHomeworkPhotos(options: {
   title?: string;
   photos: AttachedPhoto[];
   check: StudentCheckDto | null;
+  /** What the checks have taken, by the server (`photoGallery`): the running one is among them once the homework has been read after its start. */
+  gallery: StudentHomeworkGalleryDto | undefined;
+  /** An AI checks what is attached (`aiMode !== "off"`). Without it a photo that is up is handed in: what the page says of it is read again. */
+  aiChecks: boolean;
   /** `limits.maxPhotosPerAssignment`. */
   maxPhotos: number;
   /** Photos have been taken or picked, and the crop window has gone. */
   onAdded: () => void;
 }): HomeworkPhotos {
-  const { assignmentId, title, check, maxPhotos, onAdded } = options;
+  const { assignmentId, title, check, gallery, aiChecks, maxPhotos, onAdded } = options;
   const api = useApi();
   const queryClient = useQueryClient();
   const { m, locale } = useI18n();
@@ -87,7 +91,8 @@ export function useHomeworkPhotos(options: {
     photo.status === 'cropping' ? [] : [photo.status === 'sending' && !online ? { ...photo, status: 'waiting' } : photo],
   );
   const uploading = unsent.some((photo) => photo.status === 'sending');
-  const { sent, waiting } = splitBatch(options.photos, check);
+  const batch = check === null ? undefined : gallery?.checked.find((entry) => entry.checkId === check.id);
+  const { sent, waiting } = splitBatch(options.photos, check, { files: batch ? new Set(batch.photos.map((photo) => photo.fileId)) : null, limit: maxPhotos > 0 ? maxPhotos : undefined });
 
   // What is LEFT of the wait the server has named, at the opening of any homework: the refusal stays with its photos for ever, and its full
   // minute began anew at every visit; and the wait named over one homework is that of all of them.
@@ -114,6 +119,18 @@ export function useHomeworkPhotos(options: {
     else if (rejected.length === 0) announce(copy.added);
   }, [announce, copy, left, locale, rejected, round, still]);
 
+  // «Сдано, ждёт проверки» and «Учитель проверил решение» are the server's words of the photos it has: one more, or one less, and they are read again.
+  const readAgain = useCallback(() => {
+    if (!aiChecks) void refreshQueries(queryClient, { queryKey: ['studentWork', 'getHomework', assignmentId], exact: true });
+  }, [aiChecks, assignmentId, queryClient]);
+  const readFor = useRef(round);
+  const somethingUp = (outcome?.sent ?? 0) > 0;
+  useEffect(() => {
+    if (round === readFor.current) return;
+    readFor.current = round;
+    if (somethingUp) readAgain();
+  }, [readAgain, round, somethingUp]);
+
   const remove = useMutation({
     mutationFn: (photo: AttachedPhoto) => api.studentWork.deleteHomeworkPhoto(assignmentId, photo.id),
     onMutate: () => setRemoveFailure(null),
@@ -122,6 +139,7 @@ export function useHomeworkPhotos(options: {
       const listKey = qk('studentWork', 'listHomeworks');
       mergeQueryData<GetHomeworksResponse>(queryClient, listKey, (list) => applyPhotosCountToList(list, assignmentId, result.photosCount));
       void queryClient.invalidateQueries({ queryKey: listKey });
+      readAgain();
     },
     onError: (error) => {
       setRemoveFailure({ reason: serverReason(error) });

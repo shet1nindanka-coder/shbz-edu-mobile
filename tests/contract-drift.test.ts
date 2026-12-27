@@ -319,24 +319,24 @@ export type LessonManagePairs = [
   Assert<Same<Api.ScheduleLessonDto["manage"], Api.LessonManageAccess | null>>,
 ];
 
-// The `ApiClient` contract (99 §3): twelve members, 136 methods. The compiler checks the method table against the
+// The `ApiClient` contract (100 §7.1): thirteen members, 145 methods. The compiler checks the method table against the
 // interfaces; this pins the totals so a member cannot gain or lose a method without the spec changing.
-describe("ApiClient contract: members and methods (99 §3)", () => {
-  it("has twelve members, in composition order", () => {
+describe("ApiClient contract: members and methods (100 §7.1)", () => {
+  it("has thirteen members, in composition order", () => {
     assert.deepEqual(
       [...API_MEMBERS],
-      ["shell", "studentStudy", "studentWork", "teacherStudents", "accounts", "planner", "calls", "stats", "content", "developer", "board", "lessonCalls"],
+      ["shell", "studentStudy", "studentWork", "teacherStudents", "accounts", "planner", "calls", "stats", "content", "developer", "board", "lessonCalls", "consent"],
     );
   });
 
-  it("has 136 methods: 11 + 10 + 11 + 24 + 4 + 31 + 3 + 3 + 19 + 7 + 9 + 4", () => {
+  it("has 145 methods: 13 + 10 + 11 + 24 + 4 + 31 + 3 + 3 + 19 + 7 + 9 + 4 + 7", () => {
     const counts = Object.fromEntries(API_MEMBERS.map((member) => [member, API_METHODS[member].length]));
     assert.deepEqual(counts, {
-      shell: 11, studentStudy: 10, studentWork: 11, teacherStudents: 24, accounts: 4, planner: 31, calls: 3, stats: 3,
-      content: 19, developer: 7, board: 9, lessonCalls: 4,
+      shell: 13, studentStudy: 10, studentWork: 11, teacherStudents: 24, accounts: 4, planner: 31, calls: 3, stats: 3,
+      content: 19, developer: 7, board: 9, lessonCalls: 4, consent: 7,
     });
     const total = API_MEMBERS.reduce((sum, member) => sum + API_METHODS[member].length, 0);
-    assert.equal(total, 136);
+    assert.equal(total, 145);
     assert.equal(API_METHOD_COUNT, total);
   });
 

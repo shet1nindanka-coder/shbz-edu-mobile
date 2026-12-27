@@ -20,7 +20,7 @@ import { Button, LoadingState, Notice, Screen } from '@/ui';
 
 import { LessonLive } from './work/lesson-live';
 import { LessonWaiting } from './work/lesson-waiting';
-import { LESSON_WAIT_REFETCH_MS, UNAVAILABLE_RECHECK_MS, delayUntilLessonEdge, secondsUntil } from './work/logic';
+import { LESSON_WAIT_REFETCH_MS, delayUntilLessonEdge, secondsUntil } from './work/logic';
 import { BOARD_BUTTON_TICK_MS, boardLessonId, lessonHeaderLine } from './work/sync-model';
 import { useOnReturn, useScreenLive } from './work/use-screen-live';
 
@@ -88,15 +88,13 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
   const lesson = useQuery({
     queryKey: qk('studentWork', 'getLiveLesson'),
     queryFn: ({ signal }) => api.studentWork.getLiveLesson({ signal }),
-    // The lesson is derived from the clock and carries runtime switches: a cached answer, however
+    // The lesson is derived from the clock and says who checks (`aiMode`): a cached answer, however
     // young, is only a placeholder while the tab asks again.
     refetchOnMount: 'always',
-    // The submit buttons are off while the lesson check is reported as switched off: keep asking. An empty
-    // set and a request to join that waits for the teacher are asked about every 15 s (91 §2.2 item 6).
+    // An empty set and a request to join that waits for the teacher are asked about every 15 s (91 §2.2 item 6).
     refetchInterval: (query) => {
       const current = query.state.data;
       if (!live || !current) return false;
-      if (current.active && !current.lessonCheckAvailable) return UNAVAILABLE_RECHECK_MS;
       if (current.active ? current.active.items.length === 0 : current.pendingJoinRequest !== null) return LESSON_WAIT_REFETCH_MS;
       return false;
     },

@@ -135,8 +135,31 @@ export const auditRu = {
     // Автоматика и сбои сервера.
     "system.retention": "Автоочистка: снято фото {photos}, удалено файлов {files}, записей журнала {audit}",
     "system.digest_failed": "Вечерняя сводка в Telegram не отправлена",
-    // {title} — человеческое имя события (eventTitle в lib/telegram-alert-enrich.ts).
+    // {title} — человеческое имя события: eventTitles ниже, у незнакомого — его код.
     "server.error": "Сбой: {title}"
+  },
+  // Названия известных сбоев: журнал и алерты в Telegram (lib/telegram-alert-enrich.ts).
+  eventTitles: {
+    "lesson_plan.generate.failed": "ИИ-подбор занятия упал",
+    "lesson_plan.queue_failed": "Очередь ИИ-подбора упала",
+    "lesson_plan.resume.failed": "Не удалось возобновить ИИ-подбор после рестарта",
+    "homework_plan.generate.failed": "ИИ-подбор ДЗ упал",
+    "solution.check.failed": "Автопроверка ДЗ упала",
+    "solution.check.queue_failed": "Очередь автопроверки упала",
+    "solution.check.resume_failed": "Прерванные перезапуском проверки не вернулись в очередь",
+    "storage.read.failed": "Хранилище файлов не отдаёт файл",
+    "storage.delete.failed": "Файл не удалился из хранилища",
+    "lesson_check.failed": "Проверка на занятии упала",
+    "lesson.finish.failed": "Не удалось завершить занятие",
+    "lesson_plan.result_update_failed": "Не сохранился итог занятия",
+    "retention.sweep_failed": "Чистка старых фото упала",
+    "rate_limit.persistent_consume.failed": "Сломался счётчик лимитов в базе",
+    "auth.current_user.resolve_failed": "Не удалось определить пользователя по сессии",
+    "auth.login.failed": "Вход сломался",
+    "auth.login.rate_limited": "Подбор пароля: сработал лимит на входе",
+    "pdf.render.failed": "Печатная раздатка не собралась",
+    "topic.delete.failed": "Не удалось удалить тему",
+    "student.delete.failed": "Не удалось удалить ученика"
   },
   verdicts: {
     correct: "верно",
@@ -217,7 +240,7 @@ export const auditEn: typeof auditRu = {
     "lesson_plan.generate": "Selecting a lesson set for {name}",
     "homework_plan.shortlist": "Shortlisting homework candidates for {name}",
     "homework_plan.generate": "Selecting homework for {name}",
-    "homework_plan.edit": "Editing homework on the teacher’s request for {name}",
+    "homework_plan.edit": "Editing homework on the teacher's request for {name}",
     "student_portrait.generate": "Summary of {name} for the “About the student” tab",
     "developer.settings_saved": "Settings saved and applied — they take effect within 15 seconds.",
     "developer.settings_failed": "Could not save the settings. Has the SiteSetting migration been applied?",
@@ -284,6 +307,28 @@ export const auditEn: typeof auditRu = {
     "system.digest_failed": "The evening Telegram digest was not sent",
     "server.error": "Failure: {title}"
   },
+  eventTitles: {
+    "lesson_plan.generate.failed": "AI selection for a lesson failed",
+    "lesson_plan.queue_failed": "The AI selection queue failed",
+    "lesson_plan.resume.failed": "AI selection could not be resumed after a restart",
+    "homework_plan.generate.failed": "AI selection for homework failed",
+    "solution.check.failed": "The AI homework check failed",
+    "solution.check.queue_failed": "The AI check queue failed",
+    "solution.check.resume_failed": "Checks interrupted by a restart did not return to the queue",
+    "storage.read.failed": "The file storage does not return a file",
+    "storage.delete.failed": "A file was not deleted from the storage",
+    "lesson_check.failed": "The AI check in a lesson failed",
+    "lesson.finish.failed": "The lesson could not be finished",
+    "lesson_plan.result_update_failed": "The lesson result was not saved",
+    "retention.sweep_failed": "The clean-up of old photos failed",
+    "rate_limit.persistent_consume.failed": "The limit counter in the database broke",
+    "auth.current_user.resolve_failed": "The user could not be identified by session",
+    "auth.login.failed": "Sign-in broke",
+    "auth.login.rate_limited": "Password guessing: the sign-in limit was hit",
+    "pdf.render.failed": "The printable handout was not built",
+    "topic.delete.failed": "The topic could not be deleted",
+    "student.delete.failed": "The student could not be deleted"
+  },
   verdicts: {
     correct: "correct",
     incorrect: "incorrect",
@@ -345,6 +390,14 @@ export const notificationsRu = {
     statusesUpdated: "Обновлено статусов: {count}.",
     statusesUnchanged: "Статусы не изменены."
   },
+  // Ученику: учитель сам отметил номера присланного ДЗ. {homework} — «ДЗ 2 · Логарифмы»; нули не пишутся.
+  homeworkReviewed: {
+    title: "Учитель проверил ДЗ",
+    body: "{homework}: {result}",
+    solved: "решено — {n}",
+    mistakes: "с ошибками — {n}",
+    unsolved: "не решено — {n}"
+  },
   // Учителю: ученик прикрепил фото к ДЗ; после автопроверки в той же строке — её итог.
   homeworkSubmitted: {
     titleMale: "{name} прислал решение",
@@ -365,12 +418,12 @@ export const notificationsRu = {
     body: "Оно было назначено на {date}. Запись снята — выбери другое занятие в расписании.",
     bodyAssigned: "Оно было назначено на {date}."
   },
-  // Ученик попросился на идущее открытое занятие, ведущий решил: пустил или отказал.
   // Доска занятия закрылась: её PDF можно скачать ещё 7 дней.
   whiteboardPdf: {
     title: "Доска занятия «{title}» сохранена",
     body: "PDF доски можно скачать до {date}: нажми на уведомление или открой занятие в расписании."
   },
+  // Ученик попросился на идущее открытое занятие, ведущий решил: пустил или отказал.
   lessonJoinDecided: {
     titleApproved: "Тебя пустили на занятие «{title}»",
     bodyApproved: "Задания — на вкладке «Занятие».",
@@ -443,6 +496,13 @@ export const notificationsEn: typeof notificationsRu = {
     statusesUpdated: "Statuses updated: {count}.",
     statusesUnchanged: "Statuses unchanged."
   },
+  homeworkReviewed: {
+    title: "Your teacher checked your homework",
+    body: "{homework}: {result}",
+    solved: "solved — {n}",
+    mistakes: "with mistakes — {n}",
+    unsolved: "not solved — {n}"
+  },
   homeworkSubmitted: {
     titleMale: "{name} sent a solution",
     titleFemale: "{name} sent a solution",
@@ -452,7 +512,7 @@ export const notificationsEn: typeof notificationsRu = {
     correct: "correct — {n}",
     incorrect: "incorrect — {n}",
     uncertain: "for you to review — {n}",
-    nothingFound: "the AI check did not find this homework’s problems in the photos",
+    nothingFound: "the AI check did not find this homework's problems in the photos",
     reviewed: "reviewed by the teacher"
   },
   lessonCancelled: {
@@ -478,7 +538,7 @@ export const notificationsEn: typeof notificationsRu = {
   },
   parentCall: {
     summaryTitleForms: ["Time to call the parents: {n} student", "Time to call the parents: {n} students"],
-    summaryDue: "No talk with their parents for 30 days or more.",
+    summaryDue: "No one has spoken to their parents for 30 days or more.",
     summaryOverdue: "Overdue, 45 days or more without a talk: {n}. They are first in the list.",
     titleDue: "Time to call the parents",
     titleOverdue: "Parent call is overdue",

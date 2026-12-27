@@ -47,7 +47,7 @@ export function DayHomeworks({ items, states, now, onOpenHomework, divided = fal
         const late = tone === 'late' && !state?.running;
         const captionNode =
           state && !state.running ? (
-            <HomeworkStateCaption state={state.text} deadline={deadline} tone={tone === 'late' ? 'attention' : 'muted'} />
+            <HomeworkStateCaption state={state.text} calm={state.waits !== null} deadline={deadline} tone={tone === 'late' ? 'attention' : 'muted'} />
           ) : (
             <Text variant="small" color={late ? 'redText' : 'textMuted'}>
               {caption}

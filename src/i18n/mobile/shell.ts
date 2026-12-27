@@ -370,8 +370,8 @@ const en: typeof ru = {
       "{n} changes were not saved: the server did not accept them. Open the problems to try again."
     ],
     refusedStaffForms: [
-      "{n} change was not saved: the server did not accept it. Open the student’s card to try again.",
-      "{n} changes were not saved: the server did not accept them. Open the students’ cards to try again."
+      "{n} change was not saved: the server did not accept it. Open the student's card to try again.",
+      "{n} changes were not saved: the server did not accept them. Open the students' cards to try again."
     ],
     clearCache: "Free up space",
     cacheCleared: "Done, space freed",
@@ -382,18 +382,18 @@ const en: typeof ru = {
     clearCacheOfflineTitle: "Free up space while offline?",
     clearCacheOfflineBody:
       "There is no connection right now, and saved data is all the app can show. After that, sections stay empty until the connection returns.",
-    signOutTitle: "Log out?",
+    signOutTitle: "Sign out?",
     signOutCall: "The call will end.",
     signOutBody: "To sign in again you will need the login {login} and the password.",
-    signOutPendingTitle: "Log out without sending your changes?",
+    signOutPendingTitle: "Sign out without sending your changes?",
     signOutPendingBodyForms: [
-      "{n} change has not been sent yet. Logging out deletes it from this device, and it will not be saved.",
-      "{n} changes have not been sent yet. Logging out deletes them from this device, and they will not be saved."
+      "{n} change has not been sent yet. Signing out deletes it from this device, and it will not be saved.",
+      "{n} changes have not been sent yet. Signing out deletes them from this device, and they will not be saved."
     ],
-    signOutPhotosTitle: "Log out without sending your photos?",
+    signOutPhotosTitle: "Sign out without sending your photos?",
     signOutPhotosBodyForms: [
-      "{n} photo of your solution has not been sent yet. Logging out deletes it from this phone.",
-      "{n} photos of your solutions have not been sent yet. Logging out deletes them from this phone."
+      "{n} photo of your solution has not been sent yet. Signing out deletes it from this phone.",
+      "{n} photos of your solutions have not been sent yet. Signing out deletes them from this phone."
     ],
     version: "Version {version}",
     signingOut: "Signing out…"
@@ -413,7 +413,7 @@ const en: typeof ru = {
     changedNumbered: "Changed: {homework}",
     changedNamed: "Changed homework: {homework}",
     checked: "Checked: {summary}",
-    checkedNothing: "None of this homework’s problems were found in the photos",
+    checkedNothing: "None of this homework's problems were found in the photos",
     numberForms: ["{n} problem", "{n} problems"],
     correct: "{n} correct",
     redo: "{n} to redo",

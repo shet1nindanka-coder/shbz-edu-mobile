@@ -38,17 +38,13 @@ type NumberStatus = "GREEN" | "YELLOW" | "RED" | null;
 export type LessonHistoryTitleSource = { autoTitle: boolean; subject: string | null; startsAt: Date | null };
 
 /**
- * История занятий для запроса к модели: без titleSource — это данные для показа, модели хватает
- * снимка названия.
+ * История занятий для запроса к модели — без названия (решение 26.12.2026). Учитель называет занятие как угодно, бывает и по
+ * имени ученика, а модели оно не нужно: дата, темы и итоги номеров идут своими полями. [MOBILE] `nameNearTime` is a name, too.
  */
-export function lessonHistoryForModel<T extends { titleSource?: LessonHistoryTitleSource }>(
+export function lessonHistoryForModel<T extends { title?: string | null; titleSource?: LessonHistoryTitleSource; nameNearTime?: string | null }>(
   lessons: readonly T[]
-): Omit<T, "titleSource">[] {
-  return lessons.map((lesson) => {
-    const copy: T = { ...lesson };
-    delete copy.titleSource;
-    return copy;
-  });
+): Omit<T, "title" | "titleSource" | "nameNearTime">[] {
+  return lessons.map(({ title: _title, titleSource: _titleSource, nameNearTime: _nameNearTime, ...facts }) => facts);
 }
 
 const isSolved = (status: NumberStatus) => status === "GREEN" || status === "YELLOW";
@@ -113,6 +109,11 @@ export type OverviewInput = {
     yellow: number;
     red: number;
     untouched: number;
+    /**
+     * [MOBILE] Sent in time and waiting for the teacher (`q.isHandedIn`): overdue nowhere (owner 26.12.2026, 100 R22). The site counts it
+     * as overdue here still.
+     */
+    handedIn?: boolean;
   }[];
   /** Отметки посещаемости занятий за последние месяцы (UNKNOWN — не отмечено). */
   attendance: readonly { startsAt: Date; attendance: "UNKNOWN" | "PRESENT" | "LATE" | "ABSENT" | "EXCUSED" }[];
@@ -363,6 +364,10 @@ export function buildStudentOverview(input: OverviewInput): StudentOverview {
 
   const homework = { total: 0, done: 0, partial: 0, untouched: 0, overdue: 0 };
 
+  // [MOBILE] `!entry.handedIn`: see `OverviewInput.homeworkHistory`.
+  const isPast = (entry: OverviewInput["homeworkHistory"][number]) => entry.deadlineAt !== null && entry.deadlineAt.getTime() < nowMs;
+  const isOverdue = (entry: OverviewInput["homeworkHistory"][number], state: OverviewHomeworkState) => state !== "done" && isPast(entry) && !entry.handedIn;
+
   for (const entry of input.homeworkHistory) {
     // Срок (а без срока — выдача) в последние два месяца или ещё впереди: текущее ДЗ «в процессе»
     // тоже считается, иначе у ученика с одним начатым ДЗ сводка показывала бы ноль.
@@ -375,7 +380,7 @@ export function buildStudentOverview(input: OverviewInput): StudentOverview {
     homework.total += 1;
     homework[state] += 1;
 
-    if (state !== "done" && entry.deadlineAt !== null && entry.deadlineAt.getTime() < nowMs) {
+    if (isOverdue(entry, state)) {
       homework.overdue += 1;
     }
   }
@@ -388,7 +393,7 @@ export function buildStudentOverview(input: OverviewInput): StudentOverview {
   ].sort((left, right) => right.date.getTime() - left.date.getTime());
 
   const homeworkFacts = input.homeworkHistory.some(
-    (entry) => homeworkState(entry) !== "untouched" || (entry.deadlineAt !== null && entry.deadlineAt.getTime() < nowMs)
+    (entry) => homeworkState(entry) !== "untouched" || isPast(entry)
   );
 
   return {
@@ -401,7 +406,7 @@ export function buildStudentOverview(input: OverviewInput): StudentOverview {
       homeworks: input.homeworkHistory.slice(0, OVERVIEW_HOMEWORKS_LIMIT).map((entry) => {
         const state = homeworkState(entry);
 
-        return { ...entry, state, overdue: state !== "done" && entry.deadlineAt !== null && entry.deadlineAt.getTime() < nowMs };
+        return { ...entry, state, overdue: isOverdue(entry, state) };
       })
     },
     level: {

@@ -89,7 +89,7 @@ describe("stats.getPlatformStatistics: «Часы занятий»", () => {
         ["usr_dev", true, 0, 60, 60, 1],
       ],
     );
-    assert.deepEqual(hours.idleTeachers.map((teacher) => teacher.id), ["usr_olga"]);
+    assert.deepEqual(hours.idleTeachers.map((teacher) => teacher.id), ["usr_olga", "usr_svetlana"]);
     // A lesson nobody leads is in the platform total, once.
     assert.deepEqual(hours.withoutLeader, { minutes: 60, lessons: 1 });
     assert.deepEqual(hours.total.all, { minutes: 795, lessons: 14 });
@@ -175,6 +175,8 @@ describe("stats.getPlatformStatistics: «Прогресс учеников»", (
       [
         ["usr_kirill", "overdue"],
         ["usr_ilya", "overdue"],
+        // Лев sent it after the deadline. Артём, who was in time, is not here: it waits for the teacher (100 R22).
+        ["usr_orphan", "overdue"],
         ["usr_sasha", "notSolved"],
         ["usr_nikita", "neverStarted"],
         ["usr_egor", "inactive"],
@@ -194,7 +196,7 @@ describe("stats.getPlatformStatistics: «Прогресс учеников»", (
     }
     const { attention } = (await read(mock)).progress;
     assert.equal(attention.rows.length, 8);
-    assert.equal(attention.total, 11);
+    assert.equal(attention.total, 12);
   });
 });
 

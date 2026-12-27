@@ -28,9 +28,12 @@ export type PersonaLogin =
   | 'sofia@example.com'
   | 'egor@example.com'
   | 'vera.g@example.com'
+  | 'lev@example.com'
+  | 'nikita@example.com'
   | 'teacher@example.com'
   | 'teacher2@example.com'
   | 'teacher3@example.com'
+  | 'teacher4@example.com'
   | 'dev@example.com';
 
 export type LaunchOptions = {
@@ -45,6 +48,11 @@ export type LaunchOptions = {
   device?: (state: ReturnType<typeof device>) => void;
   /** Extra values in the device's AsyncStorage before the app starts (e.g. the app-only switches). */
   storage?: Record<string, string>;
+  /**
+   * The answers about the AI (100 R34, as in `createTestMock`): `'all'` (default) — a parent has allowed it for everybody, what was tested before the
+   * consents stays as it was; `'fixtures'` — the demo data as a person gets it, every state of them.
+   */
+  consents?: 'all' | 'fixtures';
   /** Runs after the runtime exists and before the tree mounts: arrange the mock backend. */
   arrange?: (app: Pick<AppHandle, 'mock' | 'runtime'>) => void | Promise<void>;
   /** Do not wait for the first screen to settle (the caller wants to see the loading state). */
@@ -76,6 +84,8 @@ export type AppHandle = {
 };
 
 export function passwordFor(login: string): string {
+  // The one with a weak password: the app asks him to change it.
+  if (login === 'lev@example.com') return 'lev-2026';
   if (login.startsWith('dev@')) return 'developer123';
   if (login.startsWith('teacher')) return 'teacher123';
   return 'student123';
@@ -215,6 +225,14 @@ export async function launch(options: LaunchOptions & { warm?: boolean } = {}): 
     // regression test is in mock-backend.test.tsx).
     mock.backend.store.sessions.deleteWhere(() => true);
     await timed(mock.controls.resetDemoData());
+  }
+  if (options.consents !== 'fixtures') {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { buildFixtures } = require('@/mock/fixtures') as typeof import('@/mock/fixtures');
+    const { store } = mock.backend;
+    const seeded = buildFixtures(store.meta.t0, { generation: store.meta.generation, latency: store.controls.latency, autoReseed: store.meta.autoReseed, consents: 'all' });
+    seeded.meta.idCounter = store.meta.idCounter;
+    store.restore(seeded);
   }
   if (options.as) {
     // A stored session, as after an earlier sign-in on this device: the app restores it with `GET /me`.

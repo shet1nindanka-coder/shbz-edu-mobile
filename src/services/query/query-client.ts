@@ -23,6 +23,7 @@ import {
   PERSIST_MAX_AGE_MS,
   QUERY_GC_TIME_MS,
   QUERY_STALE_TIME_MS,
+  isPastItsTime,
   isPersistableQueryKey,
   isWorthKeeping,
 } from './persist-policy';
@@ -176,7 +177,8 @@ export function createPersistOptions(storage: KeyValueStorage): PersistQueryClie
     maxAge: PERSIST_MAX_AGE_MS,
     buster: PERSIST_BUSTER,
     dehydrateOptions: {
-      shouldDehydrateQuery: (query) => isWorthKeeping(query.state) && isPersistableQueryKey(query.queryKey),
+      shouldDehydrateQuery: (query) =>
+        isWorthKeeping(query.state) && isPersistableQueryKey(query.queryKey) && !isPastItsTime(query.queryKey, query.state.dataUpdatedAt, Date.now()),
       // Paused or failed mutations are never restored: a mutation is not replayed behind the user's back.
       shouldDehydrateMutation: () => false,
     },

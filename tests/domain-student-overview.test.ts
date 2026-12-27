@@ -324,7 +324,7 @@ test("hasWorkFacts: новому ученику выдали ДЗ и назна�
   assert.equal(attended.hasWorkFacts, true);
 });
 
-test("lessonHistoryForModel: модели уходит история без titleSource — он только для показа", () => {
+test("lessonHistoryForModel: модели уходит история без названий — они только для показа, в них бывает имя ученика", () => {
   const startsAt = new Date("2026-12-09T10:18:00+03:00");
   const [entry] = lessonHistoryForModel([
     {
@@ -341,8 +341,7 @@ test("lessonHistoryForModel: модели уходит история без tit
     }
   ]);
 
-  assert.equal("titleSource" in entry, false);
-  assert.equal(entry.title, "Maths, Wednesday 10:18");
+  for (const shown of ["title", "titleSource", "nameNearTime"]) assert.equal(shown in entry, false, shown);
   assert.equal(entry.total, 2);
 });
 

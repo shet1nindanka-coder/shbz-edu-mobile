@@ -76,8 +76,8 @@ test("качество: полное — крупному видео, мален
 test("слабый интернет: крупное видео уменьшается, а не пропадает, и возвращается без скачков", () => {
   const run = (state: typeof CAMERA_STEP_START, times: number, check: Parameters<typeof nextCameraStep>[1]) =>
     Array.from({ length: times }).reduce<typeof CAMERA_STEP_START>((current) => nextCameraStep(current, check), state);
-  const stuck = { wanted: true, fps: 0, availableKbps: 900 };
-  const fine = { wanted: true, fps: 24, availableKbps: 3_000 };
+  const stuck = { fps: 0, availableKbps: 900 };
+  const fine = { fps: 24, availableKbps: 3_000 };
 
   const full = run(CAMERA_STEP_START, 1, fine);
   assert.equal(CAMERA_STEP_START.step, 1, "начинаем с 720p");
@@ -88,7 +88,6 @@ test("слабый интернет: крупное видео уменьшае�
   assert.equal(run(full, 2, stuck).step, 2, "900 кбит/с — сразу на 540p, минуя 720p");
   assert.equal(run(full, 2, { ...stuck, availableKbps: 1_200 }).step, 1);
   assert.equal(run(full, 20, stuck).step, 2, "ниже 540p не опускаемся");
-  assert.equal(run(full, 20, { ...stuck, wanted: false }).step, 0, "крупно не смотрят — слой выключен законно");
 
   const narrow = { ...stuck, availableKbps: 1_200 };
   const down = run(full, 2, narrow);
@@ -98,7 +97,7 @@ test("слабый интернет: крупное видео уменьшае�
   assert.equal(run(again, 3, fine).step, 1, "каждый раз ждём вдвое дольше");
   assert.equal(run(again, 4, fine).step, 0);
 
-  const blind = { wanted: true, fps: 24, availableKbps: null };
+  const blind = { fps: 24, availableKbps: null };
   assert.equal(run(CAMERA_STEP_START, 1, blind).step, 0, "Firefox не сообщает канал — пробуем");
   assert.equal(run(full, 2, { ...blind, fps: 0 }).step, 1);
 

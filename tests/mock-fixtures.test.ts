@@ -46,10 +46,10 @@ describe("mock fixtures: integrity", () => {
     assert.notEqual(later.tables.users[0]!.createdAt, buildFixtures(T0).tables.users[0]!.createdAt);
   });
 
-  it("has the 19 demo accounts with the documented logins and passwords", () => {
+  it("has the 20 demo accounts with the documented logins and passwords", () => {
     const { store } = seeded();
-    assert.equal(store.users.size, 19);
-    assert.equal(store.users.by("role", "TEACHER").length, 3);
+    assert.equal(store.users.size, 20);
+    assert.equal(store.users.by("role", "TEACHER").length, 4);
     assert.equal(store.users.by("role", "STUDENT").length, 15);
     assert.equal(store.users.by("role", "DEVELOPER").length, 1);
 
@@ -70,6 +70,8 @@ describe("mock fixtures: integrity", () => {
       ["vera.g@example.com", "student123", "Вера Гришина"],
       // The full namesake of the 95 sync.
       ["lebedev.egor2@example.com", "student123", "Егор Лебедев"],
+      // The teacher who has not accepted the rules of the platform (100 §9).
+      ["teacher4@example.com", "teacher123", "Светлана Громова"],
     ];
     for (const [login, password, name] of logins) {
       const user = store.users.findUnique("email", login);
@@ -131,7 +133,7 @@ describe("mock fixtures: integrity", () => {
     assert.equal(store.homeworks.by("studentId", "usr_ilya").length, 10);
     assert.equal(store.parentCalls.by("studentId", "usr_polina").length, 23);
     assert.equal(store.auditLogs.size, 90);
-    assert.equal(store.meta.fixtures, 10);
+    assert.equal(store.meta.fixtures, 11);
   });
 
   it("seeds the calls switched on, while the site's own defaults keep them off", () => {

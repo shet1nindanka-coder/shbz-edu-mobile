@@ -12,6 +12,7 @@ import type { ParentCallsApi } from "@/api/client";
 import type { IsoDateTime, ParentCallEntry, ParentCallLog, ParentCallReminder, ParentCallStudentOverview, StudentListScope } from "@/api/types";
 import { LIMITS, PARENT_CALL_OUTCOMES } from "@/api/types";
 import { calendarDaysBetween, pickParentCallPage, resolveParentCallDate, resolveParentCallReminder } from "@/domain/parent-call-state";
+import { clippedText } from "@/domain/storable";
 import { matchesStudentListFilters, matchesUserSearch, nextStudentListShow, parseStudentListParams } from "@/domain/student-list";
 import { normalizeMultilineText } from "@/domain/text";
 
@@ -72,6 +73,8 @@ export function createCalls(ctx: MockContext): ParentCallsApi {
       studentId: student.id,
       studentName: student.name,
       studentLogin: student.email,
+      // The caption of the row says it, so that the call is about the link, too.
+      consentPending: ctx.consent.parentStateOf(student.id) !== "answered",
       reminder,
       studentCreatedAt: student.createdAt,
       lastReachedAt,
@@ -167,7 +170,7 @@ export function createCalls(ctx: MockContext): ParentCallsApi {
       const studentId = String(input?.studentId ?? "").trim();
       const outcome: unknown = typeof input?.outcome === "string" ? input.outcome.trim() : input?.outcome;
       // Cut silently; an empty comment is stored as null.
-      const comment = normalizeMultilineText(String(input?.comment ?? "")).slice(0, LIMITS.parentCallCommentMaxLength) || null;
+      const comment = clippedText(normalizeMultilineText(String(input?.comment ?? "")), LIMITS.parentCallCommentMaxLength) || null;
 
       if (!studentId) {
         return errors.fail({ status: 400, code: "studentRequired", message: (dict) => dict.apiPlanner.parentCalls.studentRequired });

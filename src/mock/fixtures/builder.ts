@@ -107,8 +107,11 @@ export type CheckSpec = {
   modelUsed?: string | null;
 };
 
-/** One attached photo: `asset` = index into `PHOTO_ASSETS` (decides the sample and JPEG / PNG), `name` = original file name. */
-export type PhotoSpec = { asset?: number; name?: string };
+/**
+ * One attached photo: `asset` = index into `PHOTO_ASSETS` (decides the sample and JPEG / PNG), `name` = original file name, `at` = when it was
+ * attached (default: from an hour after the homework on, a minute apart).
+ */
+export type PhotoSpec = { asset?: number; name?: string; at?: IsoDateTime };
 
 export type HomeworkSpec = {
   id: string;
@@ -422,7 +425,7 @@ export class FixtureBuilder {
 
     const photoSpecs: PhotoSpec[] = Array.isArray(spec.photos) ? spec.photos : Array.from({ length: spec.photos ?? 0 }, () => ({}));
     const attachedFileIds = photoSpecs.map((photo, index) => {
-      const uploadedAt = this.plusMinutes(spec.createdAt, 60 + index);
+      const uploadedAt = photo.at ?? this.plusMinutes(spec.createdAt, 60 + index);
       const fileId = this.photoFile(`${key}_photo_${index + 1}`, spec.studentId, uploadedAt, photo);
       this.add("homeworkPhotos", { id: `hwp_${key}_${index + 1}`, assignmentId: spec.id, fileId, createdAt: uploadedAt });
       return fileId;

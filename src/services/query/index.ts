@@ -20,6 +20,7 @@ export {
   type SubmitOutcome,
 } from './pending-writes';
 export {
+  isPendingWriteHeld,
   isPendingWriteRetryable,
   keepPendingWriteRefusal,
   summarizePendingWrites,

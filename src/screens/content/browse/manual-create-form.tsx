@@ -3,6 +3,7 @@ import { View, type TextInputInstance } from 'react-native';
 
 import { RetryWaitLine } from '@/components/retry-wait';
 import { useI18n } from '@/i18n';
+import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
 import { Button, Notice, Text, TextArea, TextField } from '@/ui';
 
@@ -14,15 +15,20 @@ import type { ManualCreateState } from './use-manual-create';
 
 /**
  * Manual create form: title, optional description, two pre-uploaded files and the numbers field. Every
- * field has one name and nothing under it (docs/design/glass-over-paper.md §1a): no placeholders, no
- * «необязательно». Once only the files are missing one line over the grey «Создать тему» says which — a consequence, not a
- * hint, so it is there with the hints off (98 O10); before that it is only spoken.
+ * field has one name (docs/design/glass-over-paper.md §1a): no placeholders, no
+ * «необязательно». One line over «Создать тему» says what it waits for, with the hints off too (98 O10; the site, 26.12.2026): from an empty
+ * form on, a grey button that says nothing was a riddle. That everything is there is a hint.
  */
 export function ManualCreateForm({ state }: { state: ManualCreateState }) {
   const styles = useStyles();
   const { dict } = useI18n();
   const t = dict.topics.createForm;
-  const hint = createHintText(state.hint.key, t);
+  const hint = createHintText(state.hint, t);
+  const line = (
+    <Text variant="small" color="textMuted" testID="create-hint">
+      {hint}
+    </Text>
+  );
   // «Далее» on the title moves to the description instead of closing the keyboard.
   const descriptionRef = useRef<TextInputInstance>(null);
 
@@ -67,11 +73,7 @@ export function ManualCreateForm({ state }: { state: ManualCreateState }) {
       <RetryWaitLine seconds={state.createWait.seconds} testID="create-wait" />
 
       <View style={styles.submit}>
-        {state.hint.shown && !state.submitting ? (
-          <Text variant="small" color="textMuted" testID="create-hint">
-            {hint}
-          </Text>
-        ) : null}
+        {state.submitting ? null : state.hint === 'ready' ? <Hint>{line}</Hint> : line}
         <Button
           label={state.submitting ? t.submitting : t.submit}
           loading={state.submitting}

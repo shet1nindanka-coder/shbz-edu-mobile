@@ -1,8 +1,11 @@
 // Ported 1:1 from the site (lib/solution-check-parse.ts) — only the imports differ. Re-port instead of hand-editing;
 // anything the app changes on purpose is marked [MOBILE].
+import { clippedText } from "@/domain/storable";
 import { normalizeHomeworkNumber } from "@/domain/utils";
 
-export type CheckVerdict = "CORRECT" | "INCORRECT" | "UNCERTAIN";
+const VERDICTS = ["CORRECT", "INCORRECT", "UNCERTAIN"] as const;
+
+export type CheckVerdict = (typeof VERDICTS)[number];
 
 // Единственный источник правды по типам ошибок: на него ссылаются промпт автопроверки
 // и свёртка errorProfile в lib/platform-data.ts.
@@ -88,11 +91,12 @@ export function holdVerdictsOnInjection(results: ParsedCheckResult[]): ParsedChe
   return results.map((result) => (result.verdict === "CORRECT" ? { ...result, verdict: "UNCERTAIN" } : result));
 }
 
-const verdictAliases: Record<string, CheckVerdict> = {
-  CORRECT: "CORRECT",
-  INCORRECT: "INCORRECT",
-  UNCERTAIN: "UNCERTAIN"
-};
+/** Слово из списка в любом регистре; незнакомое — undefined, разбор на нём не падает. */
+function keyword<T extends string>(value: unknown, known: readonly T[]): T | undefined {
+  const word = String(value ?? "").trim().toUpperCase();
+
+  return known.find((item) => item === word);
+}
 
 export function extractJsonObject(content: string): unknown {
   const withoutFences = content
@@ -134,7 +138,7 @@ export function parseCheckResponse(content: string, validNumbers: string[]): Par
       typeof raw.number === "string" || typeof raw.number === "number" ? String(raw.number).trim() : "";
     const normalizedNumber = normalizeHomeworkNumber(rawNumber);
     const number = /^\d+$/.test(normalizedNumber) ? validByNormalized.get(normalizedNumber) : undefined;
-    const verdict = verdictAliases[String(raw.verdict ?? "").trim().toUpperCase()];
+    const verdict = keyword(raw.verdict, VERDICTS);
 
     if (number === undefined || seenNumbers.has(normalizedNumber) || !verdict) {
       continue;
@@ -143,38 +147,19 @@ export function parseCheckResponse(content: string, validNumbers: string[]): Par
     seenNumbers.add(normalizedNumber);
 
     const confidenceRaw = typeof raw.confidence === "number" ? raw.confidence : Number.NaN;
-    const recognizedAnswer =
-      typeof raw.recognized_answer === "string" && raw.recognized_answer.trim()
-        ? raw.recognized_answer.trim().slice(0, 500)
-        : null;
-    const comment =
-      typeof raw.comment === "string" && raw.comment.trim() ? raw.comment.trim().slice(0, 1000) : null;
-
-    const copyReason =
-      typeof raw.copy_reason === "string" && raw.copy_reason.trim() ? raw.copy_reason.trim().slice(0, 500) : null;
-
-    // Диагностика: неизвестный тип ошибки не роняет разбор — просто null.
-    const errorKindRaw = String(raw.error_kind ?? "").trim().toUpperCase();
-    const errorKind = (ERROR_KINDS as readonly string[]).includes(errorKindRaw) ? (errorKindRaw as ErrorKind) : null;
-    const errorNote =
-      typeof raw.error_note === "string" && raw.error_note.trim() ? raw.error_note.trim().slice(0, 500) : null;
-    const injectionNote =
-      typeof raw.injection_note === "string" && raw.injection_note.trim()
-        ? raw.injection_note.trim().slice(0, 500)
-        : null;
 
     parsed.push({
       number,
       verdict,
-      recognizedAnswer,
-      comment,
+      recognizedAnswer: clippedText(raw.recognized_answer, 500) || null,
+      comment: clippedText(raw.comment, 1000) || null,
       confidence: Number.isFinite(confidenceRaw) ? Math.min(1, Math.max(0, confidenceRaw)) : null,
       copySuspected: raw.copy_suspected === true,
-      copyReason,
-      errorKind,
-      errorNote,
+      copyReason: clippedText(raw.copy_reason, 500) || null,
+      errorKind: keyword(raw.error_kind, ERROR_KINDS) ?? null,
+      errorNote: clippedText(raw.error_note, 500) || null,
       injectionSuspected: raw.injection_suspected === true,
-      injectionNote
+      injectionNote: clippedText(raw.injection_note, 500) || null
     });
   }
 

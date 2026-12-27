@@ -131,14 +131,23 @@ function numbersByStatement(q: MockQueries, instruction: string, current: readon
   });
 }
 
-/** «замени 121 на 127» → «убери 121, добавь 127»; a substitute without a name → «добавь» as many as go. */
-const withoutReplace = (instruction: string): string =>
-  instruction.replace(REPLACE, (_, from: string, codes?: string, count?: string) => `убери ${from}, добавь ${codes ?? count ?? from.match(/\d{3,6}/g)?.length} `);
+/**
+ * «замени 121 на 127» → «убери 121, добавь 127»; a substitute without a name → «добавь» as many as go. `stays` — the number is locked: what
+ * was to come in its place does not come (the site's `62ae8640`), it would only be one problem more.
+ */
+const withoutReplace = (instruction: string, stays: (code: string) => boolean): string =>
+  instruction.replace(REPLACE, (_, from: string, codes?: string, count?: string) => {
+    const going = from.match(/\d{3,6}/g) ?? [];
+    const staying = going.filter(stays).length;
+    const named = codes?.match(/\d{3,6}/g);
+    const instead = named ? named.filter((__, index) => !stays(going[index] ?? "")).join(", ") : (count ? countOf(count) : going.length) - staying;
+    return instead ? `убери ${from}, добавь ${instead} ` : `убери ${from} `;
+  });
 
 export function interpretSetEdit(q: MockQueries, { instruction: request, current, studentId, mainTopicId, locked = NONE }: SetEditRequest): SetEditPlan {
-  const instruction = withoutReplace(request);
   const inSet = new Set(current);
   const resolve = (code: string) => q.findNumberByLabel(code)?.id ?? [];
+  const instruction = withoutReplace(request, (code) => [resolve(code)].flat().some((id) => inSet.has(id) && locked.has(id)));
   const removeCodes = codesIn(instruction, REMOVE_CODES);
   const remove = removeCodes.length > 0 ? removeCodes.flatMap(resolve) : numbersByStatement(q, instruction, current);
   const add = codesIn(instruction, ADD_CODES).flatMap(resolve);

@@ -20,6 +20,7 @@ import { shell as shellStrings } from "@/i18n/mobile/shell";
 import { student as studentStrings } from "@/i18n/mobile/student";
 import { checkedHomeworkIds } from "@/domain/check-record";
 import type { LessonMove } from "@/domain/lesson-move";
+import { renderNotificationText } from "@/domain/notification-text";
 import {
   bodyFacts,
   heldText,
@@ -697,6 +698,21 @@ describe("rows of a student's bell", () => {
     assert.equal(homeworkNews([row("homework-checked", { correct: 1 }, "hw_1", at(0))]).size, 0);
     assert.deepEqual(unreadOfHomework(rows, "hw_1").map((item) => item.type), ["homework-assigned", "homework-checked"]);
     assert.deepEqual(unreadOfHomework(rows, "hw_3"), []);
+  });
+
+  // 100 §7.4: the teacher has checked what was sent without the AI.
+  it("«Учитель проверил ДЗ» is a result like that of the AI: the words of the site, news of its homework, and it opens the homework itself", () => {
+    const params = { title: null, order: 2, topics: "Логарифмы", solved: 2, mistakes: 0, unsolved: 1 };
+    const told = renderNotificationText("homework-reviewed", params, "ru")!;
+    const reviewed: Row = { ...row("homework-reviewed", params, "hw_1"), title: told.title, body: told.body };
+    const shown = studentRowText(reviewed, { rows: [reviewed], homeworks, ...nothing, texts: textsOf("ru"), locale: "ru", zone });
+    assert.deepEqual([shown.title, shown.body], ["Учитель проверил ДЗ", "ДЗ 2 · Логарифмы: решено — 2, не решено — 1"]);
+    assert.deepEqual(bodyFacts(shown.body!), ["ДЗ\u00a02\u00a0·\u00a0Логарифмы: решено\u00a0—\u00a02, не решено\u00a0—\u00a01"]);
+    // Without `checked`: there is no line of a check on that page.
+    assert.deepEqual(studentRowTarget(reviewed, [reviewed], nothing, zone), { screen: "student.homework", assignmentId: "hw_1" });
+    const set = row("homework-assigned", { variant: "assigned" }, "hw_1");
+    assert.deepEqual([...homeworkNews([reviewed, set])], [["hw_1", { isNew: false, isChanged: false, isChecked: true }]]);
+    assert.deepEqual(unreadOfHomework([reviewed, set], "hw_1"), [reviewed, set]);
   });
 
   // Анна, round 2: she marked the homework, and «Даша прислала решение» still called her to it.

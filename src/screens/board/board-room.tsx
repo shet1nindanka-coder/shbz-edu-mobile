@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { BoardView, PhotoUpload, WhiteboardConditionItem } from '@/api';
 import { ActionSheet } from '@/components/action-sheet';
+import { useAiConsent } from '@/components/ai-consent';
 import { buildMathDocument } from '@/components/math';
 import { estimateMathHeight } from '@/components/math/math-html';
 import { formatInZone } from '@/domain/dates';
@@ -40,7 +41,7 @@ import { useCurrentUser } from '@/providers';
 import { useNowTick } from '@/services/clock';
 import { useFileService } from '@/services/files';
 import { useKeepScreenAwake } from '@/services/keep-awake';
-import { useIsOnline } from '@/services/network';
+import { isOnline, useIsOnline } from '@/services/network';
 import { pickFromCamera, pickFromLibrary, type PickResult } from '@/services/photos';
 import { makeStyles, useTheme } from '@/theme';
 import { Dialog, Text, useStatusAnnouncement } from '@/ui';
@@ -49,7 +50,7 @@ import { BoardCanvas } from './board-canvas';
 import { BoardCardSheet } from './board-card-sheet';
 import { BoardConditionsSheet } from './board-conditions-sheet';
 import type { BoardToast } from './board-engine';
-import { handInRows, ownNumberRows } from './board-hand-in';
+import { handInRows, openChoice, openNumbers, ownNumberRows } from './board-hand-in';
 import { imageSize, prepareBoardImage } from './board-image';
 import {
   BoardBannerPill,
@@ -249,12 +250,23 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
   const pageItems = useMemo(() => pageItemsOf(engine.items.values(), page), [engine, page, version]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The condition cards of this page, as a snapshot: the engine's own map is mutable, and a render must not read it.
-  const handIn = useBoardHandIn({ lessonId, enabled: canSubmit, chosen: tool === 'submit', items: pageItems.texts, area: submitArea });
+  const handIn = useBoardHandIn({ lessonId, enabled: canSubmit, chosen: tool === 'submit', items: pageItems.texts, area: submitArea, readAt: receivedAt });
   const nothingToSubmit = tool === 'submit' && !submitBusy && (handIn.question.kind === 'nothing' || handIn.question.kind === 'empty');
   // The lesson has said so after the frame was drawn.
   useEffect(() => {
     if (nothingToSubmit && submitArea) clearSubmit();
   }, [clearSubmit, nothingToSubmit, submitArea]);
+
+  // He is asked about the AI when he hands something in for the first time, before the sheet of the numbers: two sheets never meet. Without the internet
+  // nothing can be answered, and the press is answered as ever.
+  const consent = useAiConsent(handIn.aiMode ?? view.aiMode);
+  const aiChecks = consent.mode === 'on';
+  const withConsent = async (go: (aiChecks: boolean) => void) => {
+    if (consent.mode !== 'ask' || !isOnline()) return go(consent.mode !== 'off');
+    const answer = await consent.ask();
+    // Closed without an answer: nothing is sent, the frame stays.
+    if (answer !== 'dismissed') go(answer === 'on');
+  };
 
   const ownNumbers = leader ? [] : ownNumberRows(handIn.numbers);
 
@@ -895,9 +907,15 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
             question={handIn.question}
             condition={handIn.condition}
             busy={submitBusy}
-            finding={submit.finding}
-            onSend={() => submit.send(handIn.question.kind === 'number' ? handIn.question.itemId : undefined)}
-            onChoose={() => submit.ask((handIn.numbers ?? []).filter((item) => item.canSubmit).map(({ id, number, isExtra }) => ({ id, number, isExtra })))}
+            finding={submit.finding && aiChecks}
+            onSend={() =>
+              void withConsent((checks) => {
+                const choice = openChoice(handIn.question, handIn.numbers, checks);
+                if (choice) submit.ask(choice);
+                else submit.send(handIn.question.kind === 'number' ? handIn.question.itemId : undefined);
+              })
+            }
+            onChoose={() => void withConsent(() => submit.ask(openNumbers(handIn.numbers)))}
             onCancel={clearSubmit}
             stacked={layout.phone}
             width={available}
@@ -935,7 +953,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
         ) : null}
         {tool === 'submit' && !submitArea ? (
           <BoardToolHint
-            text={handIn.question.kind === 'empty' ? m.studentWork.lesson.noItems : nothingToSubmit ? dict.apiStudent.lessonSubmissions.boardNothingToSubmit : t.submit.toolHint}
+            text={handIn.question.kind === 'empty' ? m.studentWork.lesson.noItems : nothingToSubmit ? dict.apiStudent.lessonSubmissions.boardNothingToSubmit : t.submit.frameHint}
             maxWidth={wrapWidth}
           />
         ) : null}
@@ -995,10 +1013,12 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, onBack }: 
 
       <BoardSubmitSheet
         rows={submit.choice && handInRows({ choice: submit.choice, numbers: handIn.numbers, framed: handIn.framed })}
+        tried={aiChecks}
         busy={submitBusy}
         onPick={submit.send}
         onClose={submit.closeChoice}
       />
+      {consent.sheet}
       <BoardCardSheet item={card} onClose={() => setCard(null)} />
 
       <ActionSheet

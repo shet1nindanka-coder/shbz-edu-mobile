@@ -11,7 +11,7 @@
 import type { HomeworkAssignment, Lesson, LessonParticipant } from "@/api/types";
 import { PLAN_ERROR_CODES, PLAN_ERROR_PREFIX } from "@/api/types";
 import { shortenRecognizedAnswer } from "@/domain/latex-inline";
-import { lessonCallPhase, lessonCallsEnabled } from "@/domain/lesson-call";
+import { lessonCallPhase, lessonCallsEnabled, seatsExceedCall } from "@/domain/lesson-call";
 import { UNMARKED_SUBMISSION_MS, computeIdleLevel, isCheckSkipped, isExtraPartUnlocked, isLessonItemClosed, lastLessonMark } from "@/domain/lesson-live";
 import { ERRORS_JOURNAL } from "@/domain/developer-alerts";
 import { journalWhere, parseJournalFilters } from "@/domain/journal-query";
@@ -31,6 +31,8 @@ import { itemBounds, whiteboardPdfExpiresAt, whiteboardPhase, whiteboardWindow }
 import { getDictionary } from "@/i18n/get-dictionary";
 
 import { MOCK_CLIENT_IP, PINNED_LOGIN, PINNED_PASSWORD_USER_ID, PINNED_REALTIME_USER_ID, type MockControls } from "../controls";
+import { answersOf, consentTableRow } from "../rules/consent";
+import { legalStatusOf } from "../rules/legal";
 import { activityTimesOf } from "../rules/student-activity";
 import type { MockStore } from "../store/store";
 import { DEMO_PASSWORDS, TOPIC, USER, numberId } from "./ids";
@@ -55,6 +57,20 @@ export type MockCoverageRow = {
 };
 
 // ───────────────────────────── helpers ─────────────────────────────
+
+/** The row of the table of 100 §4.1 and the student who is in it. */
+const CONSENT_ROWS: readonly [row: number, userId: string][] = [
+  [1, USER.kirill],
+  [2, USER.maria],
+  [3, USER.nikita],
+  [4, USER.ilya],
+  [5, USER.artem],
+  [6, USER.sasha],
+  [7, USER.sofia],
+  [8, USER.egor],
+  [9, USER.zakhar],
+  [10, USER.orphan],
+];
 
 const SOON_MS = 72 * 60 * 60 * 1000;
 
@@ -2142,19 +2158,22 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
       const of = (userId: string) => rows.filter((row) => row.userId === userId);
       const params = (assignmentId: string) => rows.find((row) => row.params?.assignmentId === assignmentId)?.params;
       return (
-        rows.length === 10 &&
+        rows.length === 14 &&
         // One homework — one row at a recipient, and he issued it.
         new Set(rows.map((row) => `${String(row.params?.assignmentId)}|${row.userId}`)).size === rows.length &&
         rows.every((row) => store.homeworks.get(String(row.params?.assignmentId))?.issuedById === row.userId) &&
         of(USER.anna).filter((row) => row.readAt === null).length === 4 &&
-        of(USER.igor).length === 1 &&
+        of(USER.igor).length === 4 &&
         of(USER.olga).length === 0 &&
         // Every state of the text: photos that wait, verdicts, the check that found nothing.
         params("hw_artem_running")?.photos === 2 &&
         params("hw_sasha_open")?.incorrect === 2 &&
         params("hw_sasha_open")?.uncertain === 1 &&
         params("hw_ilya_uncertain")?.correct === 3 &&
-        params("hw_ilya_later")?.nothingFound === true
+        params("hw_ilya_later")?.nothingFound === true &&
+        // Without the AI: photos that wait for him, and those he has checked.
+        params("hw_orphan_sent")?.photos === 25 &&
+        params("hw_orphan_checked")?.reviewed === true
       );
     },
   },
@@ -2234,5 +2253,123 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
         store.notifications.some((row) => row.userId === USER.dev && row.type === "dev_errors" && row.href?.includes("outcome=broken") === true)
       );
     },
+  },
+  // ───────────────────────────── consent to the AI, work without it (100 §9) ─────────────────────────────
+  ...CONSENT_ROWS.map(
+    ([row, userId]): MockCoverageRow => ({
+      key: `consent.row${row}`,
+      kind: "fixture",
+      requiredBy: ["100 §4.1", "100 §9"],
+      fixtureIds: [userId],
+      check: (store) => consentTableRow(answersOf(store, userId)) === row,
+    }),
+  ),
+  { key: "consent.row11", kind: "control", requiredBy: ["100 §4.1"], fixtureIds: [], control: "parentAnswer" },
+  { key: "consent.row12", kind: "control", requiredBy: ["100 §4.1"], fixtureIds: [], control: "parentAnswer" },
+  {
+    key: "consent.counter",
+    kind: "fixture",
+    requiredBy: ["100 §6.3", "100 §6.4"],
+    fixtureIds: ["usr_vera", "usr_nikita", "usr_maria", "usr_egor2"],
+    check: (store, now) => {
+      const link = (id: string) => store.consentLinks.get(id);
+      const day = 24 * 60 * 60 * 1000;
+      return (
+        // A teacher who has left sent it; a reminder was sent already; it is time for one; a cancelled answer left a link nobody has sent.
+        !store.users.some((row) => row.name === link(USER.vera)?.sentByName) &&
+        ms(link(USER.nikita)?.remindedAt) > now - 2 * day &&
+        link(USER.maria)?.remindedAt === null &&
+        ms(link(USER.maria)?.sentAt) < now - 3 * day &&
+        link(USER.egor2)?.sentAt === null &&
+        store.consentAnswers.by("studentId", USER.egor2).some((row) => row.endedReason === "cancelled") &&
+        store.consentLinks.size === store.users.by("role", "STUDENT").length
+      );
+    },
+  },
+  {
+    key: "consent.erased",
+    kind: "fixture",
+    requiredBy: ["100 §4.3"],
+    fixtureIds: ["usr_ilya", "usr_sofia", "usr_sasha", "usr_egor"],
+    check: (store) => {
+      const notes = (studentId: string) =>
+        store.homeworks.by("studentId", studentId).flatMap((row) => checksOf(store, row.id)).flatMap((row) => store.homeworkCheckResults.by("checkId", row.id)).filter((row) => row.errorNote !== null).length;
+      const profile = (studentId: string) => store.profiles.findUnique("userId", studentId)?.aiPortrait ?? null;
+      // With a permission everything is there, an hour after his own «no» as well; the «no» of a parent took it at once.
+      return notes(USER.ilya) > 0 && profile(USER.ilya) !== null && notes(USER.sasha) > 0 && [USER.sofia, USER.egor].every((id) => notes(id) === 0 && profile(id) === null);
+    },
+  },
+  {
+    key: "homework.handedInWithoutAi",
+    kind: "fixture",
+    requiredBy: ["100 §3", "100 §9"],
+    fixtureIds: ["usr_orphan", "hw_orphan_sent", "hw_orphan_late", "hw_orphan_checked", "hw_orphan_1"],
+    check: (store, now) => {
+      const photos = (id: string) => store.homeworkPhotos.by("assignmentId", id).map((row) => row.createdAt).sort();
+      const deadline = (id: string) => homework(store, id).deadlineAt!;
+      return (
+        photos("hw_orphan_sent").length === 25 &&
+        deadline("hw_orphan_sent") > photos("hw_orphan_sent").at(-1)! &&
+        ms(deadline("hw_orphan_sent")) > now &&
+        isOverdue(store, "hw_orphan_late", now) &&
+        photos("hw_orphan_late")[0]! > deadline("hw_orphan_late") &&
+        ms(photos("hw_orphan_late")[0]) < now &&
+        photos("hw_orphan_checked").length === 2 &&
+        statusOf(store, USER.orphan, "118")?.status === "GREEN" &&
+        statusOf(store, USER.orphan, "120")?.status === "RED" &&
+        photos("hw_orphan_1").length === 0 &&
+        ["hw_orphan_sent", "hw_orphan_late", "hw_orphan_checked"].every((id) => checksOf(store, id).length === 0)
+      );
+    },
+  },
+  {
+    key: "homework.sentInTimeOverdueNowhere",
+    kind: "fixture",
+    requiredBy: ["100 R22", "100 §9"],
+    fixtureIds: ["usr_artem", "hw_artem_sent", "usr_anna"],
+    check: (store, now) => {
+      const row = homework(store, "hw_artem_sent");
+      const photos = store.homeworkPhotos.by("assignmentId", row.id);
+      return ms(row.deadlineAt) < now && photos.length === 2 && photos.every((photo) => photo.createdAt < row.deadlineAt!) && !isCompleted(store, row) && row.issuedById === USER.anna;
+    },
+  },
+  {
+    key: "notification.homeworkReviewed",
+    kind: "fixture",
+    requiredBy: ["100 §7.4"],
+    fixtureIds: ["usr_orphan", "hw_orphan_checked"],
+    check: (store) => {
+      const row = store.notifications.get("homework-reviewed:hw_orphan_checked");
+      return row?.userId === USER.orphan && row.readAt === null && row.href === "/student/homeworks/hw_orphan_checked" && row.params?.solved === 1 && row.params.unsolved === 1;
+    },
+  },
+  {
+    key: "lesson.withoutAi",
+    kind: "fixture",
+    requiredBy: ["100 §5.3", "100 §9"],
+    fixtureIds: ["les_live_igor", "usr_sofia"],
+    check: (store) => {
+      const off = store.consentAnswers.by("studentId", USER.sofia).find((row) => row.endedAt === null && !row.aiAllowed)!;
+      const handedIn = itemsOf(store, participant(store, "les_live_igor", USER.sofia).id).flatMap((entry) => entry.submissions);
+      // The switch fell between them: before it the AI judged, after it the teacher will.
+      return handedIn.filter((row) => row.submittedAt > off.createdAt).length === 2 && handedIn.every((row) => isCheckSkipped(row) === (row.submittedAt > off.createdAt));
+    },
+  },
+  {
+    key: "schedule.callSeatsShort",
+    kind: "fixture",
+    requiredBy: ["100 §7.3"],
+    fixtureIds: ["les_open_nobody"],
+    check: (store) => {
+      const row = lesson(store, "les_open_nobody");
+      return seatsExceedCall(row.capacity ?? 0, lessonCallsEnabled(store.settings, [row.teacherId!]));
+    },
+  },
+  {
+    key: "auth.termsGate",
+    kind: "fixture",
+    requiredBy: ["100 §8.1"],
+    fixtureIds: ["usr_svetlana", "usr_anna", "usr_igor", "usr_olga", "usr_dev"],
+    check: (store) => store.users.all().every((user) => (legalStatusOf(store, user).gate === "accept") === (user.id === USER.svetlana)),
   },
 ];

@@ -1,11 +1,10 @@
 import { keepDashes } from '@/domain/keep-together';
-import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, Icon, Text } from '@/ui';
 
 export type IgniteCardProps = {
-  /** Something is left to hand in (`WeekCard`). */
-  hasHomework: boolean;
+  /** What lights the flame (`flameTexts`). */
+  text: string;
   testID?: string;
 };
 
@@ -14,15 +13,14 @@ export type IgniteCardProps = {
  * «Решённых номеров пока нет» told a newcomer three times that he has done nothing (Глеб, round 8). One card in their place: the flame
  * that is out and the owner's own line, what lights it. With the first counted number both cards come.
  */
-export function IgniteCard({ hasHomework, testID }: IgniteCardProps) {
+export function IgniteCard({ text, testID }: IgniteCardProps) {
   const theme = useTheme();
   const styles = useStyles();
-  const { dict, m } = useI18n();
   return (
     <Card style={styles.card} testID={testID}>
       <Icon name="flame" size={theme.sizes.icon.lg} color="textMuted" />
       <Text variant="body" color="label" style={styles.text}>
-        {keepDashes(hasHomework ? dict.student.weekly.igniteToday : m.student.home.igniteAtLesson)}
+        {keepDashes(text)}
       </Text>
     </Card>
   );

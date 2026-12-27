@@ -74,6 +74,22 @@ test("parseCheckResponse parses diagnostics fields defensively", () => {
   assert.equal(results[3]?.injectionNote, null);
 });
 
+test("parseCheckResponse: текст модели режется по пределу и всегда годится для записи в базу", () => {
+  const results = parseCheckResponse(
+    JSON.stringify({
+      results: [
+        { number: 1, verdict: "INCORRECT", comment: ` ${"а".repeat(999)}😀 дальше`, recognized_answer: "x\u0000 = 5", error_note: "б".repeat(501) },
+        { number: 2, verdict: "INCORRECT", comment: "\u0000", recognized_answer: 5, error_note: "  " }
+      ]
+    }),
+    ["1", "2"]
+  );
+
+  // Тысячный знак — первая половина эмодзи: одна она в базу не записалась бы.
+  assert.deepEqual([results[0]?.comment, results[0]?.recognizedAnswer, results[0]?.errorNote], ["а".repeat(999), "x = 5", "б".repeat(500)]);
+  assert.deepEqual([results[1]?.comment, results[1]?.recognizedAnswer, results[1]?.errorNote], [null, null, null]);
+});
+
 test("parseCheckResponse throws on missing results array", () => {
   assert.throws(() => parseCheckResponse('{"verdict":"CORRECT"}', ["1"]));
   assert.throws(() => parseCheckResponse("нет json", ["1"]));

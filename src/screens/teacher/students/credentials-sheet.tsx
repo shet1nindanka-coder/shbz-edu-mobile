@@ -1,15 +1,30 @@
-import { Platform, Share, View } from 'react-native';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { View } from 'react-native';
 
+import { qk, useApi } from '@/api';
+import { parentMessage } from '@/domain/consent-text';
 import { SITE_HOST } from '@/domain/site-host';
 import { format, useI18n } from '@/i18n';
+import { canShareText, shareText } from '@/services/share';
 import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, Button, Enter, Icon, isOverlayCovered, PressableScale, Text, useCopyFeedback, useEventAnnouncement } from '@/ui';
+import { BottomSheet, Button, Enter, Icon, Notice, PressableScale, SectionCaption, Text, TextButton, useCopyFeedback, useEventAnnouncement, useTextScale } from '@/ui';
 
 import { buildCredentialLines, credentialsMessage, type CredentialLine } from './credentials-message';
 import { useLatched } from './use-latched';
 
-/** What the sheet shows; exists only in memory, between the answer of the server and «Готово». `changed` — the account was there, its password is new; `role` — whose account, where a list has both. */
-export type CreatedCredentials = { name: string; login: string; password: string; changed?: boolean; role?: 'STUDENT' | 'TEACHER' };
+/**
+ * What the sheet shows; exists only in memory, between the answer of the server and «Готово». `changed` — the account was there, its password is new;
+ * `role` — whose account, where a list has both; `parent` — a new student's parent has not answered about the data yet, and this is his personal link:
+ * whoever has it answers for him, so it goes nowhere but into the message (100 §6.6).
+ */
+export type CreatedCredentials = {
+  name: string;
+  login: string;
+  password: string;
+  changed?: boolean;
+  role?: 'STUDENT' | 'TEACHER';
+  parent?: { studentId: string; link: string };
+};
 
 export type CredentialsSheetProps = {
   /** The new account, or the one with a new password; `null` closes the sheet. */
@@ -22,15 +37,12 @@ export type CredentialsSheetProps = {
 };
 
 const WHOLE_MESSAGE = 'all';
+const FOR_PARENT = 'parent';
+
+/** «Скопировать» with its icon at the default text size: two such buttons stand in one row where both fit whole. */
+const BUTTON_WIDTH = 140;
 
 const ignoreClose = () => undefined;
-
-/** The system share sheet exists on a device; in a browser only where `navigator.share` does. */
-function canShare(): boolean {
-  if (Platform.OS !== 'web') return true;
-  const browser = (globalThis as { navigator?: { share?: unknown } }).navigator;
-  return typeof browser?.share === 'function';
-}
 
 /**
  * Shown once after an account is created (docs/spec/04-teacher-students.md D1) or has got a new password: whose it is, then site, login
@@ -41,16 +53,24 @@ function canShare(): boolean {
  * only replaced — so the sheet ignores the backdrop, the drag and the back button, and says so in one line
  * (the site's paragraph and the «Сообщение для передачи» caption are cut, docs/design/glass-over-paper.md
  * §1a).
+ *
+ * A new student has a second message, to his parent, with the link to the consent (100 §6.6): under the first, whole — a LEGAL TEXT, never folded —,
+ * with a button of its own that is in sight at once. The two never merge: the password is the student's, the link the parent's. Copied or shared, the link
+ * counts as sent, for every teacher.
  */
 export function CredentialsSheet({ credentials, onDone }: CredentialsSheetProps) {
   const styles = useStyles();
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const { scale } = useTextScale();
   const { dict, m } = useI18n();
   const t = dict.students.credentials;
+  const tc = dict.consent.teacher;
   const shown = useLatched(credentials);
   const { copied, copy } = useCopyFeedback();
   // What was copied is shown by the tick and the «Скопировано» pill; the site's sentence is spoken only.
   const announce = useEventAnnouncement();
-  const shareable = canShare();
+  const shareable = canShareText();
 
   const lines = shown
     ? buildCredentialLines(
@@ -72,7 +92,50 @@ export function CredentialsSheet({ credentials, onDone }: CredentialsSheetProps)
   // Button, so the press lock lasts until the sheet is closed (no second sheet on a double tap).
   // Never presented while the app lock covers the sheet: the system sheet would open above the cover with
   // the password in it (iOS hand-off).
-  const share = () => (isOverlayCovered() ? Promise.resolve(undefined) : Share.share({ message }).catch(() => undefined));
+  const share = () => shareText(message);
+
+  const parent = shown?.parent;
+  const messageForParent = shown && parent ? parentMessage(tc, shown.name, parent.link, 'link') : '';
+  const mark = useMutation({
+    mutationFn: (studentId: string) => api.consent.markConsentLinkSent(studentId, 'link'),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk('consent') }),
+  });
+  // The sheet outlives an account: what is known of the mark is known of one student.
+  const markOfThis = parent && mark.variables === parent.studentId ? mark.status : 'idle';
+  const passedOn = () => {
+    if (parent && markOfThis !== 'success' && markOfThis !== 'pending') mark.mutate(parent.studentId);
+  };
+  const copyForParent = async () => {
+    if (!(await copy(FOR_PARENT, messageForParent))) return;
+    announce(tc.copied);
+    passedOn();
+  };
+  const shareWithParent = async () => {
+    if (await shareText(messageForParent)) passedOn();
+  };
+
+  const copyButton = (
+    <Button
+      label={copied === WHOLE_MESSAGE ? t.copied : t.copy}
+      size={parent ? 'md' : 'lg'}
+      leftIcon={copied === WHOLE_MESSAGE ? 'check' : 'copy'}
+      onPress={copyMessage}
+      // The main action takes its own row («Скопировано» is long); «Поделиться» and «Готово» share the next.
+      style={parent ? [styles.beside, { flexBasis: BUTTON_WIDTH * scale }] : [styles.action, styles.actionWide]}
+      testID="credentials-copy"
+    />
+  );
+  const shareButton = shareable ? (
+    <Button
+      label={m.common.actions.share}
+      variant="outline"
+      size={parent ? 'md' : 'lg'}
+      leftIcon="share"
+      onPress={share}
+      style={parent ? [styles.beside, { flexBasis: BUTTON_WIDTH * scale }] : styles.action}
+      testID="credentials-share"
+    />
+  ) : null;
 
   return (
     <BottomSheet
@@ -87,30 +150,30 @@ export function CredentialsSheet({ credentials, onDone }: CredentialsSheetProps)
       // away a password that exists nowhere else, so only «Готово» closes it.
       dismissible={false}
       testID="credentials-sheet"
+      // The refusal of the mark comes over the buttons and moves none of them.
+      holdHeight={markOfThis === 'error'}
       footer={
-        <View style={styles.actions}>
-          <Button
-            label={copied === WHOLE_MESSAGE ? t.copied : t.copy}
-            size="lg"
-            leftIcon={copied === WHOLE_MESSAGE ? 'check' : 'copy'}
-            onPress={copyMessage}
-            // The main action takes its own row («Скопировано» is long); «Поделиться» and «Готово» share the next.
-            style={[styles.action, styles.actionWide]}
-            testID="credentials-copy"
-          />
-          {shareable ? (
+        parent ? (
+          <View style={styles.foot}>
+            {markOfThis === 'error' ? <Notice tone="error" text={tc.markFailed} testID="credentials-mark-failed" /> : null}
             <Button
-              label={m.common.actions.share}
+              label={copied === FOR_PARENT ? t.copied : tc.copyMessage}
               variant="outline"
               size="lg"
-              leftIcon="share"
-              onPress={share}
-              style={styles.action}
-              testID="credentials-share"
+              leftIcon={copied === FOR_PARENT ? 'check' : 'copy'}
+              fullWidth
+              onPress={copyForParent}
+              testID="credentials-parent-copy"
             />
-          ) : null}
-          <Button label={t.done} variant="outline" size="lg" onPress={onDone} style={styles.action} testID="credentials-done" />
-        </View>
+            <Button label={t.done} variant="outline" size="lg" fullWidth onPress={onDone} testID="credentials-done" />
+          </View>
+        ) : (
+          <View style={styles.actions}>
+            {copyButton}
+            {shareButton}
+            <Button label={t.done} variant="outline" size="lg" onPress={onDone} style={styles.action} testID="credentials-done" />
+          </View>
+        )
       }
     >
       {shown ? (
@@ -138,6 +201,36 @@ export function CredentialsSheet({ credentials, onDone }: CredentialsSheetProps)
               />
             ))}
           </View>
+
+          {parent ? (
+            <>
+              <View style={styles.actions}>
+                {copyButton}
+                {shareButton}
+              </View>
+              <View style={styles.parent}>
+                <SectionCaption style={styles.parentCaption}>{tc.messageTitle}</SectionCaption>
+                <View style={[styles.message, styles.parentMessage]}>
+                  <Text selectable testID="credentials-parent-message">
+                    {messageForParent}
+                  </Text>
+                </View>
+                {shareable ? (
+                  <TextButton
+                    label={m.common.actions.share}
+                    accessibilityLabel={`${m.common.actions.share}: ${tc.messageTitle}`}
+                    onPress={shareWithParent}
+                    style={styles.parentShare}
+                    testID="credentials-parent-share"
+                  />
+                ) : null}
+                {/* Not a hint: nobody but the teacher knows the age, and nobody but him can turn it off. */}
+                <Text variant="small" color="textMuted" testID="credentials-under-age">
+                  {tc.underAgeNote}
+                </Text>
+              </View>
+            </>
+          ) : null}
         </View>
       ) : null}
     </BottomSheet>
@@ -229,4 +322,11 @@ const useStyles = makeStyles((t) => ({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.md },
   action: { flexGrow: 1, flexBasis: '30%' },
   actionWide: { flexBasis: '100%' },
+  beside: { flexGrow: 1 },
+  foot: { gap: t.space.sm },
+  parent: { gap: t.space.sm },
+  // On the left edge of everything in the window.
+  parentCaption: { paddingHorizontal: 0 },
+  parentMessage: { paddingVertical: t.space.md, paddingHorizontal: t.space.lg },
+  parentShare: { alignSelf: 'flex-start', minHeight: t.sizes.buttonSm, justifyContent: 'center' },
 }));

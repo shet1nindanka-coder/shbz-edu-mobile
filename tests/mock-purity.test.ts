@@ -38,7 +38,7 @@ const relative = (file: string) => path.relative(ROOT, file).split(path.sep).joi
 const code = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
 // The React-free entry points of the other layers. `@/api` and `@/i18n` (the barrels) load React.
-const ALLOWED = [/^@\/api\/(client|errors|types)$/, /^@\/domain\/[a-z-]+$/, /^@\/i18n\/(get-dictionary|mobile)$/, /^@\/lib\/i18n(\/[a-z-]+)?$/, /^@\/navigation\/(registry|targets)$/];
+const ALLOWED = [/^@\/api\/(client|errors|types)$/, /^@\/domain\/[a-z-]+$/, /^@\/i18n\/(get-dictionary|mobile)$/, /^@\/lib\/i18n(\/[a-z-]+)?$/, /^@\/lib\/legal(\/[a-z/-]+)?$/, /^@\/navigation\/(registry|targets)$/];
 
 describe("mock backend: purity", () => {
   const files = listSources(MOCK);
@@ -59,7 +59,7 @@ describe("mock backend: purity", () => {
     assert.deepEqual(offenders, []);
   });
 
-  it("reads the time only through the mock clock and uses no randomness outside the session token", () => {
+  it("reads the time only through the mock clock and uses no randomness outside the two secrets: the session token and the parent's link", () => {
     const offenders: string[] = [];
     for (const file of files) {
       const name = relative(file);
@@ -68,7 +68,7 @@ describe("mock backend: purity", () => {
         // The persistence debounce is the one real timer: it only delays a save, never a state change.
         if (name !== "src/mock/store/persistence.ts") offenders.push(`${name}: device clock or timer`);
       }
-      if (name !== "src/mock/rules/auth.ts" && /\bMath\.random\s*\(/.test(source)) offenders.push(`${name}: Math.random`);
+      if (!["src/mock/rules/auth.ts", "src/mock/rules/consent.ts"].includes(name) && /\bMath\.random\s*\(/.test(source)) offenders.push(`${name}: Math.random`);
     }
     assert.deepEqual(offenders, []);
   });

@@ -296,6 +296,21 @@ test("sourceLines: each source in a line of its own; a silent one with its reaso
   assert.deepEqual(silent.map((line) => line.text), ["check-host: нет ответа (HTTP 502)", "Globalping: нет ответа (—)"]);
 });
 
+test("the reasons of a check are in the language of the panel, an unknown one as it came (the site, 26.12.2026)", () => {
+  const server = getDictionary("en").planner.devPanel.status.server;
+  const failed = check({
+    failures: [
+      { node: "ru1", country: "ru", error: "нет соединения" },
+      { node: "ru2", country: "ru", error: "сертификат: certificate has expired" },
+      { node: "ru3", country: "ru", error: "Connection timed out" },
+    ],
+    sources: [{ source: "check-host", status: "UNKNOWN", okCount: 0, totalCount: 0, error: "ответило мало узлов: 4 из 15", reportUrl: null }],
+  });
+  assert.match(failedNodesText(failed, server) ?? "", /ru1 \(no connection\), ru2 \(certificate: certificate has expired\), ru3 \(Connection timed out\)$/);
+  assert.match(sourceLines(failed, server)[0]?.text ?? "", /\(too few nodes answered: 4 of 15\)$/);
+  assert.match(failedNodesText(failed, ru) ?? "", /ru1 \(нет соединения\), ru2 \(сертификат: certificate has expired\)/);
+});
+
 test("telegramCaption: the failure while failing, else the last delivery and its route", () => {
   assert.equal(telegramCaption(telegram(), ru, now, "ru", MOSCOW), null);
   const ok = { at: "2026-12-21T10:00:00.000Z", route: "relay" as const };

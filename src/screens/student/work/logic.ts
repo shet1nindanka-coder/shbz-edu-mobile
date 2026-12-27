@@ -52,15 +52,15 @@ const FIRST_ROWS = 3;
 
 /**
  * The overdue homeworks stand last (owner 09.12.2026), so on a phone they may lie past the edge: then a red line over the list
- * says how many there are and leads to them. Null — none, or one is among the first rows. `withTeacher` — the homeworks with nothing left of his
- * own (`useLeftToTeacher`): there is nothing to come for.
+ * says how many there are and leads to them. Null — none, or one is among the first rows. `waiting` — the homeworks with nothing left of his
+ * own (`useWaitingHomeworks`): there is nothing to come for.
  */
-export function hiddenOverdue<T extends { id: string; deadlineAt: string | null }>(active: readonly T[], nowMs: number, withTeacher: ReadonlySet<string>): [T, ...T[]] | null {
-  const [first, ...rest] = active.filter((homework) => isHomeworkOverdue(homework.deadlineAt, false, nowMs) && !withTeacher.has(homework.id));
+export function hiddenOverdue<T extends { id: string; deadlineAt: string | null }>(active: readonly T[], nowMs: number, waiting: ReadonlySet<string>): [T, ...T[]] | null {
+  const [first, ...rest] = active.filter((homework) => isHomeworkOverdue(homework.deadlineAt, false, nowMs) && !waiting.has(homework.id));
   return first && active.indexOf(first) >= FIRST_ROWS ? [first, ...rest] : null;
 }
 
-export type HomeworkRowState = 'running' | 'unsent' | 'changed' | 'teacher' | 'redo' | 'checked' | 'new' | 'stillOpen' | null;
+export type HomeworkRowState = 'running' | 'unsent' | 'changed' | 'waits' | 'redo' | 'checked' | 'new' | 'stillOpen' | null;
 
 /**
  * What a row of the list says before its deadline, one thing at a time: the check runs; photos were taken and forgotten — «0/2»
@@ -71,6 +71,10 @@ export type HomeworkRowState = 'running' | 'unsent' | 'changed' | 'teacher' | 'r
  * nobody has forgotten it. And one that has been checked is not new, whatever the bell still has unread. «Проверено» is said when
  * nothing in it is red: in bold it sounded as if all were well (Артём). Everything unsolved is with the teacher — that, and nothing of a
  * deadline (Вера, round 8). With no other word an overdue one says that it is still taken: red alone, it was given up for lost (Кирилл).
+ *
+ * «waits» — «сдано, ждёт проверки» (`homeworkWait`, 100 §3): what was sent in time or without the AI stands before the news of the homework, what the
+ * AI itself has left to the teacher — after them. Without the AI attached photos are handed in, never forgotten. Nor are the ones a teacher has marked,
+ * AI or not: «фото не сдано» stood over a homework of which the bell had just said «Учитель проверил ДЗ» (100 §3.1).
  * `news` — `useHomeworkNews().get(id)`.
  */
 export function homeworkRowState(
@@ -80,13 +84,19 @@ export function homeworkRowState(
     totalNumbers: number;
     solvedCount: number;
     numbers: readonly { homeworkNumberId: string; status: HomeworkNumberStatus | null }[];
+    /** A teacher has marked it with all its photos before him: a red number is his «перерешать». */
+    photosReviewed?: boolean;
   },
   news?: { isNew: boolean; isChanged: boolean; isChecked?: boolean },
   known: {
     /** A photo of it is on this phone alone. */
     onPhone?: boolean;
-    /** Every unsolved number waits for the teacher (`leftToTeacher`). */
-    withTeacher?: boolean;
+    /** `aiMode !== "off"`; default — true: attached photos wait for him to start the check. */
+    aiChecks?: boolean;
+    /** What was sent waits for the teacher: `homeworkWait` without what the AI has left to him. */
+    isSent?: boolean;
+    /** Every unsolved number was left to the teacher by the AI (`leftToTeacher`). */
+    allLeftToTeacher?: boolean;
     /**
      * There is nothing to do «again» by this red mark: it is of other work, and the number has not been handed in here yet (Даша), or the
      * teacher is still to look at it.
@@ -97,16 +107,19 @@ export function homeworkRowState(
 ): HomeworkRowState {
   if (isCheckRunning(homework.latestCheckStatus)) return 'running';
   const completed = isHomeworkCompleted(homework);
-  if ((homework.photosCount > 0 || known.onPhone) && !completed) return 'unsent';
+  if (known.onPhone && !completed) return 'unsent';
+  if (known.isSent && !completed) return 'waits';
+  if (homework.photosCount > 0 && known.aiChecks !== false && !homework.photosReviewed && !completed) return 'unsent';
   // Never opened, it is new in whatever set the teacher has left it.
-  if (news?.isNew && homework.latestCheckStatus === null) return 'new';
+  if (news?.isNew && homework.latestCheckStatus === null && !homework.photosReviewed) return 'new';
   if (news?.isChanged) return 'changed';
-  if (known.withTeacher && !completed) return 'teacher';
+  if (known.allLeftToTeacher && !completed) return 'waits';
+  const isRed = (number: { status: HomeworkNumberStatus | null }) => number.status === 'RED';
+  // The teacher has looked at everything that was sent: his red is of this work.
+  if (homework.photosReviewed && homework.numbers.some(isRed)) return 'redo';
   // A check that broke off has checked nothing.
-  if (homework.latestCheckStatus === 'DONE') {
-    if (homework.numbers.some((number) => number.status === 'RED' && !known.notRedo?.(number.homeworkNumberId))) return 'redo';
-    if (news?.isChecked) return 'checked';
-  }
+  if (homework.latestCheckStatus === 'DONE' && homework.numbers.some((number) => isRed(number) && !known.notRedo?.(number.homeworkNumberId))) return 'redo';
+  if (news?.isChecked && (homework.latestCheckStatus === 'DONE' || homework.photosReviewed)) return 'checked';
   return known.isOverdue && !completed ? 'stillOpen' : null;
 }
 
@@ -121,7 +134,13 @@ export function applyCheckToList(list: GetHomeworksResponse, assignmentId: strin
 export function applyPhotosCountToList(list: GetHomeworksResponse, assignmentId: string, photosCount: number): GetHomeworksResponse {
   const known = list.assignments.find((homework) => homework.id === assignmentId);
   if (!known || known.photosCount === photosCount) return list;
-  return { ...list, assignments: list.assignments.map((homework) => (homework === known ? { ...homework, photosCount } : homework)) };
+  return { ...list, assignments: list.assignments.map((homework) => (homework === known ? { ...homework, ...withPhotos(homework, photosCount) } : homework)) };
+}
+
+/** With its last photo a homework is not «сдано, ждёт проверки» any more. */
+function withPhotos({ handedIn, photosReviewed, sentWithoutAi }: { handedIn: boolean; photosReviewed: boolean; sentWithoutAi: boolean }, photosCount: number) {
+  const any = photosCount > 0;
+  return { photosCount, handedIn: handedIn && any, photosReviewed: photosReviewed && any, sentWithoutAi: sentWithoutAi && any };
 }
 
 // ───────────────────────────── AI check (H2.b) ─────────────────────────────
@@ -157,7 +176,7 @@ export function isPollBroken(failures: number, rule: PollingRule): boolean {
 /** A photo was deleted: drop it from the current batch. */
 export function applyDeletedPhoto(detail: GetHomeworkResponse, photoId: string, photosCount: number): GetHomeworkResponse {
   const photos = detail.assignment.photos.filter((photo) => photo.id !== photoId);
-  return { ...detail, assignment: { ...detail.assignment, photos, photosCount } };
+  return { ...detail, assignment: { ...detail.assignment, photos, ...withPhotos(detail.assignment, photosCount) } };
 }
 
 /** A check was started: it becomes the latest one (status `PENDING`). */
@@ -273,8 +292,6 @@ export type LessonOutcomeTexts = {
   teacher: string;
   /** «Фото не разобрали, проверит учитель» */
   unclear: string;
-  /** Why there was no check: «Автопроверки на занятиях на сегодня закончились…» */
-  skippedToday: string;
 };
 
 export type LessonOutcome = {
@@ -313,10 +330,9 @@ export function lessonOutcome(item: Pick<LessonItemDto, 'result' | 'submission'>
   if (!submission || verdict === null) return null;
   if (verdict === 'CORRECT') return { tone: 'muted', text: t.correct, remark: comment };
   if (verdict === 'INCORRECT') return { tone: 'RED', text: t.redo, remark: comment };
-  // Accepted without a check, the remark says why, and that the homework has checks of its own: of the site's «Автопроверки на сегодня
-  // закончились» she thought there was no use to hand it in either (Софья, round 7). Of a photo nobody could read one line says all, in
-  // place of the site's «Покажи его учителю»: that has been done already.
-  return submission.checkSkipped ? { tone: 'waiting', text: t.teacher, remark: t.skippedToday } : { tone: 'waiting', text: t.unclear, remark: null };
+  // Accepted without a check «Проверит учитель» says it all: the reason may be any of three, the AI is off, he has not allowed it, its checks of the
+  // day are over (100 §3.1). Of a photo nobody could read one line does, too, in place of the site's «Покажи его учителю»: that has been done already.
+  return { tone: 'waiting', text: submission.checkSkipped ? t.teacher : t.unclear, remark: null };
 }
 
 /**
@@ -619,10 +635,9 @@ export function secondsUntil(moment: string, serverNowMs: number): number {
 // ───────────────────────────── runtime switches ─────────────────────────────
 
 /**
- * How often a focused screen re-reads its data while the server reports the AI check as switched off
- * (`aiCheckAvailable` / `lessonCheckAvailable` false). The control is disabled up front on that flag, so
- * without a re-read it would stay dead after the switch is turned back on.
- * SPEC-GAP: the spec gives the flags but no refresh rule; the site re-reads its lesson page every 30 s
+ * How often an open homework is read again while the AI is off for everybody (`aiMode` «off» with `aiOff` null): the switch may come back by itself,
+ * an answer of a person does not (100 §5.5).
+ * SPEC-GAP: the spec gives the flag but no refresh rule; the site re-reads its lesson page every 30 s
  * around the start (`LESSON_START_CHECK_INTERVAL_MS`), the same interval is used here.
  */
 export const UNAVAILABLE_RECHECK_MS = 30_000;

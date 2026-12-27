@@ -159,19 +159,20 @@ describe('a homework that waits for the teacher alone (Вера)', () => {
     const app = await visit({ as: SOFIA, url: '/student/homeworks/hw_sofia_1', arrange: verdicts('CORRECT', 'UNCERTAIN') });
     await showHomeworkNumber(app, '308');
     await handIn(app, 2);
-    expect(textIn(app, 'homework-overview')).toMatch(/^Осталось 1 из 21 у учителя/);
+    expect(textIn(app, 'homework-overview')).toMatch(/^Осталось 1 из 2сдано, ждёт проверки/);
     expect(textIn(app, 'homework-hand-in')).toBe('Сдать другое фото');
     // Which one it is, the row of tiles says too: grey like an untouched one it was looked for number by number.
     expect(labelOf(app, 'homework-overview-tile-310')).toBe('310, проверит учитель');
     // The day of it calls to him no more than its row does.
     await go(app, '/student/deadlines');
     const days = all(app.screen.container as unknown as HostNode, (node) => /ДЗ: 1, /.test(plain(String(node.props.accessibilityLabel ?? '')))).map((node) => plain(String(node.props.accessibilityLabel)));
-    expect(days).toEqual([expect.stringMatching(/, у учителя$/)]);
+    expect(days).toEqual([expect.stringMatching(/, Сдано, ждёт проверки$/)]);
     expect(hasTestId(app, 'calendar-mark-late')).toBe(false);
-    expect(textIn(app, 'schedule-next-deadline-due')).toBe('у учителя');
+    expect(textIn(app, 'schedule-next-deadline-due')).toBe('сдано, ждёт проверки');
     await go(app, '/student');
     const row = textIn(app, 'home-upcoming-card-hw_sofia_1');
-    expect(row).toContain('у учителя');
+    // The word of the site since the sync of 27.12.2026 (100 §3): of numbers it is still «у учителя».
+    expect(row).toContain('сдано, ждёт проверки');
     expect(row).not.toMatch(/до |завтра|сегодня|проверено/);
   });
 

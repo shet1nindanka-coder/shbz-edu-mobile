@@ -41,6 +41,11 @@ export type ButtonProps = {
    * on a narrow phone or with a large OS font). The button grows by the extra line; default is one line.
    */
   wrapLabel?: boolean;
+  /**
+   * How many lines the label may take; `null` — as many as it needs: it is never cut. For the words of a choice that have to be read
+   * whole at any width and font size (the answers of the consent window, 100 §5.1). Wins over `wrapLabel`, which is two lines.
+   */
+  labelLines?: number | null;
   /** Defaults to `label`. */
   accessibilityLabel?: string;
   accessibilityHint?: string;
@@ -129,6 +134,7 @@ export function Button({
   rightIcon,
   fullWidth = false,
   wrapLabel = false,
+  labelLines,
   accessibilityLabel,
   accessibilityHint,
   testID,
@@ -140,6 +146,8 @@ export function Button({
   const { minimumFontScale } = useTextScale();
   const spec = variantSpec(variant, theme);
   const inactive = disabled || loading;
+  const lines = labelLines === undefined ? (wrapLabel ? 2 : 1) : labelLines;
+  const wraps = lines !== 1;
   const isPrimary = variant === 'primary';
   const neutral = inactive && (isPrimary || variant === 'dark');
   const height =
@@ -175,7 +183,7 @@ export function Button({
         isPrimary && !inactive ? theme.shadows.accentGlow : null,
         inactive && !neutral ? { opacity: spec.disabledOpacity } : null,
         fullWidth ? styles.fullWidth : null,
-        wrapLabel ? styles.wrapping : null,
+        wraps ? styles.wrapping : null,
         style,
       ]}
       pressedStyle={{
@@ -188,12 +196,12 @@ export function Button({
       <View style={styles.labelWrap}>
         <Text
           variant={labelVariant(size, spec.strong)}
-          numberOfLines={wrapLabel ? 2 : 1}
+          numberOfLines={lines ?? undefined}
           // One line in a row sized for the default text: at a large OS font size the label shrinks back
           // towards that size instead of being cut («Назван…») — native only, the web has no font scale.
-          adjustsFontSizeToFit={!wrapLabel}
+          adjustsFontSizeToFit={!wraps}
           minimumFontScale={minimumFontScale}
-          align={wrapLabel ? 'center' : undefined}
+          align={wraps ? 'center' : undefined}
           style={{ color: textColor }}
         >
           {label}

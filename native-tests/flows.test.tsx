@@ -130,7 +130,7 @@ describe('teacher forms', () => {
     await tap(again, '#review-more-sheet-hw_ilya_uncertain-cancel');
     await wait(again, 1000, 'cancel: the menu has left');
     expect(hasTestId(again, 'cancel-homework-dialog')).toBe(true);
-    await tap(again, 'button:Оставить');
+    await tap(again, 'button:Не отменять');
     await tap(again, '#review-completed-toggle');
     await wait(again, 1000, 'cancel: the question has left');
     await tap(again, '#student-card-menu');
@@ -429,7 +429,7 @@ describe('settings', () => {
     await tap(prefs, 'radio:English');
     await wait(prefs, 2_000, 'settings: in English');
     expect(visibleText(prefs)).toMatch(/Profile/);
-    expect(visibleText(prefs)).toMatch(/Log out/);
+    expect(visibleText(prefs)).toMatch(/Sign out/);
     expect(visibleText(prefs)).toMatch(/Theme/);
   });
 

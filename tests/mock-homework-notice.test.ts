@@ -115,8 +115,8 @@ describe("homework-submitted: who is told and what the row says", () => {
     const { notifications, unreadCount } = bell(mock, "usr_anna");
     assert.equal(unreadCount, 1);
     assert.equal(notifications[0]!.title, "Лев Без-Учителя прислал решение");
-    // The second homework of the topic: the same number as on its card.
-    assert.equal(notifications[0]!.body, `ДЗ 2 · ${mock.store.topics.get(TOPIC)!.title} · 3 фото ждут проверки`);
+    // The third homework of the topic (one is of the fixtures): the same number as on its card.
+    assert.equal(notifications[0]!.body, `ДЗ 3 · ${mock.store.topics.get(TOPIC)!.title} · 3 фото ждут проверки`);
     assert.equal(notifications[0]!.href, `/teacher/students/usr_orphan/review#homework-${id}`);
     assert.deepEqual(notifications[0]!.target, { screen: "teacher.student.review", studentId: "usr_orphan", assignmentId: id });
     assert.deepEqual([bell(mock, "usr_igor").notifications.length, bell(mock, "usr_dev").notifications.length], [0, 0]);

@@ -6,7 +6,6 @@ export const callRu = {
   // {time} — когда откроется.
   upcomingToday: "Откроется в {time}. Ученики смогут войти за 5 минут до начала.",
   upcoming: "Откроется {time}. Ученики смогут войти за 5 минут до начала.",
-  unscheduled: "Звонок появится, когда занятию назначат время.",
   empty: "В звонке пока никого.",
   // {names} — кто уже в звонке.
   inside: "В звонке: {names}",
@@ -24,7 +23,6 @@ export const callRu = {
   cancel: "Отмена",
   hide: "Скрыть",
   you: "Вы",
-  leader: "Ведущий",
   setup: {
     title: "Проверка перед звонком",
     cameraOff: "Камера выключена",
@@ -140,7 +138,7 @@ export const callRu = {
     denied_ios: "Настройки iPhone → Приложения → Safari → «Камера» и «Микрофон» → «Разрешить». Потом обновить страницу.",
     denied_android: "Значок слева от адреса сайта → «Разрешения» → включить камеру и микрофон. Потом обновить страницу.",
     denied_desktop: "Значок слева от адреса сайта → разрешить камеру и микрофон. Потом обновить страницу.",
-    busy: "Закрыть другие звонки и программы с камерой (Zoom, Telegram, FaceTime) и нажать «Повторить».",
+    busy: "Закрыть другие звонки и программы с камерой или микрофоном (Zoom, Telegram, FaceTime) и нажать «Повторить».",
     missing: "Проверить, что устройство подключено, и нажать «Повторить». Войти в звонок можно и без него.",
     unsupported: "Открыть сайт в Safari на iPhone или в Chrome на Android и компьютере, а не внутри другого приложения.",
     network: "Выключить VPN. Если не помогло — сменить Wi-Fi на мобильный интернет или наоборот и нажать «Повторить».",
@@ -171,7 +169,6 @@ export const callEn: typeof callRu = {
   region: "Lesson video call",
   upcomingToday: "Opens at {time}. Students can join 5 minutes before the start.",
   upcoming: "Opens on {time}. Students can join 5 minutes before the start.",
-  unscheduled: "The call appears once the lesson has a time.",
   empty: "Nobody is in the call yet.",
   inside: "In the call: {names}",
   opensAt: "Video call from {time}",
@@ -187,13 +184,12 @@ export const callEn: typeof callRu = {
   cancel: "Cancel",
   hide: "Hide",
   you: "You",
-  leader: "Teacher",
   setup: {
     title: "Check before the call",
     cameraOff: "Camera is off",
     cameraStarting: "Turning the camera on…",
-    join: "Enter the call",
-    joinWithout: "Enter without a camera",
+    join: "Join the call",
+    joinWithout: "Join without a camera",
     joining: "Connecting…",
     level: "Microphone level",
     levelHint: "If the bar moves when you speak, the microphone works."
@@ -228,7 +224,7 @@ export const callEn: typeof callRu = {
     done: "Done"
   },
   tile: {
-    pin: "Pin large: {name}",
+    pin: "Pin to the main view: {name}",
     unpin: "Unpin",
     pinned: "Pinned",
     screenOf: "Screen: {name}",
@@ -270,8 +266,8 @@ export const callEn: typeof callRu = {
     enableSound: "Turn the sound on"
   },
   notices: {
-    mutedByLeader: "The teacher turned the microphone off. It can be turned back on at any time.",
-    screenStopped: "The teacher stopped the screen sharing.",
+    mutedByLeader: "The teacher turned your microphone off. You can turn it back on at any time.",
+    screenStopped: "The teacher stopped your screen sharing.",
     screenLost: "The connection dropped and screen sharing stopped. It can be started again.",
     flipFailed: "Couldn't switch the camera — the previous one is still on.",
     screenFailed: "Couldn't share the screen."
@@ -300,7 +296,7 @@ export const callEn: typeof callRu = {
     denied_ios: "iPhone Settings → Apps → Safari → Camera and Microphone → Allow. Then reload the page.",
     denied_android: "The icon to the left of the site address → Permissions → turn on the camera and microphone. Then reload the page.",
     denied_desktop: "The icon to the left of the site address → allow the camera and microphone. Then reload the page.",
-    busy: "Close other calls and apps that use the camera (Zoom, Telegram, FaceTime) and press Try again.",
+    busy: "Close other calls and apps that use the camera or microphone (Zoom, Telegram, FaceTime) and press Try again.",
     missing: "Check that the device is plugged in and press Try again. It's possible to join without it.",
     unsupported: "Open the site in Safari on iPhone, or in Chrome on Android and computers, not inside another app.",
     network: "Turn the VPN off. If that doesn't help, switch from Wi-Fi to mobile data or back and press Try again.",

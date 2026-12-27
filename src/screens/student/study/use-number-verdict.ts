@@ -22,6 +22,9 @@ export type ReadNumberVerdict = { check: Omit<NumberCheckLinesProps, 'number'> |
  * or the mark is newer (`numberVerdict`). What was wrong before it was solved, and that a mark is older than the homework, are told here
  * too (`KeptVerdict.wrong`, `isOlderMark`). A homework that has never been checked has nothing to wait for, and a read that has
  * failed is waited for no longer. `spoken` — a lesson has judged the number (`useHasLessonSpoken`).
+ *
+ * Without the AI there are no more checks: what the last one has said is «Прошлая проверка: …», and that its photos had nothing about the
+ * number is said no longer — the photos of now are of the whole homework, and the teacher will find it in them (100 §5.6).
  */
 export function useNumberVerdict(
   assignment: Pick<HomeworkSummaryDto, 'id' | 'latestCheckStatus'> | null,
@@ -43,12 +46,13 @@ export function useNumberVerdict(
   const verdict = numberVerdict(number.status, kept?.result, isLookedAt(records, number.id, number.status));
   // The page of the number may have a mark that the page of the homework has not read yet.
   const unsolved = number.status === null || number.status === 'RED';
-  const missing = unsolved && check?.status === 'DONE' ? missingKind(records.find((record) => record.id === check.id), number.id) : null;
+  const byTeacher = homework.data?.aiMode === 'off';
+  const missing = !byTeacher && unsolved && check?.status === 'DONE' ? missingKind(records.find((record) => record.id === check.id), number.id) : null;
   if (verdict || missing) {
     const gallery = homework.data?.assignment.photoGallery;
     const markIsOlder = isOlderMark({ ofOtherWork: isMarkOfOtherWork(records, number.id, number.status), notFound: missing !== null, kept, spoken, seenAll: gallery !== undefined && hasSeenChecks(gallery, records) });
     return {
-      check: { verdict, result: kept?.result, earlier: isEarlierVerdict(kept, check), missing, markIsOlder, wrong: kept?.wrong },
+      check: { verdict, result: kept?.result, earlier: isEarlierVerdict(kept, check, byTeacher), missing, markIsOlder, wrong: kept?.wrong },
       at: (missing ? check?.createdAt : kept?.at) ?? null,
       reading: false,
     };

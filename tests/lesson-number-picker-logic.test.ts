@@ -91,7 +91,7 @@ describe('lesson number picker: footnote', () => {
     );
     assert.equal(
       numberFootnote({ lessonMark: 'planned', inHomeworkUntil: until }, en, 'en', SCHOOL_ZONE),
-      'In a planned lesson · already in homework due 25 Dec',
+      'In a planned lesson · in homework, due 25 Dec',
     );
   });
 });

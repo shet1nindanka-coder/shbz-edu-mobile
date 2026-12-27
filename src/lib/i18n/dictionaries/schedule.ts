@@ -13,7 +13,10 @@ export const scheduleRu = {
     mine: "Мои занятия",
     open: "Открытые занятия",
     canSignUp: "Можно записаться",
-    canLead: "Можно вести"
+    canLead: "Можно вести",
+    // Подсказки под «Можно записаться» и «Можно вести»: чем кончится нажатие.
+    canSignUpHint: "Записаться можно до начала. Если занятие уже идёт, попросись — решит учитель.",
+    canLeadHint: "Вы станете ведущим, и вам откроется доска занятия. Отказаться можно до начала."
   },
   empty: {
     // Создаётся занятие в «Занятиях»: карточки «Составить занятие» в расписании нет (24.12.2026).
@@ -23,10 +26,8 @@ export const scheduleRu = {
     // «Впереди»: у ученика могли быть занятия, которые уже прошли (QA 10.12.2026).
     student: "Впереди занятий нет. Открытые, на которые можно записаться самому, появятся здесь."
   },
-  // Карточка занятия в списке и в окошке дня календаря.
+  // Карточка занятия в списке и в панели дня календаря.
   card: {
-    // {date} — дата и время начала, {n} — длительность в минутах.
-    when: "{date} · {n} мин",
     // Под временем начала в строке занятия.
     duration: "{n} мин",
     // Мест осталось мало — подсвечивается в строке занятия.
@@ -39,6 +40,12 @@ export const scheduleRu = {
     // {taken} — записано, {capacity} — всего мест.
     seats: "Занято {taken} из {capacity}",
     seatsUnlimited: "Записано: {taken}",
+    // Ученику, когда мест на занятии больше, чем в видеозвонке: до записи, а не на входе. Без ui-hint.
+    callSeatsForms: [
+      "В видеозвонок помещается {n} ученик, место занимает тот, кто вошёл раньше",
+      "В видеозвонок помещаются {n} ученика, место занимает тот, кто вошёл раньше",
+      "В видеозвонок помещаются {n} учеников, место занимает тот, кто вошёл раньше"
+    ],
     statusActive: "Идёт сейчас",
     statusFinished: "Прошло",
     // Ученику — на «ты» (решение владельца 09.12.2026); «записан(а)» не пишем.
@@ -56,7 +63,7 @@ export const scheduleRu = {
     requestingJoin: "Отправляем…",
     withdrawRequest: "Отозвать просьбу",
     cancel: "Отменить запись",
-    // Серые пункты «⋯»: меню стоит у каждого своего занятия, а чего сейчас нельзя — названо причиной.
+    // Чего сейчас нельзя — серым и с причиной: у ведущего это пункты «⋯», у ученика — кнопка «Отменить запись».
     // Коротко, до ~35 знаков: пункт меню — одна строка, на телефоне длинная причина обрезалась бы.
     // boardPdfNone — без «не сохранился»: в первый час после занятия PDF ещё только собирается.
     cancelStarted: "Запись не отменить: занятие идёт",
@@ -87,7 +94,7 @@ export const scheduleRu = {
     noParticipants: "На занятие пока никто не записался. Когда ученики запишутся, здесь появятся их карточки — и можно будет собрать каждому набор задач.",
     // Просьбы опоздавших присоединиться к уже идущему занятию. {n} — сколько ждут.
     joinRequestsTitle: "Просятся на занятие · {n}",
-    joinRequestsHint: "Занятие уже идёт, и эти ученики хотят присоединиться. Пущенный появится среди участников — выдайте ему номера.",
+    joinRequestsHint: "Пущенный появится среди участников — выдайте ему номера.",
     // {time} — когда ученик попросился.
     joinRequestedAt: "Просьба в {time}",
     joinApprove: "Пустить",
@@ -100,6 +107,10 @@ export const scheduleRu = {
     attendanceAria: "Посещаемость: {label}. Нажмите, чтобы изменить",
     attendanceHint: "Посещаемость — нажмите, чтобы изменить",
     attendanceFailed: "не сохранилось",
+    // {order} — отметки по кругу, в роде ученика: «был → опоздал → …».
+    attendanceOrder: "Нажмите на отметку у имени, чтобы изменить посещаемость: {order}.",
+    // {minutes} — за сколько до начала открывается занятие (LESSON_OPEN_BEFORE_MS).
+    beforeStart: "Ученик увидит номера за {minutes} минут до начала. С этого же времени можно ставить итоги.",
     // Блок разработчика в «Управлении уроком»: назначить, сменить или снять ведущего.
     leaderLabel: "Ведущие",
     leaderNone: "Без ведущего",
@@ -125,8 +136,7 @@ export const scheduleRu = {
     dayWithWeekday: "{date}, {weekday}",
     // {month} — «декабрь 2026».
     gridAria: "Календарь, {month}",
-    // Подпись дня для экранного диктора: {date} — «2 декабря», дальше — что в этот день.
-    dayAria: "{date}",
+    // Подпись дня для экранного диктора: «2 декабря», дальше — что в этот день.
     dayAriaLessons: "занятий: {n}",
     dayAriaDeadlines: "дедлайнов: {n}",
     lessonsTitle: "Занятия",
@@ -143,6 +153,7 @@ export const scheduleRu = {
     legendMineTeacher: "Вы ведёте",
     // Ромбик этого цвета стоит только у дедлайна, где всё сделано; несделанное — следующая строка.
     legendDeadline: "Дедлайн ДЗ, всё сделано",
+    legendHandedIn: "Сдано, ждёт проверки",
     legendIncomplete: "Есть невыполненные номера",
     // Экранному диктору при выборе дня (стрелками или нажатием): {day} — подпись дня.
     selectedAnnounce: "Выбрано: {day}",
@@ -193,12 +204,17 @@ export const scheduleRu = {
   // Форма создания открытого занятия.
   form: {
     capacityLabel: "Мест",
+    // Под полем «Мест», когда их больше, чем помещается в звонок. О последствиях, поэтому без ui-hint.
+    callSeatsForms: [
+      "В видеозвонок помещается {n} ученик",
+      "В видеозвонок помещаются {n} ученика",
+      "В видеозвонок помещаются {n} учеников"
+    ],
     teacherLabel: "Ведущий",
     teacherNone: "Без ведущего — учитель возьмёт сам",
     teacherAria: "Ведущий занятия",
     submit: "Создать открытое занятие",
     creating: "Создаём…",
-    dateRequired: "Укажите дату и время занятия.",
     createFailed: "Не удалось создать занятие. Попробуйте ещё раз."
   }
 };
@@ -211,8 +227,10 @@ export const scheduleEn: typeof scheduleRu = {
     upcoming: "Upcoming lessons",
     open: "Open lessons",
     mine: "My lessons",
-    canSignUp: "You can sign up",
-    canLead: "You can teach"
+    canSignUp: "Open for sign-up",
+    canLead: "Available to teach",
+    canSignUpHint: "You can sign up before the start. If the lesson is already on, ask to join — the teacher decides.",
+    canLeadHint: "You become a teacher of the lesson and get its board. You can step down before the start."
   },
   empty: {
     staff: "There are no lessons in the schedule yet. Lessons are created in the Lessons section — students will see an open one in their schedule and can sign up.",
@@ -220,7 +238,6 @@ export const scheduleEn: typeof scheduleRu = {
     student: "No lessons ahead. Open lessons you can sign up for yourself will appear here."
   },
   card: {
-    when: "{date} · {n} min",
     duration: "{n} min",
     seatsLeft: "Places left: {n}",
     teacher: "Taught by {name}",
@@ -229,6 +246,10 @@ export const scheduleEn: typeof scheduleRu = {
     noTeacher: "No teacher assigned yet",
     seats: "{taken} of {capacity} places taken",
     seatsUnlimited: "Signed up: {taken}",
+    callSeatsForms: [
+      "The video call has room for {n} student; the place goes to whoever joins first",
+      "The video call has room for {n} students; places go to whoever joins first"
+    ],
     statusActive: "In progress",
     statusFinished: "Finished",
     enrolledBadge: "You are signed up",
@@ -246,8 +267,8 @@ export const scheduleEn: typeof scheduleRu = {
     cancel: "Cancel my place",
     cancelStarted: "Lesson in progress — can't cancel",
     cancelAssigned: "Only your teacher can cancel",
-    releaseStarted: "Step down only before the start",
-    boardPdfLater: "Whiteboard PDF comes after the lesson",
+    releaseStarted: "Can't step down once it has started",
+    boardPdfLater: "Whiteboard PDF: after the lesson",
     boardPdfNone: "No whiteboard PDF",
     cancelConfirmTitle: "Cancel your place?",
     cancelConfirmText: "Your place in “{title}” will be freed up, and another student may take it.",
@@ -261,14 +282,14 @@ export const scheduleEn: typeof scheduleRu = {
     releaseConfirmText: "“{title}”, {when}. You will no longer teach it.",
     releaseConfirmSignups: "Signed up: {n}.",
     releaseConfirmAlone: "It has no other teachers, so it will be left without one.",
-    openBoard: "Open the board",
+    openBoard: "Open board",
     actionFailed: "That did not work. Please try again.",
     networkError: "No connection to the server. Check your internet and try again."
   },
   board: {
     noParticipants: "No one has signed up for this lesson yet. Once students sign up, their cards appear here and you can compose a set for each of them.",
     joinRequestsTitle: "Asking to join · {n}",
-    joinRequestsHint: "The lesson is already on and these students want to join. Anyone you let in appears among the participants — give them their problems.",
+    joinRequestsHint: "Anyone you let in appears among the participants — give them their problems.",
     joinRequestedAt: "Asked at {time}",
     joinApprove: "Let in",
     joinApproving: "Letting in…",
@@ -279,6 +300,8 @@ export const scheduleEn: typeof scheduleRu = {
     attendanceAria: "Attendance: {label}. Click to change",
     attendanceHint: "Attendance — click to change",
     attendanceFailed: "not saved",
+    attendanceOrder: "Click the mark next to the name to change attendance: {order}.",
+    beforeStart: "The student sees the problems {minutes} minutes before the start. Results can be marked from then on.",
     leaderLabel: "Teachers",
     leaderNone: "No teacher",
     leaderAria: "Add a teacher",
@@ -298,7 +321,6 @@ export const scheduleEn: typeof scheduleRu = {
     nextMonth: "Next month",
     dayWithWeekday: "{weekday} {date}",
     gridAria: "Calendar, {month}",
-    dayAria: "{date}",
     dayAriaLessons: "lessons: {n}",
     dayAriaDeadlines: "deadlines: {n}",
     lessonsTitle: "Lessons",
@@ -311,12 +333,13 @@ export const scheduleEn: typeof scheduleRu = {
     legendMineStudent: "Your lesson",
     legendMineTeacher: "You teach this",
     legendDeadline: "Homework deadline, all done",
+    legendHandedIn: "Handed in, awaiting a check",
     legendIncomplete: "Has unfinished problems",
     selectedAnnounce: "Selected: {day}",
   },
   nextUp: {
     kickerUpcoming: "Next lesson",
-    kickerEntry: "Entry is open",
+    kickerEntry: "Open to join",
     kickerLive: "In progress",
     kickerOvertime: "Lesson time is up",
     whenToday: "Today, {time}",
@@ -325,8 +348,8 @@ export const scheduleEn: typeof scheduleRu = {
     inDays: "in {d} d {h} h",
     inHours: "in {h} h {m} min",
     inMinutes: "in {m} min",
-    noteUpcoming: "Entry opens {minutes} min before the start.",
-    noteEntry: "Starts at {time}. You can come in now.",
+    noteUpcoming: "You can join {minutes} min before the start.",
+    noteEntry: "Starts at {time}. You can join now.",
     noteOvertime: "You can finish and submit solutions until {time}.",
     topicOne: "Topic: {topics}",
     topicsMany: "Topics: {topics}",
@@ -349,12 +372,12 @@ export const scheduleEn: typeof scheduleRu = {
   },
   form: {
     capacityLabel: "Places",
+    callSeatsForms: ["The video call has room for {n} student", "The video call has room for {n} students"],
     teacherLabel: "Teacher",
-    teacherNone: "No teacher — a teacher will take it",
+    teacherNone: "No teacher yet — any teacher can take it",
     teacherAria: "Lesson teacher",
     submit: "Create open lesson",
     creating: "Creating…",
-    dateRequired: "Enter the lesson date and time.",
     createFailed: "Could not create the lesson. Please try again."
   }
 };

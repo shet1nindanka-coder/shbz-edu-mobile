@@ -41,7 +41,7 @@ async function settle(): Promise<void> {
 }
 
 describe("MockApiClient: composition", () => {
-  it("implements exactly the 136 methods of the twelve members (98 §4)", () => {
+  it("implements exactly the 145 methods of the thirteen members (100 §7.1)", () => {
     const { api } = createTestMock();
     const seen = new Map<string, string[]>();
     let total = 0;
@@ -54,9 +54,9 @@ describe("MockApiClient: composition", () => {
         total += 1;
       }
     }
-    assert.equal(API_MEMBERS.length, 12);
+    assert.equal(API_MEMBERS.length, 13);
     assert.equal(total, API_METHOD_COUNT);
-    assert.equal(total, 136);
+    assert.equal(total, 145);
     // Two names are deliberately shared by a student and a staff member (the same page of the site, two roles).
     const shared = [...seen].filter(([, members]) => members.length > 1).map(([name, members]) => `${name}: ${members.join(", ")}`);
     assert.deepEqual(shared.sort(), ["downloadHomeworkPdf: studentWork, teacherStudents", "getSchedule: studentStudy, planner"]);
@@ -110,7 +110,9 @@ describe("shell: meta, sign-in, session", () => {
     assert.equal(mock.api.getSessionToken(), null);
     await rejects(mock.api.shell.getMe(), "sessionExpired", 401);
     mock.api.setSessionToken(result.token);
-    assert.deepEqual(await mock.api.shell.getMe(), { user: result.user, sessionExpiresAt: result.expiresAt });
+    assert.deepEqual(await mock.api.shell.getMe(), { user: result.user, sessionExpiresAt: result.expiresAt, legal: result.legal });
+    // A student accepts no rules of the platform.
+    assert.deepEqual(result.legal, { gate: "ok", termsAcceptedAt: null });
 
     const journal = mock.store.auditLogs.filter((row) => row.action === "auth.login" && row.createdAt === TEST_T0);
     assert.equal(journal.length, 1);
@@ -125,7 +127,7 @@ describe("shell: meta, sign-in, session", () => {
 
   it("lets every demo persona sign in with the listed password", async () => {
     const mock = createTestMock();
-    assert.equal(DEMO_PERSONAS.length, 18);
+    assert.equal(DEMO_PERSONAS.length, 20);
     for (const persona of DEMO_PERSONAS) {
       if (persona.role === null) {
         await rejects(mock.api.shell.login({ login: persona.login, password: persona.password }), "rateLimited", 429);

@@ -19,7 +19,6 @@ import { compareHomeworkNumbers, normalizeHomeworkNumber } from "@/domain/utils"
  * и пометками — остаётся у учителя: здесь режется только то, что уходит ученику.
  */
 
-export const UNCERTAIN_STUDENT_COMMENT = getDictionary("ru").student.uncertainComment;
 
 export type StudentFacingCheckResult = {
   number: string;

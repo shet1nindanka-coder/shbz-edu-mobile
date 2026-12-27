@@ -4,7 +4,7 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import assert from "node:assert/strict";
 import test from "node:test";
-import { guessNameGender } from "@/domain/person-name";
+import { guessNameGender, shortPersonName, shortPersonNames, splitPersonName } from "@/domain/person-name";
 
 test("guessNameGender: род по окончанию фамилии", () => {
   assert.equal(guessNameGender("Анна Петрова"), "female");
@@ -36,4 +36,41 @@ test("guessNameGender: спорные и нерусские имена — бе�
   assert.equal(guessNameGender(""), null);
   // Унисекс-имя, но фамилия говорит сама.
   assert.equal(guessNameGender("Саша Петрова"), "female");
+});
+
+test("shortPersonName: имя и первая буква фамилии — полного имени ребёнка по ссылке не видно", () => {
+  assert.equal(shortPersonName("Илья Смирнов"), "Илья С.");
+  assert.equal(shortPersonName("Александра Константинопольская-Преображенская"), "Александра К.");
+  assert.equal(shortPersonName("Ян Ли"), "Ян Л.");
+  assert.equal(shortPersonName("Илья Петрович Смирнов"), "Илья С.");
+  assert.equal(shortPersonName("  Илья   смирнов "), "Илья С.");
+  // Одно слово — это имя; вместо фамилии в скобках класс — инициала нет только у цифр.
+  assert.equal(shortPersonName("Илья"), "Илья");
+  assert.equal(shortPersonName("Илья 9"), "Илья");
+  assert.equal(shortPersonName(""), "");
+});
+
+test("shortPersonNames: одинаковые короткие имена в группе различает начало фамилии", () => {
+  assert.deepEqual(shortPersonNames(["Илья Смирнов", "Анна Котова", "Анна Крылова", "Анна Белова"]), [
+    "Илья С.",
+    "Анна Ко.",
+    "Анна Кр.",
+    "Анна Б."
+  ]);
+  assert.deepEqual(shortPersonNames(["Анна Ким", "Анна Кимова"]), ["Анна Ким.", "Анна Кимо."]);
+  // Полных тёзок буквами не различить.
+  assert.deepEqual(shortPersonNames(["Анна Котова", "Анна Котова"]), ["Анна К.", "Анна К."]);
+  assert.deepEqual(shortPersonNames(["Анна Ивановна Котова", "Анна Петровна Котова"]), ["Анна К.", "Анна К."]);
+  assert.deepEqual(shortPersonNames(["Аня", "Аня Котова"]), ["Аня", "Аня К."]);
+});
+
+test("splitPersonName: старые аккаунты «Фамилия Имя» не показывают фамилию вместо имени", () => {
+  assert.deepEqual(splitPersonName("Смирнов Илья"), { first: "Илья", last: "Смирнов" });
+  assert.deepEqual(splitPersonName("Королёва Светлана Игоревна"), { first: "Светлана", last: "Королёва" });
+  assert.deepEqual(splitPersonName("Высоцкий Андрей"), { first: "Андрей", last: "Высоцкий" });
+  // Имя похоже на фамилию или обе части похожи — порядок обычный.
+  assert.deepEqual(splitPersonName("Марина Ким"), { first: "Марина", last: "Ким" });
+  assert.deepEqual(splitPersonName("Полина Смирнова"), { first: "Полина", last: "Смирнова" });
+  assert.deepEqual(splitPersonName("Константин Ли"), { first: "Константин", last: "Ли" });
+  assert.deepEqual(splitPersonName("Дмитрий Шевчук"), { first: "Дмитрий", last: "Шевчук" });
 });

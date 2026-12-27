@@ -74,6 +74,13 @@ test("ответ модели: не JSON, нет поля или не строк
   assert.equal(parsePortraitResponse('{"portrait":["текст"]}'), "");
 });
 
+test("резюме: обрезка посреди эмодзи и нулевой символ не мешают записать его в базу", () => {
+  const long = parsePortraitResponse(JSON.stringify({ portrait: `${"а".repeat(1399)}🙂 дальше` }));
+
+  assert.equal(long, "а".repeat(1399));
+  assert.equal(parsePortraitResponse(JSON.stringify({ portrait: "Решает\u0000 проценты.\n\u0000\nТемп средний." })), "Решает проценты.\nТемп средний.");
+});
+
 test("ответ модели: слишком длинный текст обрезается", () => {
   const long = "а".repeat(5000);
 
@@ -102,6 +109,8 @@ test("резюме по прежним правилам считается ус�
 
 test("факты для модели: ошибки простыми словами, без кодов номеров, без полей «данных нет»", () => {
   const at = new Date("2026-12-01T09:00:00Z");
+  // В досье у ошибки есть код номера — до резюме он доходить не должен.
+  const recentMistakes = [{ topic: "Дроби", number: "053002", note: "Не сменил знак перед скобкой." }];
   const overview = buildStudentOverview({
     now: at,
     speed: null,
@@ -121,7 +130,7 @@ test("факты для модели: ошибки простыми словам
       { kind: "SIGN", count: 2 },
       { kind: "BRACKETS", count: 1 }
     ],
-    recentMistakes: [{ topic: "Дроби", number: "053002", note: "Не сменил знак перед скобкой." }],
+    recentMistakes,
     lessonHistory: [],
     homeworkHistory: [],
     attendance: [],

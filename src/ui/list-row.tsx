@@ -13,6 +13,11 @@ export type ListRowProps = {
   title: string;
   /** The title is a state in the colour of that state («Ждём ответа учителя»); default — the strong text. */
   titleColor?: ColorToken;
+  /**
+   * One small thing in the line of the title, right after it: a `Chip` («с нейросетью», 100 R18). It keeps its width, the title gives way.
+   * It is no part of the row's name: say it in the `accessibilityLabel`.
+   */
+  titleRight?: ReactNode;
   /** Second line (13, muted): one caption per row. */
   subtitle?: string;
   /**
@@ -67,6 +72,7 @@ const FACT_LENGTH = 40;
 export function ListRow({
   title,
   titleColor = 'textStrong',
+  titleRight,
   subtitle,
   subtitleTone = 'muted',
   subtitleNode,
@@ -95,16 +101,25 @@ export function ListRow({
   const facts = parts.every((part) => part.length <= FACT_LENGTH) ? parts : [];
   const names = titleLines !== undefined && titleLines > 1 ? titleFacts(title) : [];
   const titleVariant = emphasized ? 'bodyBold' : 'bodyStrong';
+  const name =
+    names.length > 1 ? (
+      <FactLine facts={names} variant={titleVariant} color={titleColor} factLines={titleLines} />
+    ) : (
+      <Text variant={titleVariant} color={titleColor} numberOfLines={titleLines} style={titleRight ? styles.titleText : null}>
+        {title}
+      </Text>
+    );
   const content = (
     <>
       {left}
       <View style={styles.texts}>
-        {names.length > 1 ? (
-          <FactLine facts={names} variant={titleVariant} color={titleColor} factLines={titleLines} />
+        {titleRight ? (
+          <View style={styles.titleLine}>
+            {name}
+            <View style={styles.titleRight}>{titleRight}</View>
+          </View>
         ) : (
-          <Text variant={titleVariant} color={titleColor} numberOfLines={titleLines}>
-            {title}
-          </Text>
+          name
         )}
         {subtitleNode ??
           (facts.length > 1 ? (
@@ -171,6 +186,9 @@ const useStyles = makeStyles((t) => ({
   pressed: { opacity: 0.6 },
   selected: { backgroundColor: t.colors.rowSelected },
   texts: { flex: 1, minWidth: 0, gap: 2 },
+  titleLine: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
+  titleText: { flexShrink: 1 },
+  titleRight: { flexShrink: 0 },
   meta: { flexShrink: 0, maxWidth: '45%' },
   // A box of its own: a chip aligns itself to the start of its row and would stand at the top of a tall one.
   right: { flexShrink: 1 },

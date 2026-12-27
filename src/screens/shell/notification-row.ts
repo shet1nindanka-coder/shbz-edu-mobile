@@ -433,14 +433,16 @@ export type HomeworkNews = { isNew: boolean; isChanged: boolean; isChecked: bool
  * the bell has been handed in — on another phone, perhaps — and «новое · 1/4» argued with itself.
  */
 export function homeworkNews(items: readonly Pick<NotificationItem, 'type' | 'params' | 'target' | 'readAt'>[]): ReadonlyMap<string, HomeworkNews> {
-  const handedIn = new Set(checkedHomeworkIds(items));
+  const reviewed = items.flatMap((item) => (item.type === NOTIFICATION_TYPES.homeworkReviewed ? (studentHomeworkIdOf(item) ?? []) : []));
+  const handedIn = new Set([...checkedHomeworkIds(items), ...reviewed]);
   const news = new Map<string, HomeworkNews>();
   for (const item of items) {
     const id = item.readAt === null ? studentHomeworkIdOf(item) : null;
     if (id === null) continue;
     const isNew = isSetHomework(item) && !handedIn.has(id);
     const isChanged = isChangedHomework(item);
-    const isChecked = item.type === NOTIFICATION_TYPES.homeworkChecked;
+    // By the AI, or by the teacher: a result either way.
+    const isChecked = item.type === NOTIFICATION_TYPES.homeworkChecked || item.type === NOTIFICATION_TYPES.homeworkReviewed;
     if (!isNew && !isChanged && !isChecked) continue;
     const before = news.get(id);
     news.set(id, { isNew: isNew || before?.isNew === true, isChanged: isChanged || before?.isChanged === true, isChecked: isChecked || before?.isChecked === true });

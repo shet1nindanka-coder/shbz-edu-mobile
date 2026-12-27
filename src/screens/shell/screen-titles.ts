@@ -8,6 +8,9 @@ type TabTitles = MobileDictionary["shell"]["tabs"];
 const TITLE_KEY: Record<ScreenId, keyof TabTitles> = {
   "auth.launch": "overview",
   "auth.login": "overview",
+  "auth.terms": "settings",
+  "legal.index": "settings",
+  "legal.document": "settings",
   "shell.notifications": "settings",
   "shell.settings": "settings",
   "shell.numberSearch": "settings",
@@ -26,6 +29,7 @@ const TITLE_KEY: Record<ScreenId, keyof TabTitles> = {
   "student.number": "theory",
   "teacher.home": "overview",
   "teacher.students": "students",
+  "teacher.consents": "students",
   "teacher.student.about": "students",
   "teacher.student.review": "students",
   "teacher.student.assign": "students",

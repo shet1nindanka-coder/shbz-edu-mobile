@@ -139,13 +139,11 @@ export function attentionTarget(item: StudentAttentionItem | CallsAttentionItem)
 }
 
 /**
- * What a row of «Требует внимания» shows, in the words of the marks: «не решено: 3» for «3 красных», and what waits for a mark is
- * called as on the homework it leads to. The site's phrases stay for a screen reader, but for the chip that has its words from here:
- * it is spoken as it is written. The parent calls have `callsDetails`.
+ * What a row of «Требует внимания» says: the texts of the site — «не решено · 3» in the chip, «3 номера не решены» in the line —, but what
+ * waits for a mark is called as on the homework it leads to. The parent calls have `callsDetails`.
  */
-export function attentionTexts(t: HomeTexts, { home, review }: Pick<MobileDictionary['teacher'], 'home' | 'review'>): { shown: HomeTexts; spoken: HomeTexts } {
-  const spoken = { ...t, attention: { ...t.attention, reviewChipForms: review.toReviewForms } };
-  return { spoken, shown: { ...spoken, attention: { ...spoken.attention, redChipForms: home.notSolvedForms, redForms: home.notSolvedForms } } };
+export function attentionTexts(t: HomeTexts, { review }: Pick<MobileDictionary['teacher'], 'review'>): HomeTexts {
+  return { ...t, attention: { ...t.attention, reviewChipForms: review.toReviewForms } };
 }
 
 /**

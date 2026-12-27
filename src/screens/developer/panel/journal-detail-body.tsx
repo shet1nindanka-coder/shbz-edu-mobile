@@ -3,11 +3,11 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 
 import type { JournalEntry } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
-import { useI18n } from '@/i18n';
+import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, Chip, Text } from '@/ui';
 
-import { costText, durationText, entryFailure, entrySectionLabel, entrySummary, metaJson, tokensText, whoText } from './journal-logic';
+import { costText, durationText, entryFailure, entrySectionLabel, entrySummary, entryTargetLabel, metaJson, tokensText, whoText } from './journal-logic';
 
 export type JournalDetailBodyProps = {
   entry: JournalEntry;
@@ -36,7 +36,7 @@ export function JournalDetailBody({ entry, onOpenHistory, onOnlyActor }: Journal
   const tokens = tokensText(entry);
   const cost = costText(entry.costRub, locale);
   const duration = durationText(entry.durationMs, t, locale);
-  const target = [entry.targetType, entry.targetLabel].filter(Boolean).join(' · ');
+  const target = [entry.targetType, entryTargetLabel(entry, dict.common.numberSign)].filter(Boolean).join(' · ');
   // A summary that only repeats the action is left out: the action is the title of the sheet or the panel.
   const subline = [entry.progressTarget, entrySummary(entry)].filter(Boolean).join(' · ');
   const planner = entry.planner;
@@ -156,7 +156,7 @@ export function JournalDetailBody({ entry, onOpenHistory, onOnlyActor }: Journal
       {planner ? (
         <Field label={t.teacherPrompt}>
           <Text variant="body" selectable color={planner.teacherNote ? 'textStrong' : 'textMuted'} testID="journal-detail-prompt">
-            {planner.teacherNote ?? t.noTeacherPrompt}
+            {planner.teacherNote ? format(t.quoted, { text: planner.teacherNote }) : t.noTeacherPrompt}
           </Text>
           {planner.resultItems.length > 0 || planner.resultExtraItems.length > 0 ? (
             <Text variant="small" color="label" selectable testID="journal-detail-picked">

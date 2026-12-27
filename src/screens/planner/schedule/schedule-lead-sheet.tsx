@@ -6,9 +6,10 @@ import { failedActionText, qk, useApi } from '@/api';
 import type { ScheduleLessonDto } from '@/api/types';
 import { RetryWaitLine, type RetryWait } from '@/components/retry-wait';
 import { factsOf, keepNames } from '@/domain/keep-together';
+import { LESSON_CALL_MAX_STUDENTS } from '@/domain/lesson-call';
 import { capitalized } from '@/domain/text';
 import { toLocalDateTimeInput } from '@/domain/time-zone';
-import { useI18n } from '@/i18n';
+import { plural, useI18n } from '@/i18n';
 import { untilReadAgain } from '@/services/query';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button, FactLine, Notice, Text } from '@/ui';
@@ -45,7 +46,7 @@ export function ScheduleLeadSheet({ visible, lesson, gone, now, wait, onClose, o
   const styles = useStyles();
   const api = useApi();
   const queryClient = useQueryClient();
-  const { dict, m, zone } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.schedule.card;
   const whenOf = useLessonWhen(now);
   const taken = useRef<ScheduleLessonDto | null>(null);
@@ -112,6 +113,12 @@ export function ScheduleLeadSheet({ visible, lesson, gone, now, wait, onClose, o
             <FactLine facts={factsOf(when)} variant="bodyStrong" color="textStrong" tabular accessibilityLabel={when} testID="schedule-lead-when" />
             {facts ? (
               <FactLine facts={factsOf(facts).map((fact) => keepNames(fact, lesson.otherTeacherNames))} tabular accessibilityLabel={facts} testID="schedule-lead-meta" />
+            ) : null}
+            {/* SPEC-GAP: 100 names it on a student's sheet and in «Открытое занятие» alone; the site says it in every row of the schedule, the staff's too. */}
+            {lesson.callSeatsShort && lesson.status !== 'FINISHED' ? (
+              <Text variant="small" color="textMuted" testID="schedule-lead-call-seats">
+                {plural(locale, LESSON_CALL_MAX_STUDENTS, t.callSeatsForms)}
+              </Text>
             ) : null}
           </View>
           {/* Two lessons at one time may be meant: he is told, nothing is forbidden, and no other time is offered — this one is not his to set. */}

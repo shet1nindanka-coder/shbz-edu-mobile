@@ -4,7 +4,6 @@ import { RetryWaitLine } from '@/components/retry-wait';
 import { useDateTimeLabels } from '@/components/date-time';
 import { localDayKey, parentCallDayBounds, type ParentCallDayChoice } from '@/domain/parent-call-state';
 import { useI18n } from '@/i18n';
-import { Hint } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, DateTimeField, Icon, Notice, Segmented, Text, TextArea, accessibilityLabelOf } from '@/ui';
 
@@ -47,6 +46,12 @@ export function RecordCallFields({ form }: { form: RecordCallForm }) {
         disabled={form.pending}
         testID="call-record-outcome"
       />
+      {/* What the choice does to the reminder is a consequence, not a hint: it stands under it, and only while it is chosen (100 §2.8). */}
+      {form.outcome === 'NO_ANSWER' ? (
+        <Text variant="small" color="textMuted" accessibilityLiveRegion="polite" testID="call-record-attempt">
+          {t.attemptHint}
+        </Text>
+      ) : null}
 
       <View style={styles.day}>
         <Segmented
@@ -101,11 +106,6 @@ export function RecordCallFields({ form }: { form: RecordCallForm }) {
         />
       </View>
 
-      <Hint>
-        <Text variant="hint" color="textMuted">
-          {m.calls.form.attemptHint}
-        </Text>
-      </Hint>
     </View>
   );
 }

@@ -7,14 +7,14 @@ import { Hint } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { AccentGradient, Card, Chip, Icon, Text } from '@/ui';
 
-import { streakForDay, streakTexts, weekCells, weekFigures } from './streak-model';
+import { streakForDay, streakTexts, weekCells, weekFigures, type FlameTexts } from './streak-model';
 
 export type WeekCardProps = {
   streak: StudentStreak;
   /** The current Moscow day (`mskToday(now)`): a cached streak from an earlier day is moved on to it. */
   today: string;
-  /** Something is left to hand in: with every homework done «Сдай ДЗ на проверку» asked for what is not there (Мария). */
-  hasHomework: boolean;
+  /** What keeps the flame alive today, or lights it (`flameTexts`). */
+  flame: FlameTexts;
   /** Height of the tallest bar. Default 44; a tablet panel gives the chart the room it has. */
   barHeight?: number;
   /** Stretch the chart to fill the card (tablet panels are full height). */
@@ -35,16 +35,12 @@ const LEAST_BAR = 18;
  * keeps the flame alive (the owner's always-on line); otherwise the next colour goal, as text — as a chip it was pressed. The site's week
  * sentence is the accessible name of the title and its figures; what the flame counts is the hint.
  */
-export function WeekCard({ streak: cached, today, hasHomework, barHeight = 44, fill = false, testID }: WeekCardProps) {
+export function WeekCard({ streak: cached, today, flame, barHeight = 44, fill = false, testID }: WeekCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale } = useI18n();
   const copy = m.student.home;
-  const weekly = {
-    ...dict.student.weekly,
-    weekEmpty: copy.weekEmpty,
-    ...(hasHomework ? null : { keepAlive: copy.keepAliveAtLesson, igniteToday: copy.igniteAtLesson }),
-  };
+  const weekly = { ...dict.student.weekly, weekEmpty: copy.weekEmpty, ...flame };
   const statuses = dict.studentHome.progress.statuses;
   const streak = streakForDay(cached, today);
   const texts = streakTexts(streak, weekly, locale);

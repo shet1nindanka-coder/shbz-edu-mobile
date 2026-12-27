@@ -155,9 +155,13 @@ export function CallSetup({ lessonId, title, role, engine, snapshot, layout, rem
         </View>
       )}
 
-      <View style={[styles.over, at(free)]} pointerEvents="box-none">
-        {problem ? <CallProblemCard problem={problem} engine={engine} /> : snapshot.notice ? <CallMessageLine message={{ kind: 'notice', notice: snapshot.notice.kind }} student={role === 'student'} room={preview.width - 2 * theme.space.sm} /> : null}
-      </View>
+      {/* In the middle, and scrolled when it is higher than the picture — a narrow split window, a large font: centred alone, its first words went over the
+          edge and could not be reached (site «две плашки выше окна видео»). */}
+      {problem || snapshot.notice ? (
+        <ScrollView style={[styles.over, at(free)]} contentContainerStyle={styles.overContent} alwaysBounceVertical={false} showsVerticalScrollIndicator={false}>
+          {problem ? <CallProblemCard problem={problem} engine={engine} /> : snapshot.notice ? <CallMessageLine message={{ kind: 'notice', notice: snapshot.notice.kind }} student={role === 'student'} room={preview.width - 2 * theme.space.sm} /> : null}
+        </ScrollView>
+      ) : null}
       <View style={[styles.bar, at(bar)]} pointerEvents="box-none">
         <CallBar items={items} size={BAR_BUTTON} surface="glass" />
       </View>
@@ -175,7 +179,8 @@ const useStyles = makeStyles((t) => ({
   topRow: { position: 'absolute', flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   title: { flex: 1, minWidth: 0 },
   empty: { position: 'absolute', alignItems: 'center', justifyContent: 'center', gap: t.space.sm, paddingHorizontal: t.space.lg },
-  over: { position: 'absolute', justifyContent: 'center', paddingHorizontal: t.space.sm },
+  over: { position: 'absolute' },
+  overContent: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: t.space.sm },
   unseen: { position: 'absolute', alignItems: 'center' },
   plate: { paddingHorizontal: t.space.md, paddingVertical: t.space.xs, borderRadius: t.radii.lg, backgroundColor: t.colors.overlay },
   bar: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },

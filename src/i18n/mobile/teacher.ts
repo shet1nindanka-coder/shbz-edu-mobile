@@ -14,9 +14,6 @@ const ru = {
     until: "до {time}",
     // «17:40–18:25» of «Дальше сегодня», spoken.
     spanSpoken: "{start}, до {end}",
-    // Red numbers in the words of the marks, in place of the site's «3 красных», «8 красных номеров»: beside «решено 0 из 3»
-    // nobody knew what a red number is.
-    notSolvedForms: ["не решено: {n}", "не решено: {n}", "не решено: {n}"],
     // «Звонки родителям» of two kinds: who of the names is overdue (the chip counts them) and whom it is time to call.
     callsOverdue: "просрочено:\u00a0{names}",
     callsDue: "пора:\u00a0{names}",
@@ -58,7 +55,17 @@ const ru = {
     removeStar: "Убрать из избранных",
     starred: "В избранных: {name}",
     // The one line of the credentials sheet: after «Готово» the password cannot be shown again.
-    passwordOnce: "Пароль виден только сейчас"
+    passwordOnce: "Пароль виден только сейчас",
+    // The last row of the card's «⋯», the developer's alone (the site has no such menu row any more).
+    deleteStudent: "Удалить ученика"
+  },
+  // The consent to the AI, the teacher's side (`teacher.consents`, the line on «Сводка»). The words of the state, of the dialogs and of
+  // the message to the parent are `dict.consent.teacher`: legal texts, never repeated here.
+  consents: {
+    // `409 consentChanged`. The site's `changedMeanwhile` ends in «обновите страницу»: the app has read it again already.
+    changed: "Ответ уже изменился.",
+    // The buttons of the three questions: «Выключить нейросеть» stands right above in the title, and half of a phone dialog cuts it.
+    confirm: { off: "Выключить", on: "Включить", cancel: "Отменить ответ" }
   },
   report: {
     // The PDF is generated for seconds; the site shows nothing meanwhile (the browser downloads it).
@@ -148,12 +155,11 @@ const ru = {
     // The «⋯» of the card on «ДЗ»: under the disabled «Скрыть диагностику на время занятия».
     noDiagnostics: "Служебной диагностики нет"
   },
-  // «Отменить ДЗ»: the question names the homework, and its two buttons are not «Отмена» and «Да, отменить».
+  // «Отменить ДЗ»: the question names the homework; the button that leaves it is the site's «Не отменять».
   cancelHomework: {
     title: "Отменить «{title}»?",
     gone: "ДЗ исчезнет у ученика вместе со сроком.",
     kept: "Отметки номеров останутся. Вернуть ДЗ нельзя.",
-    keep: "Оставить",
     // Spoken: the homework goes from the page together with the question.
     done: "ДЗ отменено"
   },
@@ -236,6 +242,8 @@ const ru = {
     errorsNoneFound: "Автопроверка ошибок не нашла",
     // … there are, by the marks, and the check has said nothing of their kind.
     errorsUnnamed: "Автопроверка не назвала, какие",
+    // … nor could it have: what he has sent was checked by the teacher alone.
+    errorsUnchecked: "Автопроверки не было",
     errorsByTopic: "По темам: {topics}",
     unsolvedNumbers: "№\u00a0{numbers}",
     // The last talk with the parents, without its comment.
@@ -339,7 +347,6 @@ const en: typeof ru = {
     liveUntil: "In progress until {time}",
     until: "until {time}",
     spanSpoken: "{start}, until {end}",
-    notSolvedForms: ["not solved: {n}", "not solved: {n}"],
     callsOverdue: "overdue:\u00a0{names}",
     callsDue: "due:\u00a0{names}",
     pulseMeta: "{n} counted in 7 days · {last}",
@@ -363,7 +370,12 @@ const en: typeof ru = {
     addStar: "Add to favourites",
     removeStar: "Remove from favourites",
     starred: "In favourites: {name}",
-    passwordOnce: "The password is shown only now"
+    passwordOnce: "The password is shown only now",
+    deleteStudent: "Delete student"
+  },
+  consents: {
+    changed: "The answer has already changed.",
+    confirm: { off: "Turn off", on: "Turn on", cancel: "Cancel answer" }
   },
   report: {
     preparing: "Preparing the report…",
@@ -399,7 +411,7 @@ const en: typeof ru = {
     aiUnsure: "AI is not sure",
     aiUnsureYours: "AI is not sure: your call",
     doubtWas: "{verdict} · was “{status}”",
-    question: "The student’s question",
+    question: "The student's question",
     questionTo: "Question about No. {n}",
     questionsTo: "Questions: No. {numbers}",
     questionsMore: "{numbers} and {n} more",
@@ -407,7 +419,7 @@ const en: typeof ru = {
     questionInside: "· question",
     photosInside: "· photos today",
     questionAndPhotosInside: "· question, photos today",
-    tasks: "Tasks",
+    tasks: "Problems",
     answers: "Answers",
     lessonWaits: "Lesson problems to mark",
     statusAria: "Status of problem {n}",
@@ -421,7 +433,6 @@ const en: typeof ru = {
     title: "Cancel “{title}”?",
     gone: "The homework and its deadline will disappear for the student.",
     kept: "Problem marks stay. This cannot be undone.",
-    keep: "Keep it",
     done: "Homework cancelled"
   },
   aiEdit: {
@@ -443,9 +454,9 @@ const en: typeof ru = {
       absent: "No. {n} is not in the homework",
       absentHint: "No. {n} is not in the homework, No. {found} is",
       unknown: "There is no problem {n} in the topics",
-      all: "All the numbers cannot go. You can cancel the homework itself",
+      all: "You cannot remove every problem. You can cancel the homework itself",
       deadline: "The AI does not change the deadline",
-      numbers: "Write the numbers: what to remove, what to add"
+      numbers: "Name the problems: what to remove, what to add"
     },
     errors: {
       unavailable: "The AI is not available now.",
@@ -484,6 +495,7 @@ const en: typeof ru = {
     errorsNotDue: "The homework is still in progress",
     errorsNoneFound: "The AI check found no mistakes",
     errorsUnnamed: "The AI check did not say which ones",
+    errorsUnchecked: "There was no AI check",
     errorsByTopic: "By topic: {topics}",
     unsolvedNumbers: "No.\u00a0{numbers}",
     parentCall: "Parent call",

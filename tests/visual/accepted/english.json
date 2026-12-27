@@ -1,4 +1,10 @@
 {
+  "ask-homework": {
+    "cuts": []
+  },
+  "consent-window": {
+    "cuts": []
+  },
   "dev-accounts": {
     "cuts": []
   },
@@ -6,6 +12,9 @@
     "cuts": []
   },
   "dev-calls-all": {
+    "cuts": []
+  },
+  "dev-consents": {
     "cuts": []
   },
   "dev-journal": {
@@ -71,6 +80,9 @@
   "draft-new": {
     "cuts": []
   },
+  "draft-new-by-note": {
+    "cuts": []
+  },
   "draft-new-chooser": {
     "cuts": []
   },
@@ -89,10 +101,19 @@
   "drafts": {
     "cuts": []
   },
+  "legal": {
+    "cuts": []
+  },
+  "legal-privacy": {
+    "cuts": []
+  },
   "lesson-held": {
     "cuts": []
   },
   "lesson-live": {
+    "cuts": []
+  },
+  "lesson-new-by-note": {
     "cuts": []
   },
   "lesson-open": {
@@ -141,6 +162,42 @@
     "cuts": []
   },
   "newcomer-schedule": {
+    "cuts": []
+  },
+  "no-ai-home": {
+    "cuts": []
+  },
+  "no-ai-homework": {
+    "cuts": []
+  },
+  "no-ai-homework-checked": {
+    "cuts": []
+  },
+  "no-ai-homework-late": {
+    "cuts": []
+  },
+  "no-ai-homework-sent": {
+    "cuts": []
+  },
+  "no-ai-homeworks": {
+    "cuts": []
+  },
+  "no-ai-lesson-seats": {
+    "cuts": []
+  },
+  "no-ai-number": {
+    "cuts": []
+  },
+  "no-ai-schedule": {
+    "cuts": []
+  },
+  "no-ai-settings": {
+    "cuts": []
+  },
+  "own-no-homework": {
+    "cuts": []
+  },
+  "parent-no-homework": {
     "cuts": []
   },
   "student-home": {
@@ -212,6 +269,9 @@
   "teacher-calls": {
     "cuts": []
   },
+  "teacher-consents": {
+    "cuts": []
+  },
   "teacher-day": {
     "cuts": []
   },
@@ -245,10 +305,16 @@
   "teacher-review-link": {
     "cuts": []
   },
+  "teacher-review-no-ai": {
+    "cuts": []
+  },
   "teacher-schedule": {
     "cuts": []
   },
   "teacher-student": {
+    "cuts": []
+  },
+  "teacher-student-ask": {
     "cuts": []
   },
   "teacher-student-assign": {
@@ -261,6 +327,9 @@
     "cuts": []
   },
   "teacher-student-new": {
+    "cuts": []
+  },
+  "teacher-student-no-ai": {
     "cuts": []
   },
   "teacher-student-no-numbers": {
@@ -276,6 +345,9 @@
     "cuts": []
   },
   "teacher-topics": {
+    "cuts": []
+  },
+  "terms-gate": {
     "cuts": []
   }
 }

@@ -8,7 +8,10 @@
  * вроде Unidraw и выделение рамкой в Windows (решение владельца 16.12.2026).
  */
 import {
-  strokeBounds,
+  coord,
+  parsePage,
+  round1,
+  strokeHit,
   WHITEBOARD_COORD_LIMIT,
   type Box,
   type ImageData,
@@ -25,10 +28,6 @@ export type ShapeKind = "rect" | "ellipse" | "diamond" | "triangle" | "line" | "
 export const SHAPE_KINDS: readonly ShapeKind[] = ["rect", "ellipse", "diamond", "triangle", "line", "arrow"];
 
 const ELLIPSE_SEGMENTS = 72;
-
-function round1(value: number) {
-  return Math.round(value * 10) / 10;
-}
 
 /**
  * Точки фигуры по двум углам протяжки. constrain (зажат Shift): квадрат, круг, равные стороны,
@@ -240,7 +239,7 @@ export function scaleItemData(item: Pick<WhiteboardItem, "kind" | "data">, ax: n
     };
   }
 
-  // У карточки условия ширину масштабирует размер (zoom), у простого текста её задаёт содержимое.
+  // Ширину карточки масштабирует размер (zoom).
   const text = item.data as TextData;
 
   return {
@@ -251,7 +250,7 @@ export function scaleItemData(item: Pick<WhiteboardItem, "kind" | "data">, ax: n
   };
 }
 
-/** Перекрасить элемент (линию или текст); у картинки цвета нет. */
+/** Перекрасить элемент (линию или карточку); у картинки цвета нет. */
 export function recolorItemData(item: Pick<WhiteboardItem, "kind" | "data">, color: string): WhiteboardItemData | null {
   if (item.kind === "IMAGE") {
     return null;
@@ -261,30 +260,16 @@ export function recolorItemData(item: Pick<WhiteboardItem, "kind" | "data">, col
 }
 
 /** Верхняя линия под точкой (для клика инструментом «Выбрать»): позже нарисованная — сверху. */
-export function topStrokeAt(
-  strokes: readonly WhiteboardItem[],
-  x: number,
-  y: number,
-  radius: number,
-  hit: (stroke: StrokeData, x: number, y: number, radius: number) => boolean
-): string | null {
+export function topStrokeAt(strokes: readonly WhiteboardItem[], x: number, y: number, radius: number): string | null {
   for (let index = strokes.length - 1; index >= 0; index -= 1) {
     const item = strokes[index];
 
-    if (item.kind === "STROKE" && hit(item.data as StrokeData, x, y, radius)) {
+    if (item.kind === "STROKE" && strokeHit(item.data as StrokeData, x, y, radius)) {
       return item.id;
     }
   }
 
   return null;
-}
-
-/** Прямоугольник линии с толщиной — для рамки выделения. */
-export function strokeBoxWithWidth(stroke: StrokeData): Box {
-  const box = strokeBounds(stroke.points);
-  const half = stroke.width / 2;
-
-  return { minX: box.minX - half, minY: box.minY - half, maxX: box.maxX + half, maxY: box.maxY + half };
 }
 
 /* ───────────── присутствие ───────────── */
@@ -341,26 +326,23 @@ export type LaserSegment = { s: number; p: number[] };
 /** Точек указки в одной отправке (пар). */
 export const PRESENCE_MAX_TRAIL_POINTS = 100;
 
-function finite(value: unknown, limit = WHITEBOARD_COORD_LIMIT) {
-  return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= limit ? round1(value) : null;
-}
-
-/** Позиция указателя и вид участника (вид шлёт ведущий — по нему следят ученики). */
+/** Позиция указателя и видимая часть доски участника (за ней могут следить другие). */
 export function parsePresenceUpdate(raw: unknown, maxPages: number): PresenceUpdate | null {
   if (!raw || typeof raw !== "object") {
     return null;
   }
 
   const input = raw as Record<string, unknown>;
-  const page = typeof input.page === "number" && Number.isInteger(input.page) && input.page >= 0 && input.page < maxPages ? input.page : null;
+  const page = parsePage(input.page, maxPages);
 
   if (page === null) {
     return null;
   }
 
-  const x = input.x === null || input.x === undefined ? null : finite(input.x);
-  const y = input.y === null || input.y === undefined ? null : finite(input.y);
+  const x = coord(input.x);
+  const y = coord(input.y);
 
+  // Обе пустые — указатель ушёл с доски; одна пустая или негодное число — битый запрос.
   if ((x === null) !== (y === null) || (input.x !== null && input.x !== undefined && x === null)) {
     return null;
   }
@@ -369,10 +351,10 @@ export function parsePresenceUpdate(raw: unknown, maxPages: number): PresenceUpd
 
   if (input.view && typeof input.view === "object") {
     const box = input.view as Record<string, unknown>;
-    const minX = finite(box.minX);
-    const minY = finite(box.minY);
-    const maxX = finite(box.maxX);
-    const maxY = finite(box.maxY);
+    const minX = coord(box.minX);
+    const minY = coord(box.minY);
+    const maxX = coord(box.maxX);
+    const maxY = coord(box.maxY);
 
     if (minX === null || minY === null || maxX === null || maxY === null || maxX <= minX || maxY <= minY) {
       return null;
@@ -414,7 +396,7 @@ export function parsePresenceUpdate(raw: unknown, maxPages: number): PresenceUpd
       const parsed: number[] = [];
 
       for (const value of points) {
-        const number = finite(value);
+        const number = coord(value);
 
         if (number === null) {
           return null;

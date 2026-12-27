@@ -74,6 +74,23 @@ describe("normalizeRootStack", () => {
     assert.equal(sessionBottomRoute("DEVELOPER"), "(developer)");
     assert.equal(sessionBottomRoute(null), "login");
   });
+
+  it("puts the rules of the platform where the role tree would be, while they wait to be accepted (100 §8.1)", () => {
+    assert.equal(sessionBottomRoute("TEACHER", "accept"), "consent");
+    assert.equal(sessionBottomRoute("DEVELOPER", "ok"), "(developer)");
+    // Signed out there is nothing to accept.
+    assert.equal(sessionBottomRoute(null, "accept"), "login");
+    // A document opened by a link from the rules, and one opened by a link signed out: a way back is under it.
+    assert.deepEqual(names(normalizeRootStack({ index: 1, routes: [r("index"), r("legal/[slug]")] }, "TEACHER", "accept")), ["consent", "legal/[slug]"]);
+    assert.deepEqual(names(normalizeRootStack({ index: 1, routes: [r("index"), r("legal/[slug]")] }, null)), ["login", "legal/[slug]"]);
+    assert.deepEqual(names(normalizeRootStack({ index: 1, routes: [r("index"), r("legal/index")] }, "STUDENT")), ["(student)", "legal/index"]);
+  });
+
+  it("waits while the guards change the rules for the role tree and back", () => {
+    assert.equal(normalizeRootStack({ index: 1, routes: [r("index"), r("(teacher)")] }, "TEACHER", "accept"), null);
+    assert.equal(normalizeRootStack({ index: 1, routes: [r("index"), r("consent")] }, "TEACHER", "ok"), null);
+    assert.equal(normalizeRootStack({ index: 1, routes: [r("index"), r("settings")] }, "TEACHER", "accept"), null);
+  });
 });
 
 describe("tabLandingHref", () => {

@@ -2,6 +2,7 @@
 // in the app), the Moscow fallback is `SCHOOL_ZONE`, and the «12 декабря» text comes from the `dates.ts`
 // tables instead of `Intl`.
 import { formatInZone } from "./dates";
+import { storableText } from "./storable";
 import { SCHOOL_ZONE, zonedDayKey, type DisplayZone } from "./time-zone";
 
 /*
@@ -31,7 +32,12 @@ export function safeFileTitle(title: string): string {
     .trim()
     .replace(/^\.+/, "");
 
-  return cleaned.length > MAX_TITLE_LENGTH ? `${cleaned.slice(0, MAX_TITLE_LENGTH).trimEnd()}…` : cleaned;
+  if (cleaned.length <= MAX_TITLE_LENGTH) {
+    return cleaned;
+  }
+
+  // Эмодзи на месте обрезки — целиком прочь: с его половинкой encodeURIComponent падает, и вместо файла был бы ответ 500.
+  return `${storableText(cleaned.slice(0, MAX_TITLE_LENGTH)).trimEnd()}…`;
 }
 
 export function homeworkPdfFileNames(info: HomeworkPdfFileInfo, answersOnly: boolean): { ascii: string; utf8: string } {

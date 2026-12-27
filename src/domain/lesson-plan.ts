@@ -2,7 +2,9 @@
 // anything the app changes on purpose is marked [MOBILE].
 import type { HomeworkNumberStatus } from "@/domain/enums";
 import { extractJsonObject } from "@/domain/solution-check-parse";
+import { clippedText } from "@/domain/storable";
 import { compareHomeworkNumbers } from "@/domain/utils";
+import { format } from "@/lib/i18n/format";
 
 /*
  * Факты и валидация ИИ-подбора заданий на урок.
@@ -423,7 +425,7 @@ export function parseLessonPlanResponse(content: string, candidateCount: number)
       const minutesRaw = toFiniteInteger(record.minutes);
       const minutes = minutesRaw === null || minutesRaw < 1 ? null : Math.min(MAX_MODEL_MINUTES, minutesRaw);
 
-      const comment = typeof record.comment === "string" ? record.comment.trim().slice(0, MAX_COMMENT_LENGTH) : "";
+      const comment = clippedText(record.comment, MAX_COMMENT_LENGTH);
 
       seen.add(index);
       collected.push({ index, reason, minutes, comment });
@@ -438,9 +440,8 @@ export function parseLessonPlanResponse(content: string, candidateCount: number)
 
   const items = collect(payload.items, MAX_PLAN_ITEMS);
   const extraItems = collect(payload.extraItems, MAX_PLAN_ITEMS);
-  const summary = typeof payload.summary === "string" ? payload.summary.trim().slice(0, MAX_SUMMARY_LENGTH) : "";
 
-  return { items, extraItems, summary };
+  return { items, extraItems, summary: clippedText(payload.summary, MAX_SUMMARY_LENGTH) };
 }
 
 /** Скорость ученика: целое 1..10 либо null («не указана»). */
@@ -556,4 +557,21 @@ export function planLessonItemsUpdate(
   }
 
   return plan;
+}
+
+/**
+ * Итог правки набора словами (сайт держит его в lib/lesson-plan-generate.ts). Без согласия ученика модель не знает, с какими номерами
+ * он работал, и рапортует, что убрала их; сайт их не убирает и говорит об этом сам. kept — номера, которые просили убрать, а они
+ * остались. [MOBILE] The words come as an argument: a domain module does not read a dictionary by itself.
+ */
+export function editSummary(
+  text: string,
+  { consented, kept }: { consented: boolean; kept: readonly string[] },
+  texts: { keptWorked: string; numberSign: string }
+): string | null {
+  if (consented || kept.length === 0) {
+    return text || null;
+  }
+
+  return format(texts.keptWorked, { numbers: kept.map((number) => format(texts.numberSign, { n: number })).join(", ") });
 }

@@ -86,6 +86,7 @@ describe("number search: the rows", () => {
       topic: { id: topic, title: topic, description: "", tasksFile: null },
       number: { id: number, number, conditionLatex: null, status: null, note: "", deadlineAt: null, statusUpdatedAt: null },
       notesEnabled: true,
+      aiMode: "on" as const,
     });
     const found = (typed: string) => openedNumbers([page("1121"), page("112"), page("010112", "Логарифмы")], typed).items.map(({ number, topicTitle }) => `${number} ${topicTitle}`);
     assert.deepEqual(found("112"), ["112 Дроби", "1121 Дроби"]);

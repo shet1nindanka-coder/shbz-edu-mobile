@@ -129,7 +129,7 @@ describe("board resync", () => {
       stroke("a", 2, 0, "2026-12-21T10:00:00.000Z"),
       stroke("early", 2, 0, "2026-12-21T09:00:00.000Z"),
       stroke("other-page", 2, 1),
-      { id: "t", page: 0, kind: "TEXT", authorId: "u1", data: { x: 0, y: 0, text: "x", color: "#1f2328", size: 16 }, createdAt: "2026-12-21T08:00:00.000Z" } satisfies WhiteboardItem,
+      { id: "t", page: 0, kind: "TEXT", authorId: "u1", data: { x: 0, y: 0, text: "x", color: "#1f2328", size: 16, card: true }, createdAt: "2026-12-21T08:00:00.000Z" } satisfies WhiteboardItem,
     ];
     const page = pageItemsOf(items, 0);
     assert.deepEqual(
