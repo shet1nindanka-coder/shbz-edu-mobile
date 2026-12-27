@@ -16,7 +16,11 @@ import {
   parseJournalSections,
   type JournalSection,
 } from '@/domain/journal-query';
+import { factsOf } from '@/domain/keep-together';
+import type { MobileDictionary } from '@/i18n';
 import { format, plural, type Dictionary } from '@/lib/i18n';
+
+import { aiFailureText } from './ai-failure';
 
 import { chipsOf, type ToolbarChip, type ToolbarGroup } from '@/components/list-toolbar/logic';
 
@@ -250,15 +254,43 @@ export function entrySummary(entry: SummaryFields): string | null {
   return entry.summary;
 }
 
+type SublineFields = SummaryFields & Pick<JournalEntry, 'category' | 'progressTarget' | 'targetLabel' | 'error'>;
+
+/** What the error of an AI call means (`aiFailureText`); null for any other entry, whose own text stands. */
+export function entryFailure(entry: Pick<JournalEntry, 'category' | 'error'>, m: MobileDictionary['developer']): string | null {
+  return entry.category === 'AI' ? aiFailureText(entry.error, m.ai) : null;
+}
+
 /**
  * The second line of a row: «над чем» (`journalSubline` — the progress target, the object unless the summary
- * or the target already name it, the summary unless it repeats the action) and the start of the error.
+ * or the target already name it, the summary unless it repeats the action) and what went wrong: in words where they are known, else
+ * the start of the error.
  */
-export function entrySubline(entry: SummaryFields & Pick<JournalEntry, 'progressTarget' | 'targetLabel' | 'error'>): string {
+export function entrySubline(entry: SublineFields, m: MobileDictionary['developer']): string {
   const subline = journalSubline({ progressTarget: entry.progressTarget, targetLabel: entry.targetLabel, summary: entrySummary(entry) });
   if (!entry.error) return subline;
-  const error = entry.error.length > ERROR_PREVIEW_MAX ? `${entry.error.slice(0, ERROR_PREVIEW_MAX)}…` : entry.error;
+  const error = entryFailure(entry, m) ?? (entry.error.length > ERROR_PREVIEW_MAX ? `${entry.error.slice(0, ERROR_PREVIEW_MAX)}…` : entry.error);
   return subline ? `${subline} · ${error}` : error;
+}
+
+type StatusTexts = MobileDictionary['common']['statuses'];
+
+/**
+ * The same line for the eye. Of a mark it is the one thing the row is opened for — «Кирилл Зайцев · № 312 · отметка не изменилась», «…
+ * · не решено → решено»: with the topic and the whole sentence of the site it was cut before it said so, and six rows of one
+ * lesson looked alike. Both stand in the detail and are spoken.
+ */
+export function entryRowLine(entry: SublineFields, m: { developer: MobileDictionary['developer']; common: { statuses: StatusTexts } }): string {
+  const full = entrySubline(entry, m.developer);
+  const text = entry.action === 'progress.status' ? resolveAuditText(entry.meta) : null;
+  const params: Record<string, unknown> = text?.key === 'progress.status' ? (text.params ?? {}) : {};
+  if (entry.error || !entry.progressTarget || !('previousStatus' in params) || !('status' in params)) return full;
+  const [student, number] = factsOf(entry.progressTarget);
+  const target = [student, number].filter(Boolean).join(' · ');
+  const { statuses } = m.common;
+  const word = (status: unknown) => (status === 'GREEN' || status === 'YELLOW' || status === 'RED' ? statuses[status] : statuses.none).label;
+  const t = m.developer.journal;
+  return params.previousStatus === params.status ? format(t.markSame, { target }) : format(t.markChanged, { target, from: word(params.previousStatus), to: word(params.status) });
 }
 
 /** The "who" field of the detail: the name snapshot (or «Система»), then ` · role` when the role is known. */

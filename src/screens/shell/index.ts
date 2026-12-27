@@ -10,6 +10,7 @@
 //   <SyncPlaceholderScreen screen="planner.schedule" />   a section not built yet (SYNC-TODO)
 //   useBackTitle()                           `backTitle` of a pushed screen that is opened from several places
 //   <ShellActions />, useStudentStreak(), useNotifications()
+//   <NumberSearchButton />                   the search in the `right` of a pushed page of one number; a phone only
 //   useHomeworkNews(), useHomeworkChange(id), useReadHomeworkNews(id, looking)   the bell for the pages of a homework: «новое»
 //                                            and «изменено» of the rows, what has been changed, its rows read (they ask nothing)
 //   useReminders()                           the local reminders and their permission: a switch of them outside the profile
@@ -25,6 +26,7 @@ export { LoginScreen } from './LoginScreen';
 export { ModalRouteFrame, type ModalRouteFrameProps } from './ModalRouteFrame';
 export { NotFoundScreen, type NotFoundScreenProps } from './NotFoundScreen';
 export { NotificationsScreen } from './NotificationsScreen';
+export { NumberSearchButton } from './NumberSearchButton';
 export { NumberSearchScreen } from './NumberSearchScreen';
 export { ReminderOpener } from './ReminderOpener';
 export { SectionTitleSwitch, type SectionTitleSwitchProps } from './SectionSwitch';

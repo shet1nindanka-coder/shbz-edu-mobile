@@ -189,7 +189,7 @@ describe('«Выдать ДЗ»', () => {
     const reads = heldReads(app);
     await pressOnly(app, 'draft-issue-all');
     expect(reads.waiting()).toBe(1);
-    expect(textAt(app, 'draft-notice')).toContain('ДЗ выдано: 1 ученику.');
+    expect(textAt(app, 'draft-notice')).toMatch(/^ДЗ выдано: Мария /);
     expect(saidIn(app, 'draft-board-app-bar')).toMatch(/Выдано · срок: /);
     expect(textAt(app, 'draft-board-app-bar')).not.toContain('ученик его не видит');
     expect(hasTestId(app, 'draft-issue-all')).toBe(false);
@@ -199,7 +199,7 @@ describe('«Выдать ДЗ»', () => {
 
     // The read that comes after it says the same.
     await reads.answer(app);
-    expect(textAt(app, 'draft-notice')).toContain('ДЗ выдано: 1 ученику.');
+    expect(textAt(app, 'draft-notice')).toMatch(/^ДЗ выдано: Мария /);
     expect(saidIn(app, 'draft-board-app-bar')).toMatch(/Выдано · срок: /);
 
     await pressOnly(app, 'draft-notice-undo');

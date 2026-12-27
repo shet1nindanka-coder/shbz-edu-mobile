@@ -39,6 +39,8 @@ export type ToolbarChange = { key: string; value: string };
 export type ToolbarChip = {
   key: string;
   label: string;
+  /** How many rows the list has with it: the button beside the search keeps the size of its tab, as the sheet has it. */
+  count?: number;
   /**
    * What removing the chip changes when it is not simply its key going back to "": one value of a
    * `multiple` group (the rest of the list stays). The toolbar sends it through `onSelect`.

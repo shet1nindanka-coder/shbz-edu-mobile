@@ -125,6 +125,8 @@ export type HomeworkActionsProps = {
    * tablet's panel has it by the deadline.
    */
   aside?: ReviewAside | null;
+  /** «фото сегодня, 16:41» under it (`ReviewSummary.arrived`): of a folded card, an open one shows the photos themselves. */
+  arrived?: string | null;
 };
 
 type Sheet = 'more' | 'aiEdit';
@@ -142,7 +144,7 @@ type Sheet = 'more' | 'aiEdit';
  * (99 O7), in a folded one from the first press on the grey button until the card is opened or left. The menus are bottom
  * sheets; a chosen row runs after the sheet has left (two modals never overlap).
  */
-export function HomeworkActions({ assignment, label, stats, unmarkedSaid, bar, aiEditAvailable, aiEdit, pdf, onCancel, inline = false, explained = false, aside = null }: HomeworkActionsProps) {
+export function HomeworkActions({ assignment, label, stats, unmarkedSaid, bar, aiEditAvailable, aiEdit, pdf, onCancel, inline = false, explained = false, aside = null, arrived = null }: HomeworkActionsProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m } = useI18n();
@@ -199,7 +201,14 @@ export function HomeworkActions({ assignment, label, stats, unmarkedSaid, bar, a
       ) : null}
     </View>
   ) : null;
-  const chip = <HomeworkAside aside={aside} assignmentId={assignmentId} />;
+  const chip = arrived ? (
+    <View style={styles.asides}>
+      <HomeworkAside aside={aside} assignmentId={assignmentId} />
+      <HomeworkArrived text={arrived} assignmentId={assignmentId} />
+    </View>
+  ) : (
+    <HomeworkAside aside={aside} assignmentId={assignmentId} />
+  );
   const why =
     edit && !canCancel && (explained || asked) ? (
       <Text variant="small" color="textMuted" testID={`review-ai-edit-why-${assignmentId}`}>
@@ -292,6 +301,16 @@ export function HomeworkAside({ aside, assignmentId }: { aside: ReviewAside | nu
   return <Chip tone={aside.kind === 'lost' ? 'red' : aside.kind === 'waiting' ? 'yellow' : 'muted'} label={aside.text} testID={`review-${aside.kind}-${assignmentId}`} style={styles.chip} />;
 }
 
+/** Photos came today, whatever else is to be said of the homework. */
+export function HomeworkArrived({ text, assignmentId }: { text: string | null; assignmentId: string }) {
+  if (!text) return null;
+  return (
+    <Text variant="smallStrong" color="label" testID={`review-arrived-${assignmentId}`}>
+      {keepTogether(text)}
+    </Text>
+  );
+}
+
 const useStyles = makeStyles((t) => ({
   // Four figures are one thing: what stands beside them gives way.
   stats: { flexDirection: 'row', flexShrink: 0, gap: t.space.md },
@@ -299,6 +318,7 @@ const useStyles = makeStyles((t) => ({
   // The row keeps the height of its figures.
   chip: { flexShrink: 1, marginVertical: -t.space.xxs },
   photos: { flexShrink: 1 },
+  asides: { flexShrink: 1, alignItems: 'flex-end', gap: t.space.xs },
   // Of its own width in any row: it is measured, not squeezed.
   whole: { flexShrink: 0 },
   over: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },

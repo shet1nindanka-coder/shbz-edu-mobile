@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { createTestMock } from "../src/mock/testing";
-import { doubtCandidates, homeworkWaits, isAssignmentCompleted, isDoubtOpen } from "../src/screens/teacher/card/review-logic";
+import { doubtCandidates, homeworkWaits, isAssignmentCompleted, isDoubtOpen, saysMissing } from "../src/screens/teacher/card/review-logic";
 
 describe("doubts of the AI: the overview and the card", () => {
   it("send the teacher to a homework in which a number waits", async () => {
@@ -32,5 +32,21 @@ describe("doubts of the AI: the overview and the card", () => {
       if (review > 0 && item?.kind === "student" && item.reviewLessonId === null) assert.ok(onCard > 0, `${student.name}: nothing waits on the card, ${review} on the overview`);
     }
     assert.ok(doubted > 0, "the class has a red number the AI could not judge again");
+  });
+});
+
+describe("«на фото не нашли» (test people, round 7)", () => {
+  const number = (status: "GREEN" | "YELLOW" | "RED" | null) => ({ homeworkNumberId: "num_226", number: "226", status });
+  const nothing: ReadonlySet<string> = new Set();
+
+  it("stands at a red number too: the red is of an older work, not a verdict of this check", () => {
+    assert.equal(saysMissing(number(null), ["226"], nothing), true);
+    assert.equal(saysMissing(number("RED"), ["226"], nothing), true);
+    assert.equal(saysMissing(number("GREEN"), ["226"], nothing), false);
+    assert.equal(saysMissing(number("RED"), ["308"], nothing), false);
+  });
+
+  it("does not comment on a mark he has set just now", () => {
+    assert.equal(saysMissing(number("RED"), ["226"], new Set(["num_226"])), false);
   });
 });

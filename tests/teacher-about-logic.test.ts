@@ -1,0 +1,322 @@
+// Pure rules of «Сводка» (src/screens/teacher/card/about-logic.ts, lesson-outcome.ts) as the test people of round 7 asked for them: what
+// a parent is told over the phone — was he there, does he do his homework, where does he fail — and no fact twice in other words.
+/// <reference path="../node_modules/@types/node/assert.d.ts" />
+/// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
+/// <reference path="../node_modules/@types/node/test.d.ts" />
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import type { AttendanceStatus, StudentOverviewDto, TeacherHomeworkAssignment, TeacherStudentLesson } from "@/api/types";
+import { SCHOOL_ZONE } from "@/domain/time-zone";
+import { getDictionary } from "@/i18n/get-dictionary";
+import { getMobileDictionary } from "@/i18n/mobile";
+import {
+  aboutHomeworks,
+  aboutLessonFacts,
+  aboutLessonResult,
+  aboutLessons,
+  homeworkPace,
+  isPortraitStale,
+  lastCalls,
+  lateHomeworks,
+  latestChange,
+  newcomerLesson,
+  noMistakesNamed,
+  unsolvedNumbers,
+  weekSpan,
+} from "@/screens/teacher/card/about-logic";
+import { asksAttendance, attendanceOutcome, lessonMarks, lessonOutcome, type LessonMarks } from "@/screens/teacher/card/lesson-outcome";
+import { reviewSummary, sentLate, sentToday } from "@/screens/teacher/card/review-summary";
+
+const NOW = Date.parse("2026-12-27T13:30:00.000Z"); // Sunday, 16:30 in Moscow
+const ru = { dict: getDictionary("ru"), m: getMobileDictionary("ru") };
+const en = { dict: getDictionary("en"), m: getMobileDictionary("en") };
+const plain = (text: string | null) => text?.replace(/\u00a0/g, " ") ?? null;
+
+type OverviewLesson = StudentOverviewDto["current"]["lessons"][number];
+type OverviewHomework = StudentOverviewDto["current"]["homeworks"][number];
+
+const marks = (patch: Partial<LessonMarks> = {}): LessonMarks => ({ total: 7, solved: 0, partial: 0, notSolved: 0, skipped: 7, unmarked: 0, ...patch });
+const seen = (date: string, patch: Partial<OverviewLesson> = {}): OverviewLesson => ({ title: null, nameNearTime: "Математика", date, topics: ["Квадратные функции"], ...marks(), ...patch });
+const own = (id: string, startsAt: string | null, patch: Partial<TeacherStudentLesson> = {}): TeacherStudentLesson => ({
+  id,
+  participantId: `p-${id}`,
+  title: "Математика",
+  autoTitle: true,
+  nameNearTime: "Математика",
+  status: "FINISHED",
+  durationMinutes: 60,
+  createdAt: "2026-12-01T09:00:00.000Z",
+  startsAt,
+  planPending: false,
+  planError: null,
+  items: [],
+  ...patch,
+});
+
+describe("how a lesson ended for one student", () => {
+  it("asks who was there only where the results do not say it", () => {
+    assert.equal(asksAttendance(marks()), true);
+    assert.equal(asksAttendance(marks({ total: 0, skipped: 0 })), true);
+    assert.equal(asksAttendance(marks({ solved: 1, skipped: 6 })), false);
+    // Not marked yet is another thing: «итоги ещё не отмечены».
+    assert.equal(asksAttendance(marks({ skipped: 0, unmarked: 7 })), false);
+  });
+
+  it("says it in the gender of the student, and of a mark that was never made that it is missing", () => {
+    const say = (attendance: AttendanceStatus, name: string, found = marks(), texts = ru) => attendanceOutcome(attendance, found, name, texts);
+    assert.deepEqual(say("ABSENT", "Кирилл Зайцев"), { text: "не был", toMark: false });
+    assert.equal(say("ABSENT", "Софья Орлова").text, "не была");
+    assert.equal(say("EXCUSED", "Кирилл Зайцев").text, "не был, по уважительной");
+    assert.deepEqual(say("UNKNOWN", "Кирилл Зайцев"), { text: "посещаемость не отмечена", toMark: true });
+    assert.equal(say("PRESENT", "Кирилл Зайцев").text, "был · не успел 7 из 7");
+    assert.equal(say("LATE", "Софья Орлова").text, "опоздала · не успела 7 из 7");
+    assert.equal(say("PRESENT", "Кирилл Зайцев", marks({ total: 0, skipped: 0 })).text, "был, без номеров");
+    assert.equal(say("ABSENT", "Кирилл Зайцев", marks(), en).text, "absent");
+    // A name that does not tell: the site's words without a gender.
+    assert.equal(say("PRESENT", "Alex Kim").text, "присутствие · без попытки 7 из 7");
+  });
+
+  it("«Занятия» of the card: the result when there is one, else the attendance, else nothing yet", () => {
+    const items = (...results: ("SOLVED" | "PARTIAL" | "NOT_SOLVED" | "SKIPPED" | null)[]) => results.map((result) => ({ result }));
+    assert.equal(lessonOutcome(lessonMarks(items("SOLVED", "PARTIAL", "NOT_SOLVED", "SKIPPED")), undefined, "Кирилл Зайцев", ru)?.text, "засчитано 2 из 4");
+    assert.equal(lessonOutcome(lessonMarks(items("SKIPPED")), undefined, "Кирилл Зайцев", ru), null);
+    assert.equal(lessonOutcome(lessonMarks([]), "ABSENT", "Кирилл Зайцев", ru)?.text, "не был");
+    assert.equal(lessonOutcome(lessonMarks(items(null, null)), "PRESENT", "Кирилл Зайцев", ru)?.text, "был · без отметки 2");
+  });
+});
+
+describe("«Последние занятия»", () => {
+  const read = (lessons: OverviewLesson[], mine: TeacherStudentLesson[] | undefined, teacher = true) => aboutLessons(lessons, mine, { now: NOW, teacher, untitled: "Занятие" });
+
+  it("finds the teacher's own lessons by their hour; the others are with another teacher", () => {
+    const rows = read([seen("2026-12-26T14:00:00.000Z"), seen("2026-12-23T14:00:00.000Z")], [own("a", "2026-12-26T14:00:00Z")]);
+    assert.deepEqual(rows.map((row) => [row.key, row.lessonId, row.withOther, row.asks]), [["a", "a", false, true], ["1", null, true, false]]);
+    // His lessons are not read yet: nobody says «с другим учителем».
+    assert.deepEqual(read([seen("2026-12-26T14:00:00.000Z")], undefined).map((row) => [row.lessonId, row.withOther]), [[null, false]]);
+    // One without a time is dated by when it was made. A developer has every lesson, and nobody is «another».
+    assert.equal(read([seen("2026-12-01T09:00:00.000Z")], [own("u", null)])[0]?.lessonId, "u");
+    assert.equal(read([seen("2026-12-26T14:00:00.000Z")], [], false)[0]?.withOther, false);
+  });
+
+  it("puts in an own lesson the overview has left out: nobody has marked who was there (Егор, 22 декабря)", () => {
+    const rows = read([seen("2026-12-26T14:00:00.000Z", { solved: 3, skipped: 4 }), seen("2026-12-10T14:00:00.000Z")], [own("empty", "2026-12-22T14:00:00.000Z"), own("old", "2026-12-05T14:00:00.000Z"), own("ahead", "2026-12-28T14:00:00.000Z", { status: "PLANNED" })]);
+    assert.deepEqual(rows.map((row) => row.date), ["2026-12-26T14:00:00.000Z", "2026-12-22T14:00:00.000Z", "2026-12-10T14:00:00.000Z"]);
+    assert.equal(rows[1]?.asks, true);
+    assert.deepEqual(aboutLessonResult(rows[1]!, "UNKNOWN", "Егор Лебедев", ru), { text: "посещаемость не отмечена", toMark: true });
+    // Three rows, however many there are.
+    assert.equal(read([seen("2026-12-26T14:00:00.000Z"), seen("2026-12-25T14:00:00.000Z"), seen("2026-12-24T14:00:00.000Z")], [own("empty", "2026-12-23T14:00:00.000Z")]).length, 3);
+    // One without numbers that the overview has is there because he was: it is not asked.
+    assert.equal(read([seen("2026-12-22T14:00:00.000Z", marks({ total: 0, skipped: 0 }))], [own("empty", "2026-12-22T14:00:00.000Z")])[0]?.asks, false);
+  });
+
+  it("says when, with whom and what else, never a topic its name has said already", () => {
+    const [mine, other, second] = read(
+      [
+        seen("2026-12-27T10:30:00.000Z", { nameNearTime: "Производная", topics: ["Производная и исследование функций"] }),
+        seen("2026-12-23T14:00:00.000Z"),
+        seen("2026-12-22T14:00:00.000Z", { nameNearTime: "Логарифмические уравнения", topics: ["Логарифмические уравнения", "Линейные уравнения"] }),
+      ],
+      [own("a", "2026-12-27T10:30:00.000Z")],
+    );
+    assert.deepEqual(aboutLessonFacts(mine!, NOW, "ru", SCHOOL_ZONE, ru), ["сегодня, 13:30"]);
+    assert.deepEqual(aboutLessonFacts(other!, NOW, "ru", SCHOOL_ZONE, ru), ["ср, 23 декабря, 17:00", "с другим учителем", "Квадратные функции"]);
+    assert.deepEqual(aboutLessonFacts(second!, NOW, "ru", SCHOOL_ZONE, ru), ["вт, 22 декабря, 17:00", "с другим учителем", "Ещё тема: Линейные уравнения"]);
+  });
+
+  it("does not say «не успел» of a lesson nobody can be asked about", () => {
+    const [row] = read([seen("2026-12-26T14:00:00.000Z")], undefined);
+    assert.deepEqual(aboutLessonResult(row!, undefined, "Кирилл Зайцев", ru), { text: "засчитано 0 из 7", toMark: false });
+    // One without numbers is in the overview because he was there.
+    const [bare] = read([seen("2026-12-26T14:00:00.000Z", marks({ total: 0, skipped: 0 }))], undefined);
+    assert.equal(aboutLessonResult(bare!, undefined, "Кирилл Зайцев", ru).text, "без номеров");
+    // With one number done he was there.
+    const [worked] = read([seen("2026-12-26T14:00:00.000Z", { solved: 5, skipped: 2 })], undefined);
+    assert.equal(aboutLessonResult(worked!, undefined, "Кирилл Зайцев", ru).text, "решено 5, не успел 2 из 7");
+    assert.equal(aboutLessonResult(worked!, undefined, "Софья Орлова", en).text, "solved 5, not reached 2 of 7");
+  });
+});
+
+// ───────────────────────────── homework ─────────────────────────────
+
+type Batch = { checkId: string; sentAt: string };
+function homework(id: string, patch: Partial<TeacherHomeworkAssignment> = {}, sent: { attachedAt?: string; batches?: string[] } = {}): TeacherHomeworkAssignment {
+  const photo = (fileId: string) => ({ fileId, originalName: `${fileId}.jpg` });
+  const batches: Batch[] = (sent.batches ?? []).map((sentAt, index) => ({ checkId: `${id}-${index}`, sentAt }));
+  return {
+    id,
+    title: null,
+    orderInTopic: 1,
+    topicId: "t",
+    mainTopicTitle: "Линейные уравнения",
+    topicTitle: "Линейные уравнения",
+    deadlineAt: "2026-12-31T20:59:00.000Z",
+    createdAt: "2026-12-20T09:00:00.000Z",
+    numbers: [],
+    photos: sent.attachedAt ? [{ ...photo("p"), id: "p", createdAt: sent.attachedAt, mimeType: "image/jpeg" }] : [],
+    photoGallery: {
+      pending: sent.attachedAt ? [photo("p")] : [],
+      newestAt: sent.attachedAt ?? null,
+      reviewedAt: null,
+      checked: batches.map((batch) => ({ ...batch, status: "DONE" as const, photos: [photo(batch.checkId)] })),
+      total: batches.length + (sent.attachedAt ? 1 : 0),
+    },
+    canCancel: true,
+    issuedByName: null,
+    issuedByViewer: false,
+    aiEdit: null,
+    checks: [],
+    latestCheck: null,
+    greenCount: 0,
+    yellowCount: 0,
+    redCount: 0,
+    markedCount: 0,
+    totalNumbers: 3,
+    progressPercent: 0,
+    solvedCount: 0,
+    solvedPercent: 0,
+    ...patch,
+  };
+}
+const done = { greenCount: 3, solvedCount: 3, markedCount: 3 };
+
+describe("homework, as «ДЗ» names it", () => {
+  it("counts «в работе», not the marks of older works; the overdue ones stand apart", () => {
+    const t = ru.dict.students.about;
+    const { card } = ru.m.teacher;
+    assert.deepEqual(homeworkPace({ total: 4, done: 1, overdue: 2 }, t, card), { calm: "выполнено 1, в работе 1", overdue: "просрочено 2" });
+    assert.deepEqual(homeworkPace({ total: 2, done: 0, overdue: 2 }, t, card), { calm: "", overdue: "просрочено 2" });
+    assert.deepEqual(homeworkPace({ total: 2, done: 0, overdue: 0 }, t, card), { calm: "в работе 2", overdue: null });
+  });
+
+  it("knows what came after the deadline: all of it, or the last photos alone", () => {
+    const late = { deadlineAt: "2026-12-20T20:59:00.000Z" };
+    assert.equal(sentLate(homework("a", late, { batches: ["2026-12-22T10:00:00.000Z"] })), "all");
+    assert.equal(sentLate(homework("a", late, { batches: ["2026-12-19T10:00:00.000Z"], attachedAt: "2026-12-22T10:00:00.000Z" })), "last");
+    assert.equal(sentLate(homework("a", late, { batches: ["2026-12-19T10:00:00.000Z"] })), null);
+    assert.equal(sentLate(homework("a", late)), null);
+    assert.equal(sentLate(homework("a", { deadlineAt: null }, { batches: ["2026-12-22T10:00:00.000Z"] })), null);
+    // Two photos in time and one forgotten page: with the check switched off all three are still attached, and their gallery has one time.
+    const page = (id: string, createdAt: string) => ({ id, fileId: id, originalName: `${id}.jpg`, mimeType: "image/jpeg", createdAt });
+    const attached = homework("a", { ...late, photos: [page("1", "2026-12-20T16:30:00.000Z"), page("2", "2026-12-20T16:30:00.000Z"), page("3", "2026-12-20T21:10:00.000Z")] }, {});
+    assert.equal(sentLate(attached), "last");
+    const list = [homework("a", late, { batches: ["2026-12-22T10:00:00.000Z"] }), homework("b", {}, { batches: ["2026-12-22T10:00:00.000Z"] }), homework("c", { deadlineAt: "2026-09-01T10:00:00.000Z" }, { batches: ["2026-09-02T10:00:00.000Z"] })];
+    assert.equal(lateHomeworks(list, NOW), 1, "of the last two months");
+  });
+
+  it("puts every overdue homework first, then the newest, each once; nobody has begun one without a photo", () => {
+    const overview = (assignment: TeacherHomeworkAssignment, patch: Partial<OverviewHomework> = {}): OverviewHomework => ({
+      topic: assignment.mainTopicTitle,
+      issuedAt: assignment.createdAt,
+      deadlineAt: assignment.deadlineAt,
+      total: 3,
+      green: 0,
+      yellow: 0,
+      red: 1,
+      untouched: 2,
+      state: "partial",
+      overdue: false,
+      ...patch,
+    });
+    const newest = homework("new", { redCount: 1, markedCount: 1, createdAt: "2026-12-26T09:00:00.000Z", orderInTopic: 3 });
+    const finished = homework("done", { ...done, createdAt: "2026-12-22T09:00:00.000Z", deadlineAt: "2026-12-24T20:59:00.000Z" }, { batches: ["2026-12-25T10:00:00.000Z"] });
+    const begun = homework("begun", { createdAt: "2026-12-21T09:00:00.000Z", greenCount: 1, solvedCount: 1, markedCount: 1 }, { batches: ["2026-12-22T10:00:00.000Z"] });
+    const older = homework("late-1", { createdAt: "2026-11-20T09:00:00.000Z", deadlineAt: "2026-12-01T20:59:00.000Z" });
+    const later = homework("late-2", { createdAt: "2026-11-25T09:00:00.000Z", deadlineAt: "2026-12-20T20:59:00.000Z" }, { batches: ["2026-12-22T10:00:00.000Z"] });
+    const rows = aboutHomeworks([overview(newest), overview(finished), overview(begun)], [newest, finished, begun, older, later], NOW, "ru", ru);
+    assert.deepEqual(rows.map((row) => row.key), ["late-2", "late-1", "new", "done", "begun"]);
+    assert.deepEqual(
+      rows.map((row) => [row.chip.label, row.photos]),
+      [["просрочено", "сдано после срока"], ["просрочено", "фото нет"], ["не начато", "фото нет"], ["выполнено", "сдано после срока"], ["в работе", null]],
+    );
+    assert.equal(rows[2]?.title, "ДЗ 3 · Линейные уравнения");
+    // «не начато» over «не решено 1»: the red is of other work.
+    assert.equal(rows[2]?.marks.red, 0);
+    // An overdue one that is among the newest too is there once.
+    assert.deepEqual(aboutHomeworks([overview(later, { overdue: true })], [later], NOW, "ru", ru).map((row) => row.key), ["late-2"]);
+    // «ДЗ» is not read: the three of the overview, by their topics, leading nowhere.
+    assert.deepEqual(
+      aboutHomeworks([overview(newest)], undefined, NOW, "ru", ru).map((row) => [row.title, row.assignmentId, row.chip.label]),
+      [["Линейные уравнения", null, "в работе"]],
+    );
+  });
+
+  it("does not praise a boy who has sent nothing", () => {
+    assert.equal(noMistakesNamed([], NOW), "notIssued");
+    assert.equal(noMistakesNamed([homework("a", { redCount: 2 })], NOW), "nothingSent");
+    assert.equal(noMistakesNamed([homework("a", {}, { batches: ["2026-11-20T10:00:00.000Z"] })], NOW), "nothingSent");
+    assert.equal(noMistakesNamed([homework("a"), homework("b", {}, { attachedAt: "2026-12-20T10:00:00.000Z" })], NOW), "none");
+    // Мария: «ошибок не нашла» stood beside «с ошибками 3».
+    assert.equal(noMistakesNamed([homework("a", { yellowCount: 1 }, { batches: ["2026-12-20T10:00:00.000Z"] })], NOW), "unnamed");
+    // The photos are removed after two weeks (`photoRetentionDays`), the checks of them stay: he did hand it in.
+    const checked = { checks: [{ id: "c1", status: "DONE", error: null, createdAt: "2026-12-07T10:00:00.000Z", checkedAt: "2026-12-07T10:01:00.000Z", photos: [], results: [] }] } satisfies Partial<TeacherHomeworkAssignment>;
+    assert.equal(noMistakesNamed([homework("a", checked)], NOW), "none");
+    assert.equal(aboutHomeworks([], [homework("a", { ...checked, deadlineAt: "2026-12-20T20:59:00.000Z", redCount: 1 })], NOW, "ru", ru)[0]?.photos, null);
+  });
+
+  it("«ДЗ»: what came today is said beside the marks that are missing, and a finished one says that it was late", () => {
+    const read = (assignment: TeacherHomeworkAssignment) => {
+      const { aside, arrived } = reviewSummary(assignment, NOW, "ru", ru.dict, ru.m, SCHOOL_ZONE);
+      return [aside?.text ?? null, arrived];
+    };
+    const today = { batches: ["2026-12-27T13:21:00.000Z"] };
+    assert.deepEqual(read(homework("a", { greenCount: 1, solvedCount: 1, markedCount: 1 }, today)), ["без отметки · 2 номера", "фото сегодня, 16:21"]);
+    // Said once: the aside speaks of it itself.
+    assert.deepEqual(read(homework("a", { redCount: 3, markedCount: 3 }, today)), ["фото сегодня, 16:21", null]);
+    assert.deepEqual(read(homework("a", {}, { attachedAt: "2026-12-27T13:21:00.000Z" })), ["ИИ не проверил · фото сегодня", null]);
+    assert.deepEqual(read(homework("a", done, today)), ["фото сегодня, 16:21", null]);
+    assert.deepEqual(read(homework("a", { ...done, deadlineAt: "2026-12-24T20:59:00.000Z" }, today)), ["сдано после срока", "фото сегодня, 16:21"]);
+    assert.deepEqual(read(homework("a", { ...done, deadlineAt: "2026-12-24T20:59:00.000Z" }, { batches: ["2026-12-23T10:00:00.000Z", "2026-12-25T10:00:00.000Z"] })), ["досдано после срока", null]);
+    assert.deepEqual(read(homework("a", done, { batches: ["2026-12-23T10:00:00.000Z"] })), [null, null]);
+    assert.equal(sentToday([homework("a", done), homework("b", done, today)], NOW, SCHOOL_ZONE), true);
+    assert.equal(sentToday([homework("a", done, { batches: ["2026-12-26T10:00:00.000Z"] })], NOW, SCHOOL_ZONE), false);
+  });
+});
+
+describe("figures and moments", () => {
+  it("names the unsolved numbers of a topic, four of them", () => {
+    const topic = (numbers: string[]) => [{ id: "t", numbers: [...numbers.map((number) => ({ id: number, number, status: "RED" as const })), { id: "x", number: "999", status: "GREEN" as const }] }] as never;
+    assert.equal(plain(unsolvedNumbers(topic(["211", "213"]), "t", ru.m.teacher)), "№ 211, 213");
+    assert.equal(plain(unsolvedNumbers(topic(["1", "2", "3", "4", "5", "6"]), "t", ru.m.teacher)), "№ 1, 2, 3, 4 и ещё 2");
+    assert.equal(unsolvedNumbers(topic([]), "t", ru.m.teacher), null);
+    assert.equal(unsolvedNumbers(undefined, "t", ru.m.teacher), null);
+  });
+
+  it("says under a bar which week it is, in the days of the school", () => {
+    // Monday, 30 November, 00:00 in Moscow.
+    const week = weekSpan("2026-11-29T21:00:00.000Z", "ru");
+    assert.deepEqual([plain(week.shown), week.spoken], ["30 нояб. – 6 дек.", "30 ноября – 6 декабря"]);
+    assert.equal(plain(weekSpan("2026-12-20T21:00:00.000Z", "ru").shown), "21–27 дек.");
+    assert.equal(plain(weekSpan("2026-12-20T21:00:00.000Z", "en").shown), "21–27 Dec");
+  });
+
+  it("knows a summary that is older than the last mark", () => {
+    const topic = (lastActivityAt: string | null) => ({ lastActivityAt }) as never;
+    const changed = latestChange({ current: { topics: [topic("2026-12-27T13:00:00.000Z"), topic(null)], lessons: [], homeworks: [] }, discipline: { lastActivityAt: "2026-12-26T13:00:00.000Z" } as never });
+    assert.equal(changed, "2026-12-27T13:00:00.000Z");
+    assert.equal(isPortraitStale("2026-12-27T12:00:00.000Z", changed), true);
+    // Written in the minute of the mark it was asked for after.
+    assert.equal(isPortraitStale("2026-12-27T12:59:30.000Z", changed), false);
+    assert.equal(isPortraitStale(null, changed), false);
+    assert.equal(isPortraitStale("2026-12-27T12:00:00.000Z", null), false);
+  });
+
+  it("tells the last talk with the parents, and a try nobody answered only after it", () => {
+    const call = (calledAt: string, reached: boolean) => ({ calledAt, reached });
+    assert.deepEqual(lastCalls([]), { talkedAt: null, triedAt: null });
+    assert.deepEqual(lastCalls([call("2026-12-17", false), call("2026-11-07", true), call("2026-10-01", true)]), { talkedAt: "2026-11-07", triedAt: "2026-12-17" });
+    assert.deepEqual(lastCalls([call("2026-11-07", true), call("2026-11-01", false)]), { talkedAt: "2026-11-07", triedAt: null });
+    assert.deepEqual(lastCalls([call("2026-12-17", false)]), { talkedAt: null, triedAt: "2026-12-17" });
+  });
+
+  it("names the first lesson of a newcomer, the teacher's own or the sooner one with somebody else", () => {
+    const mine = own("a", "2026-12-30T09:00:00.000Z", { status: "PLANNED" });
+    assert.deepEqual(newcomerLesson([mine], "2026-12-30T09:00:00Z", [], NOW), { at: "2026-12-30T09:00:00.000Z", lessonId: "a", withOther: false });
+    assert.deepEqual(newcomerLesson([mine], "2026-12-29T09:00:00.000Z", [], NOW), { at: "2026-12-29T09:00:00.000Z", lessonId: null, withOther: true });
+    // An open lesson nobody leads: «с другим учителем» would be untrue.
+    assert.deepEqual(newcomerLesson([], "2026-12-29T09:00:00.000Z", [{ startsAt: "2026-12-29T09:00:00.000Z", isOpen: true, hasTeacher: false }], NOW), { at: "2026-12-29T09:00:00.000Z", lessonId: null, withOther: false });
+    assert.equal(newcomerLesson([own("over", "2026-12-20T09:00:00.000Z")], null, [], NOW), null);
+    // His lessons are not read: nobody knows whose it is.
+    assert.equal(newcomerLesson(undefined, "2026-12-29T09:00:00.000Z", [], NOW), null);
+  });
+});

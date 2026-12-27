@@ -12,17 +12,20 @@ const GRID_LIMIT = 70;
 
 export type TopicNumbersProps = {
   numbers: readonly TopicNumber[];
-  onOpenNumber: (number: TopicNumber) => void;
+  /** The number that is read beside the tiles (a tablet): its tile is lit. Absent — a tile only opens the page of its number. */
+  selectedId?: string | null;
+  onPressNumber: (number: TopicNumber) => void;
 };
 
 /**
  * «Номера и ответы» of the topic view (docs/spec/07-developer-content.md §1.2 item 4; layout:
  * docs/design/glass-over-paper.md §1 rule 5, §1a): every number as a neutral tile — a topic carries no
- * status — and a tap opens the number with its statement and answer. The tiles need no title; the block's
+ * status — and a tap opens the number with its statement and answer; on a tablet it shows them beside the tiles (`NumberReading`), and
+ * the tap on the lit one opens it. The tiles need no title; the block's
  * name and the count are spoken. When all numbers share a prefix the tiles show the last three digits and
  * the line above says what they begin with. Rendered inside a card.
  */
-export function TopicNumbers({ numbers, onOpenNumber }: TopicNumbersProps) {
+export function TopicNumbers({ numbers, selectedId = null, onPressNumber }: TopicNumbersProps) {
   const styles = useStyles();
   const { dict, m, locale } = useI18n();
   const [expanded, setExpanded] = useState(false);
@@ -51,8 +54,14 @@ export function TopicNumbers({ numbers, onOpenNumber }: TopicNumbersProps) {
             label={shortNumber(entry.number, prefix)}
             status={null}
             icon={false}
-            onPress={() => onOpenNumber(entry)}
-            accessibilityLabel={format(m.content.edit.openNumber, { number: entry.number })}
+            current={entry.id === selectedId}
+            onPress={() => onPressNumber(entry)}
+            // Beside its reading a tile only shows the number; pressed once more, it opens it.
+            accessibilityLabel={
+              selectedId === null || entry.id === selectedId
+                ? format(m.content.edit.openNumber, { number: entry.number })
+                : format(dict.students.review.number, { n: entry.number })
+            }
             testID={`topic-number-${entry.number}`}
             style={compact ? styles.cellShort : styles.cellWide}
           />

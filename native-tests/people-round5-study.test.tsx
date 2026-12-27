@@ -321,13 +321,17 @@ describe('the page of a number after a lesson (Софья)', () => {
     await app.advance(1_000);
     const { id } = (await detail).number;
     const submittedAt = new Date(Date.now() - 3_600_000).toISOString();
-    const keep = (verdict: 'UNCERTAIN' | 'INCORRECT', comment: string | null) =>
+    const keep = (verdict: 'UNCERTAIN' | 'INCORRECT', comment: string | null, checkSkipped = false) =>
       app.rntl.act(async () => {
         app.queryClient.setQueryData(['studentWork', 'lessonRecords'], {
-          [id]: { lessonId: 'les_over', submittedAt, result: null, seenAt: Date.now(), submission: { id: 'sub', itemId: 'li', status: 'DONE', verdict, comment, errorCode: null, submittedAt, checkedAt: submittedAt, checkSkipped: false } },
+          [id]: { lessonId: 'les_over', submittedAt, result: null, seenAt: Date.now(), submission: { id: 'sub', itemId: 'li', status: 'DONE', verdict, comment, errorCode: null, submittedAt, checkedAt: submittedAt, checkSkipped } },
         });
       });
     await keep('UNCERTAIN', null);
+    await app.settle();
+    // A check that could not read the photo is told apart from one that was left out (Софья, round 7).
+    expect(textIn(app, 'number-lesson-word')).toMatch(/^Сдано на занятии сегодня в \d\d:\d\d, решение не разобрали: проверит учитель$/);
+    await keep('UNCERTAIN', null, true);
     await app.settle();
     expect(textIn(app, 'number-lesson-word')).toMatch(/^Сдано на занятии сегодня в \d\d:\d\d, отметку поставит учитель$/);
     expect(hasTestId(app, 'number-nowhere')).toBe(false);

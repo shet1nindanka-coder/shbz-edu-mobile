@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react';
 import { useWindowDimensions, type ScrollViewInstance, type TextInputInstance, type ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { putCaret, type Caret } from '@/components/put-caret';
 import { useTheme } from '@/theme';
 import { useDockInset, useFloatingInset } from '@/ui';
 
@@ -22,13 +23,6 @@ export type NotePlace = {
   onChange: () => void;
   onSelect: (selection: Caret) => void;
 };
-type Caret = { start: number; end: number };
-
-/** A field that has just been mounted has its caret before the text; React Native for web hands out the element of the browser itself. */
-function putCaret(input: TextInputInstance & { setSelectionRange?: (start: number, end: number) => void }, { start, end }: Caret): void {
-  if (input.setSelectionRange) input.setSelectionRange(start, end);
-  else input.setSelection(start, end);
-}
 
 /**
  * Keeps a note that is being written in front of its writer when the window becomes wide or narrow, or is turned: every width breaks the

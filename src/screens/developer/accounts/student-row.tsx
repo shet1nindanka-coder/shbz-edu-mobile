@@ -1,8 +1,8 @@
 import { View } from 'react-native';
 
 import type { AccountStudentRow } from '@/api/types';
-import { studentRowDetailParts } from '@/domain/student-row-details';
 import { format, useI18n } from '@/i18n';
+import { studentRowTexts, type AskedFact } from '@/screens/teacher/students/asked-fact';
 import { makeStyles, useTheme } from '@/theme';
 import { Avatar, IconButton, ListRow } from '@/ui';
 
@@ -12,6 +12,8 @@ export type StudentRowProps = {
   now: number;
   /** Another row of the list bears the same name: the caption is the login. */
   namesake: boolean;
+  /** What the list was filtered by: the caption answers it (`studentRowTexts`). */
+  asked: AskedFact;
   /** Hairline under the row; off on the last row of the card. */
   divider: boolean;
   /** Tap on the row: the student's card. */
@@ -28,12 +30,12 @@ export type StudentRowProps = {
  * (docs/design/glass-over-paper.md §1a). The whole row opens the student's card (login, password reset and deletion live in
  * its «⋯»); the star toggles at once. A screen reader hears the login and the whole line.
  */
-export function StudentRow({ student, now, namesake, divider, onPress, onToggleFavorite }: StudentRowProps) {
+export function StudentRow({ student, now, namesake, asked, divider, onPress, onToggleFavorite }: StudentRowProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict, locale, zone } = useI18n();
-  const parts = studentRowDetailParts(student, student.name, now, locale, dict.students.row, zone);
-  const spoken = [student.name, `${dict.students.studentsManager.loginLabel}: ${student.email}`, parts.join(' · ') || null];
+  const { dict, m, locale, zone } = useI18n();
+  const { caption, details } = studentRowTexts(student, { asked, namesake, now, locale, zone }, dict, m);
+  const spoken = [student.name, `${dict.students.studentsManager.loginLabel}: ${student.email}`, details || null];
 
   // The star lies over the row, not inside it: a button in a button is invalid on the web, and a screen
   // reader reaches the two as separate controls. The row keeps an empty slot of the star's size on the right.
@@ -42,7 +44,8 @@ export function StudentRow({ student, now, namesake, divider, onPress, onToggleF
       <ListRow
         left={<Avatar name={student.name} tone="neutral" />}
         title={student.name}
-        subtitle={namesake ? student.email : parts[0]}
+        subtitle={caption}
+        subtitleLines={2}
         right={<View style={styles.starSlot} />}
         divider={divider}
         accessibilityLabel={spoken.filter(Boolean).join('. ')}

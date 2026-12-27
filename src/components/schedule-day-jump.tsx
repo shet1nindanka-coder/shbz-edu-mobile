@@ -13,6 +13,8 @@ export type ScheduleDayJumpProps = {
   /** The server-corrected clock: today and tomorrow are called by their names. */
   now: number;
   onJump: (dayKey: string) => void;
+  /** A template with {date} in place of «Ближайшее — {date}»: where the page knows better what is there. */
+  label?: string;
   testID: string;
 };
 
@@ -21,7 +23,7 @@ export type ScheduleDayJumpProps = {
  * lies: «← Ближайшее — сегодня» when it is earlier than the picked one. The year is said when the two are ten months apart, as
  * everywhere (`yearMatters`): from 31 December «1 января» is tomorrow, not a date of another year.
  */
-export function ScheduleDayJump({ dayKey, pickedKey, now, onJump, testID }: ScheduleDayJumpProps) {
+export function ScheduleDayJump({ dayKey, pickedKey, now, onJump, label, testID }: ScheduleDayJumpProps) {
   const styles = useStyles();
   const { dict, locale, zone } = useI18n();
   const t = dict.schedule.calendar;
@@ -31,7 +33,7 @@ export function ScheduleDayJump({ dayKey, pickedKey, now, onJump, testID }: Sche
   const earlier = dayKey < pickedKey;
   return (
     <Button
-      label={format(t.jumpNearest, { date })}
+      label={format(label ?? t.jumpNearest, { date })}
       variant="outline"
       size="sm"
       leftIcon={earlier ? 'back' : undefined}

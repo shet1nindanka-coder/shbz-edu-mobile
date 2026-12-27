@@ -4,11 +4,15 @@ import type { LessonBankTopic, LessonBoardItem, LessonItemResult, LessonPlanStat
 import { LIMITS } from '@/api/types/limits';
 import type { PickerTopic } from '@/components/lesson-number-picker/logic';
 import { lessonRunning } from '@/components/lesson-row/logic';
+import type { StudentNumberFacts } from '@/components/student-number-facts/use-student-number-facts';
+import { isCountedAsSolved } from '@/domain/homework-solved';
 import { deriveScheduledLessonStatus } from '@/domain/lesson-status';
 import { formatLessonWhen } from '@/domain/lesson-when';
 import { capitalized } from '@/domain/text';
 import type { DisplayZone } from '@/domain/time-zone';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
+
+import type { LessonOutcome } from './lesson-outcome';
 
 export type LessonItem = TeacherStudentLesson['items'][number];
 
@@ -26,6 +30,8 @@ export type LessonRow =
   | { kind: 'lesson'; key: string; lesson: TeacherStudentLesson; folded: boolean }
   /** His nearest lesson is with another teacher (`otherTeacherLessonAt`): it is not in the list. */
   | { kind: 'other'; key: 'other' }
+  /** Under the open past lessons: those with other teachers are not among them. */
+  | { kind: 'othersPast'; key: 'othersPast' }
   | { kind: 'pastToggle'; key: 'past'; count: number; open: boolean };
 
 /**
@@ -53,9 +59,14 @@ export function lessonsForSummary<T extends Pick<TeacherStudentLesson, 'startsAt
  * The rows of the segment: what is planned, going or has no time, then the line about another teacher's lesson (`other`), the
  * fold and — once it is opened — what is over. A line that came after the list was shown stands `last`: under the fold it moves nothing.
  * The groups are those each lesson was first seen in (`useStableGroups`): one that ends while the teacher looks at it
- * stays where it is.
+ * stays where it is. `othersPast` — he has had lessons with other teachers, and the open past ones end with a line that says so.
  */
-export function buildLessonRows(groups: ReadonlyMap<LessonGroup, readonly TeacherStudentLesson[]>, pastOpen: boolean, other: 'inPlace' | 'last' | null = null): LessonRow[] {
+export function buildLessonRows(
+  groups: ReadonlyMap<LessonGroup, readonly TeacherStudentLesson[]>,
+  pastOpen: boolean,
+  other: 'inPlace' | 'last' | null = null,
+  othersPast = false,
+): LessonRow[] {
   const row = (folded: boolean) => (lesson: TeacherStudentLesson): LessonRow => ({ kind: 'lesson', key: lesson.id, lesson, folded });
   const past = lessonsByStart(groups.get('past') ?? [], true);
   const rows = lessonsByStart(groups.get('current') ?? []).map(row(false));
@@ -64,6 +75,7 @@ export function buildLessonRows(groups: ReadonlyMap<LessonGroup, readonly Teache
   if (other === 'inPlace') rows.push(...line);
   if (past.length > 0) rows.push({ kind: 'pastToggle', key: 'past', count: past.length, open: pastOpen });
   if (pastOpen) rows.push(...past.map(row(true)));
+  if (pastOpen && past.length > 0 && othersPast) rows.push({ kind: 'othersPast', key: 'othersPast' });
   return other === 'last' ? [...rows, ...line] : rows;
 }
 
@@ -93,11 +105,14 @@ export type LessonCardTexts = {
   title: string;
   /**
    * One fact, the first that applies: «Идёт» · «Завершено» (not under the fold) · the time · «время не назначено» · «60 мин». The
-   * last three of a lesson with several students also say how many: «60 мин · 5 учеников».
+   * last three of a lesson with several students also say how many: «60 мин · 5 учеников». Under the fold it is how the lesson ended:
+   * «не был», «засчитано 5 из 7», after the time of one with a title of its own.
    */
   caption: string;
-  /** `live` — the lesson runs; `attention` — it has no time yet, as in the «занятия» list. */
-  tone: 'live' | 'attention' | 'muted';
+  /** `live` — the lesson runs. */
+  tone: 'live' | 'muted';
+  /** The one fact of the caption that is red: «время не назначено», as in the «занятия» list, «посещаемость не отмечена». The date is not. */
+  alert: string | null;
   /** For a screen reader, after the full title: when, how long, the state. */
   spoken: string;
 };
@@ -107,7 +122,8 @@ export type LessonCardTexts = {
  * title of its own is named by its day and time («Пт, 18 декабря, 18:30»), one the teacher has named says when it is
  * under its name. «Идёт» and «Завершено» go by the timetable, as in the schedule: the server opens a lesson to the student five
  * minutes before its start and takes solutions twenty minutes after its end (`status`), and at 16:36 the card of 16:40 said «Идёт».
- * `students` — how many the lesson has, once the schedule is read: a class and an hour with him alone looked the same.
+ * `students` — how many the lesson has, once the schedule is read: a class and an hour with him alone looked the same. `outcome` — how
+ * one that is over has ended for him, once it is known (`lessonOutcome`): under the fold six rows of «60 мин» told nothing (Анна).
  */
 export function lessonCardTexts(
   lesson: Pick<TeacherStudentLesson, 'autoTitle' | 'nameNearTime' | 'startsAt' | 'status' | 'durationMinutes'>,
@@ -117,6 +133,7 @@ export function lessonCardTexts(
   dict: Dictionary,
   zone: DisplayZone,
   students: number | null = null,
+  outcome: LessonOutcome | null = null,
 ): LessonCardTexts {
   const t = dict.students.lessons;
   const { days, noTimeShort } = dict.planner.common;
@@ -129,12 +146,14 @@ export function lessonCardTexts(
   const state = running ? t.status.ACTIVE : over ? t.status.FINISHED : null;
   const many = state === null && students !== null && students > 1 ? plural(locale, students, dict.planner.common.studentForms) : null;
   const facts = (...parts: (string | null)[]) => parts.filter(Boolean).join(' · ');
-  const caption = state !== null && !(over && folded) ? state : facts(byTime ? minutes : (when ?? noTimeShort), many);
+  const ended = over && folded ? outcome : null;
+  const caption = state !== null && !(over && folded) ? state : ended ? facts(byTime ? null : (when ?? noTimeShort), ended.text) : facts(byTime ? minutes : (when ?? noTimeShort), many);
   return {
     title: byTime ? capitalized(when) : lesson.nameNearTime,
     caption,
-    tone: running ? 'live' : untimed ? 'attention' : 'muted',
-    spoken: facts(when ?? noTimeShort, minutes, many, state),
+    tone: running ? 'live' : 'muted',
+    alert: ended?.toMark ? ended.text : untimed ? noTimeShort : null,
+    spoken: facts(when ?? noTimeShort, minutes, many, state, ended?.text ?? null),
   };
 }
 
@@ -171,14 +190,34 @@ export function setWithNumbers(ids: LessonSetIds, homeworkNumberIds: readonly st
 
 /**
  * The bank as the topics of the number grid (the site's `LessonManualAdd`, 93 §2.13.4): numbers already in
- * the set are not shown, a topic left without numbers is dropped. The bank has no student statuses (no badge
- * on a card) and no statements (read when a topic is chosen).
+ * the set are not shown, a topic left without numbers is dropped; the statements are read when a topic is chosen. The bank knows no
+ * student, `facts` do (`useStudentNumberFacts`): his mark, a lesson or a homework that has the number already. One he has solved can be
+ * repeated on a lesson, and is folded after the others.
  */
-export function bankPickerTopics(bank: readonly LessonBankTopic[], existingIds: readonly string[]): PickerTopic[] {
+export function bankPickerTopics(
+  bank: readonly LessonBankTopic[],
+  existingIds: readonly string[],
+  facts?: Pick<StudentNumberFacts, 'statusOf' | 'inHomeworkUntil' | 'noteOf'>,
+): PickerTopic[] {
   const taken = new Set(existingIds);
   return bank
     .map((topic) => {
-      const numbers = topic.numbers.filter((number) => !taken.has(number.id)).map((number) => ({ id: number.id, number: number.number }));
+      const numbers = topic.numbers
+        .filter((number) => !taken.has(number.id))
+        .map((number) => {
+          if (!facts) return { id: number.id, number: number.number };
+          const status = facts.statusOf(number.id);
+          const counted = isCountedAsSolved(status);
+          return {
+            id: number.id,
+            number: number.number,
+            status,
+            counted,
+            // Done there already: until when it was given is no news.
+            inHomeworkUntil: counted ? null : facts.inHomeworkUntil(number.id),
+            note: counted ? null : facts.noteOf(number.id),
+          };
+        });
       return { id: topic.topicId, title: topic.topicTitle, totalNumbers: numbers.length, conditionsLoaded: false, numbers };
     })
     .filter((topic) => topic.numbers.length > 0);

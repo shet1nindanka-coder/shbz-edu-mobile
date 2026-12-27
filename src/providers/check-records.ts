@@ -30,6 +30,11 @@ export function useBellRows(): readonly NotificationItem[] | undefined {
  * the answer is there, and without one, the number goes on waiting for him.
  */
 export function useCheckRecords(assignmentId: string, homework: GetHomeworkResponse['assignment'] | undefined): readonly CheckRecord[] {
+  return useReadCheckRecords(assignmentId, homework).records;
+}
+
+/** The same, and whether the page of such a number is being asked for the first time: what the records say of it may change in a moment. */
+export function useReadCheckRecords(assignmentId: string, homework: GetHomeworkResponse['assignment'] | undefined): { records: readonly CheckRecord[]; asking: boolean } {
   const api = useApi();
   const queryClient = useQueryClient();
   const rows = useBellRows();
@@ -62,7 +67,7 @@ export function useCheckRecords(assignmentId: string, homework: GetHomeworkRespo
   useEffect(() => {
     if (settled && records !== kept) queryClient.setQueryData(recordsKey(assignmentId), records);
   }, [assignmentId, kept, queryClient, records, settled]);
-  return records;
+  return { records, asking: pages.some((page) => page.isLoading) };
 }
 
 /** The numbers the last check has judged wrong and whose statement cannot be read: the student has not made that mistake. */

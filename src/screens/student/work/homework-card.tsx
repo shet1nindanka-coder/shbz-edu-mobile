@@ -15,7 +15,7 @@ import { useHomeworkRowWords } from './use-homework-row-state';
 
 /** What the row reads of a homework. */
 export type HomeworkCardHomework = Parameters<typeof homeworkLabelWithTopics>[0] &
-  Pick<HomeworkSummaryDto, 'id' | 'deadlineAt' | 'totalNumbers' | 'solvedCount' | 'mistakesCount' | 'photosCount' | 'latestCheckStatus'>;
+  Pick<HomeworkSummaryDto, 'id' | 'deadlineAt' | 'totalNumbers' | 'solvedCount' | 'mistakesCount' | 'photosCount' | 'latestCheckStatus' | 'numbers'>;
 
 export type HomeworkCardProps<T extends HomeworkCardHomework> = {
   homework: T;
@@ -39,7 +39,7 @@ export type HomeworkCardProps<T extends HomeworkCardHomework> = {
  * Row of the homework list (docs/spec/03-student-homework-lesson.md §1 H1; layout: docs/design/
  * glass-over-paper.md §7, principles 2 – 3): «ДЗ N · topics», ONE caption — the deadline, in red when it
  * has passed and in yellow when a day or less is left (93-sync-student §2.4, 94 R25), or the running check; before it stands a
- * state that waits for the student, «фото не сдано», «проверено», «новое» or «изменено» (design §1a) — and the neutral fact «37/50» on
+ * state that waits for the student, «фото не сдано», «перерешать», «проверено», «новое» or «изменено» (design §1a) — and the neutral fact «37/50» on
  * the right. A homework with a name of the teacher's own has the name alone in bold and its topics grey under it: in one bold title
  * the two read as two homeworks (Полина, Саша). Days left and the numbers with mistakes are said to a screen reader only. The whole row opens the homework; the
  * numbers and their statuses live inside it.
@@ -55,7 +55,7 @@ export function HomeworkCard<T extends HomeworkCardHomework>({ homework, nowMs, 
   const deadline = deadlineCaption(homework.deadlineAt, completed, nowMs, locale, m.common.deadline, zone, { withTime: true });
   // SPEC-GAP: the site list has no "check running" mark; `latestCheckStatus` exists in the mobile DTO for
   // the list, so a homework whose check is in flight says so with the site's own wording.
-  const state = useHomeworkRowWords()(homework, news);
+  const state = useHomeworkRowWords([homework])(homework, news);
   const running = state?.running === true;
   const words = running ? null : (state?.text ?? null);
   const caption = running ? state.text : [words, deadline.text].filter(Boolean).join(', ');

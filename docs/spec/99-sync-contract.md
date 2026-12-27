@@ -42,7 +42,7 @@ Markers: ★ new · ✎ changed · ✗ removed · = unchanged · **[MOBILE]** th
 |---|---|---|
 | R1 | Search method | ★ `shell.suggestNumbers`, ✗ `shell.findNumber`: the screen was its only caller. The site keeps the old route «для приложения»; the app does not need it. Still **136** methods |
 | R2 | Form of the search [MOBILE] | It stays a panel **at the top** (the keyboard is below; the site does the same on a phone), on a tablet 580 wide, 96 under the top. O1 is carried over as: no frame, no ring, a large field, the list, an entrance |
-| R3 | What «Найти» of the keyboard opens | The first **found** number, also when it was pressed before the answer. A number «по соседству» is never opened by itself: it is not what was typed |
+| R3 | What «Найти» of the keyboard opens | The first **found** number, also when it was pressed before the answer. A number «по соседству» is never opened by itself: it is not what was typed. CORRECTION (test people, round 7): only the typed number or the only one found — end of §7.1 |
 | R4 | Overview on a tablet | A scrolling page of three full-width cards, `Panels` go. This is the one tablet page that is a feed (design doc §1.7) |
 | R5 | «Дальше» on the card | From `planner.listLessons`, already read by the screen; no field of `getTeacherHome`. An open lesson nobody has signed up for is neither the next nor a later one (site) |
 | R6 | Rest of the students | `getTeacherHome({ students: "all" })`, at most 40; not a second method |
@@ -293,6 +293,17 @@ Now: a panel at the top with a framed field, an arrow and a close mark; the numb
 | Open | a tap, or «Найти» by R3: `numberFindTarget` → `navigation.open`; the guard `useStillHere` stays. The button in the header is called `numberSearch.open` |
 
 What the demo bank answers: `21` → 211 215 218 021001 021002 021003 · `021` → 021001–021003 · `0` → six of 0102… and «Есть и другие» · `021004` → nothing, neighbours 021001–021003 · `119` → 112 113 118 · `999` → nothing at all.
+
+CORRECTION (test people, round 7) — R3 is narrower and the rows say more [MOBILE]. For 210 the first found number was 021001 (it matches without its
+leading zero), no word said that there is no 210, and «Найти» opened it:
+
+- **«Найти» opens** the number that is typed, as it is written or without its leading zeros, or the only one in the list; else nothing, and the line
+  «№ 210 нет. Похожие:» (`m.shell.numberSearch.notThereNear`, alone `notThere`) stands over the rows — also at once when nothing begins with the
+  digits as they are typed. The site's `noResults` / `noResultsNear` are not used. The answer of `shell.suggestNumbers` is as it was.
+- After the found ones up to four numbers that **end** with the digits (from two digits on), from what the phone knows of the bank.
+- The level stands with the topic, «Показательные уравнения · уровень 1»; at the right edge of a student's row is his own mark.
+- Before typing a student reads `m.shell.numberSearch.start`, «Набери первые цифры номера».
+- The page of a number has the button of the search on a phone too; the search over it goes on (design doc §5).
 
 ### 7.2 Overview — `src/screens/teacher/TeacherHomeScreen.tsx`, `home/overview-model.ts`
 

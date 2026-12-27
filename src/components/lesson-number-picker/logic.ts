@@ -4,7 +4,7 @@
 import type { HomeworkNumberStatus, IsoDateTime, LessonNumberMark } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { keepTogether } from '@/domain/keep-together';
-import { capitalized } from '@/domain/text';
+import { capitalized, uncapitalized } from '@/domain/text';
 import { DEVICE_ZONE, type DisplayZone } from '@/domain/time-zone';
 import { topicConditionsFrom } from '@/domain/topic-conditions';
 import { format, plural } from '@/lib/i18n/format';
@@ -23,6 +23,17 @@ export type PickerNumber = {
   lessonMark?: LessonNumberMark | null;
   /** Deadline of an active homework of the student with this number — «уже в ДЗ до …». */
   inHomeworkUntil?: IsoDateTime | null;
+  /**
+   * What else is known of the number for this student, a line that begins with a capital: «На занятии сегодня, ещё без отметки», «Уже в
+   * ДЗ до 25 дек., просрочено» (`useStudentNumberFacts`). It marks a card, never locks it. When it speaks of a homework itself,
+   * `inHomeworkUntil` is null.
+   */
+  note?: string | null;
+  /**
+   * The number counts as done already, and can be picked all the same (a lesson may repeat it): the card is as bright as the others,
+   * but stands after them, in the fold of the picker («Уже засчитаны (5)»). One that cannot be picked has a `blockedReason`.
+   */
+  counted?: boolean;
   /**
    * Why the number cannot be picked — «уже засчитан»: a homework takes no counted number (98 O4). The card is folded after the
    * others, dimmed, and says the reason in place of its footnote, to the eye and to the screen reader. Absent / null = it can.
@@ -61,12 +72,12 @@ export function countSelectedInTopic(topic: PickerTopic, selectedIds: ReadonlySe
 
 /**
  * The line under a card's statement: «Уже был на занятии» (past) or «Есть в запланированном занятии»
- * (planned), and «уже в ДЗ до 5 нояб.» (the day and short month in the viewer's zone), joined with « · »;
+ * (planned), the caller's `note`, and «уже в ДЗ до 5 нояб.» (the day and short month in the viewer's zone), joined with « · »;
  * null when there is nothing to say. Marks never disable a card; a blocked one says its reason instead of them.
  * It is a line of its own under one card after another, so each begins with a capital: «Уже в ДЗ до 5 нояб.» (98 §3.6).
  */
 export function numberFootnote(
-  number: Pick<PickerNumber, 'lessonMark' | 'inHomeworkUntil' | 'blockedReason'>,
+  number: Pick<PickerNumber, 'lessonMark' | 'note' | 'inHomeworkUntil' | 'blockedReason'>,
   texts: NumberFootnoteTexts,
   locale: Locale,
   zone: DisplayZone = DEVICE_ZONE,
@@ -75,7 +86,9 @@ export function numberFootnote(
   const mark = number.lessonMark === 'past' ? texts.alreadyInLesson : number.lessonMark === 'planned' ? texts.plannedInLesson : null;
   const until = number.inHomeworkUntil ? formatInZone(number.inHomeworkUntil, 'dayMonthShort', locale, zone) : null;
   const homework = until ? format(texts.inHomeworkUntil, { date: until }) : null;
-  return capitalized([mark, homework].filter((part): part is string => part !== null).join(' · ')) || null;
+  // After the mark of a lesson the note is a fact in the middle of the line.
+  const note = number.note ? (mark ? uncapitalized(number.note) : number.note) : null;
+  return capitalized([mark, note, homework].filter((part): part is string => part !== null).join(' · ')) || null;
 }
 
 /** « · 6 номеров»: the figure stays with its word and the dot with what stands before it; the line breaks after the dot. */
@@ -147,17 +160,19 @@ export type PickerRow =
   | { kind: 'number'; key: string; number: PickerNumber }
   /** «Все номера темы уже засчитаны»: there is nothing to pick. */
   | { kind: 'allCounted'; key: string }
-  /** «Уже засчитаны (5)»: the fold over the blocked numbers. */
+  /** «Уже засчитаны (5)»: the fold over the numbers that count as done. */
   | { kind: 'countedToggle'; key: string; count: number; open: boolean };
 
 /**
- * The cards of a topic: first the numbers that can be picked, then — folded — the ones that already count as done. Mixed in the
- * order of the bank they hid the first number to pick under five grey cards. The order of the bank is kept in both parts, and a
- * picked number is always in the first one: it can be taken out.
+ * The cards of a topic: first the numbers to pick, then — folded — the ones that already count as done, whether a press takes them
+ * (`counted`) or not (`blockedReason`). Mixed in the order of the bank they hid the first number to pick under five others. The order
+ * of the bank is kept in both parts. A picked number is never out of sight: a blocked one stands in the first part, where it can be
+ * taken out, a counted one stays under the finger while the fold is open and goes up when it is closed.
  */
 export function pickerRows(numbers: readonly PickerNumber[], selected: ReadonlySet<string>, countedOpen: boolean): PickerRow[] {
   const rowsOf = (part: readonly PickerNumber[]): PickerRow[] => part.map((number) => ({ kind: 'number', key: number.id, number }));
-  const isFolded = (number: PickerNumber) => Boolean(number.blockedReason) && !selected.has(number.id);
+  const isFolded = ({ id, blockedReason, counted }: PickerNumber) =>
+    blockedReason ? !selected.has(id) : counted === true && (countedOpen || !selected.has(id));
   const free = numbers.filter((number) => !isFolded(number));
   const counted = numbers.filter(isFolded);
   if (counted.length === 0) return rowsOf(free);

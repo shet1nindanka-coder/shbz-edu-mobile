@@ -1,8 +1,8 @@
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { View } from 'react-native';
 
-import type { StudentNumberDetailResponse } from '@/api/types';
-import { MathContent, MathInlineText } from '@/components/math';
+import type { HomeworkNumberStatus, StudentNumberDetailResponse } from '@/api/types';
+import { MathContent, MathInlineText, findBrokenFormulas } from '@/components/math';
 import { NumberStatusMark, statusLabel } from '@/components/numbers';
 import { homeworkStatusLabel } from '@/domain/statuses';
 import { format, useI18n, type Dictionary } from '@/i18n';
@@ -26,17 +26,27 @@ export type NumberPlaces = {
   lesson?: NumberPlaceRow;
   /** The theory of its topic, when the library has it. */
   theory?: NumberPlaceRow;
+  /** … and the library is on its way: the row has its place already. */
+  theoryReading?: boolean;
+  /** … and has it not: said in its place, or he goes to look for it in «Теория» (Саша). */
+  hasNoTheory?: boolean;
 };
 
 export type NumberBodyProps = {
   detail: StudentNumberDetailResponse;
+  /** The mark that is shown: of a number that is being checked — the one it had before. */
+  status: HomeworkNumberStatus | null;
+  /** The line under the statement says it (`outcomeSaysMark`): no mark and no word of it over the statement. */
+  markIsSaid: boolean;
+  /** Nothing has been handed in for its homework yet, and neither a check nor a lesson has spoken of it: the mark is of earlier work. */
+  markIsOld: boolean;
   /** The note field got the focus. */
   onNoteFocus?: () => void;
   /** «Условие — в PDF заданий темы» was pressed: open the topic's tasks file. */
   onOpenTasks?: () => void;
   /** What the checks have said about it, the words of its card in the homework. */
   check?: Omit<NumberCheckLinesProps, 'number'> | null;
-  /** That is still being read. */
+  /** That is still being read, or the lesson is, and nothing else is known of the number. */
   checkReading?: boolean;
   /** What a lesson has said of it (`lessonWord`): newer than `check`, and in its place. */
   lessonWord?: LessonOutcome | null;
@@ -50,9 +60,9 @@ export type NumberBodyProps = {
   noteReaches: boolean | null;
 };
 
-/** «№ 010206, не отмечено»: spoken with the mark, and of an unmarked number with the card itself — nothing in it says that. */
-export function numberName(number: StudentNumberDetailResponse['number'], dict: Dictionary): string {
-  return `${format(dict.topics.widgets.numberLabel, { number: number.number })}, ${homeworkStatusLabel(number.status, dict)}`;
+/** «№ 010206, не отмечено»: spoken with the mark, and with the card itself when no mark is drawn in it. */
+export function numberName(number: string, status: HomeworkNumberStatus | null, dict: Dictionary): string {
+  return `${format(dict.topics.widgets.numberLabel, { number })}, ${homeworkStatusLabel(status, dict)}`;
 }
 
 /**
@@ -60,33 +70,50 @@ export function numberName(number: StudentNumberDetailResponse['number'], dict: 
  * (read-only — it is set by the AI check or the teacher), the statement, and the personal note. The number is the title
  * of the page and is not said again (98 §3.1; the site's `showNumberHeading={false}`), so a mark has its word beside it
  * and an unmarked problem begins with its statement. No status picker, no answer, no deadline. Under «с ошибками» stands what
- * it means, with the hints off too: the check says «Верно», and the number is still yellow (99 R16, §7.8).
+ * it means, with the hints off too: the check says «Верно», and the number is still yellow (99 R16, §7.8) — but where the line under the
+ * statement says it, the page begins with the statement as well: one yellow number said it three times.
  * A number with no statement points to its topic's tasks PDF instead, when the topic has one (93 §2.6). Under it stands what the
- * last check has said, or a lesson, whichever is newer: in the look they have on the card of the homework and of the lesson. Nothing is
+ * last check has said, or a lesson, whichever is newer: in the look they have on the card of the homework and of the lesson; of a number with
+ * a mistake in its statement nobody says «перерешай», as there. Nothing is
  * handed in here: the rows of its places lead to where it is (`NumberPlaceRows`), and a number that is set nowhere is told so. One card on
  * a phone, the left panel on a tablet.
  */
-export function NumberBody({ detail, onNoteFocus, onOpenTasks, check, checkReading = false, lessonWord = null, nowhere = null, places, atLesson, noteReaches }: NumberBodyProps) {
+export function NumberBody({
+  detail,
+  status,
+  markIsSaid,
+  markIsOld,
+  onNoteFocus,
+  onOpenTasks,
+  check,
+  checkReading = false,
+  lessonWord = null,
+  nowhere = null,
+  places,
+  atLesson,
+  noteReaches,
+}: NumberBodyProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.student.numberCard;
   const { number } = detail;
-  const { status } = number;
-  const name = numberName(number, dict);
   const hasCondition = Boolean(number.conditionLatex && number.conditionLatex.trim());
+  const isBroken = useMemo(() => findBrokenFormulas(number.conditionLatex ?? '').length > 0, [number.conditionLatex]);
+  const hasMark = status !== null && !markIsSaid;
 
-  // Who sets the marks: always seen, as over the numbers of a homework (owner 09.12.2026).
+  // Who sets the marks: always seen, as over the numbers of a homework (owner 09.12.2026). Of a red number of a homework nothing was handed
+  // in for it was no explanation: «по фото», and there was no photo (Кирилл).
   const hint = (
     <Text variant="small" color="textMuted" testID="number-card-hint">
-      {t.statusHint}
+      {markIsOld ? m.common.numbers.oldMark : t.statusHint}
     </Text>
   );
 
   return (
     <View style={styles.body}>
-      {status === null ? null : (
+      {hasMark ? (
         <View style={styles.statusBlock}>
-          <View accessible accessibilityLabel={name} style={styles.status} testID="number-card-status">
+          <View accessible accessibilityLabel={numberName(number.number, status, dict)} style={styles.status} testID="number-card-status">
             <NumberStatusMark status={status} />
             {/* The mark of «не решено» is its word already; a dot alone says nothing without a number beside it. */}
             {status === 'RED' ? null : (
@@ -95,15 +122,14 @@ export function NumberBody({ detail, onNoteFocus, onOpenTasks, check, checkReadi
               </Text>
             )}
           </View>
-          {/* The verdict under the statement says it better: «верно, но не с первого раза». */}
-          {status === 'YELLOW' && check?.verdict !== 'correctLater' ? (
+          {status === 'YELLOW' ? (
             <Text variant="small" color="textMuted" testID="number-card-mistakes">
               {t.mistakesHint}
             </Text>
           ) : null}
           {hint}
         </View>
-      )}
+      ) : null}
 
       {hasCondition && number.conditionLatex ? (
         <MathContent value={number.conditionLatex} testID="number-condition" />
@@ -113,14 +139,16 @@ export function NumberBody({ detail, onNoteFocus, onOpenTasks, check, checkReadi
           left={<Icon name="file" size={20} color="textMuted" />}
           title={format(t.conditionInPdf, { link: t.conditionPdfLink })}
           titleLines={2}
+          // Without it the row was taken for a message: «Теория» under it has one (Тимур).
+          chevron
           divider={false}
           onPress={onOpenTasks}
           testID="number-condition-pdf"
         />
       ) : null}
-      {status === null ? hint : null}
+      {hasMark ? null : hint}
 
-      {lessonWord ? (
+      {isBroken && lessonWord?.tone === 'RED' ? null : lessonWord ? (
         <View style={styles.word}>
           <OutcomeLine tone={lessonWord.tone} text={lessonWord.text} testID="number-lesson-word" />
           {lessonWord.remark ? (
@@ -129,14 +157,14 @@ export function NumberBody({ detail, onNoteFocus, onOpenTasks, check, checkReadi
           ) : null}
         </View>
       ) : check ? (
-        <NumberCheckLines number={number.number} {...check} />
+        <NumberCheckLines number={number.number} {...check} verdict={isBroken && check.verdict === 'redo' ? null : check.verdict} wrong={isBroken ? undefined : check.wrong} />
       ) : checkReading ? (
         <CheckReading />
       ) : null}
 
       {nowhere && !lessonWord ? (
         <Text variant="small" color="textMuted" testID="number-nowhere">
-          {nowhere === 'solved' ? m.student.number.neverSet : m.student.number.nowhere}
+          {nowhere === 'solved' ? m.student.number.neverSet : nowhere === 'red' ? m.student.number.nowhereMarked : m.student.number.nowhere}
         </Text>
       ) : null}
       {places}
@@ -158,12 +186,24 @@ export function NumberBody({ detail, onNoteFocus, onOpenTasks, check, checkReadi
 }
 
 /** The ways from a number: its homework — also one that is done —, the lesson that is on, the theory of its topic. */
-export function NumberPlaceRows({ homework, lesson, theory, inset }: NumberPlaces & { /** Of a panel that is not padded: the rows bring their own. */ inset?: number }) {
+export function NumberPlaceRows({ homework, lesson, theory, theoryReading = false, hasNoTheory = false, inset = 0 }: NumberPlaces & { /** Of a panel that is not padded: the rows bring their own. */ inset?: number }) {
+  const styles = useStyles();
+  const { m } = useI18n();
   return (
     <View>
       {homework ? <PlaceRow row={homework} icon="notebookPen" inset={inset} testID="number-homework" /> : null}
       {lesson ? <PlaceRow row={lesson} icon="presentation" inset={inset} testID="number-lesson" /> : null}
       {theory ? <PlaceRow row={theory} icon="bookOpen" inset={inset} testID="number-theory" /> : null}
+      {theoryReading ? (
+        <View style={[styles.theoryReading, { paddingHorizontal: inset }]} testID="number-theory-reading">
+          <Skeleton width="55%" />
+        </View>
+      ) : null}
+      {hasNoTheory ? (
+        <Text variant="small" color="textMuted" style={homework || lesson ? [styles.noTheory, { paddingHorizontal: inset }] : null} testID="number-no-theory">
+          {m.student.number.noTheory}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -194,7 +234,8 @@ function PlaceRow({ row, icon, inset = 0, testID }: { row: NumberPlaceRow; icon:
       inset={inset}
       left={<Icon name={icon} size={20} color="textMuted" />}
       title={row.text}
-      titleLines={3}
+      // As its row in «дз» is called, whole: all the topics of it.
+      titleLines={5}
       subtitle={row.caption}
       subtitleLines={2}
       subtitleTone={row.tone}
@@ -211,6 +252,10 @@ const useStyles = makeStyles((t) => ({
   // As high as the two lines it stands for, with the gap between them.
   reading: { height: 2 * (t.typography.small.lineHeight ?? t.space.lg) + t.space.xxs, justifyContent: 'space-around' },
   word: { gap: t.space.xs },
+  // As high as a row of one line.
+  theoryReading: { minHeight: t.sizes.row, justifyContent: 'center' },
+  // Under the rows, as high as a line of theirs would begin.
+  noTheory: { paddingVertical: t.space.sm },
   statusBlock: { gap: t.space.xs },
   status: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
 }));

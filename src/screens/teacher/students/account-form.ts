@@ -1,12 +1,15 @@
 // Pure rules of the "add a student" and "reset password" forms (docs/spec/04-teacher-students.md S2a, D2).
 // The same checks run again in the API; these only decide what the form shows and when it may be sent.
 // No React, no React Native — unit-tested in tests/teacher-students.test.ts.
-import { validatePasswordStrength, type PasswordProblem } from '@/domain/password-policy';
+import { isPasswordFromName, validatePasswordStrength, type PasswordProblem } from '@/domain/password-policy';
 
 export type StudentFormValues = { name: string; login: string; password: string };
 
-/** The line under a password field: nothing while empty, the first policy problem, or "looks good". */
-export type PasswordFeedback = { kind: 'empty' } | { kind: 'ok' } | { kind: 'problem'; problem: PasswordProblem };
+/**
+ * The line under a password field: nothing while empty, the first policy problem, or "looks good". `fromName` — the site's `common`, when
+ * the reason is the name or the login: «слишком распространён» of «roman2026» did not say what to change (разработчик).
+ */
+export type PasswordFeedback = { kind: 'empty' } | { kind: 'ok' } | { kind: 'problem'; problem: PasswordProblem | 'fromName' };
 
 /**
  * Whose password it is, as far as the form knows: one made from the name or the login («Smirnova-472») is refused — the
@@ -16,8 +19,10 @@ export type PasswordOwner = { name: string; login?: string };
 
 export function passwordFeedback(password: string, owner?: PasswordOwner): PasswordFeedback {
   if (password.length === 0) return { kind: 'empty' };
-  const problem = validatePasswordStrength(password, owner ? { name: owner.name, login: owner.login ?? '' } : undefined);
-  return problem ? { kind: 'problem', problem } : { kind: 'ok' };
+  const person = owner ? { name: owner.name, login: owner.login ?? '' } : undefined;
+  const problem = validatePasswordStrength(password, person);
+  if (!problem) return { kind: 'ok' };
+  return { kind: 'problem', problem: problem === 'common' && person && isPasswordFromName(password, person) ? 'fromName' : problem };
 }
 
 /** A password may be sent when it is not empty and passes the policy. */

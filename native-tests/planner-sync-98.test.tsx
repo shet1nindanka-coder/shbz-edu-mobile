@@ -95,7 +95,7 @@ describe('«Новое ДЗ» by hand, and the draft it makes (97-sync-staff §2
 
     await tap(app, '#draft-issue-all');
     await app.settle();
-    expect(textAt(app, 'draft-notice')).toContain('ДЗ выдано: 1 ученику.');
+    expect(textAt(app, 'draft-notice')).toMatch(/^ДЗ выдано: Тимур \S+, 1 номер, до \S+, \d+ \S+, \d\d:\d\d/);
     expect(saidIn(app, 'draft-board-app-bar')).toMatch(/Выдано · срок: /);
     expect(hasTestId(app, 'draft-issue-all')).toBe(false);
     expect(idsOf(app, /^draft-(item-remove|participant-add|participant-ai)-/)).toEqual([]);

@@ -2,7 +2,7 @@
 // §2.4, §2.5, §2.9; 94 R8) and in the evening of 23.12.2026 (97-sync-student-shell §2.4, §2.5). No React Native import:
 // unit-tested (tests/student-work-sync.test.ts).
 import { hasErrorCode, isApiError } from '@/api/errors';
-import type { ActiveLessonDto, GetLessonResponse, HomeworkNumberStatus, LessonItemDto, ScheduleLessonDto, StoredFileRef, StudentHomeworkNumberDto } from '@/api/types';
+import type { ActiveLessonDto, GetLessonResponse, HomeworkNumberStatus, HomeworkSummaryDto, LessonItemDto, ScheduleLessonDto, StoredFileRef, StudentHomeworkNumberDto } from '@/api/types';
 import { homeworkLabel, homeworkLabelWithTopics } from '@/domain/auto-title';
 import { formatInZone } from '@/domain/dates';
 import { homeworkDaysLeft, type HomeworkDaysLeft } from '@/domain/homework-deadline';
@@ -61,13 +61,14 @@ export function deadlineTone(attention: boolean, daysLeft: HomeworkDaysLeft | nu
 }
 
 /**
- * The one line under the numbers (93-sync-student §2.5 items 2, 4): «срок прошёл, но ДЗ ещё можно сдать» while it is overdue and
- * not done; where the marks of a homework nothing has been handed in for come from (`marksAreOld`); else how marks are set. Seen
- * with the hints off too, as on the site (owner 09.12.2026).
+ * What stands under the numbers (93-sync-student §2.5 items 2, 4): «срок прошёл, но ДЗ ещё можно сдать» while it is overdue and
+ * not done; where the marks of a homework nothing has been handed in for come from (`marksAreOld`); else how marks are set. One line, but
+ * in an overdue one with old marks: red with nothing handed in, it was explained by nothing (Кирилл and his father, round 7) — the second,
+ * short line says that alone (`oldMarksToo`). Seen with the hints off too, as on the site (owner 09.12.2026).
  */
-export function homeworkHint(overdueOpen: boolean, oldMarks: boolean): 'overdue' | 'oldMarks' | 'status' {
-  if (overdueOpen) return 'overdue';
-  return oldMarks ? 'oldMarks' : 'status';
+export function homeworkHints(overdueOpen: boolean, oldMarks: boolean): readonly ('overdue' | 'oldMarks' | 'oldMarksToo' | 'status')[] {
+  if (overdueOpen) return oldMarks ? ['overdue', 'oldMarksToo'] : ['overdue'];
+  return [oldMarks ? 'oldMarks' : 'status'];
 }
 
 /**
@@ -92,15 +93,20 @@ export function homeworkFact(state: {
 
 /**
  * The marks were there before the homework: a mark belongs to the number, so a homework nothing has been handed in for yet may
- * open red, or even done — and says why. A photo that is only attached has marked nothing: the line stays until it is sent.
+ * open red, or even done — and says why.
  */
-export function marksAreOld(homework: {
-  numbers: readonly { status: HomeworkNumberStatus | null }[];
-  latestCheck: unknown;
-  photoGallery: { total: number };
-}): boolean {
-  const handedIn = homework.latestCheck !== null || homework.photoGallery.total > 0;
-  return !handedIn && homework.numbers.some((number) => number.status !== null);
+export function marksAreOld(homework: Untouched & { numbers: readonly { status: HomeworkNumberStatus | null }[] }): boolean {
+  return isUntouched(homework) && homework.numbers.some((number) => number.status !== null);
+}
+
+type Untouched = Pick<HomeworkSummaryDto, 'latestCheckStatus' | 'photosCount'>;
+
+/**
+ * No check, and no photo either: the teacher sees one that is only attached — the check is switched off, or it was never sent — and may have
+ * marked by it, and his «не решено» is no mark of earlier work. One rule for the page of the homework and the page of a number.
+ */
+export function isUntouched(homework: Untouched): boolean {
+  return homework.latestCheckStatus === null && homework.photosCount === 0;
 }
 
 /**
@@ -263,14 +269,6 @@ const THEORY_ROWS = 4;
 /** The topics of a lesson that have a theory file, in the lesson's order. */
 export function theoryOfLesson<T extends { title: string }>(titles: readonly string[], library: readonly T[]): T[] {
   return [...new Set(titles)].flatMap((title) => library.find((topic) => topic.title === title) ?? []).slice(0, THEORY_ROWS);
-}
-
-/**
- * The name of the lesson is its one topic: «Индивидуальное · Квадратные функции». Then the row of the topic's theory under it is
- * «Теория» — the same two words twice in a card told nothing apart. Of several topics each row names its own.
- */
-export function nameIsTopic(name: string, topicTitles: readonly string[]): boolean {
-  return new Set(topicTitles).size === 1 && topicsBeyondTitle(name, topicTitles).length === 0;
 }
 
 /** «ведёт Анна Петрова» / «ведут Анна Петрова, Олег Смирнов»; null without leaders (site `leadersLabel`). */

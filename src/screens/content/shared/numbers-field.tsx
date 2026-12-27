@@ -1,5 +1,5 @@
-import { useDeferredValue, useMemo } from 'react';
-import { View } from 'react-native';
+import { useDeferredValue, useMemo, type Ref } from 'react';
+import { View, type TextInputInstance } from 'react-native';
 
 import { format, plural, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
@@ -17,6 +17,8 @@ export type NumbersFieldProps = {
   disabled?: boolean;
   /** A form-level problem (the field was left blank on save); "nothing parses" still wins. */
   error?: string | null;
+  /** «Добавить номер» of another section puts the cursor here. */
+  inputRef?: Ref<TextInputInstance>;
   testID?: string;
 };
 
@@ -27,7 +29,7 @@ export type NumbersFieldProps = {
  * the text gives — a bare figure; the count in words and the range are spoken. The format is said by the
  * error when nothing parses; the list compressed back into ranges is the screen's one hint.
  */
-export function NumbersField({ value, onChangeText, rows = 4, disabled = false, error = null, testID = 'numbers-field' }: NumbersFieldProps) {
+export function NumbersField({ value, onChangeText, rows = 4, disabled = false, error = null, inputRef, testID = 'numbers-field' }: NumbersFieldProps) {
   const styles = useStyles();
   const { dict, locale } = useI18n();
   const t = dict.topics.numbersField;
@@ -46,6 +48,7 @@ export function NumbersField({ value, onChangeText, rows = 4, disabled = false, 
   return (
     <View style={styles.root}>
       <TextArea
+        ref={inputRef}
         label={dict.topics.numbersField.label}
         labelAside={
           summary.state === 'ok' ? (

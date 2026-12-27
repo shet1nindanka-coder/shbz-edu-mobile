@@ -4,6 +4,7 @@
  * and the lesson clock. No React, no React Native — covered by `tests/student-work-logic.test.ts`.
  */
 import type {
+  ActiveLessonDto,
   GetHomeworkResponse,
   GetHomeworksResponse,
   GetLessonResponse,
@@ -58,26 +59,39 @@ export function hiddenOverdue<T extends { id: string; deadlineAt: string | null 
   return first && active.indexOf(first) >= FIRST_ROWS ? [first, ...rest] : null;
 }
 
-export type HomeworkRowState = 'running' | 'unsent' | 'checked' | 'new' | 'changed' | null;
+export type HomeworkRowState = 'running' | 'unsent' | 'changed' | 'redo' | 'checked' | 'new' | null;
 
 /**
  * What a row of the list says before its deadline, one thing at a time: the check runs; photos were taken and forgotten — «0/2»
- * alone looked like nothing had been done —, on the server or on this phone alone (`onPhone`); a check has ended and he has not seen
- * what of it: «Проверяется…» just went out, and the row looked as before the hand-in (Вера); the homework has not been opened yet;
- * the teacher has changed it. A photo in a homework that is done waits for nothing: nobody has forgotten it. And one that has been
- * checked is not new, whatever the bell still has unread. `news` — `useHomeworkNews().get(id)`.
+ * alone looked like nothing had been done —, on the server or on this phone alone (`onPhone`); the teacher has changed it; it was checked
+ * and has a red number — for as long as it has: «0/2 · до вторника» was said of it and of one nobody had touched, and she opened the
+ * wrong one three times (Даша, round 7); a check has ended and he has not seen what of it: «Проверяется…» just went out, and the row
+ * looked as before the hand-in (Вера); the homework has not been opened yet. A photo in a homework that is done waits for nothing:
+ * nobody has forgotten it. And one that has been checked is not new, whatever the bell still has unread. «Проверено» is said when
+ * nothing in it is red: in bold it sounded as if all were well (Артём). `news` — `useHomeworkNews().get(id)`. `isOlder` — the red mark of a
+ * number is of other work, and it has not been handed in here yet: there is nothing to do «again» (Даша).
  */
 export function homeworkRowState(
-  homework: { photosCount: number; latestCheckStatus: SolutionCheckStatus | null; totalNumbers: number; solvedCount: number },
+  homework: {
+    photosCount: number;
+    latestCheckStatus: SolutionCheckStatus | null;
+    totalNumbers: number;
+    solvedCount: number;
+    numbers: readonly { homeworkNumberId: string; status: HomeworkNumberStatus | null }[];
+  },
   news?: { isNew: boolean; isChanged: boolean; isChecked?: boolean },
   onPhone = false,
+  isOlder: (homeworkNumberId: string) => boolean = () => false,
 ): HomeworkRowState {
   if (isCheckRunning(homework.latestCheckStatus)) return 'running';
   if ((homework.photosCount > 0 || onPhone) && !isHomeworkCompleted(homework)) return 'unsent';
-  // A check that broke off has checked nothing.
-  if (news?.isChecked && homework.latestCheckStatus === 'DONE') return 'checked';
+  // Never opened, it is new in whatever set the teacher has left it.
   if (news?.isNew && homework.latestCheckStatus === null) return 'new';
-  return news?.isChanged ? 'changed' : null;
+  if (news?.isChanged) return 'changed';
+  // A check that broke off has checked nothing.
+  if (homework.latestCheckStatus !== 'DONE') return null;
+  if (homework.numbers.some((number) => number.status === 'RED' && !isOlder(number.homeworkNumberId))) return 'redo';
+  return news?.isChecked ? 'checked' : null;
 }
 
 /** A hand-in was accepted: the row in the list says so at once, not after the list has been read again. */
@@ -207,11 +221,13 @@ export type LessonOutcomeTexts = {
   teacher: string;
   /** «Фото не разобрали, проверит учитель» */
   unclear: string;
+  /** Why there was no check: «Автопроверки на занятиях на сегодня закончились…» */
+  skippedToday: string;
 };
 
 export type LessonOutcome = {
-  /** The status its tile has; `waiting` — the teacher will look; `muted` — nothing to mark. */
-  tone: HomeworkNumberStatus | 'waiting' | 'muted';
+  /** The status its tile has; `waiting` — the teacher will look; `failed` — its check broke off (`lessonWord`); `muted` — nothing to mark. */
+  tone: HomeworkNumberStatus | 'waiting' | 'failed' | 'muted';
   text: string;
   /** What the check has to say beyond the outcome itself, when the two agree. */
   remark: string | null;
@@ -245,9 +261,10 @@ export function lessonOutcome(item: Pick<LessonItemDto, 'result' | 'submission'>
   if (!submission || verdict === null) return null;
   if (verdict === 'CORRECT') return { tone: 'muted', text: t.correct, remark: comment };
   if (verdict === 'INCORRECT') return { tone: 'RED', text: t.redo, remark: comment };
-  // Accepted without a check, the site's sentence says why; of a photo nobody could read one line says all, in place of the
-  // site's «Покажи его учителю»: that has been done already.
-  return submission.checkSkipped ? { tone: 'waiting', text: t.teacher, remark: comment } : { tone: 'waiting', text: t.unclear, remark: null };
+  // Accepted without a check, the remark says why, and that the homework has checks of its own: of the site's «Автопроверки на сегодня
+  // закончились» she thought there was no use to hand it in either (Софья, round 7). Of a photo nobody could read one line says all, in
+  // place of the site's «Покажи его учителю»: that has been done already.
+  return submission.checkSkipped ? { tone: 'waiting', text: t.teacher, remark: t.skippedToday } : { tone: 'waiting', text: t.unclear, remark: null };
 }
 
 /**
@@ -290,6 +307,12 @@ export function lessonTileStatus(item: Pick<LessonItemDto, 'result' | 'submissio
 /** Items shown in the strip: the main part, and the extra part once it is unlocked. */
 export function visibleLessonItems(parts: LessonParts): LessonItemDto[] {
   return parts.extraUnlocked ? [...parts.main, ...parts.extra] : parts.main;
+}
+
+/** A number on the lesson that is on, for the pages that are not of the lesson: the extra part is not named before it opens. */
+export function liveItemOf(lesson: Pick<ActiveLessonDto, 'items' | 'closesAt'> | null | undefined, homeworkNumberId: string | undefined, nowMs: number): LessonItemDto | null {
+  if (!lesson || homeworkNumberId === undefined || isoMs(lesson.closesAt) <= nowMs) return null;
+  return visibleLessonItems(lessonParts(lesson.items)).find((item) => item.homeworkNumberId === homeworkNumberId) ?? null;
 }
 
 /** From this width a phone has four tiles in a row, on a narrower one three. */

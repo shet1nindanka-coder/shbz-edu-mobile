@@ -161,6 +161,7 @@ function LessonRows({ rows, part, ownSaid, last, inset, onOpenLesson, dayPlace, 
       <DayElsewhereRow
         key="day"
         text={format(dayPlace === 'above' ? m.common.schedule.dayAbove : m.common.schedule.dayBeside, { day: keepTogether(dayOf(row.startsAt)) })}
+        count={row.count}
         onPress={onShowDay}
         divider={divider}
         inset={inset}
@@ -185,7 +186,7 @@ export type ScheduleLessonListProps = Pick<RowsProps, 'onOpenLesson' | 'dayPlace
 /**
  * The lessons ahead: ONE card, the day in every row (owner 23.12.2026: no headings of days, no counts). Own lessons and the ones
  * to sign up for are two titled parts of it — mixed together the others' were taken for one's own; own lessons alone need no
- * title. The day that is open beside the list is one muted row in its place, «Вт, 29 дек. — выше, под календарём». A newcomer is told
+ * title. The day that is open beside the list is one muted row in its place, «Вт, 29 дек. — под календарём». A newcomer is told
  * first that nothing here is his yet (Тимур: a page of lessons and no word whether he had one); it is not a hint (96 R22). In a tablet
  * panel the rows lie flat on its padding, on the page they bring the card's.
  */

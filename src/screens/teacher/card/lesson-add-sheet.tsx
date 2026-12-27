@@ -6,6 +6,7 @@ import { errorText, qk, useApi } from '@/api';
 import { LessonNumberPicker, togglePickedId } from '@/components/lesson-number-picker';
 import { loadFailureOf } from '@/components/load-failure';
 import { RetryWaitLine, type RetryWait } from '@/components/retry-wait';
+import { useStudentNumberFacts } from '@/components/student-number-facts';
 import { MAX_PLAN_ITEMS } from '@/domain/lesson-plan';
 import { planItemsRoom } from '@/domain/plan-items-limit';
 import { topicOfSet } from '@/domain/topic-of-set';
@@ -17,6 +18,9 @@ import { bankPickerTopics } from './lessons-logic';
 
 export type LessonAddSheetProps = {
   visible: boolean;
+  /** Whose set gets the numbers: his marks, lessons and homework are said on the cards, and the sheet is called by him. */
+  studentId: string;
+  studentName: string;
   /** Numbers already in the set: they are not offered. */
   existingIds: readonly string[];
   /** How many numbers the main and the extra part hold already: each takes at most 40. */
@@ -35,13 +39,13 @@ const BANK_STALE_MS = 10 * 60 * 1000;
 /**
  * «+ Добавить номер» of the lessons segment (the site's `LessonManualAdd`, 93 §2.13.4): the one number grid
  * of the platform (`LessonNumberPicker`, 94 R18) — the topic select and the cards with their statements, the
- * numbers already in the set left out — with several numbers picked at once. The footer says how many are
+ * student's mark and where else he has the number already, the numbers of the set left out — with several numbers picked at once. The footer says how many are
  * picked and adds them «В основную» or «В доп.» in one write. A part holds at most 40 numbers (owner 18.12.2026):
  * one can pick as many as fit the emptier part, and the part they do not fit is locked with the places it has left.
  * The sheet waits for the answer: refused, it stays with the choice and says why over its buttons, and the button is the retry. It used
  * to close at the press, and ten picked numbers went with a lost connection.
  */
-export function LessonAddSheet({ visible, existingIds, mainCount, extraCount, wait, onClose, onAdd }: LessonAddSheetProps) {
+export function LessonAddSheet({ visible, studentId, studentName, existingIds, mainCount, extraCount, wait, onClose, onAdd }: LessonAddSheetProps) {
   const styles = useStyles();
   const api = useApi();
   const { dict, m } = useI18n();
@@ -55,9 +59,13 @@ export function LessonAddSheet({ visible, existingIds, mainCount, extraCount, wa
   });
   const bankFailure = loadFailureOf(bank);
   const existingKey = existingIds.join(',');
+  const facts = useStudentNumberFacts(studentId, visible);
+  const { statusOf, inHomeworkUntil, noteOf } = facts;
+  // The topic is chosen once, and a line must not come under a card that is being read; while the sheet slides away nothing is asked.
+  const settled = facts.settled || !visible;
   const topics = useMemo(
-    () => (bank.data ? bankPickerTopics(bank.data.topics, existingKey ? existingKey.split(',') : []) : null),
-    [bank.data, existingKey],
+    () => (bank.data && settled ? bankPickerTopics(bank.data.topics, existingKey ? existingKey.split(',') : [], { statusOf, inHomeworkUntil, noteOf }) : null),
+    [bank.data, existingKey, settled, statusOf, inHomeworkUntil, noteOf],
   );
 
   const [selected, setSelected] = useState<readonly string[]>([]);
@@ -108,7 +116,7 @@ export function LessonAddSheet({ visible, existingIds, mainCount, extraCount, wa
       }}
       dismissible={!busy}
       closeLabel={m.common.actions.close}
-      title={t.label}
+      title={[t.label, studentName].filter(Boolean).join(' · ')}
       footer={
         <View style={styles.footer}>
           {error ? <Notice tone="error" text={error} testID="student-lesson-add-refused" /> : null}
@@ -153,8 +161,8 @@ export function LessonAddSheet({ visible, existingIds, mainCount, extraCount, wa
         <LessonNumberPicker
           layout="inline"
           topics={topics}
-          // The topic of the set, not the first one of the bank.
-          initialTopicId={bank.data ? topicOfSet(bank.data.topics, existingIds) : null}
+          // The topic of the set, of an empty one that of the student (as on «Выдать»), not the first one of the bank.
+          initialTopicId={(bank.data ? topicOfSet(bank.data.topics, existingIds) : null) ?? facts.openingTopicId}
           selectedIds={picked}
           remaining={room.pick - picked.length}
           disabled={busy}

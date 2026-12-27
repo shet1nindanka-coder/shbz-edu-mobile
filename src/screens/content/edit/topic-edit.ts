@@ -15,6 +15,27 @@ export function numbersFieldText(numbers: readonly Pick<TopicNumber, 'number'>[]
   return numbers.map((entry) => entry.number).join(', ');
 }
 
+const LAST_SEPARATORS = /[\s,]+$/;
+
+/** The list as it is before the next number is typed: «401-404, ». «Добавить номер» of «Задачи» puts the cursor there. */
+export function withRoomForNumber(text: string): string {
+  const list = text.replace(LAST_SEPARATORS, '');
+  return list === '' ? '' : `${list}, `;
+}
+
+/** The comma of `withRoomForNumber` alone is no change of the list. */
+export function isSameNumbersText(left: string, right: string): boolean {
+  return left.replace(LAST_SEPARATORS, '') === right.replace(LAST_SEPARATORS, '');
+}
+
+/** The first of the numbers a save has added; null — it has added none, or has taken some away: then there is more to look at than that. */
+export function firstAddedNumber(before: readonly Pick<TopicNumber, 'number'>[], after: readonly Pick<TopicNumber, 'number'>[]): string | null {
+  const known = new Set(before.map((entry) => entry.number));
+  const kept = new Set(after.map((entry) => entry.number));
+  if (before.some((entry) => !kept.has(entry.number))) return null;
+  return after.find((entry) => !known.has(entry.number))?.number ?? null;
+}
+
 export type TopicFormValues = { title: string; description: string; numbers: string };
 
 /** The site's `required` fields: the title and the numbers text (the description is optional). */

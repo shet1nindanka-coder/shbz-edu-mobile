@@ -40,6 +40,8 @@ function LessonSheet({ lessonId, visible, inLessonTab, onOpen, onClose }: Lesson
     queryFn: ({ signal }) => api.studentStudy.getSchedule({ signal }),
   });
   const { data, refetch } = schedule;
+  // One list for the whole app, in the phone as a rule.
+  const library = useQuery({ queryKey: qk('studentStudy', 'getTheoryLibrary'), queryFn: () => api.studentStudy.getTheoryLibrary() });
   const now = correctedNow(data?.serverNow, schedule.dataUpdatedAt, useNowTick(TICK_MS));
   // «Занятие» does not re-read the schedule at the start and at the end of a lesson; where the page does, the two reads are one.
   useScheduleChangeRefresh(visible ? data?.lessons : undefined, data?.serverNow, () => refetch({ cancelRefetch: false }));
@@ -65,6 +67,7 @@ function LessonSheet({ lessonId, visible, inLessonTab, onOpen, onClose }: Lesson
       readAt={data && Date.parse(data.serverNow)}
       action={action}
       inLessonTab={inLessonTab}
+      library={library.data?.topics}
       onClose={onClose}
       onEnterLesson={() => {
         onClose();
@@ -73,6 +76,10 @@ function LessonSheet({ lessonId, visible, inLessonTab, onOpen, onClose }: Lesson
       onOpenBoardPdf={(id) => {
         onClose();
         navigation.open({ screen: 'board.pdf', lessonId: id });
+      }}
+      onOpenTheory={({ title, theoryFile: { id, originalName, mimeType, size } }) => {
+        onClose();
+        navigation.openFiles([{ id, originalName, mimeType, size }], { title });
       }}
       onOpenProfile={() => {
         onClose();

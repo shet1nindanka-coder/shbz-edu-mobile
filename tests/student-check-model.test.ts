@@ -13,8 +13,11 @@ import {
   handInStep,
   isEarlierVerdict,
   isSettling,
+  hasSeenChecks,
+  isOlderMark,
   keepVerdicts,
   numberVerdict,
+  type KeptVerdicts,
   photoCounterShown,
   resultFocusId,
   resultStands,
@@ -139,8 +142,10 @@ describe("the verdict on the card of its number", () => {
     assert.deepEqual(verdicts("INCORRECT"), [null, null, "redo", "redo"]);
     // Саша, round 3: 218 was red from before, the line over the numbers said «Проверит учитель: 218», and its card said nothing.
     assert.deepEqual(verdicts("UNCERTAIN"), [null, null, "teacher", "teacher"]);
-    // … and once he has marked it, his mark is the answer.
-    assert.equal(numberVerdict("RED", { verdict: "UNCERTAIN" }, true), null);
+    // … and once he has marked it, his mark is the answer: «не решено» of his is said in words, for the card had nothing at all (Саша, round 7).
+    const looked = (["GREEN", "YELLOW", "RED", null] as const).map((status) => numberVerdict(status, { verdict: "UNCERTAIN" }, true));
+    assert.deepEqual(looked, [null, null, "teacherRedo", null]);
+    assert.equal(numberVerdict("RED", { verdict: "INCORRECT" }, true), "redo");
     assert.equal(numberVerdict("RED", undefined), null);
   });
 
@@ -171,5 +176,37 @@ describe("the verdict on the card of its number", () => {
     assert.equal(keepVerdicts(kept, second), kept);
     assert.equal(keepVerdicts(kept, check("c3", "CHECKING", 40)), kept);
     assert.equal(keepVerdicts(kept, null), kept);
+  });
+
+  // Артём, round 7: he solved 010209 at the second try, and what had been wrong at the first was gone with it.
+  it("what was wrong stays known when the number is solved after all, until it is wrong again", () => {
+    const wrong = result("209", "INCORRECT", "Пересчитай.");
+    const seen = (...checks: ReturnType<typeof check>[]) => checks.reduce<KeptVerdicts | undefined>((kept, next) => keepVerdicts(kept, next), undefined)?.["id_209"];
+    const first = check("c1", "DONE", 10, [wrong]);
+    const right = check("c2", "DONE", 20, [result("209", "CORRECT")]);
+    assert.equal(seen(first)?.wrong, undefined);
+    assert.deepEqual(seen(first, right)?.wrong, { result: wrong, at: first.createdAt });
+    // Once more right, or left to the teacher in between: the mistake is the same one.
+    assert.deepEqual(seen(first, right, check("c3", "DONE", 30, [result("209", "CORRECT")]))?.wrong?.result, wrong);
+    assert.deepEqual(seen(first, check("c2", "DONE", 20, [result("209", "UNCERTAIN")]), check("c3", "DONE", 30, [result("209", "CORRECT")]))?.wrong?.result, wrong);
+    // A new mistake is the one to read.
+    assert.equal(seen(first, right, check("c3", "DONE", 30, [result("209", "INCORRECT", "Знак.")]))?.wrong, undefined);
+    assert.equal(seen(right)?.wrong, undefined);
+  });
+
+  // Даша, round 7: 127 stood red under «на фото не нашли», as if marked for the photo that did not hold it.
+  it("a mark no check of the homework has set, nor a lesson, is known to be older than it", () => {
+    const said = { ofOtherWork: true, notFound: true, kept: undefined, spoken: false, seenAll: true };
+    assert.equal(isOlderMark(said), true);
+    assert.equal(isOlderMark({ ...said, ofOtherWork: false }), false);
+    assert.equal(isOlderMark({ ...said, notFound: false }), false);
+    assert.equal(isOlderMark({ ...said, spoken: true }), false);
+    assert.equal(isOlderMark({ ...said, kept: { result: result("127", "INCORRECT"), at: check("c", "DONE", 10).createdAt } }), false);
+    // Handed in from another device before: the red may be of that check.
+    assert.equal(isOlderMark({ ...said, seenAll: false }), false);
+    const batch = (checkId: string, status: "DONE" | "FAILED" | "CHECKING") => ({ checkId, status, sentAt: "", photos: [] });
+    assert.equal(hasSeenChecks({ checked: [batch("c2", "DONE"), batch("c1", "FAILED")] }, [{ id: "c2" }]), true);
+    assert.equal(hasSeenChecks({ checked: [batch("c2", "DONE"), batch("c1", "DONE")] }, [{ id: "c2" }]), false);
+    assert.equal(hasSeenChecks({ checked: [] }, []), true);
   });
 });

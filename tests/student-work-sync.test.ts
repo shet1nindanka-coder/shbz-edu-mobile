@@ -18,7 +18,7 @@ import {
   heldChanges,
   heldLessonLine,
   homeworkFact,
-  homeworkHint,
+  homeworkHints,
   homeworkUrgency,
   joinAnswer,
   homeworkTitles,
@@ -26,7 +26,6 @@ import {
   marksAreOld,
   mistakesOutOfSight,
   newestDraftId,
-  nameIsTopic,
   lessonHeaderLine,
   lessonTimeFact,
   nextLessonLine,
@@ -83,10 +82,15 @@ describe("homework detail", () => {
     { homeworkNumberId: "d", topicId: "t3", topicTitle: "Логарифмы", topicTheoryFile: null },
   ];
 
-  it("one line about the marks: overdue wins, then where they are from", () => {
-    assert.equal(homeworkHint(true, true), "overdue");
-    assert.equal(homeworkHint(false, true), "oldMarks");
-    assert.equal(homeworkHint(false, false), "status");
+  it("one line about the marks: overdue, else where they are from, else how they are set", () => {
+    assert.deepEqual(homeworkHints(true, false), ["overdue"]);
+    assert.deepEqual(homeworkHints(false, true), ["oldMarks"]);
+    assert.deepEqual(homeworkHints(false, false), ["status"]);
+  });
+
+  // Кирилл and his father, round 7: a homework he had not touched was overdue and red, and nothing said where the red had come from.
+  it("an overdue one with marks of earlier work says both, the deadline first", () => {
+    assert.deepEqual(homeworkHints(true, true), ["overdue", "oldMarksToo"]);
   });
 
   // Даша, round 2: the bell brought her to a homework with one more number, and nothing on the page said which.
@@ -112,12 +116,13 @@ describe("homework detail", () => {
 
   // Кирилл, 26.12.2026: a homework nobody has touched was red the moment it was set.
   it("marks from before the homework say so until something is handed in", () => {
-    const fresh = { numbers: [{ status: "RED" as const }, { status: null }], latestCheck: null, photoGallery: { total: 0 } };
+    const fresh = { numbers: [{ status: "RED" as const }, { status: null }], latestCheckStatus: null, photosCount: 0 };
     assert.equal(marksAreOld(fresh), true);
     assert.equal(marksAreOld({ ...fresh, numbers: [{ status: "GREEN" }] }), true);
     assert.equal(marksAreOld({ ...fresh, numbers: [{ status: null }] }), false);
-    assert.equal(marksAreOld({ ...fresh, latestCheck: {} }), false);
-    assert.equal(marksAreOld({ ...fresh, photoGallery: { total: 2 } }), false);
+    assert.equal(marksAreOld({ ...fresh, latestCheckStatus: "DONE" }), false);
+    // Attached and never checked — the check is switched off: the teacher sees the photo and marks by it.
+    assert.equal(marksAreOld({ ...fresh, photosCount: 2 }), false);
   });
 
   it("orders numbers main topic first, then by appearance", () => {
@@ -223,14 +228,6 @@ describe("«Занятие» texts", () => {
     assert.equal(line("2026-11-21T09:00:00Z", "en"), "On 21 November at 11:55 the problems will open here automatically");
     // The days are those of the device: at one in the morning the lesson of the evening is today's.
     assert.equal(line("2026-11-17T14:00:00Z", "ru", Date.parse("2026-11-16T22:00:00Z")), "В 16:55 здесь сами откроются номера");
-  });
-
-  it("a lesson named by its one topic: the row of the theory needs no name (Илья, round 4)", () => {
-    assert.equal(nameIsTopic("Индивидуальное · Квадратные функции", ["Квадратные функции"]), true);
-    assert.equal(nameIsTopic("Математика", ["Квадратные функции"]), false);
-    // Of two each has its name: «Теория» of which one?
-    assert.equal(nameIsTopic("Производная, Дроби", ["Производная", "Дроби"]), false);
-    assert.equal(nameIsTopic("Математика", []), false);
   });
 
   it("only the requests that can still be answered, the earliest first (Даша, round 4)", () => {

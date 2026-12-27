@@ -12,6 +12,8 @@ export type StatBoxProps = {
   valueSuffix?: string;
   /** The site's note under the value (12, muted). */
   hint?: string;
+  /** Another box of the group has a note: the figure stays under its caption, level with that one, and not at the bottom of the box. */
+  hintBeside?: boolean;
   /** Read by a screen reader instead of the caption and the figure: the site's full name and note. */
   accessibilityLabel?: string;
   /** The value signals a problem: the only case in which the figure is coloured. */
@@ -29,7 +31,7 @@ export type StatBoxProps = {
  * a big number and the site's note — no coloured chip unless the value needs attention. On the page it is a
  * card, inside a card a soft panel (`Card` decides).
  */
-export function StatBox({ caption, value, valueSuffix, hint, accessibilityLabel, attention = false, compact = false, children, testID, style }: StatBoxProps) {
+export function StatBox({ caption, value, valueSuffix, hint, hintBeside = false, accessibilityLabel, attention = false, compact = false, children, testID, style }: StatBoxProps) {
   const styles = useStyles();
   return (
     <Card
@@ -37,7 +39,7 @@ export function StatBox({ caption, value, valueSuffix, hint, accessibilityLabel,
       style={[styles.box, style]}
       testID={testID}
     >
-      <Text variant="small" color="textMuted" numberOfLines={2} style={hint || children ? null : styles.caption}>
+      <Text variant="small" color="textMuted" numberOfLines={2} style={hint || hintBeside || children ? null : styles.caption}>
         {caption}
       </Text>
       <Text variant={compact ? 'cardTitle' : 'metric'} color={attention ? 'redText' : 'textStrong'} tabular numberOfLines={1}>

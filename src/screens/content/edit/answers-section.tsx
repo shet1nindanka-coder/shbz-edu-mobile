@@ -6,7 +6,7 @@ import { keepTimes, keepTogether } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useNumberDrafts } from '@/services/number-drafts';
 import { makeStyles } from '@/theme';
-import { EmptyState, IconButton, ListRow, Select, Text } from '@/ui';
+import { Button, EmptyState, IconButton, ListRow, Select, Text } from '@/ui';
 
 import { clampPage, numberRowView, pageCountOf, pageRange, pageSlice, type NumberTextState } from './topic-edit';
 
@@ -20,6 +20,8 @@ export type AnswersSectionProps = {
   highlightedId?: string;
   /** Vertical offset of the highlighted row inside this section, once it is laid out (the screen scrolls to it). */
   onHighlightLayout?: (y: number) => void;
+  /** «Добавить номер»: a number is typed in the field «Номера» of the topic, saved with it, and comes to this list. */
+  onAddNumber: () => void;
   /** Opens the single-number editor. */
   onOpenNumber: (number: TopicNumber) => void;
 };
@@ -33,7 +35,7 @@ export type AnswersSectionProps = {
  * single-number editor (`content.number`) instead of editing ten LaTeX cards inline. Rendered inside a card: the rows bring
  * no padding of their own.
  */
-export function AnswersSection({ topicId, numbers, page, highlightedId, onHighlightLayout, onPageChange, onOpenNumber }: AnswersSectionProps) {
+export function AnswersSection({ topicId, numbers, page, highlightedId, onHighlightLayout, onPageChange, onAddNumber, onOpenNumber }: AnswersSectionProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const a = dict.topics.answerManager;
@@ -98,13 +100,15 @@ export function AnswersSection({ topicId, numbers, page, highlightedId, onHighli
     </View>
   );
 
+  const add = <Button label={m.content.edit.addNumber} leftIcon="plus" variant="outline" onPress={onAddNumber} style={styles.add} testID="answers-add" />;
+
   return (
     <View style={styles.root} testID="edit-answers">
       {/* No title of its own: the section switch above already names it. */}
       {total === 0 ? (
         // SPEC-GAP: the site's manager has no empty state (a saved topic always has numbers); a topic
         // without numbers shows the view screen's empty title.
-        <EmptyState variant="plain" title={dict.topics.viewNumbers.emptyTitle} testID="answers-empty" />
+        <EmptyState variant="plain" title={dict.topics.viewNumbers.emptyTitle} action={add} testID="answers-empty" />
       ) : (
         <>
           {/* «Показаны номера 1-10 из 24» is spoken; the eye gets the pager — «1/3» — and only when there is more than a page. */}
@@ -149,6 +153,8 @@ export function AnswersSection({ topicId, numbers, page, highlightedId, onHighli
             })}
           </View>
 
+          {/* Where one looks for it: the list is here, and the only way to a new number was a text field of another section. */}
+          {add}
           {pageCount > 1 ? pager('bottom') : null}
         </>
       )}
@@ -166,6 +172,7 @@ const useStyles = makeStyles((t) => ({
   root: { gap: t.space.md },
   pager: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   grow: { flex: 1, minWidth: 0 },
+  add: { alignSelf: 'flex-start' },
   // Two marks of a number: the statement, then the answer. Hollow = not saved yet.
   dots: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
   dot: {

@@ -297,6 +297,14 @@ export function missingNumbers(assignment: Checked, checked: CheckedNumbers | nu
     .map((number) => number.number);
 }
 
+/**
+ * «На фото не нашли» stands at this number: at one without a mark, and at a red one — the check could not colour it, so its red is of an
+ * older work, and beside «на фото не нашли» of the numbers without a mark it read as a verdict (Анна). Not at one he has marked just now.
+ */
+export function saysMissing(number: Pick<TeacherHomeworkNumber, 'homeworkNumberId' | 'number' | 'status'>, missing: readonly string[], marked: MarkedHere): boolean {
+  return (number.status === null || (number.status === 'RED' && !marked.has(number.homeworkNumberId))) && missing.includes(number.number);
+}
+
 // ───────────────────────────── what a visit remembers of a homework ─────────────────────────────
 
 /** What the page remembers of a homework from the moment it was opened until the teacher leaves the card (`useCardVisit`). */

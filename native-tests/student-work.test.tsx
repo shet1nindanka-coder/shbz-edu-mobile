@@ -293,7 +293,7 @@ describe('live lesson', () => {
     await app.advance(3000);
     await app.settle();
     expect(shownCards(app, 'lesson-item-')).toEqual([number]);
-    expect(textOf(byTestId(app, `lesson-item-${number}`) as HostNode)).toContain('Решение отправлено. Автопроверки на сегодня закончились');
+    expect(textOf(byTestId(app, `lesson-item-${number}`) as HostNode)).toContain('Автопроверки на занятиях на сегодня закончились. В\u00a0ДЗ они считаются отдельно');
   });
 
   it('a number handed in over the tab (on the whiteboard) is the one the student comes back to', async () => {

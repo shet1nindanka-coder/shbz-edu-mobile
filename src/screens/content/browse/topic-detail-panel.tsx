@@ -14,6 +14,7 @@ import { Divider, LoadingState, Notice, Panel, Text } from '@/ui';
 
 import { markNumberOpened } from '../shared/editor-links';
 
+import { NumberReading } from './number-reading';
 import { TopicActionsSheet } from './topic-actions-sheet';
 import { TopicFiles } from './topic-files';
 import { TopicNumbers } from './topic-numbers';
@@ -23,16 +24,19 @@ export type TopicDetailPanelProps = {
   /** Title from the list, shown while the topic itself is loading. */
   title: string;
   isDeveloper: boolean;
+  /** The number chosen in this topic last; null — its first one. */
+  numberId: string | null;
+  onChooseNumber: (numberId: string) => void;
   /** DEVELOPER: «Удалить тему» was chosen — the list owns the confirmation. */
   onDelete: (topic: { id: string; title: string }) => void;
 };
 
 /**
  * Tablet only: the topic selected in the list, in the panel next to it (docs/design/glass-over-paper.md
- * §1 rule 7) — the same content as `content.topic`, read with the same request. A phone opens the pushed
- * screen instead.
+ * §1 rule 7) — the same content as `content.topic`, read with the same request, and under the tiles the statement and the answer of
+ * the chosen number: the half under them stood empty. A phone opens the pushed screen instead.
  */
-export function TopicDetailPanel({ topicId, title, isDeveloper, onDelete }: TopicDetailPanelProps) {
+export function TopicDetailPanel({ topicId, title, isDeveloper, numberId, onChooseNumber, onDelete }: TopicDetailPanelProps) {
   const styles = useStyles();
   const api = useApi();
   const { m } = useI18n();
@@ -54,6 +58,8 @@ export function TopicDetailPanel({ topicId, title, isDeveloper, onDelete }: Topi
     markNumberOpened(topicId, entry.number, 'topic');
     navigation.push({ screen: 'content.number', topicId, number: entry.number });
   };
+
+  const chosen = topic?.homeworkNumbers.find((entry) => entry.id === numberId) ?? topic?.homeworkNumbers[0] ?? null;
 
   return (
     <>
@@ -84,7 +90,17 @@ export function TopicDetailPanel({ topicId, title, isDeveloper, onDelete }: Topi
             {refreshFailure ? <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="topic-refresh-error" /> : null}
             <TopicFiles theoryFile={topic.theoryFile} homeworkFile={topic.homeworkFile} onOpen={openFile} />
             <Divider color="rowBorder" />
-            <TopicNumbers numbers={topic.homeworkNumbers} onOpenNumber={openNumber} />
+            <TopicNumbers
+              numbers={topic.homeworkNumbers}
+              selectedId={chosen?.id}
+              onPressNumber={(entry) => (entry.id === chosen?.id ? openNumber(entry) : onChooseNumber(entry.id))}
+            />
+            {chosen ? (
+              <>
+                <Divider color="rowBorder" />
+                <NumberReading number={chosen} onOpen={openNumber} />
+              </>
+            ) : null}
           </>
         ) : failure ? (
           <LoadFailure query={detail} testID="topic-error" />

@@ -7,6 +7,8 @@ import { useRole } from '@/providers';
 /** As much of a query as the server reads (`parseStudentListParams`). */
 const QUERY_MAX = 80;
 
+const NOT_ASKED = { at: null, reading: false } as const;
+
 const hasRow = (page: TeacherStudentsPage | undefined, id: string) => page?.students.some((row) => row.id === id) === true;
 
 /**
@@ -18,6 +20,11 @@ const hasRow = (page: TeacherStudentsPage | undefined, id: string) => page?.stud
  * TEACHER only: the list is a teacher's, so a DEVELOPER asks nothing and gets null.
  */
 export function useStudentNextLesson(student: { id: string; name: string } | null, enabled = true): string | null {
+  return useStudentNextLessonRead(student, enabled).at;
+}
+
+/** The same, and whether it is still being asked: a page that would move under the finger when the answer comes waits for it. */
+export function useStudentNextLessonRead(student: { id: string; name: string } | null, enabled = true): { at: string | null; reading: boolean } {
   const api = useApi();
   const queryClient = useQueryClient();
   const teacher = useRole() === 'TEACHER';
@@ -33,6 +40,6 @@ export function useStudentNextLesson(student: { id: string; name: string } | nul
         .map(([, page]) => page)
         .find((page) => hasRow(page, id)),
   });
-  if (!enabled || !teacher) return null;
-  return found.data?.students.find((row) => row.id === id)?.nextLessonAt ?? null;
+  if (!enabled || !teacher) return NOT_ASKED;
+  return { at: found.data?.students.find((row) => row.id === id)?.nextLessonAt ?? null, reading: found.isLoading || found.isPlaceholderData };
 }

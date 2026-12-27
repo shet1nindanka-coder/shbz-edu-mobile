@@ -140,7 +140,7 @@ describe('the month and its day (Полина, Кирилл, Саша, Артё�
     await app.open(`/student/deadlines?day=${empty}`);
     await wait(app, 1_000, 'an empty day');
     expect(textIn(app, 'schedule-day-empty')).toBe('В этот день ничего нет');
-    expect(textIn(app, 'schedule-day-jump')).toMatch(/^Ближайшее — /);
+    expect(textIn(app, 'schedule-day-jump')).toMatch(/^Твоё ближайшее — /);
     expect(heard().at(-1)).toMatch(/^Выбрано: /);
     await tap(app, '#schedule-day-jump');
     expect(hasTestId(app, 'schedule-day-empty')).toBe(false);
@@ -234,7 +234,7 @@ describe('the window of a lesson before the press (Даша, Вера, Поли�
     await tap(app, 'button:Закрыть');
     await wait(app, 1_000, 'closed');
     await open(app, second.id);
-    expect(textIn(app, 'schedule-sheet-clash')).toMatch(/^Ты уже ждёшь ответа:[\s\S]+\.\nНа странице «Занятие» откроется то: оно раньше\.$/);
+    expect(textIn(app, 'schedule-sheet-clash')).toMatch(/^Ты уже ждёшь ответа:[\s\S]+\.\nНа странице «Занятие» откроется то, что начинается в \d\d:\d\d\.$/);
     await tap(app, '#schedule-sheet-request');
     await wait(app, 2_000, 'asked again');
     expect(textIn(app, 'schedule-sheet-clash')).toMatch(/^В это же время у тебя есть ещё просьба:/);

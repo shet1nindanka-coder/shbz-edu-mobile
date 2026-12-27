@@ -53,6 +53,12 @@ const ru = {
     checkerNote: "на фото приписка для проверяющего",
     checkerNoteTitle: "На фото приписка для проверяющего",
     checkerNoteQuoted: "На фото приписка для проверяющего: «{note}»",
+    // in place of `review.skipped` («дневной лимит ИИ»): lessons have a limit of their own, and half an hour later the AI checked the same
+    // student's homework
+    checkSkipped: "не запускалась: лимит ИИ на проверки в занятиях на сегодня кончился",
+    // under a number of the set that counts as done in a homework of the student: «уже в ДЗ до 31 дек.» sent him to solve it again
+    solvedInHomework: "в ДЗ уже решено",
+    countedInHomework: "в ДЗ уже засчитано, с ошибками",
     // the row of «⋯» before the lesson begins: the cause stands in place of `issueHomework`
     homeworkLater: "ДЗ по итогам — после занятия",
     // «Доска» before its window opens, beside «Видеозвонок с 17:10»
@@ -186,7 +192,11 @@ const ru = {
     discard: "Убрать начатое ДЗ"
   },
   drafts: {
-    openDraft: "Открыть черновик «{title}»"
+    openDraft: "Открыть черновик «{title}»",
+    // the answer to «Выдать» (`issuedText`): one student with how many numbers, several by their first names; `issuedTo` of the site
+    // («ДЗ выдано: 1 ученику.») left the teacher to check whom he had given what
+    issuedOne: ["ДЗ выдано: {name}, {n} номер, до {when}", "ДЗ выдано: {name}, {n} номера, до {when}", "ДЗ выдано: {name}, {n} номеров, до {when}"],
+    issuedMany: "ДЗ выдано: {names}, до {when}"
   },
   draftBoard: {
     actions: "Действия с черновиком",
@@ -214,8 +224,12 @@ const ru = {
     clash: "накладка по времени",
     // beside «Вы ведёте»: the longer one took a line of its own there and read as a scrap
     clashShort: "накладка",
-    // under the date of the picked day, from two own lessons on
-    ownHours: "Вы ведёте {time}"
+    // under the date of the picked day, one line of three facts, all about that day: itself (from two own lessons on), its week, its month
+    ownDay: "Вы ведёте {lessons}, {time}",
+    ownWeek: "за неделю {lessons}, {time}",
+    ownMonth: "за месяц {lessons}, {time}",
+    // why the sum is less than the rows: a hint
+    ownTogether: "Занятия в одно время считаются один раз"
   }
 };
 
@@ -250,6 +264,9 @@ const en: typeof ru = {
     checkerNote: "a note to the checker on the photo",
     checkerNoteTitle: "A note to the checker on the photo",
     checkerNoteQuoted: "A note to the checker on the photo: “{note}”",
+    checkSkipped: "not run: today's AI limit for lesson checks is used up",
+    solvedInHomework: "already solved in homework",
+    countedInHomework: "already counted in homework, with mistakes",
     homeworkLater: "Homework comes after the lesson",
     boardFrom: "Board from {time}",
     startsByItself: "The lesson starts by itself at {time}",
@@ -343,7 +360,9 @@ const en: typeof ru = {
     discard: "Discard the started homework"
   },
   drafts: {
-    openDraft: "Open draft “{title}”"
+    openDraft: "Open draft “{title}”",
+    issuedOne: ["Homework assigned: {name}, {n} problem, due {when}", "Homework assigned: {name}, {n} problems, due {when}"],
+    issuedMany: "Homework assigned: {names}, due {when}"
   },
   draftBoard: {
     actions: "Draft actions",
@@ -361,7 +380,10 @@ const en: typeof ru = {
     leadTaken: "You now teach: {title}, {when}",
     clash: "time clash",
     clashShort: "clash",
-    ownHours: "You teach {time}"
+    ownDay: "You teach {lessons}, {time}",
+    ownWeek: "{lessons} in the week, {time}",
+    ownMonth: "{lessons} in the month, {time}",
+    ownTogether: "Lessons at the same time are counted once"
   }
 };
 

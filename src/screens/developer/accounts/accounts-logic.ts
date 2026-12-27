@@ -5,11 +5,12 @@
 // the create form may be sent. The server resolves the scope, filters, sorts and slices; these only decide
 // what the screen asks for and shows. No React, no React Native — unit-tested in tests/accounts-logic.test.ts.
 import type { AccountListQuery, AccountListRole, AccountTeacherRow, Locale, StudentListScope } from '@/api/types';
-import { formatInZone } from '@/domain/dates';
 import { STUDENT_LIST_MAX, STUDENT_LIST_STEP } from '@/domain/student-list';
+import { describeNextLesson } from '@/domain/student-row-details';
 import type { DisplayZone } from '@/domain/time-zone';
-import { format, plural, type Dictionary } from '@/lib/i18n';
+import { plural, type Dictionary } from '@/lib/i18n';
 import { canSubmitStudentForm } from '@/screens/teacher/students/account-form';
+import { withFoundCount } from '@/screens/teacher/students/list-state';
 
 import { chipsOf, type ToolbarChip, type ToolbarGroup } from '@/components/list-toolbar/logic';
 
@@ -223,9 +224,16 @@ export function accountGroups(
   return groups;
 }
 
-/** Removable chips under the toolbar: every filter of the tab that differs from its default. */
-export function accountChips(state: AccountListState, t: StudentsDict): ToolbarChip[] {
-  return chipsOf(accountGroups(state, null, t));
+/** Removable chips under the toolbar: every filter of the tab that differs from its default, the last one with how many it has `found`. */
+export function accountChips(state: AccountListState, t: StudentsDict, found: number | null = null): ToolbarChip[] {
+  return withFoundCount(chipsOf(accountGroups(state, null, t)), found);
+}
+
+/** The number on the trigger: the size of what it names, as the sheet has it; a search has none. */
+export function accountTriggerCount(state: AccountListState, resolvedScope: StudentListScope | null, counts: AccountCounts | null): number | null {
+  if (counts === null || state.q.trim() !== '') return null;
+  if (state.role === 'teachers') return counts.teachers;
+  return (state.scope ?? resolvedScope) === 'favorites' ? counts.favorites : counts.students;
 }
 
 /** The label of the sheet's trigger: «★ Избранные» on the favorites without a search, else the tab's name. */
@@ -271,42 +279,29 @@ export function withoutChip(state: AccountListState, key: string): AccountListSt
   return withChoice(state, key, key === 'sort' ? 'name' : '');
 }
 
-/** «занятие 5 дек., 18:00»: the teacher's next lesson in the device zone, or null without one. */
-function nextLessonText(teacher: Pick<AccountTeacherRow, 'nextLessonAt'>, locale: Locale, t: StudentsDict, zone: DisplayZone): string | null {
-  const day = teacher.nextLessonAt ? formatInZone(teacher.nextLessonAt, 'dayMonthShort', locale, zone) : null;
-  const time = teacher.nextLessonAt ? formatInZone(teacher.nextLessonAt, 'time', locale, zone) : null;
-  return day && time ? format(t.directory.nextLesson, { date: `${day}, ${time}` }) : null;
-}
-
 /**
  * The one caption of a teacher row (docs/design/glass-over-paper.md §1a: one fact, no counters): the next
- * lesson «занятие 5 дек., 18:00»; «Без занятий» for a teacher without any lesson; nothing for one whose
- * lessons are all behind. The count is in `teacherLessonsLine`.
+ * lesson in the words of the students' rows, «занятие сегодня в 16:40», or that there is none ahead — of a teacher without any lesson
+ * and of one whose lessons are all behind alike: an empty caption of the second read as a fault (разработчик). The count is in
+ * `teacherLessonsLine`.
  */
-export function teacherRowCaption(
-  teacher: Pick<AccountTeacherRow, 'lessonCount' | 'nextLessonAt'>,
-  locale: Locale,
-  t: StudentsDict,
-  zone: DisplayZone,
-): string {
-  return nextLessonText(teacher, locale, t, zone) ?? (teacher.lessonCount > 0 ? '' : t.teachersManager.noResources);
+export function teacherRowCaption(teacher: Pick<AccountTeacherRow, 'nextLessonAt'>, now: number, locale: Locale, t: StudentsDict, noneAhead: string, zone: DisplayZone): string {
+  return teacher.nextLessonAt ? describeNextLesson(teacher.nextLessonAt, now, locale, zone, t.row) : noneAhead;
 }
 
 /**
- * The site's whole `meta` of a teacher: «12 занятий · занятие 5 дек., 18:00» or «Без занятий» — the line of the
+ * The site's whole `meta` of a teacher: «12 занятий · занятие завтра в 18:00», «12 занятий · занятий впереди нет» — the line of the
  * teacher's sheet and of the row's accessibility label.
  */
 export function teacherLessonsLine(
   teacher: Pick<AccountTeacherRow, 'lessonCount' | 'nextLessonAt'>,
+  now: number,
   locale: Locale,
   t: StudentsDict,
+  noneAhead: string,
   zone: DisplayZone,
 ): string {
-  const manager = t.teachersManager;
-  return [
-    teacher.lessonCount > 0 ? plural(locale, teacher.lessonCount, manager.lessonForms) : manager.noResources,
-    nextLessonText(teacher, locale, t, zone),
-  ]
+  return [teacher.lessonCount > 0 ? plural(locale, teacher.lessonCount, t.teachersManager.lessonForms) : null, teacherRowCaption(teacher, now, locale, t, noneAhead, zone)]
     .filter(Boolean)
     .join(' · ');
 }

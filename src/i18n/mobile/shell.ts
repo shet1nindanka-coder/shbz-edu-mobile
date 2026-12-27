@@ -70,7 +70,8 @@ const ru = {
   },
   settings: {
     // rows of the profile screen
-    scores: "Баллы ЕГЭ и ОГЭ",
+    // Under one's own name «Баллы ЕГЭ и ОГЭ» was opened as «my points» (Вера).
+    scores: "Таблица баллов ЕГЭ и ОГЭ",
     account: "Имя и пароль",
     // Under the name of a girl in place of the role's one form.
     roleStudentFemale: "ученица",
@@ -143,7 +144,13 @@ const ru = {
   // The number search without a connection: under the numbers whose pages are in the phone, or alone.
   numberSearch: {
     offlineOpened: "Без интернета — только номера, которые уже открывали",
-    offlineWaits: "Нет интернета. Найдём, когда появится"
+    offlineWaits: "Нет интернета. Найдём, когда появится",
+    // A student, before he types. The site's `studentFormat` says «Номер из ДЗ — … 283005»: one without a homework decided that the
+    // search was not for her (Вера).
+    start: "Набери первые цифры номера",
+    // In place of the site's «Номеров, которые начинаются на 210, нет. Похожие:»: 021001… under 210 were taken for it.
+    notThere: "№ {query} нет",
+    notThereNear: "№ {query} нет. Похожие:"
   },
   // Rows of the student's bell in the app's own words (`studentRowText`): which homework it is and what to do with it. `homework`
   // is its label — «ДЗ 1 · Квадратные функции» or the teacher's own name.
@@ -187,7 +194,13 @@ const ru = {
     pickAnother: "Выбери другое занятие",
     // What a lesson is about beside a name that says one of its topics («Открытое занятие · Системы уравнений»): one other, several.
     topicAlso: "Ещё тема: {topics}",
-    topicsAlso: "Ещё темы: {topics}"
+    topicsAlso: "Ещё темы: {topics}",
+    // The check in a row of the teacher (`staffRowText`), in the words of the homework it opens: «верно — 3» stood over 2 green and 1
+    // yellow, and «вам на проверку» was the third name of «на проверку».
+    staffChecked: "автопроверка: {summary}",
+    staffCredited: "засчитано — {n}",
+    staffNotSolved: "не решено — {n}",
+    staffToReview: "на проверку — {n}"
   },
   biometrics: {
     title: "Вход по биометрии",
@@ -278,7 +291,7 @@ const en: typeof ru = {
     demoData: "Demo data and switches"
   },
   settings: {
-    scores: "EGE and OGE scores",
+    scores: "EGE and OGE score tables",
     account: "Name and password",
     roleStudentFemale: "student",
     login: "Login",
@@ -335,7 +348,10 @@ const en: typeof ru = {
   },
   numberSearch: {
     offlineOpened: "Offline: only the problems opened before",
-    offlineWaits: "No internet. We will find it once you are back online"
+    offlineWaits: "No internet. We will find it once you are back online",
+    start: "Type the first digits of a number",
+    notThere: "There is no No. {query}",
+    notThereNear: "There is no No. {query}. Similar:"
   },
   notifications: {
     newNumbered: "New: {homework}",
@@ -367,7 +383,11 @@ const en: typeof ru = {
     notOnList: "You are not on the list now",
     pickAnother: "Pick another lesson",
     topicAlso: "One more topic: {topics}",
-    topicsAlso: "More topics: {topics}"
+    topicsAlso: "More topics: {topics}",
+    staffChecked: "AI check: {summary}",
+    staffCredited: "counted — {n}",
+    staffNotSolved: "not solved — {n}",
+    staffToReview: "to review — {n}"
   },
   biometrics: {
     title: "Biometric sign-in",

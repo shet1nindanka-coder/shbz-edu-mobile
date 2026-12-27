@@ -88,9 +88,10 @@ describe("student mobile strings", () => {
     "m.student.note.undo",
     "m.student.home.weekTitle",
     "m.studentWork.photos.removing",
-    // Its “Done” and “Submit” are a button and another form: the finished homeworks, and a photo that is handed in.
+    // Its “Done” is a button: here the finished homeworks.
     "m.studentWork.list.done",
-    "m.studentWork.preview.send",
+    // … and here the numbers a fraction counts, «засчитано».
+    "m.student.home.progressColumn",
   ]);
 
   // Written for their English: the site's words can be read two ways in an app (“Cancel my place” beside “Keep my place”), and a key has

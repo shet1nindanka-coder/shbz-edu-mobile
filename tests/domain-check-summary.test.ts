@@ -20,7 +20,7 @@ describe("the line when a check has ended", () => {
   it("names every number that is still to be solved, also the ones the photos had nothing about", () => {
     assert.deepEqual(line([result("204", "CORRECT")], [mark("204", "GREEN"), mark("207", null), mark("211", "RED")]), [
       "warning",
-      "Верно: 204 · На фото не нашли: 207, 211",
+      "Верно: 204 · Ещё сдать: 207, 211",
     ]);
     assert.deepEqual(
       line(
@@ -31,9 +31,9 @@ describe("the line when a check has ended", () => {
     );
   });
 
-  it("breaks between its parts and its numbers, not inside «не нашли: 207»", () => {
+  it("breaks between its parts and its numbers, not after «Ещё сдать:»", () => {
     const text = checkSummary([result("204", "CORRECT")], [mark("204", "GREEN"), mark("207", null), mark("211", null)], words)?.text;
-    assert.equal(text, "Верно:\u00a0204\u00a0· На фото не\u00a0нашли:\u00a0207, 211");
+    assert.equal(text, "Верно:\u00a0204\u00a0· Ещё\u00a0сдать:\u00a0207, 211");
   });
 
   it("does not call a yellow number simply right", () => {
@@ -63,8 +63,10 @@ describe("the line when a check has ended", () => {
     assert.deepEqual(line(found, numbers), ["success", correct]);
     assert.deepEqual(line(found, numbers, "120"), ["warning", `${correct} · На фото не нашли: 120`]);
     assert.deepEqual(line(found, numbers, "102"), ["success", correct]);
+    // «Ещё сдать: 120» beside «Осталось 45 из 50» would be a lie; the words before the first number hold together.
+    assert.match(checkSummary(found, numbers, words, "id_120")?.text ?? "", / На фото не\u00a0нашли:\u00a0120$/);
     // Six are still a line.
-    assert.deepEqual(line(found, numbers.slice(0, 11)), ["warning", `${correct} · На фото не нашли: 105, 106, 107, 108, 109, 110`]);
+    assert.deepEqual(line(found, numbers.slice(0, 11)), ["warning", `${correct} · Ещё сдать: 105, 106, 107, 108, 109, 110`]);
   });
 
   // Саша: «На фото не нашли: 215» in yellow, and right under it «Все номера решены».
@@ -82,6 +84,29 @@ describe("the line when a check has ended", () => {
       ["GREEN", "YELLOW", "RED", "waiting", "muted"],
     );
     assert.equal(summary?.lines.map((entry) => entry.text).join("\u00a0· "), summary?.text);
+  });
+
+  // Саша, round 7: three red tiles, and the line named two of them.
+  it("a number the teacher has marked «не решено» himself is to be solved again with the others, in the order of the homework", () => {
+    const left = { ...result("213", "UNCERTAIN"), markedAs: null };
+    const results = [result("218", "INCORRECT"), left, result("211", "INCORRECT")];
+    const numbers = (status: MarkedNumber["status"]) => [mark("211", "RED"), mark("213", status), mark("218", "RED")];
+    assert.deepEqual(line(results, numbers("RED")), ["warning", "Перерешать: 211, 213, 218"]);
+    // Not looked at yet: it waits; counted by him: it is not named at all.
+    assert.deepEqual(line(results, numbers(null)), ["warning", "Перерешать: 211, 218 · Проверит учитель: 213"]);
+    assert.deepEqual(line(results, numbers("GREEN")), ["warning", "Перерешать: 211, 218"]);
+    // Red already when the device first saw the verdict: only the row of the number tells that he has looked.
+    const red = { ...left, markedAs: "RED" as const };
+    assert.deepEqual(line([red], [mark("213", "RED")]), ["warning", "Проверит учитель: 213"]);
+    assert.deepEqual(line([{ ...red, looked: true }], [mark("213", "RED")]), ["warning", "Перерешать: 213"]);
+  });
+
+  // Тимур, round 7: one number of three handed in, and «На фото не нашли: 113, 120» read as «the photo is bad».
+  it("what is left is called so; without that word the line says it as before", () => {
+    const numbers = [mark("112", "GREEN"), mark("113", null), mark("120", "RED")];
+    assert.deepEqual(line([result("112", "CORRECT")], numbers), ["warning", "Верно: 112 · Ещё сдать: 113, 120"]);
+    const text = checkSummary([result("112", "CORRECT")], numbers, { ...words, left: undefined })?.text.replaceAll("\u00a0", " ");
+    assert.equal(text, "Верно: 112 · На фото не нашли: 113, 120");
   });
 
   it("a mistake in the statement is not in the red line, and in no colour of a mark", () => {

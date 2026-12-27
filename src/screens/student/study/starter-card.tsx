@@ -2,7 +2,6 @@ import { View } from 'react-native';
 
 import { keepEnd, keepTogether } from '@/domain/keep-together';
 import { format, plural, useI18n } from '@/i18n';
-import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
 import { Button, Card, Text } from '@/ui';
 
@@ -18,8 +17,8 @@ export type StarterCardProps = {
 
 /**
  * «С чего начать» (site `components/student-starter-card.tsx`; owner, 09.12.2026, after Duolingo and
- * Skyeng: a newcomer gets the next step, not zeros). Two plain lines: the open lessons, and where homework will be — a
- * newcomer's hints are off, and as a hint nobody read it. The line about the theory stays a Hint, its button is right there. The
+ * Skyeng: a newcomer gets the next step, not zeros). Two plain lines: the open lessons, and where homework will be and what is
+ * solved — a newcomer's hints are off, and as a hint nobody read it. Of the theory its button says it all. The
  * site's first line goes on from its second («А пока можно…») and its second names «Мои ДЗ», so the app has its own wording of
  * both. With a lesson of his own the first line has been done and goes: the card called to sign up right after the sign-up (Тимур).
  */
@@ -44,13 +43,9 @@ export function StarterCard({ openLessonCount, hasLesson, onOpenSchedule, onOpen
         </Text>
       )}
       <Text variant="body" color="textMuted" style={styles.line} testID={testID ? `${testID}-homework` : undefined}>
-        {keepEnd(m.student.home.starterHomework)}
+        {/* A sentence begins a line of its own: two of them in a run were torn in the middle of both. */}
+        {m.student.home.starterHomework.split('\n').map(keepEnd).join('\n')}
       </Text>
-      <Hint>
-        <Text variant="hint" color="textMuted" style={styles.line}>
-          {t.theory}
-        </Text>
-      </Hint>
       <View style={styles.actions}>
         <Button label={t.schedule} variant={hasLesson ? 'outline' : 'primary'} rightIcon="forward" fullWidth onPress={onOpenSchedule} testID={testID ? `${testID}-schedule` : undefined} />
         <Button

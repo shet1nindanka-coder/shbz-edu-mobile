@@ -5,15 +5,21 @@ import { BackHandler, View, type ScrollViewInstance } from 'react-native';
 import { qk, useApi } from '@/api';
 import { FilePane, createPicturePlace, useFileActions, type ViewerFile } from '@/components/files';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
+import { formatInZone } from '@/domain/dates';
+import { keepTogether } from '@/domain/keep-together';
+import { dayOffset, pickNextLesson } from '@/domain/schedule-view';
+import { correctedNow } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, useTabAgain, type ScreenParams } from '@/navigation';
 import { DetailAppBar, ShellAppBar } from '@/screens/shell';
+import { useNowTick } from '@/services/clock';
 import { SHARE_IS_DOWNLOAD } from '@/services/files';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, EmptyState, Icon, IconButton, ListCard, LoadingState, Notice, Panel, Panels, Screen, Text, TextField, type IconButtonProps } from '@/ui';
 
 import { RefreshError, staleDataFailure } from './study/refresh-error';
+import { asOfNow } from './study/schedule-model';
 import { TheoryCard, isPreviewableTheory, type TheoryTopic } from './study/theory-card';
 import { shouldDropTheoryLink, theoryLinkStep } from './study/theory-link';
 
@@ -24,6 +30,8 @@ function viewerFileOf(topic: TheoryTopic): ViewerFile {
 
 /** The filter field appears once the list no longer fits a glance. */
 const FILTER_FROM = 6;
+/** The clock of his nearest lesson. */
+const TICK_MS = 60_000;
 /** The list has laid out (and the page's entrance has run) before the target row is measured. */
 const LAYOUT_SETTLE_MS = 350;
 
@@ -32,7 +40,8 @@ export type StudentTheoryScreenProps = NonNullable<ScreenParams['student.theory'
 
 /**
  * `student.theory` — «Теория» (docs/spec/02-student-study.md S2; layout: docs/design/glass-over-paper.md
- * §8, §1a): the topics that have a theory file as rows of one card — titles only — and a field that narrows
+ * §8, §1a): the topics that have a theory file as rows of one card — titles only, and of the topics of his nearest lesson when it is: «к
+ * занятию: ср, 30 декабря»; the page does not wait for the schedule — and a field that narrows
  * the list by title. A PDF or an image opens in the full-screen viewer titled with the topic; a DOCX is
  * downloaded and handed to another app. Nothing is fetched from the file service until a row is pressed.
  *
@@ -67,6 +76,7 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
   const { refreshing, refresh } = usePullRefresh([library]);
   useRefetchOnFocus([library]);
   const topics = library.data?.topics;
+  const lessonCaption = useLessonTopics();
   const refreshFailure = staleDataFailure([library]);
 
   const shown = useMemo(() => {
@@ -208,6 +218,7 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
                   <TheoryCard
                     key={topic.id}
                     topic={topic}
+                    caption={lessonCaption(topic.title)}
                     onOpen={pick}
                     onDownload={pick}
                     downloading={false}
@@ -278,6 +289,8 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
                       <TheoryCard
                         key={topic.id}
                         topic={topic}
+                        caption={lessonCaption(topic.title)}
+                        opens
                         onOpen={open}
                         onDownload={download}
                         downloading={fileActions.pending?.fileId === topic.theoryFile.id}
@@ -306,6 +319,25 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
       )}
     </Screen>
   );
+}
+
+/** «к занятию: ср, 30 декабря» for a topic of the student's nearest lesson that is not over; nothing for the others. */
+function useLessonTopics(): (topicTitle: string) => string | undefined {
+  const api = useApi();
+  const { dict, m, locale, zone } = useI18n();
+  const { data, dataUpdatedAt } = useQuery({
+    queryKey: qk('studentStudy', 'getSchedule'),
+    queryFn: ({ signal }) => api.studentStudy.getSchedule({ signal }),
+  });
+  const now = correctedNow(data?.serverNow, dataUpdatedAt, useNowTick(TICK_MS));
+  const own = asOfNow(data?.lessons ?? [], now).filter((lesson) => lesson.enrolled && lesson.status !== 'FINISHED');
+  const next = pickNextLesson(own, now)?.lesson;
+  if (!next) return () => undefined;
+  const { today, tomorrow } = dict.planner.common.days;
+  const offset = dayOffset(new Date(next.startsAt), new Date(now), zone);
+  const when = offset === 0 ? today : offset === 1 ? tomorrow : (formatInZone(next.startsAt, 'weekdayDayMonth', locale, zone) ?? '');
+  const caption = keepTogether(format(m.student.theory.forLesson, { when }));
+  return (topicTitle) => (next.topicTitles.includes(topicTitle) ? caption : undefined);
 }
 
 const useStyles = makeStyles((t) => ({

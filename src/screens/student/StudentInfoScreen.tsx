@@ -1,7 +1,7 @@
 import { useCallback, useEffect } from 'react';
 import { BackHandler } from 'react-native';
 
-import type { ExamKind } from '@/domain/exam-kind';
+import { parseExamKind } from '@/domain/exam-kind';
 import { EGE_PROFILE_MIN_PRIMARY, EGE_PROFILE_SCALE, getEgeProfileTasks, getOgeGrades, getOgeTasks } from '@/domain/exam-scores';
 import { keepEnd } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
@@ -15,17 +15,18 @@ import { ExamSection } from './study/exam-section';
 import { GradeList } from './study/grade-list';
 import { ScoreScaleGrid } from './study/score-scale-grid';
 import { TaskScoringList } from './study/task-scoring-list';
+import { useLastExam } from './study/use-last-exam';
 
 export type StudentInfoScreenProps = {
-  /** The open exam: `?exam=oge`, ЕГЭ by default (`examParam`). */
-  exam: ExamKind;
+  /** The exam a link asks for: `?exam=oge` (`examParam`). Without it — the one that was looked at last. */
+  exam?: 'oge';
 };
 
 /**
  * `student.info` — «ЕГЭ · ОГЭ» (docs/spec/02-student-study.md S5, 98 O5): the points per task and the raw → scaled table for
  * the EGE (profile maths), the points per task and the grade ranges for the OGE — figures under a title each. Fully static:
- * the tables and texts are bundled, nothing is requested. The page title switches the exams and the open one is in the
- * address, so «back» never walks between the two.
+ * the tables and texts are bundled, nothing is requested. The page title switches the exams; ОГЭ is in the
+ * address, so «back» never walks between the two, and the last choice is kept on the device (`useLastExam`).
  *
  * A tablet has it in the dock («инфа»); a phone opens it from the profile, so its "back" leads there — with the overview under
  * the profile, not this very page: «‹ Назад» of the profile came back here, and there was no way out of the two. The back
@@ -36,7 +37,7 @@ export type StudentInfoScreenProps = {
  * fuller sentence, which is part of that chip's accessible name. The header has no line under its titles: empty on «ОГЭ», it raised them
  * over the round buttons. In English that line says what the exam is, on both pages.
  */
-export function StudentInfoScreen({ exam }: StudentInfoScreenProps) {
+export function StudentInfoScreen({ exam: asked }: StudentInfoScreenProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m } = useI18n();
@@ -45,6 +46,8 @@ export function StudentInfoScreen({ exam }: StudentInfoScreenProps) {
   const threshold = EGE_PROFILE_SCALE.find((row) => row.primary === EGE_PROFILE_MIN_PRIMARY);
   const thresholdLine = threshold ? format(t.threshold, { primary: threshold.primary, secondary: threshold.secondary }) : null;
   const hints = useHintsEnabled();
+  const last = useLastExam();
+  const exam = asked ?? last.exam;
 
   const navigation = useAppNavigation();
   const focused = useScreenFocused();
@@ -68,7 +71,12 @@ export function StudentInfoScreen({ exam }: StudentInfoScreenProps) {
         { key: 'oge', title: info.oge },
       ]}
       active={exam}
-      onSelect={(next) => navigation.replace(next === 'oge' ? { screen: 'student.info', exam: 'oge' } : { screen: 'student.info' })}
+      onSelect={(key) => {
+        const next = parseExamKind(key);
+        last.remember(next);
+        if (next === 'oge') navigation.replace({ screen: 'student.info', exam: 'oge' });
+        else if (asked) navigation.replace({ screen: 'student.info' });
+      }}
       testID="exam-switch"
     />
   );

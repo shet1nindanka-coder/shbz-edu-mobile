@@ -10,7 +10,7 @@ import { Icon, NumberTile, PressableScale, Text, TextButton } from '@/ui';
 
 import { ReviewCheckHistory } from './review-check-history';
 import { ReviewInjectionBanner } from './review-injection-banner';
-import { freshestVerdicts, hasQuestion, isFreshHomework, latestDoneCheck, numberWaits, type LostHere, type MarkedHere, type OpenDoubts, type ReadQuestions, type SeenHomework } from './review-logic';
+import { freshestVerdicts, hasQuestion, isFreshHomework, latestDoneCheck, numberWaits, saysMissing, type LostHere, type MarkedHere, type OpenDoubts, type ReadQuestions, type SeenHomework } from './review-logic';
 import { ReviewNumberRow } from './review-number-row';
 import { ReviewPhotoGallery } from './review-photo-gallery';
 
@@ -134,7 +134,7 @@ export function ReviewHomework({
                 number={number}
                 result={result}
                 doubt={number.status !== null && numberWaits(number, result?.verdict, doubts)}
-                missing={number.status === null && missing.includes(number.number)}
+                missing={saysMissing(number, missing, marked)}
                 question={hasQuestion(number, { marked, read, fresh }) ? number.note.trim() : ''}
                 saving={savingIds.includes(number.homeworkNumberId)}
                 blocked={blocked}

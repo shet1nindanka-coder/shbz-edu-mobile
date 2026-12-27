@@ -40,14 +40,16 @@ describe('«Занятие» before a lesson', () => {
 });
 
 describe('the page of a number', () => {
-  it('does not repeat the number of its title: the mark has its word beside it', async () => {
+  it('does not repeat the number of its title, nor the mark the check has said already; a mark alone has its word beside it', async () => {
     const app = await visit({ as: ILYA, url: '/student/numbers/118' });
     const id = app.mock.backend.store.numbers.all().find((row) => row.number === '118')!.id;
     const status = () => app.mock.backend.store.statuses.findUnique('studentNumber', `usr_ilya|${id}`);
     expect(status()?.status).toBe('RED');
-    expect(textAt(app, 'number-card-status')).toBe('не решено');
+    // «Автопроверка: перерешай» stands under the statement: the label «не решено» over it said the same (round 7).
+    expect(hasTestId(app, 'number-card-status')).toBe(false);
+    expect(textAt(app, 'number-card')).toContain('перерешай');
     expect(textAt(app, 'number-card')).not.toContain('118');
-    expect(byTestId(app, 'number-card-status')?.props.accessibilityLabel).toMatch(/^№ 118, /);
+    expect(byTestId(app, 'number-card')?.props.accessibilityLabel).toBe('№ 118, не решено');
 
     app.mock.backend.store.statuses.update(status()!.id, { status: 'GREEN' });
     await app.rntl.act(async () => {
@@ -55,6 +57,7 @@ describe('the page of a number', () => {
     });
     await app.settle();
     expect(textAt(app, 'number-card-status')).toBe('решено');
+    expect(byTestId(app, 'number-card-status')?.props.accessibilityLabel).toMatch(/^№ 118, /);
 
     // Nothing is marked: the card begins with the statement, and its name says which number it is.
     app.mock.backend.store.statuses.update(status()!.id, { status: null });

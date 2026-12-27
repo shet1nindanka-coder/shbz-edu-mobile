@@ -232,6 +232,13 @@ export function formatDayMonthTime(value: DateInput, locale: Locale = DEFAULT_LO
   return day && `${day}, ${formatInZone(value, "time", locale, zone) ?? ""}`;
 }
 
+/** [MOBILE] «пт, 1 января, 23:59»: the exact deadline of a homework that has just been given, never «завтра» — it is read to be checked. */
+export function issuedDeadline(deadlineAt: DateInput, now: DateInput, locale: Locale = DEFAULT_LOCALE, zone: DisplayZone = DEVICE_ZONE): string {
+  const day = formatInZone(deadlineAt, yearMatters(deadlineAt, now) ? "weekdayDayMonthYear" : "weekdayDayMonth", locale, zone);
+
+  return [day, formatInZone(deadlineAt, "time", locale, zone)].filter(Boolean).join(", ");
+}
+
 /**
  * [MOBILE] Every other short date of the app (98 §3.6): «24 нояб.», far «24 нояб. 2025». One rule of the year for all
  * areas — `yearMatters`, never «another calendar year»: on 31 December a date of 3 January needs no year.

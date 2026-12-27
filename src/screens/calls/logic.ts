@@ -106,12 +106,19 @@ export function attentionChip(state: ParentCallReminderState, t: CallsDict, shor
 /** The app's own words of a row (`m.calls.row`). */
 type RowTexts = { never: string; noAnswer: string; unsaved: string };
 
+/** A calm row whose call comes within so many days says it: tomorrow it is «пора», and it was not to come without a word. */
+const SOON_DAYS = 3;
+
 /**
- * The one caption of a list row, and only when it says something the chip does not: how long ago the
- * parents were last reached («30 дней назад»; `never` — «не звонили» — before the first such call) on a
- * row whose call is due. An unanswered try of today or yesterday stands there instead: «не звонили» beside the call she had just
- * logged said that it was not. On a calm row only what was done TODAY has words, «сегодня»: it is the answer to «Сохранить», not a
- * column of dates. Students are shared (27.11.2026), so a row names no teacher — who called is
+ * The one caption of a list row, and only when it says something the chip does not. On a row whose call is due: how long ago the
+ * parents were last reached («30 дней назад»; `never` — «не звонили» — before the first such call), or an unanswered try of today or
+ * yesterday: «не звонили» beside the call she had just logged said that it was not.
+ *
+ * A calm row says what is not as usual, one fact: what was done today («сегодня» is the answer to «Сохранить»), that nobody has
+ * answered since the last talk, that they were never called, or that the call comes in `SOON_DAYS`. Whoever is fine stays empty: it is
+ * not a column of dates. Empty, «never called» and «called lately» looked the same (Анна).
+ *
+ * Students are shared (27.11.2026), so a row names no teacher — who called is
  * in each history entry. Everything else — the dates, the unanswered attempt — is in the row's spoken name
  * and in the history behind the row. Call comments never go into it: a row can be read over a shoulder, a
  * comment only in the opened history.
@@ -129,12 +136,15 @@ export function callRowCaption(
 ): string | undefined {
   if (namesake) return student.studentLogin;
   if (unsaved) return texts.unsaved;
-  const calm = student.reminder.state === "ok";
-  const reached = student.lastReachedAt ? agoLabel(student.reminder.daysSinceAnchor, t, locale) : null;
-  if (calm && reached !== null && student.reminder.daysSinceAnchor <= 0) return reached;
+  const { state, daysSinceAnchor, daysUntilDue } = student.reminder;
+  const calm = state === "ok";
+  const reached = student.lastReachedAt ? agoLabel(daysSinceAnchor, t, locale) : null;
   const triedAgo = student.attemptAfterLastReached ? student.attemptDaysAgo : null;
-  if (triedAgo !== null && triedAgo <= (calm ? 0 : 1)) return format(texts.noAnswer, { ago: agoLabel(triedAgo, t, locale) });
-  return calm ? undefined : (reached ?? texts.never);
+  const tried = triedAgo === null ? null : format(texts.noAnswer, { ago: agoLabel(triedAgo, t, locale) });
+  if (!calm) return tried !== null && (triedAgo ?? 0) <= 1 ? tried : (reached ?? texts.never);
+  if (tried !== null) return tried;
+  if (reached === null) return texts.never;
+  return daysSinceAnchor <= 0 || daysUntilDue <= SOON_DAYS ? reached : undefined;
 }
 
 /**

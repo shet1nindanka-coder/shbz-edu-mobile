@@ -30,7 +30,7 @@ export type ReviewCheckHistoryProps = {
 
 const VERDICT_ORDER: readonly SolutionVerdict[] = ['CORRECT', 'INCORRECT', 'UNCERTAIN'];
 
-/** The glyph of a verdict count: the status marks' check and cross, a dashed circle for «на проверке». */
+/** The glyph of a verdict count: the status marks' check and cross, a dashed circle for «ИИ не уверен». */
 const VERDICT_ICONS: Record<SolutionVerdict, IconName> = { CORRECT: 'check', INCORRECT: 'close', UNCERTAIN: 'circleDashed' };
 
 /**
@@ -164,7 +164,7 @@ export function ReviewCheckHistory({ checks, gallery, currentId, missing, now, o
                             {result.number}
                           </Text>
                           <Text variant="small" color={result.verdict === 'INCORRECT' ? 'redText' : 'textMuted'} style={styles.verdictText}>
-                            {t.verdict[result.verdict].short}
+                            {result.verdict === 'UNCERTAIN' ? m.teacher.review.aiUnsureYours : t.verdict[result.verdict].short}
                           </Text>
                         </View>
                       ))}

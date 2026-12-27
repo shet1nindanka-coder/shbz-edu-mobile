@@ -3,8 +3,9 @@ import { View } from 'react-native';
 import type { LessonListItem } from '@/api/types';
 import { factsOf, nameLines } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
+import { useRole } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
-import { Chip, FactLine, ListRow, Spinner, accessibilityLabelOf } from '@/ui';
+import { Chip, FactLine, ListRow, Spinner, Text, accessibilityLabelOf } from '@/ui';
 
 import { lessonRowView, type LessonRowMark } from './logic';
 
@@ -14,9 +15,12 @@ const ROW_NAME_LINE = 22;
 export type LessonRowBaseProps = {
   /** The name of the row (`lessonRowName`): the student, «Математика» or the teacher's own title. */
   title: string;
-  /** When; «время не назначено»; an open lesson nobody has signed up for says so after its time, a marked one — with whom it is. */
+  /**
+   * When; «время не назначено»; an open lesson nobody has signed up for says so after its time, a marked one — with whom it is, one of
+   * today — that it has no numbers yet.
+   */
   caption: string;
-  /** The caption asks for an action («время не назначено»): the attention colour. */
+  /** The first fact of the caption asks for an action («время не назначено»): the attention colour, and of that fact alone. */
   attention?: boolean;
   /** «ошибка подбора: 3»: a red chip under the caption — a triangle with a bare figure said nothing. */
   errors?: string | null;
@@ -38,6 +42,9 @@ export function LessonRowBase({ title, caption, attention = false, errors, mark,
   const theme = useTheme();
   const styles = useStyles();
   const { dict } = useI18n();
+  const facts = factsOf(caption);
+  // «ведёт Анна Петрова» after it is nothing to act on.
+  const mixed = attention && facts.length > 1;
   return (
     <ListRow
       title={nameLines(title, { fits: ROW_NAME_LINE })}
@@ -47,10 +54,23 @@ export function LessonRowBase({ title, caption, attention = false, errors, mark,
       subtitleLines={2}
       subtitleTone={attention ? 'attention' : undefined}
       subtitleNode={
-        errors ? (
+        errors || mixed ? (
           <View style={styles.caption}>
-            <FactLine facts={factsOf(caption)} color={attention ? 'redText' : 'textMuted'} factLines={2} />
-            <Chip tone="red" label={errors} />
+            <FactLine
+              facts={
+                mixed
+                  ? [
+                      <Text key="attention" variant="small" color="redText">
+                        {facts[0]}
+                      </Text>,
+                      ...facts.slice(1),
+                    ]
+                  : facts
+              }
+              color={attention && !mixed ? 'redText' : 'textMuted'}
+              factLines={2}
+            />
+            {errors ? <Chip tone="red" label={errors} /> : null}
           </View>
         ) : undefined
       }
@@ -91,11 +111,14 @@ export type LessonRowProps = {
 /**
  * One lesson of `planner.listLessons` in «занятия». An auto-titled lesson of one student is his name — the whole list would
  * read «Математика» — else the title without its own day and time. Whatever is left out is the row's accessible name, with
- * the full title. The whole row is pressed; the lesson's actions live on its board.
+ * the full title. The whole row is pressed; the lesson's actions live on its board. The developer sees the lessons of every teacher:
+ * his rows end with who leads them.
  */
 export function LessonRow({ lesson, now, past, lost, selected, inset, divider, onPress, testID }: LessonRowProps) {
   const { dict, m, locale, zone } = useI18n();
-  const view = lessonRowView(lesson, { now, past, lost, locale, t: dict.planner, zone });
+  const developer = useRole() === 'DEVELOPER';
+  const texts = m.common.lesson;
+  const view = lessonRowView(lesson, { now, past, lost, locale, t: dict.planner, noNumbers: texts.noNumbers, leaders: developer ? texts : undefined, zone });
   return (
     <LessonRowBase
       title={view.title}

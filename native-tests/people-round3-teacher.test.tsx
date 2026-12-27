@@ -128,6 +128,6 @@ describe('the overview', () => {
 
   it('says till when every lesson of the day goes', async () => {
     const app = await visit({ as: IGOR, url: '/teacher' });
-    expect(textAt(app, 'teacher-home-later-les_igor_day_1')).toMatch(/^\d\d:10–\d\d:55Софья Орлова$/);
+    expect(textAt(app, 'teacher-home-later-les_igor_day_1')).toMatch(/^\d\d:10–\d\d:55Софья Орлованомеров пока нет$/);
   });
 });

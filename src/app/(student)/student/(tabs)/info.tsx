@@ -8,5 +8,5 @@ export { RouteErrorBoundary as ErrorBoundary } from '@/screens/shell';
 
 export default function StudentInfoRoute() {
   const { exam } = useLocalSearchParams<{ exam?: string }>();
-  return <StudentInfoScreen exam={examParam(exam) ?? 'ege'} />;
+  return <StudentInfoScreen exam={examParam(exam)} />;
 }

@@ -1,7 +1,7 @@
 import { useMemo, type Ref } from 'react';
 import { View, type ViewInstance } from 'react-native';
 
-import type { StudentCheckResultDto, StudentHomeworkNumberDto } from '@/api/types';
+import type { LessonItemDto, StudentHomeworkNumberDto } from '@/api/types';
 import { MathContent, MathInlineText, findBrokenFormulas } from '@/components/math';
 import { NumberStatusMark, statusLabel } from '@/components/numbers';
 import { RetryWaitLine } from '@/components/retry-wait';
@@ -13,11 +13,11 @@ import { Card, Icon, Notice, PressableScale, Text, TextArea, TextButton, useInsi
 
 import { NoteFooter } from '../study/note-footer';
 import { useNoteEditor } from '../study/use-note-editor';
-import { numberVerdict } from './check-model';
+import { isOlderMark, numberVerdict, type KeptVerdict } from './check-model';
 import { NumberCheckLines } from './number-check-lines';
 import { OutcomeLine } from './outcome-line';
 import { conditionInPdf } from './sync-model';
-import { useLessonWord } from './use-lesson-word';
+import { useHearLessonWord, useHasLessonSpoken, useLessonWord } from './use-lesson-word';
 
 export type HomeworkNumberCardProps = {
   number: StudentHomeworkNumberDto;
@@ -26,15 +26,19 @@ export type HomeworkNumberCardProps = {
   /** `limits.noteMaxLength` (240). */
   noteMaxLength: number;
   /** What the last check that found the number has said about it (`keepVerdicts`). */
-  result?: StudentCheckResultDto;
-  /** When that check was handed in; null — none has spoken of it. */
-  saidAt?: string | null;
+  kept?: KeptVerdict;
   /** … and that was a check before the last one (`isEarlierVerdict`). */
   earlier?: boolean;
   /** The check had left it to the teacher, and he has marked it since (`isLookedAt`). */
   looked?: boolean;
-  /** The last check has not found it in the photos (`isMissingIn`). */
-  notFound?: boolean;
+  /** The last check has not found it in the photos (`isMissingIn`): when they were handed in. Null — nothing of the kind. */
+  missingAt?: string | null;
+  /** Every check of this homework was seen on this phone (`hasSeenChecks`) … */
+  seenAll?: boolean;
+  /** … and none of them, nor anybody since, has set its mark (`isMarkOfOtherWork`). */
+  ofOtherWork?: boolean;
+  /** The number on the lesson that is on (`liveItemOf`): the homework says what has come of it there. */
+  lessonItem?: LessonItemDto | null;
   /** The number with its statement: whether they are in sight is measured by the page. */
   statementRef?: Ref<ViewInstance>;
   /** The statement has got its height, or a new one: a formula is drawn after the card. */
@@ -58,11 +62,13 @@ export type HomeworkNumberCardProps = {
  * component): a refused save stays unsaved and is sent again on blur, on «Повторить» and when the card
  * goes away; saves are sent one at a time.
  *
- * A number whose mark is of a lesson, and of which the checks of the homework know nothing, says what its own page does: «На занятии:
- * перерешай» and why — a bare red mark here sent the student to look for the reason (Полина). A number with a mistake in its statement
- * has «Спроси учителя» for all that is to be done: «перерешай» under it blamed him for it (Илья).
+ * What a lesson has said of a number stands here as on its own page, whichever of the two is newer, the check or the lesson — «На занятии:
+ * перерешай» and why, «Сдано на занятии…» of a solution that waits: a bare red mark here sent the student to look for the reason
+ * (Полина), and the homework knew nothing of a number handed in an hour ago (Софья). A number with a mistake in its statement
+ * has «Спроси учителя» for all that is to be done: «перерешай» under it blamed him for it (Илья). Where «перерешай» stands in red under the
+ * statement, the label «не решено» beside the number is left out: one red number said it four times (Даша).
  */
-export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result, saidAt = null, earlier = false, looked = false, notFound = false, statementRef, onStatementLayout, topicTitle, nowMs, onNoteFocus }: HomeworkNumberCardProps) {
+export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, kept, earlier = false, looked = false, missingAt = null, seenAll = false, ofOtherWork = false, lessonItem = null, statementRef, onStatementLayout, topicTitle, nowMs, onNoteFocus }: HomeworkNumberCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
@@ -77,12 +83,22 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result
   // No statement but the topic's tasks PDF holds it; with no file there is no phrase at all.
   const tasksFile = conditionInPdf(number) ? number.topicTasksFile : null;
   const conditionInPdfText = format(t.conditionInPdf, { link: t.conditionPdfLink });
-  const verdict = numberVerdict(number.status, result, looked);
+  const notFound = missingAt !== null;
   const broken = useMemo(() => findBrokenFormulas(number.conditionLatex ?? '').length > 0, [number.conditionLatex]);
-  const said = verdict === 'redo' && broken ? null : verdict;
   const unsolved = number.status === null || number.status === 'RED';
-  const ofLesson = useLessonWord({ id: number.homeworkNumberId, status: number.status }, { item: null, checkedAt: saidAt, nowMs });
-  const lessonSays = unsolved && verdict === null && !notFound && !(broken && ofLesson?.tone === 'RED') ? ofLesson : null;
+  const { homeworkNumberId } = number;
+  const ofLesson = useLessonWord({ id: homeworkNumberId, status: number.status }, { item: lessonItem, checkedAt: missingAt ?? kept?.at ?? null, inHomework: true, nowMs });
+  useHearLessonWord(ofLesson, lessonItem);
+  const spoken = useHasLessonSpoken(homeworkNumberId, lessonItem);
+  // The mark of a solved number says it all: «Принято» of the lesson under «Автопроверка: верно» would be one word too many. And what is of
+  // the lesson alone — a check that broke off there, «Не успел» — is said on the lesson: «Сдай фото ещё раз» here would be of this homework.
+  const newer = unsolved && ofLesson?.tone !== 'muted' && ofLesson?.tone !== 'failed' ? ofLesson : null;
+  const lessonSays = broken && newer?.tone === 'RED' ? null : newer;
+  const verdict = newer ? null : numberVerdict(number.status, kept?.result, looked);
+  const said = broken && (verdict === 'redo' || verdict === 'teacherRedo') ? null : verdict;
+  // What the line under the statement says is not said beside the number as well: neither the red word, nor the yellow one — nor its dot
+  // alone, which was taken for something not read yet (Мария).
+  const markSaid = said === 'correctLater' || lessonSays?.tone === 'RED' || (!earlier && (said === 'redo' || said === 'teacherRedo'));
 
   return (
     <Card style={styles.card} testID={`number-card-${number.number}`}>
@@ -131,10 +147,9 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result
             </View>
             {/* The status is read-only for a student: it is set by the check or by the teacher. */}
             <View style={styles.status}>
-              <NumberStatusMark status={number.status} />
-              {/* The mark of «не решено» is its word already; a dot alone does not say what it means. As on the number's page. Over
-                  «верно, но не с первого раза» the word «с ошибками» would argue with it. */}
-              {number.status === null || number.status === 'RED' || verdict === 'correctLater' ? null : (
+              {markSaid ? null : <NumberStatusMark status={number.status} />}
+              {/* The mark of «не решено» is its word already; a dot alone does not say what it means. As on the number's page. */}
+              {number.status === null || number.status === 'RED' || markSaid ? null : (
                 <Text variant="small" color="label" importantForAccessibility="no" accessibilityElementsHidden testID={`number-status-${number.number}`}>
                   {statusLabel(number.status, m.common.statuses)}
                 </Text>
@@ -170,7 +185,17 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, result
         ) : null}
       </View>
 
-      <NumberCheckLines number={number.number} verdict={said} result={result} earlier={earlier} notFound={notFound} />
+      {newer ? null : (
+        <NumberCheckLines
+          number={number.number}
+          verdict={said}
+          result={kept?.result}
+          earlier={earlier}
+          notFound={notFound}
+          markIsOlder={isOlderMark({ ofOtherWork, notFound, kept, spoken, seenAll })}
+          wrong={broken ? undefined : kept?.wrong}
+        />
+      )}
       {lessonSays ? (
         <View style={styles.lesson}>
           <OutcomeLine tone={lessonSays.tone} text={lessonSays.text} testID={`number-lesson-word-${number.number}`} />

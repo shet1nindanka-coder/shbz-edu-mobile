@@ -20,7 +20,7 @@ const ru = {
     // alone, so this one is no question and does not promise an answer.
     own: "Заметка для себя — учитель её не увидит",
     ownName: "Заметка для себя, № {number}. Учитель её не увидит",
-    notSeen: "Учитель видит вопросы только к номерам из ДЗ",
+    notSeen: "Учитель это не увидит: спроси на\u00a0занятии",
     // … of the lesson that is on.
     askAtLesson: "Учитель это не увидит: спроси на доске или в видеозвонке",
     failed: "Вопрос не сохранился.",
@@ -39,12 +39,26 @@ const ru = {
     weekTitle: "За 7 дней",
     // The same card without marks: the site's words, and in English its own ones («No problems done» — none is left to do?).
     weekEmpty: "За 7 дней ни одного номера",
-    // «Мой прогресс» without marks: one line; the site's long `studentHome.progress.empty` goes into the Hint.
-    progressEmpty: "Отметок пока нет",
+    // The hint of the week card: what lights the flame. The site's «Засчитываются и отметки учителя» seven of nine pupils could not
+    // relate to anything (round 7); it is spoken with the flame.
+    streakHint: "Огонёк — дни подряд, когда засчитан хоть один номер",
+    // The site's `weekly.keepAlive` / `igniteToday` without «сдай ДЗ на проверку»: every homework is done already.
+    keepAliveAtLesson: "Реши номер на занятии — огонёк не погаснет",
+    igniteAtLesson: "Реши номер на занятии — огонёк загорится",
+    // «Мой прогресс» without marks: one line. «Отметок пока нет» was read as school grades.
+    progressEmpty: "Решённых номеров пока нет",
+    // … over the column of its fractions: green and yellow together, which is not the «решено» of the week card.
+    progressColumn: "засчитано",
+    // The same of one topic: under the title of its sheet, and spoken with its row.
+    progressDone: "Засчитано {done} из {total}",
+    // The last group of that sheet: the unmarked numbers that nothing asks for. «Не отмечено» alone looked like a debt.
+    progressUnset: "Сейчас не заданы",
+    // What the colours of the bars mean and what the grey is; the site's hint names the colours alone.
+    progressHint: "Зелёное — решено, жёлтое — с ошибками, тоже засчитано. Серое — остальные номера темы.",
     // What a topic row of «Мой прогресс» opens: the sheet with the topic's numbers.
     progressSheetA11y: "{topic}: номера темы",
-    // «С чего начать», the second line: where homework will be. The site names «Мои ДЗ», which the app does not have.
-    starterHomework: "ДЗ выдаст учитель, оно появится в разделе «дз».",
+    // «С чего начать», the second line: where homework will be, and what is solved. The site names «Мои ДЗ», which the app does not have.
+    starterHomework: "ДЗ выдаст учитель, оно появится в разделе «дз».\nЧто решишь — будет видно здесь.",
     // «С чего начать»: the first sentence of the card. The site's one (`studentHome.starter.openLessonsForms`, «А пока
     // можно записаться…») goes on from a line that the app shows only as a Hint under it.
     openLessonsForms: [
@@ -56,7 +70,9 @@ const ru = {
   theory: {
     openAria: "Открыть теорию по теме «{title}»",
     filter: "Найти тему",
-    downloadAria: "Скачать файл теории по теме «{title}»"
+    downloadAria: "Скачать файл теории по теме «{title}»",
+    // Under the topics of the student's own nearest lesson; {when} — «сегодня», «завтра», «ср, 30 декабря».
+    forLesson: "к занятию: {when}"
   },
   number: {
     // Where the problem is set: the homework it belongs to, under that homework's own label («ДЗ 2 · …»).
@@ -70,15 +86,21 @@ const ru = {
     atLesson: "Задан на занятии",
     // An unsolved one that is set nowhere: nothing has to be done with it.
     nowhere: "Сейчас не задан: в твоих ДЗ его нет",
-    // A solved one of no homework: where its mark has come from the app does not know, and does not guess.
-    neverSet: "В твоих ДЗ его не было",
+    // … that is marked «не решено»: where the red has come from. Which of the two the app does not know.
+    nowhereMarked: "Сейчас не задан: отметка с занятия или от учителя",
+    // A solved one of no homework: «в твоих ДЗ его не было» only denied, and the green had come from somewhere (round 7).
+    neverSet: "Отмечен на занятии или учителем, не в ДЗ",
     // Of a lesson that is over: a solution was handed in there and is not marked; {when} — «сегодня в 17:36». The first one while its
     // check was still on, the last one when it was wrong, with the remark under it.
     handedInAtLesson: "Сдано на занятии {when}",
     waitsAfterLesson: "Сдано на занятии {when}, отметку поставит учитель",
+    // … of a check that has run and could not read the solution: not the same as one that was left out (Софья).
+    unclearAfterLesson: "Сдано на занятии {when}, решение не разобрали: проверит учитель",
     redoAfterLesson: "На занятии: перерешай",
     // Spoken: the place of «Автопроверка: …» while the page of the homework is being read.
-    checkReading: "Автопроверка: загружаем"
+    checkReading: "Автопроверка: загружаем",
+    // In the place of the theory of its topic: he went to look for it in «Теория» (Саша).
+    noTheory: "Теории по этой теме пока нет"
   },
   info: {
     // Over the table of points: what the framed cell means. With the hints on the site's sentence stands there.
@@ -137,8 +159,10 @@ const ru = {
     },
     // In the place of «Перейти к занятию» while «Занятие» still shows the lesson before it.
     opensAfter: "Откроется в {time}, когда закончится прошлое занятие",
-    // The label of an own lesson that is over, in its window.
+    // The label of a lesson that is over, in its window: his own one, and one of others — led by his teacher, it looked like one he had
+    // missed (Вера).
     pastOwn: "Твоё занятие · прошло",
+    pastOther: "Прошло · тебя в списке не было",
     // Under the way in: the local reminder of lessons is on; the button that switches it on.
     reminderOn: "Напомним за 10 минут",
     reminderAsk: "Напоминать о занятиях за 10 минут",
@@ -150,10 +174,10 @@ const ru = {
     // Goes on from either of them before a sign-up or a request: which of the two «Занятие» opens (`opensInsteadOf`).
     opens: {
       this: "На странице «Занятие» откроется это, а не твоё.",
-      yours: "На странице «Занятие» откроется твоё: оно раньше.",
-      // The other one is not his yet.
-      thisFirst: "На странице «Занятие» откроется это: оно раньше.",
-      other: "На странице «Занятие» откроется то: оно раньше.",
+      yours: "На странице «Занятие» откроется твоё, в {time}: оно раньше.",
+      // The other one is not his yet. {time} — when the earlier of the two begins: «это» right after the name of the other one was read as
+      // that one (Мария).
+      theirs: "На странице «Занятие» откроется то, что начинается в {time}.",
       // They begin at one time.
       either: "На странице «Занятие» откроется одно из них."
     },
@@ -167,13 +191,16 @@ const ru = {
     withdrawn: "Просьба отозвана",
     // Why there is no «PDF доски» at a lesson that is over: the site's «PDF доски нет» was taken for a fault.
     pdfEmpty: "PDF доски нет: на ней ничего не осталось",
+    // The button of one that is kept: until when.
+    pdfButton: "PDF доски · до {date}",
     pdfExpired: "PDF доски хранится 7 дней, срок прошёл",
     // The picked day has neither a lesson nor a homework; the site's line speaks of «дедлайны».
     dayEmpty: "В этот день ничего нет",
+    // Its button, when a lesson of his own or a homework is ahead: «Ближайшее — сегодня» led to lessons of others (Вера).
+    jumpMine: "Твоё ближайшее — {date}",
     // The nearest homework on top of the page: spoken before its deadline; how many more are due that day or are overdue.
     nextDeadline: "Ближайший срок",
     deadlineMore: "и ещё {n} ДЗ",
-    overdueTotal: "всего просрочено: {n}",
     // The fold at the end of the page: the month has lessons of others that are over too.
     pastMine: "Мои прошедшие занятия ({n})",
     // Spoken of a finished lesson whose PDF is still kept: the glyph of a file at the right of its row.
@@ -194,7 +221,7 @@ const en: typeof ru = {
     undo: "Undo",
     own: "A note to yourself — the teacher won't see it",
     ownName: "A note to yourself, No. {number}. The teacher won't see it",
-    notSeen: "The teacher sees questions about homework problems only",
+    notSeen: "Your teacher won't see this: ask at the\u00a0lesson",
     askAtLesson: "The teacher won't see this: ask on the whiteboard or in the call",
     failed: "Could not save the question.",
     queued: "Will save when online",
@@ -206,9 +233,16 @@ const en: typeof ru = {
     streakFailed: "Could not load the streak.",
     weekTitle: "Last 7 days",
     weekEmpty: "Nothing solved in 7 days",
-    progressEmpty: "No marks yet",
+    streakHint: "The flame counts days in a row with at least one problem counted",
+    keepAliveAtLesson: "Solve a problem in a lesson — your streak stays alive",
+    igniteAtLesson: "Solve a problem in a lesson — your streak lights up",
+    progressEmpty: "Nothing solved yet",
+    progressColumn: "done",
+    progressDone: "{done} of {total} done",
+    progressUnset: "Not assigned now",
+    progressHint: "Green is solved, yellow is with mistakes and counts too. Grey is the rest of the topic.",
     progressSheetA11y: "{topic}: problems of the topic",
-    starterHomework: "Your teacher assigns homework; it appears in “Homework”.",
+    starterHomework: "Your teacher assigns homework; it appears in “Homework”.\nWhat you solve will show up here.",
     openLessonsForms: [
       "You can sign up for an open lesson: there is {n} in the schedule.",
       "You can sign up for an open lesson: there are {n} in the schedule."
@@ -217,7 +251,8 @@ const en: typeof ru = {
   theory: {
     openAria: "Open the theory for “{title}”",
     filter: "Find a topic",
-    downloadAria: "Download the theory file for “{title}”"
+    downloadAria: "Download the theory file for “{title}”",
+    forLesson: "for the lesson: {when}"
   },
   number: {
     inHomework: "Part of {homework}",
@@ -226,11 +261,14 @@ const en: typeof ru = {
     wasInNamedHomework: "Was in the homework “{homework}”",
     atLesson: "Assigned at the lesson",
     nowhere: "This problem isn’t in your homework now",
-    neverSet: "It was in none of your homework",
+    nowhereMarked: "Not in your homework now: the mark is from a lesson or your teacher",
+    neverSet: "Marked at a lesson or by your teacher, not in homework",
     handedInAtLesson: "Submitted at the lesson {when}",
     waitsAfterLesson: "Submitted at the lesson {when}; the teacher sets the mark",
+    unclearAfterLesson: "Submitted at the lesson {when}; the solution was unclear, your teacher will check",
     redoAfterLesson: "At the lesson: solve again",
-    checkReading: "AI check: loading"
+    checkReading: "AI check: loading",
+    noTheory: "No theory for this topic yet"
   },
   info: {
     threshold: "Pass mark: {primary} raw = {secondary} scaled (framed)",
@@ -272,6 +310,7 @@ const en: typeof ru = {
     },
     opensAfter: "Opens at {time}, when the previous lesson is over",
     pastOwn: "Your lesson · over",
+    pastOther: "Over · you were not signed up",
     reminderOn: "We will remind you 10 minutes before",
     reminderAsk: "Remind me 10 minutes before lessons",
     busy: "You have another lesson at this time: {title}, {time}",
@@ -279,9 +318,8 @@ const en: typeof ru = {
     busyMore: "{busy} and {n} more",
     opens: {
       this: "The Lesson page will open this one, not yours.",
-      yours: "The Lesson page will open yours: it starts earlier.",
-      thisFirst: "The Lesson page will open this one: it starts earlier.",
-      other: "The Lesson page will open that one: it starts earlier.",
+      yours: "The Lesson page will open yours at {time}: it starts earlier.",
+      theirs: "The Lesson page will open the one that starts at {time}.",
       either: "The Lesson page will open one of them."
     },
     askedToo: "At the same time you have also asked to join: {title}, {time}",
@@ -290,11 +328,12 @@ const en: typeof ru = {
     requestDecides: "The teacher decides whether to let you in",
     withdrawn: "Request withdrawn",
     pdfEmpty: "No whiteboard PDF: the board was empty",
+    pdfButton: "Whiteboard PDF · until {date}",
     pdfExpired: "The whiteboard PDF is kept for 7 days; that time is over",
     dayEmpty: "Nothing on this day",
+    jumpMine: "Your nearest — {date}",
     nextDeadline: "Next deadline",
     deadlineMore: "and {n} more",
-    overdueTotal: "overdue in total: {n}",
     pastMine: "My past lessons ({n})",
     hasPdf: "whiteboard PDF available",
     canSignUp: "Open lessons",

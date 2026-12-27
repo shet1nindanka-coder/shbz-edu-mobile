@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
 import { FileViewerModal, PhotoGrid } from '@/components/files';
-import { format, useI18n } from '@/i18n';
+import { format, plural, useI18n } from '@/i18n';
 import type { UnsentPhoto } from '@/services/unsent-photos';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button } from '@/ui';
@@ -18,7 +18,7 @@ export type LessonSubmitSheetProps = {
   maxPhotos: number;
   /** A picker is open or photos are being re-encoded. */
   preparing: boolean;
-  /** The number whose solution is on its way: «Отправить» waits for it. Null — none. */
+  /** The number whose solution is on its way: «Сдать на проверку» waits for it. Null — none. */
   sendingNumber: string | null;
   problem: PickProblem | null;
   onDismissProblem: () => void;
@@ -37,7 +37,8 @@ export type LessonSubmitSheetProps = {
 /**
  * "Look before you send" step of a lesson submission (docs/spec/03-student-homework-lesson.md §1 L2
  * "Mobile translation", §7 Q15): the taken photos, a way to retake or add up to the limit (the add buttons
- * go away at the limit — no line explains it), and one button that sends them. A press on a photo shows it on the whole screen, over
+ * go away at the limit — no line explains it), and one button that hands them in, in the words of the homework: «Отправить» here and
+ * «Сдать на проверку» there were taken for two different things (Кирилл, round 7). A press on a photo shows it on the whole screen, over
  * this window: whether the shot is readable cannot be seen on a thumbnail, and one that is not goes into the bin right there —
  * without a question, like its ✕ here: it is on the phone alone. Closed, the window keeps the shots (`@/services/unsent-photos`). On the site
  * picking files submits at once; with a camera a blurred shot would burn one of the hourly checks.
@@ -59,8 +60,8 @@ export function LessonSubmitSheet({
   overlay,
 }: LessonSubmitSheetProps) {
   const styles = useStyles();
-  const { dict, m } = useI18n();
-  const t = m.studentWork.preview;
+  const { dict, m, locale } = useI18n();
+  const ready = photos.length > 0 ? plural(locale, photos.length, m.studentWork.check.submitForms) : m.studentWork.lesson.submit;
   const canAdd = photos.length < maxPhotos;
   const title = format(dict.student.lessonView.camera.title, { number });
   const [shown, setShown] = useState<number | null>(null);
@@ -73,7 +74,7 @@ export function LessonSubmitSheet({
       title={title}
       footer={
         <Button
-          label={sendingNumber === null ? t.send : format(t.sendingOther, { number: sendingNumber })}
+          label={sendingNumber === null ? ready : format(m.studentWork.preview.sendingOther, { number: sendingNumber })}
           leftIcon="send"
           loading={sendingNumber !== null}
           disabled={photos.length === 0 || preparing}

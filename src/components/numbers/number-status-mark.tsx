@@ -23,7 +23,7 @@ export function NumberStatusMark({ status }: NumberStatusMarkProps) {
   const { m } = useI18n();
   if (status === null) return null;
   return (
-    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" testID="number-status-mark">
       {status === 'RED' ? (
         <StatusBadge status={status} label={statusLabel(status, m.common.statuses)} />
       ) : (

@@ -308,7 +308,7 @@ describe('a solution of a lesson that has not arrived (Полина, Софья,
     const before = count();
     app.mock.controls.set('latency', { minMs: 8_000, maxMs: 8_000 });
     await press(app, byTestId(app, `lesson-submit-${number}`), 100);
-    // On its way: another number has its camera, and only its «Отправить» waits. Pressed by hand: nothing is settled meanwhile.
+    // On its way: another number has its camera, and only its «Сдать на проверку» waits. Pressed by hand: nothing is settled meanwhile.
     await press(app, byTestId(app, `lesson-tile-${other}`), 100);
     await press(app, byTestId(app, `lesson-submit-${other}`), 100);
     device().picker.nextAssets = [photo(2)];
@@ -318,28 +318,32 @@ describe('a solution of a lesson that has not arrived (Полина, Софья,
     expect(isBusy(app, 'lesson-preview-send')).toBe(true);
     await app.advance(20_000);
     expect(count()).toBe(before + 1);
-    expect(textIn(app, 'lesson-preview-send')).toBe('Отправить');
+    expect(textIn(app, 'lesson-preview-send')).toBe('Сдать на проверку · 1 фото');
     expect(textIn(app, 'lesson-summary-progress')).not.toContain('не отправлено');
     app.mock.controls.set('latency', { minMs: 0, maxMs: 0 });
   });
 });
 
 describe('a question that has not gone yet (Полина, Саша)', () => {
-  it('opens its homework at its number, and the usual first one once it has gone', async () => {
+  it('opens its homework at its number after a restart, and the usual first one once it has gone', async () => {
     const app = await visit({ as: 'ilya@example.com', url: '/student/homeworks/hw_ilya_open' });
+    /** Another start of the app: the number he had stopped at was in its memory alone (`useOpenHomework`, round 7). */
+    const again = async () => {
+      await go(app, '/student');
+      await app.rntl.act(async () => app.queryClient.removeQueries({ queryKey: ['openHomework'] }));
+      await go(app, '/student/homeworks/hw_ilya_open');
+    };
     await showHomeworkNumber(app, '305');
     await net(app, false);
     await fill(app, '#number-note-305', 'откуда здесь минус');
     await app.advance(1_000);
     expect(visibleText(app)).toContain('Сохраним при подключении');
-    await go(app, '/student');
-    await go(app, '/student/homeworks/hw_ilya_open');
+    await again();
     expect(hasTestId(app, 'number-card-305')).toBe(true);
     expect(visibleText(app)).toContain('Сохраним при подключении');
     await net(app, true);
     await app.advance(3_000);
-    await go(app, '/student');
-    await go(app, '/student/homeworks/hw_ilya_open');
+    await again();
     expect(hasTestId(app, 'number-card-305')).toBe(false);
   });
 });

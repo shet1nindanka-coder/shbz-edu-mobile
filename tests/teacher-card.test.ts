@@ -105,10 +105,8 @@ import { joinFacts, keepTail, unbrokenFacts } from "../src/screens/teacher/facts
 import {
   aiNoteValue,
   daysAgoText,
-  homeworkNames,
   overviewHomeworkChip,
   overviewLessonResult,
-  lessonExtraTopics,
   markedCounts,
   offsetToShow,
   overviewMistakes,
@@ -743,8 +741,8 @@ describe("lessons segment", () => {
       lesson({ title: "Математика, пятница 18:30", autoTitle: true, nameNearTime: "Математика", startsAt: "2026-11-20T15:30:00.000Z", ...extra });
     const own = (extra: Partial<TeacherStudentLesson> = {}) => lesson({ title: "Разбор пробника", nameNearTime: "Разбор пробника", startsAt: "2026-11-20T15:30:00.000Z", ...extra });
     const read = (entry: TeacherStudentLesson, folded = false) => {
-      const { title, caption, tone } = lessonCardTexts(entry, folded, now, "ru", ru, msk);
-      return [title, caption, tone];
+      const { title, caption, tone, alert } = lessonCardTexts(entry, folded, now, "ru", ru, msk);
+      return [title, caption, alert === null ? tone : `red: ${alert}`];
     };
 
     it("calls a lesson without a title of its own by its day and time, and says its length under it", () => {
@@ -757,7 +755,7 @@ describe("lessons segment", () => {
     });
 
     it("says that a lesson has no time, in the colour of attention while it is still ahead", () => {
-      assert.deepEqual(read(auto({ startsAt: null })), ["Математика", "время не назначено", "attention"]);
+      assert.deepEqual(read(auto({ startsAt: null })), ["Математика", "время не назначено", "red: время не назначено"]);
       assert.deepEqual(read(own({ startsAt: null, status: "FINISHED" }), true), ["Разбор пробника", "время не назначено", "muted"]);
     });
 
@@ -796,6 +794,23 @@ describe("lessons segment", () => {
       assert.equal(withStudents(auto({ status: "FINISHED", startsAt: "2026-11-15T06:00:00.000Z" }), 5, true).caption, "60 мин");
     });
 
+    it("says under the fold how a lesson has ended; the length is only spoken then (test people, round 7)", () => {
+      const ended = (entry: TeacherStudentLesson, outcome: { text: string; toMark: boolean } | null) => lessonCardTexts(entry, true, now, "ru", ru, msk, null, outcome);
+      const yesterday = { status: "FINISHED" as const, startsAt: "2026-11-15T14:00:00.000Z" };
+      const absent = { text: "не был", toMark: false };
+      assert.deepEqual([ended(auto(yesterday), absent).title, ended(auto(yesterday), absent).caption, ended(auto(yesterday), absent).tone], ["Вчера, 17:00", "не был", "muted"]);
+      assert.equal(ended(own(yesterday), absent).caption, "вчера, 17:00 · не был");
+      assert.equal(ended(auto(yesterday), absent).spoken, "вчера, 17:00 · 60 мин · Завершено · не был");
+      // That the attendance was never marked is for the teacher to mend.
+      assert.equal(ended(auto(yesterday), { text: "посещаемость не отмечена", toMark: true }).alert, "посещаемость не отмечена");
+      // … and the day beside it is not red.
+      assert.equal(ended(own(yesterday), { text: "посещаемость не отмечена", toMark: true }).caption, "вчера, 17:00 · посещаемость не отмечена");
+      // Not known yet: the caption stands as it was.
+      assert.equal(ended(auto(yesterday), null).caption, "60 мин");
+      // Above the fold the lesson is «Завершено».
+      assert.equal(lessonCardTexts(auto(yesterday), false, now, "ru", ru, msk, null, absent).caption, "Завершено");
+    });
+
     it("speaks everything the eye does not get", () => {
       assert.equal(lessonCardTexts(own({ status: "FINISHED" }), true, now, "ru", ru, msk).spoken, "пт, 20 ноября, 18:30 · 60 мин · Завершено");
       assert.equal(lessonCardTexts(auto({ startsAt: null }), false, now, "ru", ru, msk).spoken, "время не назначено · 60 мин");
@@ -828,6 +843,23 @@ describe("lessons segment", () => {
     ]);
     assert.deepEqual(bankPickerTopics(bank, []).map((topic) => topic.id), ["t", "f"]);
     assert.deepEqual(bankPickerTopics([], []), []);
+  });
+
+  it("says on the cards what is known of the student; a counted number can be picked and is folded (test people, round 7)", () => {
+    const bank = [{ topicId: "t", topicTitle: "T", numbers: [{ id: "a", number: "308" }, { id: "b", number: "312" }, { id: "c", number: "319" }] }];
+    const [topic] = bankPickerTopics(bank, [], {
+      statusOf: (id) => (id === "a" ? "GREEN" : id === "b" ? "RED" : undefined),
+      inHomeworkUntil: (id) => (id === "b" ? null : "2026-12-31T20:59:00.000Z"),
+      noteOf: (id) => (id === "c" ? null : "На занятии сегодня, ещё без отметки"),
+    });
+    assert.deepEqual(
+      topic!.numbers.map(({ number, status, counted, inHomeworkUntil, note }) => [number, status, counted, inHomeworkUntil, note]),
+      [
+        ["308", "GREEN", true, null, null],
+        ["312", "RED", false, null, "На занятии сегодня, ещё без отметки"],
+        ["319", undefined, false, "2026-12-31T20:59:00.000Z", null],
+      ],
+    );
   });
 
   it("hides the result marks of a not-started lesson until the item has a result (93 §2.13.3)", () => {
@@ -1127,19 +1159,6 @@ describe("about: how the facts read", () => {
     assert.equal(daysAgoText("2026-11-15T20:30:00.000Z", now, vvo, t, "ru"), "сегодня");
   });
 
-  it("calls the last homework as «ДЗ» does, by the moment it was issued", () => {
-    const names = homeworkNames(
-      [
-        assignment("a", {}, { orderInTopic: 2, mainTopicTitle: "Производная", createdAt: "2026-11-02T09:00:00.000Z" }),
-        assignment("b", {}, { title: "Повторение", createdAt: "2026-11-01T09:00:00.000Z" }),
-      ],
-      "ru",
-    );
-    assert.equal(names.get(Date.parse("2026-11-02T09:00:00Z")), "ДЗ 2 · Производная");
-    assert.equal(names.get(Date.parse("2026-11-01T09:00:00Z")), "Повторение");
-    assert.equal(names.get(0), undefined);
-  });
-
   it("names mistakes plainly and skips a kind without a label", () => {
     const mistakes = overviewMistakes(
       [
@@ -1159,18 +1178,15 @@ describe("about: how the facts read", () => {
   });
 
   it("shows a lesson's results once any is marked", () => {
-    const lesson = { title: null, nameNearTime: null, date: "2026-11-10T12:00:00.000Z", topics: [], total: 4, solved: 2, partial: 1, notSolved: 0, skipped: 0, unmarked: 1 };
+    const lesson = { total: 4, solved: 2, partial: 1, notSolved: 0, skipped: 0, unmarked: 1 };
     // Some numbers have no mark yet: they are not «не решено», the line says how many (95 §2.6 item 3).
     assert.equal(overviewLessonResult(lesson, t), "решено 2, с ошибками 1 из 4 · без отметки 1");
     assert.equal(overviewLessonResult({ ...lesson, notSolved: 1, unmarked: 0 }, t), "решено 2, с ошибками 1, не решено 1 из 4");
     assert.equal(overviewLessonResult({ ...lesson, unmarked: 4 }, t), "итоги ещё не отмечены · номеров: 4");
     // He was there and got no numbers (99 §7.5).
     assert.equal(overviewLessonResult({ ...lesson, total: 0, solved: 0, partial: 0, unmarked: 0 }, t), "без номеров");
-  });
-
-  it("does not repeat a topic the title of the lesson already names", () => {
-    assert.deepEqual(lessonExtraTopics({ nameNearTime: "Индивидуальное · Квадратные функции", topics: ["Квадратные функции", "Линейные уравнения"] }), ["Линейные уравнения"]);
-    assert.deepEqual(lessonExtraTopics({ nameNearTime: null, topics: ["Квадратные функции"] }), ["Квадратные функции"]);
+    // He was there and had no time for some: the word is the caller's, who knows the student.
+    assert.equal(overviewLessonResult({ ...lesson, skipped: 1, unmarked: 0 }, t, "не успела {n}"), "решено 2, с ошибками 1, не успела 1 из 4");
   });
 
   it("lets a line of facts wrap between the facts only; a phrase may wrap inside", () => {

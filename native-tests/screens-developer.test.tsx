@@ -68,8 +68,8 @@ describe('developer flows synced with the site', () => {
     // The search applies after the debounce; it stays inside the students' tab.
     expect(await fill(app, '#accounts-toolbar-search', 'Илья')).toBe(true);
     await wait(app, 2000, 'debounced search');
-    // How many it has found stands on the button.
-    expect(String(byTestId(app, 'accounts-toolbar-open')?.props.accessibilityLabel)).toMatch(/, \d+$/);
+    // The button says how many its tab has, so of a search it says nothing (round 7).
+    expect(String(byTestId(app, 'accounts-toolbar-open')?.props.accessibilityLabel)).toMatch(/Ученики$/);
     expect(byTestId(app, 'account-student-usr_ilya')).not.toBeNull();
     expect(byTestId(app, 'account-student-usr_maria')).toBeNull();
 
@@ -78,7 +78,8 @@ describe('developer flows synced with the site', () => {
     await wait(app, 500, 'open the sheet');
     expect(await tap(app, '#accounts-toolbar-option-activity-active')).toBe(true);
     await wait(app, 2000, 'apply the filter');
-    expect(byTestId(app, 'accounts-toolbar-chip-activity')).not.toBeNull();
+    // How many are found with the search and the filter stands on the filter.
+    expect(String(byTestId(app, 'accounts-toolbar-chip-activity')?.props.accessibilityLabel)).toMatch(/, \d+$/);
     await tap(app, '#accounts-toolbar-done');
     await wait(app, 500, 'close the sheet');
     expect(await tap(app, '#accounts-toolbar-chip-activity')).toBe(true);

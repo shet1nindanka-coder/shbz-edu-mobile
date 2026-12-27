@@ -11,7 +11,7 @@ import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-
 import { UndoToast } from '@/components/undo-toast';
 import { namesakeIds } from '@/domain/student-list';
 import { format, useI18n } from '@/i18n';
-import { useAppNavigation, useRefetchOnFocus, type ScreenParams } from '@/navigation';
+import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type ScreenParams } from '@/navigation';
 import { useHintsEnabled } from '@/providers';
 import { SectionTitleSwitch, ShellAppBar } from '@/screens/shell';
 import {
@@ -27,6 +27,8 @@ import {
   type StarPress,
   type StarRefusal,
 } from '@/screens/teacher/students';
+import { askedOf } from '@/screens/teacher/students/asked-fact';
+import { useHeldCredentials } from '@/screens/teacher/students/use-held-credentials';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, motion, useTheme } from '@/theme';
@@ -34,6 +36,7 @@ import { Button, Card, EmptyState, LoadingState, Notice, Panel, Panels, Screen, 
 
 import {
   accountChips,
+  accountTriggerCount,
   accountGroups,
   accountListEmpty,
   accountTriggerLabel,
@@ -75,6 +78,8 @@ type Overlay =
   | { kind: 'teacher'; teacher: AccountTeacherRow }
   | { kind: 'resetTeacher'; teacher: Target }
   | { kind: 'deleteTeacher'; teacher: AccountTeacherRow };
+
+const credentialsOverlay = (credentials: CreatedCredentials): Overlay => ({ kind: 'credentials', credentials, role: credentials.role ?? 'STUDENT' });
 
 type Row = { kind: 'teacher'; teacher: AccountTeacherRow } | { kind: 'student'; student: AccountStudentRow };
 
@@ -119,7 +124,17 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
   // Stars toggled here, shown at once until the list has been read again (the site's optimistic star).
   const [starred, setStarred] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [notice, setNotice] = useState<PageNotice | null>(null);
-  const [overlay, setOverlay] = useState<Overlay | null>(null);
+  // A password not yet confirmed with «Готово» comes back when the page is opened again, or comes to the front; confirmed on the card of a
+  // student, it is gone from here as well.
+  const { waiting, hold, release } = useHeldCredentials();
+  const [overlay, setOverlay] = useState<Overlay | null>(waiting ? credentialsOverlay(waiting) : null);
+  const focused = useScreenFocused();
+  const [wasFocused, setWasFocused] = useState(focused);
+  if (focused !== wasFocused) {
+    setWasFocused(focused);
+    if (focused && overlay === null && waiting) setOverlay(credentialsOverlay(waiting));
+  }
+  if (overlay?.kind === 'credentials' && waiting === null) setOverlay(null);
   // The sheet to open once the current one has finished closing.
   const queued = useRef<Overlay | null>(null);
 
@@ -235,6 +250,7 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
     onCreated: (account, credentials) => {
       invalidate();
       const next: Overlay = { kind: 'credentials', credentials, role: account.role };
+      hold({ ...credentials, role: account.role });
       // From the sheet: the credentials open once it has closed. From the tablet panel nothing is open.
       if (overlay?.kind === 'create') switchOverlay(next);
       else setOverlay(next);
@@ -269,7 +285,7 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
   // Two accounts of one name on the screen are told apart by the login.
   const namesakes = new Set(namesakeIds(rows.map((row) => (row.kind === 'teacher' ? row.teacher : row.student))));
 
-  const chips = accountChips(state, dict.students);
+  const chips = accountChips(state, dict.students, page && page.role === state.role ? page.found : null);
   const openCreate = () => {
     setNotice(null);
     setOverlay({ kind: 'create' });
@@ -303,7 +319,7 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
           clearLabel: dict.students.scope.reset,
         }}
         triggerLabel={accountTriggerLabel(state, resolvedScope, dict.students)}
-        count={page && page.role === state.role ? page.found : null}
+        count={accountTriggerCount(state, resolvedScope, page?.counts ?? null)}
         panelTitle={d.panelTitle}
         groups={accountGroups(state, page?.counts ?? null, dict.students, resolvedScope)}
         onSelect={(key, value) => setState((current) => withChoice(current, key, value))}
@@ -400,7 +416,7 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
       <FlashList
         ref={listRef}
         data={rows}
-        extraData={[now, switching, starred]}
+        extraData={[now, switching, starred, state]}
         keyExtractor={(row) => (row.kind === 'teacher' ? `t:${row.teacher.id}` : `s:${row.student.id}`)}
         getItemType={(row) => row.kind}
         renderItem={({ item, index }) => {
@@ -410,9 +426,9 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
             <View style={switching ? styles.stale : null}>
               <ListSlice first={first} last={last} inCard={theme.tablet}>
                 {item.kind === 'teacher' ? (
-                  <TeacherRow teacher={item.teacher} namesake={namesakes.has(item.teacher.id)} divider={!last} onPress={(teacher) => setOverlay({ kind: 'teacher', teacher })} />
+                  <TeacherRow teacher={item.teacher} now={now} namesake={namesakes.has(item.teacher.id)} divider={!last} onPress={(teacher) => setOverlay({ kind: 'teacher', teacher })} />
                 ) : (
-                  <StudentRow student={item.student} now={now} namesake={namesakes.has(item.student.id)} divider={!last} onPress={openStudent} onToggleFavorite={toggleFavorite} />
+                  <StudentRow student={item.student} now={now} namesake={namesakes.has(item.student.id)} asked={askedOf(state)} divider={!last} onPress={openStudent} onToggleFavorite={toggleFavorite} />
                 )}
               </ListSlice>
             </View>
@@ -486,7 +502,13 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
         }
         onDone={() => {
           const role = overlay?.kind === 'credentials' ? overlay.role : 'STUDENT';
+          const shown = overlay?.kind === 'credentials' ? overlay.credentials : null;
+          release();
           closeOverlay();
+          if (shown?.changed) {
+            announce({ tone: 'success', text: format(m.teacher.students.passwordChanged, { name: shown.name }) });
+            return;
+          }
           // The new account must be on screen with the banner: its tab opens.
           setState((current) => withRole(current, role === 'TEACHER' ? 'teachers' : 'students'));
           announce({ tone: 'success', text: role === 'TEACHER' ? t.notices.teacherCreated : t.notices.studentCreated });
@@ -505,10 +527,12 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
       <ResetTeacherPasswordSheet
         teacher={overlay?.kind === 'resetTeacher' ? overlay.teacher : null}
         onClose={closeOverlay}
-        onDone={() => {
-          closeOverlay();
-          announce({ tone: 'success', text: t.notices.teacherPasswordReset });
+        onDone={({ name, login = '' }, password) => {
+          const credentials: CreatedCredentials = { name, login, password, changed: true, role: 'TEACHER' };
+          hold(credentials);
+          switchOverlay({ kind: 'credentials', credentials, role: 'TEACHER' });
         }}
+        onClosed={openQueued}
         onMissing={(message) => {
           closeOverlay();
           invalidate();

@@ -1,31 +1,33 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ScrollViewInstance } from 'react-native';
 
 import { hasErrorCode, qk, useApi } from '@/api';
-import type { StudentNumberDetailResponse } from '@/api/types';
+import type { HomeworkNumberStatus, LessonItemDto, StudentNumberDetailResponse } from '@/api/types';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
+import { findBrokenFormulas } from '@/components/math';
 import { deadlineCaption } from '@/domain/deadline-caption';
-import { homeworkAssignmentLabel } from '@/domain/homework-label';
+import { homeworkAssignmentLabel, homeworkAssignmentLabelWithTopics } from '@/domain/homework-label';
 import { keepLead } from '@/domain/keep-together';
 import { serverClockOffset } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenLive } from '@/navigation';
 import type { ScreenParams } from '@/navigation';
-import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
+import { DetailAppBar, NotFoundScreen, NumberSearchButton } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Card, Panel, Panels, Screen, useEventAnnouncement } from '@/ui';
+import { Card, Panel, Panels, Screen, useWideTablet } from '@/ui';
 
 import { NumberBody, NumberPlaceRows, numberName, type NumberPlaceRow } from './study/number-card';
-import { numberInHomeworks, numberPlace } from './study/number-model';
+import { numberInHomeworks, numberPlace, outcomeSaysMark } from './study/number-model';
 import { NumberSkeleton } from './study/number-skeleton';
 import { RefreshError, staleDataFailure } from './study/refresh-error';
 import { useNumberVerdict } from './study/use-number-verdict';
 import { isCheckRunning } from './work/logic';
+import { isUntouched } from './work/sync-model';
 import { useLessonChecks } from './work/use-lesson-checks';
-import { useLessonWord } from './work/use-lesson-word';
+import { useHasLessonSpoken, useHearLessonWord, useLessonWord } from './work/use-lesson-word';
 
 /** Route params of `student.number` (docs/spec/00-unified-contract.md §3; `ScreenParams` in src/navigation/routes.ts). */
 export type StudentNumberScreenProps = ScreenParams['student.number'];
@@ -40,12 +42,17 @@ const KEYBOARD_SETTLE_MS = 250;
  * spelling open the same card (`010203` = `10203`). The page says where the number is set — in which homework, solved or not, on
  * the lesson that is on, or nowhere — and leads there with this number open: a solution is handed in there; under the statement
  * stands what the last check or the last lesson has said, and while that is being read its place is kept. Nothing of it is said until
- * the homeworks are read. Under those places stands the way to the theory of its topic. A tablet has two panels: the problem with its note
- * on the left, the places on the right — none, and the problem has the whole width.
+ * the homeworks are read. Under those places stands the way to the theory of its topic, or that there is none. A tablet has two panels: the
+ * problem with its note on the left, the places on the right — none, and the problem has the whole width.
+ *
+ * The next number is looked for from here: a phone has the search in this header too (Артём: back, search, an empty field for every number
+ * of his list). While a solution handed in on the lesson is checked, the page has the mark the number had before: the server writes the new one
+ * first, and «решено» stood over «Проверяется…» for a second.
  */
 export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   const styles = useStyles();
   const theme = useTheme();
+  const wide = useWideTablet();
   const api = useApi();
   const { dict, m, locale, zone } = useI18n();
   const navigation = useAppNavigation();
@@ -72,13 +79,22 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   const data = detail.data;
   const known = data?.number ?? numberInHomeworks(homeworks.data?.assignments, number);
   const place = known && numberPlace(known, homeworks.data, lesson.data?.active, nowMs);
-  const { check, at: checkedAt, reading } = useNumberVerdict(place?.homework?.assignment ?? null, known);
+  const liveItem = place?.lessonItem ?? null;
+  // Its check runs, or has just ended and the number is being read once more.
+  const [held, setHeld] = useState<{ id: string; status: HomeworkNumberStatus | null; item: LessonItemDto } | null>(null);
+  const before = held && held.id === known?.id && (isCheckRunning(liveItem?.submission?.status) || detail.isFetching) ? held : null;
+  if (before === null && known && liveItem && isCheckRunning(liveItem.submission?.status)) setHeld({ id: known.id, status: known.status, item: liveItem });
+  else if (before === null && held !== null) setHeld(null);
+  const lessonItem = before?.item ?? liveItem;
+  const shown = known && before ? { id: known.id, status: before.status } : known;
+  const spoken = useHasLessonSpoken(known?.id ?? '', lessonItem);
+  const { check, at: checkedAt, reading } = useNumberVerdict(place?.homework?.assignment ?? null, shown, spoken);
   // A solution of this number handed in on the lesson: its check is followed here as well, or the page said nothing of it until «Занятие»
   // was opened.
   const live = useScreenLive();
-  const lessonItem = place?.lessonItem ?? null;
-  useLessonChecks(lesson.data?.active && lessonItem ? { lessonId: lesson.data.active.lessonId, items: [lessonItem] } : null, live);
+  useLessonChecks(lesson.data?.active && liveItem ? { lessonId: lesson.data.active.lessonId, items: [liveItem] } : null, live);
   const t = m.student.number;
+  const isBroken = useMemo(() => findBrokenFormulas(data?.number.conditionLatex ?? '').length > 0, [data?.number.conditionLatex]);
 
   useEffect(
     () => () => {
@@ -87,16 +103,9 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
     [],
   );
 
-  const word = useLessonWord(place ? known : null, { item: lessonItem, checkedAt, nowMs });
+  const word = useLessonWord(place ? shown : null, { item: lessonItem, checkedAt, nowMs });
   // Heard when the check ends, as on «Занятие»; what the page was opened with is read by the finger.
-  const announce = useEventAnnouncement(live);
-  const checking = isCheckRunning(lessonItem?.submission?.status);
-  const wasChecking = useRef(false);
-  const heard = checking || !word ? null : [word.text, word.remark].filter(Boolean).join('. ');
-  useEffect(() => {
-    if (wasChecking.current && !checking && heard) announce(heard);
-    wasChecking.current = checking;
-  }, [announce, checking, heard]);
+  useHearLessonWord(word, lessonItem);
 
   // Bad format or an unknown number: the not-found shell (the search normally answers before navigating
   // here, so this is the fallback for a deep link or a number removed meanwhile).
@@ -110,7 +119,8 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
     const words = done ? (named ? t.wasInNamedHomework : t.wasInHomework) : named ? t.inNamedHomework : t.inHomework;
     const deadline = done ? null : deadlineCaption(assignment.deadlineAt, false, nowMs, locale, m.common.deadline, zone, { withTime: true });
     return {
-      text: format(words, { homework: keepLead(homeworkAssignmentLabel(assignment, locale)) }),
+      // As its row in «дз» is called: with all its topics, or with the name the teacher gave it.
+      text: format(words, { homework: keepLead((named ? homeworkAssignmentLabel : homeworkAssignmentLabelWithTopics)(assignment, locale)) }),
       caption: deadline?.text,
       tone: deadline?.attention ? 'attention' : deadline?.urgent ? 'warning' : 'muted',
       onOpen: () => navigation.open({ screen: 'student.homework', assignmentId: assignment.id, number: data.number.number }),
@@ -132,11 +142,24 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
     scrollTimer.current = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), KEYBOARD_SETTLE_MS);
   };
 
+  // The status of the page itself: the list of homeworks may be older or newer than it.
+  const statusOf = (number: StudentNumberDetailResponse) => (before ? before.status : number.number.status);
+  const markIsSaid = data !== undefined && outcomeSaysMark(statusOf(data), { verdict: check?.verdict ?? null, earlier: check?.earlier, broken: isBroken, lesson: word, reading });
+  // Nothing is known of it yet, and something may stand there in a moment: two pupils photographed a red number with nothing under it.
+  // Of a solved one of a homework nothing would.
+  const isRead = !lesson.isLoading && !homeworks.isLoading;
+  const isAwaited = !isRead && !check && !word && (!place?.homework || shown?.status === null || shown?.status === 'RED');
+  const homeworkOpen = place?.homework && !place.homework.done ? place.homework.assignment : null;
+  const markIsOld = homeworkOpen !== null && isUntouched(homeworkOpen) && !check && !word && !spoken && isRead;
+
   const bodyOf = (number: StudentNumberDetailResponse, rows: ReactNode) => (
     <NumberBody
       detail={number}
+      status={statusOf(number)}
+      markIsSaid={markIsSaid}
+      markIsOld={markIsOld && statusOf(number) !== null}
       check={check}
-      checkReading={reading}
+      checkReading={reading || isAwaited}
       lessonWord={word}
       nowhere={place?.nowhere}
       places={rows}
@@ -150,8 +173,18 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
       }}
     />
   );
-  const placeRows = homeworkRow || lessonRow || theoryRow ? <NumberPlaceRows homework={homeworkRow} lesson={lessonRow} theory={theoryRow} inset={theme.tablet ? theme.space.card : 0} /> : null;
-  const unmarkedName = data && data.number.status === null ? numberName(data.number, dict) : undefined;
+  const hasNoTheory = data !== undefined && library.data !== undefined && !topicTheory;
+  // Its place is kept while the library is read: the row came a second later and pushed the field of the question from under the finger
+  // (Саша, on his first visit).
+  const theoryReading = data !== undefined && library.isLoading;
+  const hasRows = homeworkRow !== undefined || lessonRow !== undefined || theoryRow !== undefined || theoryReading;
+  const isBeside = theme.tablet && hasRows;
+  const placeRows =
+    hasRows || hasNoTheory ? (
+      <NumberPlaceRows homework={homeworkRow} lesson={lessonRow} theory={theoryRow} theoryReading={theoryReading} hasNoTheory={hasNoTheory} inset={isBeside ? theme.space.card : 0} />
+    ) : null;
+  // No mark is drawn: the card says it with the number.
+  const cardName = data && (statusOf(data) === null || markIsSaid) ? numberName(data.number.number, statusOf(data), dict) : undefined;
   // Two panels down to the dock, from the first frame; only a failure is a page.
   const isInPanels = theme.tablet && (data !== undefined || !isLoadFailed(detail));
 
@@ -167,6 +200,7 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
           subtitle={data?.topic.title}
           subtitleRoom={data ? undefined : '\u00a0'}
           backTitle={m.common.back}
+          right={<NumberSearchButton />}
         />
       }
       scroll={!isInPanels}
@@ -181,17 +215,18 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
           {refreshFailure ? <RefreshError error={refreshFailure.error} testID="number-refresh-error" style={styles.notice} /> : null}
           {theme.tablet ? (
             <Panels>
-              <Panel weight={3} scrollRef={scroll} refreshing={refreshing} onRefresh={refresh} accessibilityLabel={unmarkedName} testID="number-card">
-                {bodyOf(data, null)}
+              {/* Held upright, two equal halves: a third of it left «Задан в» alone on its line and cut the name of the homework (Илья, Саша). */}
+              <Panel weight={wide ? 3 : 1} scrollRef={scroll} refreshing={refreshing} onRefresh={refresh} accessibilityLabel={cardName} testID="number-card">
+                {bodyOf(data, isBeside ? null : placeRows)}
               </Panel>
-              {placeRows ? (
-                <Panel weight={2} padded={false} testID="number-places">
+              {isBeside ? (
+                <Panel weight={wide ? 2 : 1} padded={false} testID="number-places">
                   {placeRows}
                 </Panel>
               ) : null}
             </Panels>
           ) : (
-            <Card accessibilityLabel={unmarkedName} testID="number-card">
+            <Card accessibilityLabel={cardName} testID="number-card">
               {bodyOf(data, placeRows)}
             </Card>
           )}

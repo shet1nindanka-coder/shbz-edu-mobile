@@ -20,6 +20,8 @@ const ru = {
     // `unsent` is of a photo not handed in, on the server or still on the phone; `checked` — a check has ended, and he has not seen it.
     unsent: "фото не сдано",
     checked: "проверено",
+    // … and has left a red number in it: stays while there is one.
+    redo: "перерешать",
     isNew: "новое",
     changed: "изменено",
     // Under «ДЗ пока не выдавали»: what follows, and where a question can be asked.
@@ -120,6 +122,10 @@ const ru = {
     broken: "Ошибка в условии: {numbers}",
     teacher: "Проверит учитель: {numbers}",
     missing: "На фото не нашли: {numbers}",
+    // … of the ones that are not handed in yet: a homework is done by parts, and «не нашли» of a number nobody has looked for sounded like
+    // a fault of his (Тимур). The number that was open as he handed in is still «не нашли» in a long homework. Not «Осталось: 112»: right
+    // under it stands «Осталось 2 из 2», which counts the number to be solved again as well (Даша).
+    left: "Ещё сдать: {numbers}",
     more: "ещё {n}",
     // The check has read no number of the homework at all, in place of the site's three lines about «история проверок» and «партия».
     noneFound: "На фото не нашли ни одного номера из ДЗ. Сдай другое фото",
@@ -131,10 +137,15 @@ const ru = {
     // The verdict of a check before the last one: the last photos had nothing about the number, and the old word is not about them.
     verdictRedoEarlier: "Прошлая проверка: перерешай",
     verdictTeacherEarlier: "Прошлое решение проверит учитель",
+    // The check had left it to the teacher, and he has marked it «не решено».
+    verdictTeacherRedo: "Учитель посмотрел: перерешай",
     // What the check has read: «Ответ: …» alone could be the right one.
     answer: "Твой ответ на фото: {answer}",
     answerExpandA11y: "Показать ответ полностью: {answer}",
-    answerCollapseA11y: "Свернуть ответ: {answer}"
+    answerCollapseA11y: "Свернуть ответ: {answer}",
+    // Under «верно, но не с первого раза», in grey: what was wrong the time before; the second one — when no answer was read.
+    lastTime: "В прошлый раз — твой ответ: {answer}",
+    lastTimeRemark: "В прошлый раз: {remark}"
   },
   lesson: {
     startsIn: "через {time}",
@@ -192,16 +203,24 @@ const ru = {
     partial: "Засчитано, но не с первого раза или с недочётами",
     // In place of the site's «Проверит учитель» and «Покажи его учителю»: why, who, and nothing is left for the student to do
     unclear: "Решение не разобрали, проверит учитель",
-    // Over the button of a number his homework has solved already: the lesson asks for it all the same
-    solvedInHomework: "Этот номер уже решён в ДЗ. На занятии отметка отдельная",
+    // Under «Проверит учитель» of a solution accepted without a check, in place of the site's «Автопроверки на сегодня закончились…»:
+    // the share of the lessons and the share of the homeworks are two, and she thought there was no use to hand in the homework either
+    skippedToday: "Автопроверки на занятиях на сегодня закончились. В\u00a0ДЗ они считаются отдельно",
+    // A check that broke off, in place of the site's «…запусти её ещё раз»: nothing is started on a lesson, a photo is handed in
+    checkBroke: "Проверка не закончилась. Сдай фото ещё раз",
+    checkUnavailable: "Проверка сейчас недоступна. Сдай фото ещё раз через несколько минут",
+    // Over the button of a number his homework has counted already: the lesson asks for it all the same, or it waits for the teacher
+    solvedInHomework: "В ДЗ уже засчитан. На занятии отметка отдельная",
+    countedInHomework: "В ДЗ уже засчитан. Отметку за занятие поставит учитель",
+    // Under the button, with the hints on: the site's «До 3 фото · снимок, фото или PDF · JPG, PNG, HEIC, WEBP» in the words that matter
+    upTo: "До {max} фото или PDF",
     itemA11y: "{index}. № {number}",
     // Spoken when the check of a photo sent from this screen ends: «№ 010208: Перерешай. Ошибка …»
     outcomeA11y: "№ {number}: {outcome}",
     refreshFailed: "Не удалось обновить занятие. Показываем сохранённые данные."
   },
   preview: {
-    // the title is the site's `dict.student.lessonView.camera.title` («Решение № {number}»)
-    send: "Отправить",
+    // the title is the site's `dict.student.lessonView.camera.title` («Решение № {number}»), the button is `check.submitForms`.
     // The solution of another number is on its way: this one waits for it, and says so.
     sendingOther: "Отправляем № {number}…"
   }
@@ -217,6 +236,7 @@ const en: typeof ru = {
     refreshFailed: "Could not refresh the list. Showing saved data.",
     unsent: "photo not submitted",
     checked: "checked",
+    redo: "solve again",
     isNew: "new",
     changed: "changed",
     emptyNext: "Your teacher assigns the homework. Then you can ask a question under every problem"
@@ -280,6 +300,7 @@ const en: typeof ru = {
     broken: "Mistake in the problem: {numbers}",
     teacher: "Teacher will check: {numbers}",
     missing: "Not found in the photos: {numbers}",
+    left: "Still to submit: {numbers}",
     more: "{n} more",
     noneFound: "None of the problems were found in the photos. Submit another photo",
     verdictCorrect: "AI check: correct",
@@ -288,9 +309,12 @@ const en: typeof ru = {
     verdictMissing: "AI check: not found in the photos",
     verdictRedoEarlier: "Previous check: solve again",
     verdictTeacherEarlier: "The teacher will check the earlier solution",
+    verdictTeacherRedo: "Your teacher looked: solve again",
     answer: "Your answer in the photo: {answer}",
     answerExpandA11y: "Show the full answer: {answer}",
-    answerCollapseA11y: "Collapse the answer: {answer}"
+    answerCollapseA11y: "Collapse the answer: {answer}",
+    lastTime: "Last time your answer was: {answer}",
+    lastTimeRemark: "Last time: {remark}"
   },
   lesson: {
     startsIn: "in {time}",
@@ -325,13 +349,17 @@ const en: typeof ru = {
     sendAgainForms: ["Send again · {n} photo", "Send again · {n} photos"],
     partial: "Accepted, but not on the first try or with flaws",
     unclear: "The solution was unclear, the teacher will check",
-    solvedInHomework: "Already solved in homework. The lesson has its own mark",
+    skippedToday: "AI checks at lessons have run out for today. Homework has its own",
+    checkBroke: "The check did not finish. Submit the photo again",
+    checkUnavailable: "The check is unavailable now. Submit the photo again in a few minutes",
+    solvedInHomework: "Already counted in homework. The lesson has its own mark",
+    countedInHomework: "Already counted in homework. Your teacher sets the lesson mark",
+    upTo: "Up to {max} photos or a PDF",
     itemA11y: "{index}. No. {number}",
     outcomeA11y: "No. {number}: {outcome}",
     refreshFailed: "Could not refresh the lesson. Showing saved data."
   },
   preview: {
-    send: "Submit",
     sendingOther: "Sending No. {number}…"
   }
 };

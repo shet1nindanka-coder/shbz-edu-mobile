@@ -9,7 +9,7 @@ import { useTheme } from '@/theme';
 import { useDockInset, useFloatingInset, useWindowContentTop } from '@/ui';
 
 export type DayScroll = {
-  /** «Пт, 1 янв. — выше, под календарём»: the page goes back up until the day stands under the clock. */
+  /** «Пт, 1 янв. — под календарём»: the page goes back up until the day stands under the clock. */
   toDay: () => void;
   /** A link names the day, and the page may have been left anywhere: up to it as well as down. */
   showDay: () => void;

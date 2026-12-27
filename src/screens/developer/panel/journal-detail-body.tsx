@@ -7,7 +7,7 @@ import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, Chip, Text } from '@/ui';
 
-import { costText, durationText, entrySectionLabel, entrySummary, metaJson, tokensText, whoText } from './journal-logic';
+import { costText, durationText, entryFailure, entrySectionLabel, entrySummary, metaJson, tokensText, whoText } from './journal-logic';
 
 export type JournalDetailBodyProps = {
   entry: JournalEntry;
@@ -28,7 +28,7 @@ export type JournalDetailBodyProps = {
 export function JournalDetailBody({ entry, onOpenHistory, onOnlyActor }: JournalDetailBodyProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict, locale, zone } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.journal;
   const f = t.fields;
   const mono = { fontFamily: theme.fonts.mono };
@@ -40,6 +40,8 @@ export function JournalDetailBody({ entry, onOpenHistory, onOnlyActor }: Journal
   // A summary that only repeats the action is left out: the action is the title of the sheet or the panel.
   const subline = [entry.progressTarget, entrySummary(entry)].filter(Boolean).join(' · ');
   const planner = entry.planner;
+  // The provider's own words stay under what they mean: they are what is looked up.
+  const meaning = entryFailure(entry, m.developer);
   // «ИИ» is a section and a category: the field below says it already.
   const sectionLabel = entrySectionLabel(entry, t);
   const section = sectionLabel === t.categories[entry.category] ? null : sectionLabel;
@@ -56,8 +58,13 @@ export function JournalDetailBody({ entry, onOpenHistory, onOnlyActor }: Journal
           ) : null}
         </View>
       ) : null}
+      {meaning ? (
+        <Text variant="body" color="redText" selectable accessibilityRole="alert" testID="journal-detail-meaning">
+          {meaning}
+        </Text>
+      ) : null}
       {entry.error ? (
-        <Text variant="body" color="redText" selectable accessibilityRole="alert" testID="journal-detail-error">
+        <Text variant={meaning ? 'small' : 'body'} color={meaning ? 'textMuted' : 'redText'} selectable accessibilityRole={meaning ? undefined : 'alert'} testID="journal-detail-error">
           {entry.error}
         </Text>
       ) : null}

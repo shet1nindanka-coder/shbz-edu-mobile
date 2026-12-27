@@ -94,7 +94,7 @@ describe("«Расписание»: the one list of the lessons ahead (97-sync-s
     ];
     const layout = layoutOf(lessons, SAT);
     assert.deepEqual(ids(layout), ["day", "mine-sun", "day"]);
-    assert.deepEqual(layout.list?.own[0], { kind: "day", dayKey: SAT, startsAt: "2026-12-12T15:00:00.000Z" });
+    assert.deepEqual(layout.list?.own[0], { kind: "day", dayKey: SAT, startsAt: "2026-12-12T15:00:00.000Z", count: 2 });
     assert.equal(layout.parts.own, "Мои занятия");
     assert.deepEqual(ids(layoutOf(lessons, SUN)), ["mine-sat", "mine-sat-2", "day", "open-sat"]);
     assert.deepEqual(ids(layoutOf(lessons, "2026-12-14")), ["mine-sat", "mine-sat-2", "mine-sun", "open-sat"]);
@@ -114,6 +114,14 @@ describe("«Расписание»: the one list of the lessons ahead (97-sync-s
     // Above the month it is whole, the chosen day included.
     assert.deepEqual(ids(held), ["mine", "open"]);
     assert.equal(opensFirst(sections), false);
+  });
+
+  // Саша, round 7: with no lesson of his own ahead the two of today stood on an upright iPad twice, under the day and beside it.
+  it("beside the day the list leaves it out wherever it begins", () => {
+    const sections = splitStudentSchedule([lesson({ id: "open" }), lesson({ id: "later", startsAt: "2026-12-13T15:00:00.000Z" })]);
+    const beside = studentScheduleLayout(sections, SAT, MSK, { nextUpShown: false, beside: true, texts });
+    assert.equal(beside.openFirst, true);
+    assert.deepEqual(ids(beside), ["day", "later"]);
   });
 
   it("only full lessons ahead are as good as none", () => {

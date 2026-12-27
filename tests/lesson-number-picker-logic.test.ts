@@ -96,6 +96,25 @@ describe('lesson number picker: footnote', () => {
   });
 });
 
+describe('lesson number picker: what is known of the number for this student', () => {
+  const note = 'На занятии сегодня, ещё без отметки';
+  const until = '2026-12-25T20:59:00.000Z';
+
+  it('stands between the mark of a lesson and the homework, with a capital only where it begins the line', () => {
+    assert.equal(numberFootnote({ note }, ru, 'ru', SCHOOL_ZONE), note);
+    assert.equal(numberFootnote({ note, inHomeworkUntil: until }, ru, 'ru', SCHOOL_ZONE), `${note} · уже в ДЗ до 25 дек.`);
+    assert.equal(
+      numberFootnote({ lessonMark: 'past', note, inHomeworkUntil: until }, ru, 'ru', SCHOOL_ZONE),
+      'Уже был на занятии · на занятии сегодня, ещё без отметки · уже в ДЗ до 25 дек.',
+    );
+    assert.equal(numberFootnote({ note: '', lessonMark: null }, ru, 'ru', SCHOOL_ZONE), null);
+  });
+
+  it('gives way to the reason a number cannot be picked', () => {
+    assert.equal(numberFootnote({ note, inHomeworkUntil: until, blockedReason: 'Уже засчитан' }, ru, 'ru', SCHOOL_ZONE), 'Уже засчитан');
+  });
+});
+
 describe('lesson number picker: topic option', () => {
   it('the topic and how many numbers it has, in the right plural form', () => {
     assert.equal(option({ title: 'Логарифмы', totalNumbers: 1 }, 0), 'Логарифмы · 1 номер');
@@ -189,6 +208,20 @@ describe('numbers that already count as done', () => {
 
   it('a picked one stays above: it can be taken out', () => {
     assert.deepEqual(view(topic, ['3'], false), ['2', '3', '4', 'fold 1']);
+  });
+
+  // Игорь, round 7: a lesson may repeat a solved number, but the first card to pick must not stand under five green ones.
+  it('the ones a press still takes stand in the same fold; picked in it, a card stays under the finger', () => {
+    const solved = (id: string): PickerNumber => ({ id, number: id, counted: true });
+    const mixed = [solved('1'), free('2'), counted('3'), solved('4')];
+    assert.deepEqual(view(mixed, [], false), ['2', 'fold 3']);
+    assert.deepEqual(view(mixed, [], true), ['2', 'fold 3', '1', '3', '4']);
+    assert.deepEqual(view(mixed, ['4'], true), ['2', 'fold 3', '1', '3', '4']);
+    // Closed, the fold does not hide what is picked.
+    assert.deepEqual(view(mixed, ['4'], false), ['2', '4', 'fold 2']);
+    assert.deepEqual(view([solved('1')], [], false), ['allCounted', 'fold 1']);
+    // They are cards like the others: nothing locks them.
+    assert.equal(isNumberLocked({ selected: false, disabled: false, remaining: 5, blocked: Boolean(solved('1').blockedReason) }), false);
   });
 
   it('nothing to pick is said; without blocked numbers the grid is the topic as it is', () => {

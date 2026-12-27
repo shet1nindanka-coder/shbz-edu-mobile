@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import type { ScheduleLessonDto } from '@/api/types';
+import type { ScheduleLessonDto, TheoryLibraryResponse } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { keepDots, keepTimes, keepTogether } from '@/domain/keep-together';
 import { formatLessonWhen } from '@/domain/lesson-when';
@@ -11,9 +11,10 @@ import { format, useI18n } from '@/i18n';
 import { useScreenFocused } from '@/navigation';
 import { useLessonMove } from '@/providers';
 import { LESSON_LEAD_TIME_MS } from '@/services/notifications';
-import { makeStyles } from '@/theme';
-import { Badge, BottomSheet, Button, Dialog, FactLine, Notice, Text, accessibilityLabelOf, useEventAnnouncement } from '@/ui';
+import { makeStyles, useTheme } from '@/theme';
+import { Badge, BottomSheet, Button, Dialog, FactLine, Icon, ListRow, Notice, Text, accessibilityLabelOf, useEventAnnouncement } from '@/ui';
 
+import { theoryOfLesson } from '../work/sync-model';
 import { LessonReminder } from './lesson-reminder';
 import {
   behindOther,
@@ -49,10 +50,14 @@ export type ScheduleLessonSheetProps = {
   action: ScheduleActionState;
   /** The sheet lies over the tab «Занятие»: the way in is this page. */
   inLessonTab?: boolean;
+  /** The topics that have a theory file; undefined — not read. */
+  library?: TheoryLibraryResponse['topics'];
   onClose: () => void;
   onEnterLesson: () => void;
   /** «PDF доски» of a past lesson: closes the sheet and opens the document's screen. */
   onOpenBoardPdf: (lessonId: string) => void;
+  /** The theory of a topic of a lesson that is ahead: the same with its file. */
+  onOpenTheory: (topic: TheoryLibraryResponse['topics'][number]) => void;
   /** The reminders are refused in the settings of the device: «Профиль» says so. */
   onOpenProfile: () => void;
   /** The question «Отменить запись?» has left, whatever the answer, or a request has failed after its window was closed: the window comes back. */
@@ -74,7 +79,8 @@ const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
  * the site's row offers — «Записаться», «Отменить запись», «Попроситься на занятие», «Отозвать просьбу» — plus «Перейти
  * к занятию» while an own lesson can be entered. An own lesson that is ahead says where and from when one goes in, and whether the
  * phone will remind of it; one the teacher has moved, where it stood. Another lesson of his at the same time, or one he waits to be
- * let into, is named over the button: nothing is forbidden.
+ * let into, is named over the button: nothing is forbidden. Under its topics — the theory of each that has a file, as on «Занятие»: the only
+ * thing to press in the window of a lesson the teacher had set was a grey «Отменить запись» (Вера).
  *
  * What the press will come to is said before it (test people, round 4; consequences, not hints: 98 O10): a sign-up can be cancelled
  * until the start, a full lesson gets its button back when a place becomes free, of two lessons at one hour it says which one «Занятие»
@@ -84,8 +90,8 @@ const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
  * cancelled — the sheet that simply went away was taken for a fault by seven people. A failed one says how things stand, «Запись не
  * отменена, ты в списке», and under it the server's reason, when it gave one; it goes with the next press, with the window, and when
  * the schedule shows that the request had gone through after all. The window can be closed while its request runs: what has worked is
- * in the row, what has not opens the window again. A past lesson of the student's own offers «PDF доски» for the week the document is
- * kept (95-sync-student §2.6), or says why there is none.
+ * in the row, what has not opens the window again. A past lesson of the student's own offers «PDF доски · до 31 декабря» for the week the
+ * document is kept (95-sync-student §2.6), or says why there is none; one of others says that he was not on its list.
  *
  * The rare action — cancel, withdraw — is the quiet button under the main one: a student can do one thing with a lesson, and
  * a menu of one row is not made (96 R21, 99 §6). «Отменить запись» stands at every own lesson that is not over; where it
@@ -105,13 +111,16 @@ export function ScheduleLessonSheet({
   readAt,
   action,
   inLessonTab = false,
+  library,
   onClose,
   onEnterLesson,
   onOpenBoardPdf,
+  onOpenTheory,
   onOpenProfile,
   onReopen,
 }: ScheduleLessonSheetProps) {
   const styles = useStyles();
+  const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
   const t = useLessonCardTexts();
   const next = dict.schedule.nextUp;
@@ -283,8 +292,8 @@ export function ScheduleLessonSheet({
         ) : null}
         {boardPdfUntil ? (
           <Button
-            label={dict.whiteboard.pdf}
-            // «PDF доски хранится до 21 декабря»: said, not printed under the button.
+            // Until when it is kept: she would have come for it in January (Полина).
+            label={format(copy.pdfButton, { date: formatInZone(boardPdfUntil, 'dayMonth', locale, zone) ?? '' })}
             accessibilityLabel={format(dict.whiteboard.pdfUntil, { date: formatInZone(boardPdfUntil, 'dayMonth', locale, zone) ?? '' })}
             leftIcon="fileDown"
             variant="outline"
@@ -299,7 +308,9 @@ export function ScheduleLessonSheet({
 
   const body = (() => {
     if (!lesson) return null;
-    const topics = topicsLine(lesson, next);
+    const theory = lesson.enrolled && lesson.status !== 'FINISHED' ? theoryOfLesson(lesson.topicTitles, library ?? []) : [];
+    // Each of them is named in a row of its own then.
+    const topics = lesson.topicTitles.every((title) => theory.some((topic) => topic.title === title)) ? null : topicsLine(lesson, next);
     const move = moveOf(lesson);
     const moved =
       move &&
@@ -323,7 +334,9 @@ export function ScheduleLessonSheet({
       const one = clashLine(format(sentence, { title: name, time: lessonRange(clash, locale, zone) }), name);
       const all = more.length > 0 ? format(copy.busyMore, { busy: one, n: more.length }) : one;
       const before = offers?.mutation === 'signUp' || offers?.mutation === 'requestJoin';
-      return before ? `${all}.\n${copy.opens[opensInsteadOf(lesson, clashing)]}` : all;
+      if (!before) return all;
+      const { key, startsAt } = opensInsteadOf(lesson, clashing);
+      return `${all}.\n${keepTimes(format(copy.opens[key], { time: formatInZone(startsAt, 'time', locale, zone) ?? '' }))}`;
     })();
     const badge = lessonBadge(lesson);
     return (
@@ -350,8 +363,8 @@ export function ScheduleLessonSheet({
         ) : null}
         {badge ? (
           <View style={styles.badge}>
-            {/* «Прошло» alone did not say that it was his. */}
-            <Badge label={badge === 'statusFinished' && lesson.enrolled ? copy.pastOwn : t[badge]} tone={isGreenBadge(badge, lesson) ? 'GREEN' : 'none'} />
+            {/* «Прошло» alone did not say whose it was: led by her teacher, a lesson of others looked like one she had missed (Вера). */}
+            <Badge label={badge === 'statusFinished' ? (lesson.enrolled ? copy.pastOwn : copy.pastOther) : t[badge]} tone={isGreenBadge(badge, lesson) ? 'GREEN' : 'none'} />
           </View>
         ) : null}
         {entry ? (
@@ -359,6 +372,19 @@ export function ScheduleLessonSheet({
             {keepTimes(entry)}
           </Text>
         ) : null}
+        {theory.map((topic) => (
+          <ListRow
+            key={topic.id}
+            inset={0}
+            left={<Icon name="bookOpen" size={theme.sizes.icon.md} color="textMuted" />}
+            title={format(dict.student.homework.theoryForTopic, { topic: topic.title })}
+            titleLines={2}
+            chevron
+            divider={false}
+            onPress={() => onOpenTheory(topic)}
+            testID={`schedule-sheet-theory-${topic.id}`}
+          />
+        ))}
         {reminds ? <LessonReminder onOpenProfile={onOpenProfile} /> : null}
         {pdfNote ? (
           <Text variant="small" color="textMuted" testID="schedule-sheet-pdf-note">

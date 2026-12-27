@@ -12,7 +12,8 @@ import { getDictionary } from "../src/i18n/get-dictionary";
 import { format } from "../src/lib/i18n/format";
 import { pickNextLesson } from "../src/domain/teacher-home";
 import { getMobileDictionary } from "../src/i18n/mobile";
-import { alsoLive, attentionTarget, callsDetails, callsShown, inPairs, laterLessonsView, lessonEndClock, lessonHeadLines, lessonNameLines, lessonNameParts, lessonWho, pulseRest, pulseRowView } from "../src/screens/teacher/home/overview-model";
+import { describeAttentionItem } from "../src/domain/teacher-attention";
+import { alsoLive, attentionFacts, attentionTarget, attentionTexts, callsDetails, callsShown, inPairs, laterLessonsView, lessonEndClock, lessonHeadLines, lessonNameLines, lessonNameParts, lessonWho, pulseRest, pulseRowView } from "../src/screens/teacher/home/overview-model";
 
 const lesson = (id: string, extra: Partial<LessonListItem> = {}): LessonListItem => ({
   id,
@@ -55,6 +56,7 @@ describe("overview: the lessons after the nearest one (99 §7.2)", () => {
       who: "Даша Белова",
       when: "17:40–18:25",
       whenSpoken: "17:40, до 18:25",
+      empty: false,
     });
   });
 
@@ -63,10 +65,10 @@ describe("overview: the lessons after the nearest one (99 §7.2)", () => {
     assert.deepEqual(later([next, ...today.slice(0, 4)]), {
       kind: "today",
       rows: [
-        { id: "l1", time: "13:30–14:30", timeSpoken: "13:30, до 14:30", who: "Ученик 1" },
-        { id: "l2", time: "14:30–15:30", timeSpoken: "14:30, до 15:30", who: "Ученик 2" },
-        { id: "l3", time: "15:30–16:30", timeSpoken: "15:30, до 16:30", who: "Ученик 3" },
-        { id: "l4", time: "16:30–17:30", timeSpoken: "16:30, до 17:30", who: "Ученик 4" },
+        { id: "l1", time: "13:30–14:30", timeSpoken: "13:30, до 14:30", who: "Ученик 1", empty: false },
+        { id: "l2", time: "14:30–15:30", timeSpoken: "14:30, до 15:30", who: "Ученик 2", empty: false },
+        { id: "l3", time: "15:30–16:30", timeSpoken: "15:30, до 16:30", who: "Ученик 3", empty: false },
+        { id: "l4", time: "16:30–17:30", timeSpoken: "16:30, до 17:30", who: "Ученик 4", empty: false },
       ],
       hidden: 0,
     });
@@ -75,21 +77,36 @@ describe("overview: the lessons after the nearest one (99 §7.2)", () => {
     assert.deepEqual([many.rows.length, many.hidden], [4, 2]);
   });
 
+  it("says of a lesson of today with a student and no numbers that it is empty (Игорь, round 7)", () => {
+    const bare = { manage: { canDelete: true, leave: null, primaryName: null, hasNumbers: false }, pendingCount: 0 };
+    const row = (id: string, extra: Partial<LessonListItem>, at = "2026-11-16T14:40:00.000Z") => later([next, solo(id, "Егор Лебедев", at, { ...bare, ...extra })]);
+    assert.equal(row("a", {})?.kind === "then" && (row("a", {}) as { empty: boolean }).empty, true);
+    // A pick is on its way or was lost: the lesson says that itself. Nobody has signed up: nobody waits for numbers.
+    for (const extra of [{ pendingCount: 1 }, { failedCount: 1 }, { participantsCount: 0 }, { manage: { ...bare.manage, hasNumbers: true } }]) {
+      const shown = row("b", extra);
+      assert.ok(shown === null || (shown.kind === "then" && !shown.empty), JSON.stringify(extra));
+    }
+    // Tomorrow's is often still empty.
+    const live = solo("live", "Илья Смирнов", "2026-11-16T08:30:00.000Z", { status: "ACTIVE" });
+    const tomorrow = later([live, solo("t", "Лев Орлов", "2026-11-17T12:00:00.000Z", bare)]);
+    assert.ok(tomorrow?.kind === "then" && !tomorrow.empty);
+  });
+
   it("one over the limit is a row of its own: «Ещё сегодня: 1» was as high as the lesson it hid (test people, round 4)", () => {
     const today = ["10:30", "11:30", "12:30", "13:30", "14:30"].map((time, index) => solo(`l${index + 1}`, `Ученик ${index + 1}`, `2026-11-16T${time}:00.000Z`));
     // Tomorrow's lesson is not «сегодня», whatever its place in the answer.
     const shown = later([solo("tomorrow", "Лев Орлов", "2026-11-17T06:00:00.000Z"), next, ...today]);
     assert.ok(shown?.kind === "today");
     assert.deepEqual([shown.rows.map((row) => row.id), shown.hidden], [["l1", "l2", "l3", "l4", "l5"], 0]);
-    assert.deepEqual(shown.rows.at(-1), { id: "l5", time: "17:30–18:30", timeSpoken: "17:30, до 18:30", who: "Ученик 5" });
+    assert.deepEqual(shown.rows.at(-1), { id: "l5", time: "17:30–18:30", timeSpoken: "17:30, до 18:30", who: "Ученик 5", empty: false });
   });
 
   it("nothing more today: under a running lesson the nearest one of any day, under a lesson ahead nothing", () => {
     const tomorrow = solo("tomorrow", "Лев Орлов", "2026-11-17T12:00:00.000Z");
     assert.equal(later([next, tomorrow]), null);
     const live = solo("live", "Илья Смирнов", "2026-11-16T08:30:00.000Z", { status: "ACTIVE" });
-    assert.deepEqual(later([live, tomorrow]), { kind: "then", id: "tomorrow", who: "Лев Орлов", when: "завтра, 15:00", whenSpoken: "завтра, 15:00" });
-    assert.deepEqual(later([live, solo("far", "Лев Орлов", "2026-11-20T12:00:00.000Z")]), { kind: "then", id: "far", who: "Лев Орлов", when: "пт, 20 ноября, 15:00", whenSpoken: "пт, 20 ноября, 15:00" });
+    assert.deepEqual(later([live, tomorrow]), { kind: "then", id: "tomorrow", who: "Лев Орлов", when: "завтра, 15:00", whenSpoken: "завтра, 15:00", empty: false });
+    assert.deepEqual(later([live, solo("far", "Лев Орлов", "2026-11-20T12:00:00.000Z")]), { kind: "then", id: "far", who: "Лев Орлов", when: "пт, 20 ноября, 15:00", whenSpoken: "пт, 20 ноября, 15:00", empty: false });
     assert.equal(later([live]), null);
   });
 
@@ -159,6 +176,21 @@ describe("overview: «Требует внимания»", () => {
     assert.deepEqual(attentionTarget({ kind: "calls", level: "warn", due: 2, overdue: 0, names: [] }), { screen: "calls.list" });
   });
 
+  it("what waits for a mark is the first fact when the chip is taken by something else (Игорь, round 7)", () => {
+    const { shown } = attentionTexts(getDictionary("ru").teacherHome, getMobileDictionary("ru").teacher);
+    const forms = getMobileDictionary("ru").teacher.review.toReviewForms;
+    const read = (item: StudentAttentionItem) => attentionFacts(item, describeAttentionItem(item, "ru", shown).details, "ru", shown, forms);
+    const overdue = { count: 1, days: 3, deadlineAt: "2026-11-13T10:00:00.000Z", topicTitle: "Логарифмы", solved: 0, total: 3 };
+    const found = read(student({ overdue, review: 1 }));
+    assert.equal(found.toReview, "на проверку · 1 номер");
+    assert.equal(found.facts.length, 1, "not said twice");
+    assert.match(found.facts[0]!, /Логарифмы/);
+    // The chip says it: the facts stay as they are.
+    assert.equal(read(student({ reason: "review", review: 2 })).toReview, null);
+    assert.equal(read(student({ overdue })).toReview, null);
+    assert.equal(read(student({ overdue, review: 2, reviewLessonId: "les" })).toReview, "на проверку · 2 номера");
+  });
+
   it("the calls row says who is overdue and whom it is time to call (test people, 26.12.2026)", () => {
     const read = (locale: "ru" | "en", overdue: number, due: number, names: string[]) =>
       callsDetails({ overdue, due, names }, getDictionary(locale).teacherHome.attention.andMore, getMobileDictionary(locale).teacher.home).replace(/\u00a0/g, " ");
@@ -193,13 +225,15 @@ describe("overview: «Ученики»", () => {
   const t = getDictionary("ru").teacherHome;
   const now = Date.parse("2026-11-16T09:00:00.000Z");
 
-  it("reads a pulse row in the device zone; a lesson today wins over the activity", () => {
+  it("reads a pulse row in the device zone; a lesson today does not hide what was done in the week (test people, round 7)", () => {
     const row = { id: "s", name: "Илья", redCount: 3, lastActiveAt: "2026-11-15T10:00:00.000Z", solved7: 4, streak: 2, lessonAt: null, nextLessonAt: null, homeworkDueAt: null };
     const view = pulseRowView(row, now, "ru", t.pulse, fixedOffsetZone(180));
     assert.equal(view.meta, "4 за 7 дней · вчера");
     assert.equal(view.redSpoken, "3 красных номера");
     const withLesson = pulseRowView({ ...row, lessonAt: "2026-11-16T14:00:00.000Z" }, now, "ru", t.pulse, fixedOffsetZone(180));
-    assert.equal(withLesson.meta, "занятие сегодня в 17:00");
+    assert.equal(withLesson.meta, "4 за 7 дней · вчера");
+    assert.equal(withLesson.metaSpoken, `${view.metaSpoken}. занятие сегодня в 17:00`);
+    assert.equal(pulseRowView({ ...row, solved7: 0, lessonAt: "2026-11-16T14:00:00.000Z" }, now, "ru", t.pulse, fixedOffsetZone(180)).meta, "занятие сегодня в 17:00");
     assert.equal(pulseRowView({ ...row, lastActiveAt: null, redCount: 0 }, now, "ru", t.pulse, fixedOffsetZone(180)).redSpoken, "");
   });
 

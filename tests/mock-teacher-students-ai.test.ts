@@ -118,6 +118,28 @@ describe("teacherStudents: the AI summary of a student", () => {
     assert.equal(/\b\d{3,6}\b/.test(status.portrait!), false);
   });
 
+  it("says nothing the page would argue with: no percent, no habit out of one mistake, no «сейчас» of a month ago (test people, round 7)", async () => {
+    const mock = createTestMock();
+    await mock.signIn(ANNA);
+    const api = mock.api.teacherStudents;
+    const summaryOf = async (studentId: string) => {
+      await api.requestStudentPortrait(studentId, true);
+      mock.clock.advance(MODEL_MS);
+      return (await api.getStudentPortrait(studentId)).portrait!;
+    };
+    for (const studentId of ["usr_ilya", "usr_maria", "usr_kirill", "usr_polina"]) {
+      const [text, { overview }] = [await summaryOf(studentId), await api.getStudentOverview(studentId)];
+      assert.doesNotMatch(text, /%/, studentId);
+      if (!overview.weak.mistakes.some((entry) => entry.count > 1)) assert.doesNotMatch(text, /Чаще всего/, studentId);
+    }
+    // Nothing has happened for a month: neither «сейчас» nor a word of praise for homework nobody has sent.
+    mock.clock.advance(40 * DAY_MS);
+    await mock.signIn(ANNA);
+    const old = await summaryOf("usr_maria");
+    assert.match(old, /последняя тема — /);
+    assert.match(old, /ни одного ДЗ не сдано/);
+  });
+
   it("refreshes only a summary older than a day with new data since, unless forced", async () => {
     const mock = createTestMock();
     await mock.signIn(ANNA);

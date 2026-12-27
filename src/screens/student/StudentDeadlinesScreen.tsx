@@ -30,6 +30,7 @@ import {
   monthOf,
   monthOfDayKey,
   opensFirst,
+  ownDays,
   shiftScheduleMonth,
   splitStudentSchedule,
   studentScheduleLayout,
@@ -66,7 +67,8 @@ export type StudentDeadlinesScreenProps = NonNullable<ScreenParams['student.dead
  * With no lessons of one's own ahead the open ones stand above the month, whole (owner, 09.12.2026; a tablet has them in the
  * right panel anyway) — and stay there for the visit: signing up for one must not turn the page over under the finger. That nothing is ahead is said once: by the card on top or, without one, by one line under the month.
  *
- * With a lesson of his own the list goes under the month, and one line over it leads there: «Можно записаться · 9».
+ * With a lesson of his own the list goes under the month, and one line over it leads there: «Можно записаться · 9» — all there are, whatever
+ * day is picked, as «Мои прошедшие занятия (5)»; the line of the day that is left out of a list says how many of them are there.
  *
  * There is deliberately no «Календарь | Занятия» switch: the design allows one segment row per screen and
  * the site shows everything on one page. A tablet puts the month and the day on the left and the rest on
@@ -77,7 +79,7 @@ export type StudentDeadlinesScreenProps = NonNullable<ScreenParams['student.dead
  * (shell realtime), a refetch on focus and pull-to-refresh are the fallbacks. The list of «дз» is read for what its rows say of a
  * homework; nothing waits for it. The lessons stand as the clock has them, not as the last answer had (`asOfNow`).
  */
-export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId, signUp: linkedSignUp }: StudentDeadlinesScreenProps = {}) {
+export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId, signUp: linkedSignUp, top: linkedTop }: StudentDeadlinesScreenProps = {}) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
@@ -133,11 +135,17 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
   const nextUpShown = comesUp && !(visit?.openFirst && !visit.nextUp && !theme.tablet);
   const layout = useMemo(
     () =>
-      studentScheduleLayout(sections, openKey, zone, { nextUpShown, openFirst, texts: { ...dict.schedule.sections, canSignUp: m.student.schedule.canSignUp } }),
-    [sections, openKey, zone, nextUpShown, openFirst, dict, m],
+      studentScheduleLayout(sections, openKey, zone, { nextUpShown, openFirst, beside: theme.tablet, texts: { ...dict.schedule.sections, canSignUp: m.student.schedule.canSignUp } }),
+    [sections, openKey, zone, nextUpShown, openFirst, theme.tablet, dict, m],
   );
   const lessonsByDay = useMemo(() => bucketByDay(lessons, (lesson) => lesson.startsAt, zone), [lessons, zone]);
   const deadlinesByDay = useMemo(() => bucketByDay(items, (item) => item.deadlineAt, zone), [items, zone]);
+  // The way out of an empty day: what is his own first.
+  const jump = useMemo(() => {
+    if (openKey === null) return null;
+    const mine = jumpDay(ownDays(sections.mine, items, zone), openKey, todayKey);
+    return mine ? { key: mine, isOwn: true } : { key: jumpDay([...lessonsByDay.keys(), ...deadlinesByDay.keys()], openKey, todayKey), isOwn: false };
+  }, [openKey, sections, items, zone, todayKey, lessonsByDay, deadlinesByDay]);
 
   // On a phone the page scrolls, on a tablet the panel of the month: `scrollRef` is of the one that has the calendar.
   const { scrollRef, dayPanelRef, onDayPanelLayout, reveal } = useDayPanelReveal({ inPanel: theme.tablet });
@@ -236,18 +244,20 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
     },
   });
   // The list is not at the top of the page: with a lesson of his own it is his next one that stands there (owner 09.12.2026).
-  // As many as stand under that title: «· 5» over four rows and «Сегодня — слева» sent him to look for the fifth (Артём, Кирилл). The line itself
-  // stays when the picked day has them all: the month under it must not move.
-  const rowsToSignUp = layout.list?.other.filter((row) => row.kind === 'lesson').length ?? 0;
+  // All there are: without those of the picked day it was 7, 9 and 8 while one pressed the days (six people, round 7). What was missing
+  // from the rows then — «· 5» over four of them (Артём, Кирилл) — the line of that day says itself.
   const isListLower = theme.tablet ? sections.mine.length > 0 : !layout.openFirst;
   const toSignUp =
     canSignUp && isListLower && sections.open.length > 0 ? (
-      <ToSignUp text={rowsToSignUp > 0 ? format(m.student.schedule.toSignUp, { title: canSignUp, n: rowsToSignUp }) : canSignUp} inPanel={theme.tablet} onPress={showSignUp} />
+      <ToSignUp text={format(m.student.schedule.toSignUp, { title: canSignUp, n: sections.open.length })} inPanel={theme.tablet} onPress={showSignUp} />
     ) : null;
   const follow = useRef<() => void>(() => undefined);
   useEffect(() => {
     follow.current = () => {
       if (linkedSignUp) showSignUp();
+      // «Открыть расписание» of a newcomer: today, and the page from its beginning, where the next lesson stands. Not every link to today: the
+      // bell leads to the day of a lesson that was cancelled.
+      else if (linkedTop && !theme.tablet) scrollTo('top');
       else reveal();
     };
   });
@@ -256,7 +266,7 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
     // The page may have been drawn with this very commit, or got another day: it is measured in the frame after it.
     const frame = requestAnimationFrame(() => {
       follow.current();
-      navigation.setParams({ day: undefined, lesson: undefined, signUp: undefined });
+      navigation.setParams({ day: undefined, lesson: undefined, signUp: undefined, top: undefined });
     });
     return () => cancelAnimationFrame(frame);
   }, [followed, focused, navigation]);
@@ -316,7 +326,8 @@ export function StudentDeadlinesScreen({ day: linkedDay, lesson: linkedLessonId,
             lessons={lessonsByDay.get(openKey) ?? []}
             deadlines={deadlinesByDay.get(openKey) ?? []}
             homeworkStates={homeworkStates}
-            jumpKey={jumpDay([...lessonsByDay.keys(), ...deadlinesByDay.keys()], openKey, todayKey)}
+            jumpKey={jump?.key ?? null}
+            jumpIsOwn={jump?.isOwn}
             now={now}
             onJump={jumpToDay}
             onOpenLesson={pressLesson}

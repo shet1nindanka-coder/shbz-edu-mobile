@@ -621,7 +621,8 @@ describe('the student card', () => {
   });
 
   it('the lessons are shown whole: with the line about another teacher’s lesson, or not yet', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/students/usr_sofia' });
+    // «Сводка» has read the lessons already: what is in hand waits for nothing.
+    const app = await visit({ as: ANNA, url: '/teacher/students/usr_sofia/review' });
     const real = app.runtime.api.planner.getSchedule.bind(app.runtime.api.planner);
     const waiting: (() => void)[] = [];
     const schedule = jest.spyOn(app.runtime.api.planner, 'getSchedule').mockImplementation(async (options) => {

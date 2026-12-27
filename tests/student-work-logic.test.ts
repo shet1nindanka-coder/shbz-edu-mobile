@@ -35,6 +35,7 @@ import {
   homeworkRowState,
   lessonFailure,
   lessonOutcome,
+  liveItemOf,
   lessonGridColumns,
   lessonParts,
   nextPollDelay,
@@ -48,7 +49,11 @@ import {
   trackLessonOutcomes,
   waitsForTeacher,
 } from "@/screens/student/work/logic";
+import { lessonCheckErrorText } from "@/screens/student/work/lesson-check-error";
 import { serverClockOffset } from "@/domain/server-clock";
+import { getMobileDictionary } from "@/i18n/mobile";
+import { en } from "@/lib/i18n/dictionaries/en";
+import { ru } from "@/lib/i18n/dictionaries/ru";
 
 function hw(id: string, solvedCount: number, totalNumbers: number, extra: Partial<HomeworkSummaryDto> = {}): HomeworkSummaryDto {
   return {
@@ -132,11 +137,12 @@ describe("homework list: what a row and the line over it say", () => {
     assert.equal(hiddenOverdue([], NOW), null);
   });
 
+  const marks = (...statuses: ("GREEN" | "YELLOW" | "RED" | null)[]) => statuses.map((status, index) => ({ homeworkNumberId: `n${index}`, status }));
   const isNew = { isNew: true, isChanged: false };
   const isChanged = { isNew: false, isChanged: true };
 
   it("one state before the deadline: the check that runs, photos not handed in, new, changed", () => {
-    const open = { totalNumbers: 3, solvedCount: 1 };
+    const open = { totalNumbers: 3, solvedCount: 1, numbers: marks("GREEN", null, null) };
     assert.equal(homeworkRowState({ ...open, photosCount: 2, latestCheckStatus: "CHECKING" }, isNew), "running");
     assert.equal(homeworkRowState({ ...open, photosCount: 1, latestCheckStatus: null }, isNew), "unsent");
     assert.equal(homeworkRowState({ ...open, photosCount: 1, latestCheckStatus: "DONE" }), "unsent");
@@ -148,15 +154,41 @@ describe("homework list: what a row and the line over it say", () => {
 
   // Илья and Вера, round 5: a photo that was still on the phone, and a check that had just ended, left no trace in the row.
   it("knows of a photo that is on the phone alone, and of a result nobody has seen", () => {
-    const open = { totalNumbers: 3, solvedCount: 1, photosCount: 0, latestCheckStatus: "DONE" as const };
+    const open = { totalNumbers: 3, solvedCount: 1, photosCount: 0, latestCheckStatus: "DONE" as const, numbers: marks("GREEN", null, null) };
     const isChecked = { isNew: false, isChanged: true, isChecked: true };
-    assert.equal(homeworkRowState(open, isChecked), "checked");
+    // … and what the teacher has changed since is said first: that is still to be done.
+    assert.equal(homeworkRowState(open, { ...isChecked, isChanged: false }), "checked");
+    assert.equal(homeworkRowState(open, isChecked), "changed");
     assert.equal(homeworkRowState(open, isChecked, true), "unsent");
     assert.equal(homeworkRowState({ ...open, latestCheckStatus: "CHECKING" }, isChecked, true), "running");
     // A check that broke off has checked nothing, whatever the bell has.
     assert.equal(homeworkRowState({ ...open, latestCheckStatus: "FAILED" }, { ...isChecked, isChanged: false }), null);
     // Done: a photo waits for nothing, the result is still news.
-    assert.equal(homeworkRowState({ ...open, solvedCount: 3 }, isChecked, true), "checked");
+    assert.equal(homeworkRowState({ ...open, solvedCount: 3 }, { ...isChecked, isChanged: false }, true), "checked");
+  });
+
+  // Даша, round 7: «0/2 · до вторника» was the homework to be redone and the one she had not begun; Артём took «проверено» for «all is well».
+  it("a homework that was checked and has a red number is «перерешать» until it has none", () => {
+    const red = { totalNumbers: 3, solvedCount: 1, photosCount: 0, latestCheckStatus: "DONE" as const, numbers: marks("GREEN", "RED", null) };
+    const isChecked = { isNew: false, isChanged: false, isChecked: true };
+    assert.equal(homeworkRowState(red), "redo");
+    assert.equal(homeworkRowState(red, isChecked), "redo");
+    assert.equal(homeworkRowState(red, isChanged), "changed");
+    assert.equal(homeworkRowState({ ...red, photosCount: 1 }), "unsent");
+    assert.equal(homeworkRowState({ ...red, numbers: marks("GREEN", "GREEN", null) }), null);
+    // Red from other work, and nothing of it checked: it is not begun, that is all.
+    assert.equal(homeworkRowState({ ...red, latestCheckStatus: null }, isNew), "new");
+    assert.equal(homeworkRowState({ ...red, latestCheckStatus: null }), null);
+    assert.equal(homeworkRowState({ ...red, latestCheckStatus: "FAILED" }), null);
+  });
+
+  // Даша after the check of round 7: 121 was counted, 127 was red from other work and not on the photo, and the list said «перерешать».
+  it("a red number that came red and was not handed in calls for nothing again", () => {
+    const red = { totalNumbers: 2, solvedCount: 1, photosCount: 0, latestCheckStatus: "DONE" as const, numbers: marks("GREEN", "RED") };
+    const isChecked = { isNew: false, isChanged: false, isChecked: true };
+    assert.equal(homeworkRowState(red, undefined, false, (id) => id === "n1"), null);
+    assert.equal(homeworkRowState(red, isChecked, false, (id) => id === "n1"), "checked");
+    assert.equal(homeworkRowState({ ...red, numbers: marks("RED", "RED") }, undefined, false, (id) => id === "n1"), "redo");
   });
 
   it("a photo taken off is out of the row at once, also without a connection", () => {
@@ -169,11 +201,12 @@ describe("homework list: what a row and the line over it say", () => {
 
   // Мария and Саша, round 2: «фото не отправлено» at a homework under «Выполненные»; «новое» at one that had been checked.
   it("a homework that is done calls to nothing, and one that has been checked is not new", () => {
-    const done = { totalNumbers: 2, solvedCount: 2 };
+    const done = { totalNumbers: 2, solvedCount: 2, numbers: marks("GREEN", "YELLOW") };
+    const part = { totalNumbers: 4, solvedCount: 1, numbers: marks("GREEN", null, null, null) };
     assert.equal(homeworkRowState({ ...done, photosCount: 1, latestCheckStatus: "DONE" }), null);
     assert.equal(homeworkRowState({ ...done, photosCount: 0, latestCheckStatus: null }, isNew), "new");
-    assert.equal(homeworkRowState({ totalNumbers: 4, solvedCount: 1, photosCount: 0, latestCheckStatus: "DONE" }, isNew), null);
-    assert.equal(homeworkRowState({ totalNumbers: 4, solvedCount: 1, photosCount: 1, latestCheckStatus: "FAILED" }, isNew), "unsent");
+    assert.equal(homeworkRowState({ ...part, photosCount: 0, latestCheckStatus: "DONE" }, isNew), null);
+    assert.equal(homeworkRowState({ ...part, photosCount: 1, latestCheckStatus: "FAILED" }, isNew), "unsent");
   });
 
   // Саша, round 2: the list beside the homework went on saying «фото не отправлено» after the hand-in.
@@ -472,7 +505,7 @@ describe("live lesson", () => {
     assert.deepEqual(planGroups([]), []);
   });
 
-  const words = { accepted: "принято", partial: "засчитано", redo: "перерешай", skipped: "не успел", correct: "верно", teacher: "проверит", unclear: "не разобрали, проверит учитель" };
+  const words = { accepted: "принято", partial: "засчитано", redo: "перерешай", skipped: "не успел", correct: "верно", teacher: "проверит", unclear: "не разобрали, проверит учитель", skippedToday: "на занятиях закончились, в ДЗ отдельно" };
   const of = (verdict: "CORRECT" | "INCORRECT" | "UNCERTAIN", comment: string | null, extra = {}) => submission("a", { status: "DONE", verdict, comment, ...extra });
   const outcome = (result: LessonItemDto["result"], hand: LessonItemDto["submission"]) => {
     const found = lessonOutcome({ result, submission: hand }, words);
@@ -505,8 +538,8 @@ describe("live lesson", () => {
     assert.deepEqual(outcome(null, of("INCORRECT", "Ошибка в знаке.")), ["RED", "перерешай", "Ошибка в знаке."]);
     // One line, not «Проверит учитель» over the statement and the same once more under it (Софья, round 2).
     assert.deepEqual(outcome(null, of("UNCERTAIN", "Покажи его учителю.")), ["waiting", "не разобрали, проверит учитель", null]);
-    // Accepted without a check: why is said by the site's own sentence.
-    assert.deepEqual(outcome(null, of("UNCERTAIN", "Лимит на сегодня.", { checkSkipped: true })), ["waiting", "проверит", "Лимит на сегодня."]);
+    // Accepted without a check: why, and that the homework has checks of its own (Софья, round 7) — not the server's «на сегодня закончились».
+    assert.deepEqual(outcome(null, of("UNCERTAIN", "Лимит на сегодня.", { checkSkipped: true })), ["waiting", "проверит", "на занятиях закончились, в ДЗ отдельно"]);
   });
 
   // Артём, round 2: 010213 was counted in his homework a minute ago, and the lesson asked for it without a word.
@@ -514,6 +547,33 @@ describe("live lesson", () => {
     const status = (homeworkNumberId: string, mark: "GREEN" | "YELLOW" | "RED" | null) => ({ homeworkNumberId, status: mark });
     const solved = solvedInHomeworks([{ numbers: [status("a", "GREEN"), status("b", "RED")] }, { numbers: [status("c", "YELLOW"), status("d", null)] }]);
     assert.deepEqual([...solved], ["a", "c"]);
+  });
+
+  // Софья, round 7: her homework knew nothing of the number she had handed in on the lesson an hour before.
+  it("a number of the lesson that is on is known to its homework, but not one of the extra part before it opens", () => {
+    const main = { ...item("m", 0), homeworkNumberId: "hn_m" };
+    const extra = { ...item("x", 1), homeworkNumberId: "hn_x", isExtra: true };
+    const lesson = { items: [main, extra], closesAt: "2026-11-16T09:00:00.000Z" };
+    const at = Date.parse("2026-11-16T08:00:00.000Z");
+    assert.equal(liveItemOf(lesson, "hn_m", at)?.id, "m");
+    assert.equal(liveItemOf(lesson, "hn_x", at), null);
+    assert.equal(liveItemOf({ ...lesson, items: [{ ...main, closed: true, passed: true }, extra] }, "hn_x", at)?.id, "x");
+    assert.equal(liveItemOf(lesson, "hn_other", at), null);
+    assert.equal(liveItemOf(lesson, "hn_m", Date.parse(lesson.closesAt)), null);
+    assert.equal(liveItemOf(null, "hn_m", at), null);
+    assert.equal(liveItemOf(lesson, undefined, at), null);
+  });
+
+  // Полина, round 7: «запусти её ещё раз» of a homework stood on the lesson, where there is nothing to start.
+  it("a check that broke off on the lesson says what can be done there", () => {
+    for (const [locale, dict] of [["ru", ru], ["en", en]] as const) {
+      const m = getMobileDictionary(locale);
+      const t = m.studentWork.lesson;
+      for (const code of ["timeout", "queue", "interrupted"] as const) assert.equal(lessonCheckErrorText(code, dict, m), t.checkBroke);
+      assert.equal(lessonCheckErrorText("unavailable", dict, m), t.checkUnavailable);
+      assert.equal(lessonCheckErrorText("image", dict, m), dict.student.checkErrors.image);
+      assert.equal(lessonCheckErrorText(null, dict, m), dict.student.checkErrors.fallback);
+    }
   });
 
   // Полина, 26.12.2026: «запусти её ещё раз» stood under a number the teacher had marked already, and there is no such button.

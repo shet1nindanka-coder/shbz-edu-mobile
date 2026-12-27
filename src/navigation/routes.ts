@@ -25,7 +25,7 @@
  * │ student.home              │ /student                                      │ tab 1 «обзор» (stack)    │
  * │ student.lesson            │ /student/lesson ?number=                      │ tab 2 «занятие»          │
  * │ student.homeworks         │ /student/homeworks ?gone=1                    │ tab 3 «дз» (stack)       │
- * │ student.deadlines         │ /student/deadlines ?day ?lesson ?signUp=1     │ tab 4 «расписание»       │
+ * │ student.deadlines         │ /student/deadlines ?day ?lesson ?signUp=1 ?top=1 │ tab 4 «расписание»    │
  * │ student.theory            │ /student/theory ?topic                        │ tab 5 «теория»           │
  * │ student.info              │ /student/info ?exam                           │ tab 6 «инфа» (tablet dock; a phone opens it from the profile) │
  * │ student.homework          │ /student/homeworks/[assignmentId] ?checked=1 ?number │ student stack, over tabs │
@@ -146,9 +146,9 @@ export type ScreenParams = {
   "student.homework": { assignmentId: string; checked?: true; number?: string };
   /**
    * `day` — the calendar day to show («2026-12-27»), `lesson` — the lesson of that day the student came for, `signUp` — he
-   * came for «Можно записаться» (`?signUp=1`).
+   * came for «Можно записаться» (`?signUp=1`), `top` — for the page itself, from its beginning, not for what the day holds (`?top=1`).
    */
-  "student.deadlines": { day?: string; lesson?: string; signUp?: true } | undefined;
+  "student.deadlines": { day?: string; lesson?: string; signUp?: true; top?: true } | undefined;
   /** `topicId` — the topic's card is scrolled into view and lit for a moment (`?topic=`). */
   "student.theory": { topicId?: string } | undefined;
   /** `oge` — the title «ОГЭ» is open; ЕГЭ, the default, has no param (98 §5.1). */
@@ -393,6 +393,7 @@ function paramsOf(link: AppLink): Record<string, string> {
       if (day) params.day = day;
       if (link.lesson) params.lesson = link.lesson;
       if (link.signUp) params.signUp = "1";
+      if (link.top) params.top = "1";
       break;
     }
     case "planner.schedule": {
@@ -721,6 +722,11 @@ export function goneParam(value: RawParam): true | undefined {
 
 /** `signUp` of the student's schedule: only "1" is true. */
 export function signUpParam(value: RawParam): true | undefined {
+  return stringParam(value) === "1" ? true : undefined;
+}
+
+/** `top` of the student's schedule: only "1" is true. */
+export function topParam(value: RawParam): true | undefined {
   return stringParam(value) === "1" ? true : undefined;
 }
 

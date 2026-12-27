@@ -28,6 +28,7 @@ import {
   homeworkNews,
   newsKey,
   rowTime,
+  staffRowText,
   studentRowTarget,
   studentRowText,
   unreadOfHomework,
@@ -251,6 +252,35 @@ describe("rows of the bell (97-sync-student-shell §2.12)", () => {
 });
 
 // Софья, round 6: yesterday was a date in the bell alone.
+describe("a solution in the bell of a teacher (Анна, Игорь, round 7)", () => {
+  const params = { name: "Софья Орлова", gender: "female", title: "", order: 3, topics: "Логарифмы", photos: 0, correct: 3, incorrect: 0, uncertain: 0 };
+  const row = (extra: Record<string, string | number | boolean | null> | null, type = "homework-submitted") => ({
+    type,
+    title: "Софья Орлова прислала решение",
+    body: "ДЗ 3 · Логарифмы · автопроверка: верно — 3",
+    params: extra === null ? null : { ...params, ...extra },
+  });
+  const said = (extra: Parameters<typeof row>[0], type?: string, locale: "ru" | "en" = "ru") => staffRowText(row(extra, type), shellStrings[locale].notifications, locale);
+
+  it("says «засчитано», as the homework it opens: a right answer to a red number makes it yellow", () => {
+    assert.deepEqual(said({}), { title: "Софья Орлова прислала решение", body: "ДЗ 3 · Логарифмы · автопроверка: засчитано — 3" });
+    assert.equal(said({ correct: 2, incorrect: 1, uncertain: 1 }).body, "ДЗ 3 · Логарифмы · автопроверка: засчитано — 2, не решено — 1, на проверку — 1");
+    assert.equal(said({ correct: 0, uncertain: 1 }).body, "ДЗ 3 · Логарифмы · автопроверка: на проверку — 1");
+    assert.equal(said({ correct: 3, incorrect: 1, uncertain: 1 }, undefined, "en").body, "Homework 3 · Логарифмы · AI check: counted — 3, not solved — 1, to review — 1");
+    // A homework the teacher has named himself keeps its name.
+    assert.match(said({ title: "Повторение", correct: 1 }).body ?? "", /^Повторение.* · автопроверка: засчитано — 1$/);
+  });
+
+  it("leaves every other row as the server has written it", () => {
+    const written = "ДЗ 3 · Логарифмы · автопроверка: верно — 3";
+    assert.equal(said({ photos: 2 }).body, written, "photos wait: nothing is said of the check before them");
+    assert.equal(said({ nothingFound: true }).body, written);
+    assert.equal(said({ correct: 0, reviewed: true }).body, written);
+    assert.equal(said(null).body, written);
+    assert.equal(said({}, "homework-checked").body, written);
+  });
+});
+
 describe("when a row of the bell has come", () => {
   const zone = fixedOffsetZone(180);
   const NOW = Date.parse("2026-12-27T13:30:00.000Z");

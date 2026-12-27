@@ -30,6 +30,7 @@ import {
   givenHomework,
   homeworkGivenTo,
   issueOutcomeOf,
+  issuedText,
   issueStampSignature,
   issuedPortion,
   markDraftIssued,
@@ -247,6 +248,15 @@ test("formPickerTopics: a counted number is locked with its reason; several stud
   assert.deepEqual(solo[0]?.numbers.map((entry) => [entry.status, entry.blockedReason]), [["GREEN", "уже засчитан"], ["YELLOW", "уже засчитан"], ["RED", null], [null, null]]);
   const several = formPickerTopics({ topics, members: [member("a"), member("b")] }, "уже засчитан");
   assert.ok(several[0]?.numbers.every((entry) => entry.status === undefined && !entry.blockedReason && entry.lessonMark === null && entry.inHomeworkUntil === null));
+  // Where the student has the number already; «Уже был на занятии» beside it would say the same lesson twice.
+  const noteOf = (id: string) => (id === "4" ? "На занятии сегодня, ещё без отметки" : null);
+  const facts = { noteOf, isOnLesson: (id: string) => id === "4" };
+  const noted = formPickerTopics({ topics, members: [member("a")] }, "уже засчитан", facts);
+  assert.deepEqual(noted[0]?.numbers.slice(2).map((entry) => [entry.note, entry.lessonMark]), [[null, "past"], ["На занятии сегодня, ещё без отметки", null]]);
+  // A note about a homework says nothing of a lesson: «Уже был на занятии» of three weeks ago stays beside it.
+  const overdue = formPickerTopics({ topics, members: [member("a")] }, "уже засчитан", { noteOf: () => "Уже в ДЗ до 25 дек., просрочено", isOnLesson: () => false });
+  assert.deepEqual([overdue[0]?.numbers[2]?.note, overdue[0]?.numbers[2]?.lessonMark], ["Уже в ДЗ до 25 дек., просрочено", "past"]);
+  assert.ok(formPickerTopics({ topics, members: [member("a"), member("b")] }, "уже засчитан", facts)[0]?.numbers.every((entry) => !entry.note));
 });
 
 const formOf = (members: { id: string; name: string }[], topics: ComposeBoardTopic[]) => ({ members: members.map((member) => ({ ...member, login: null })), topics });
@@ -322,9 +332,13 @@ test("draftPickerTopics: the draft's topics first, without the numbers of the se
   ];
   const topics = draftPickerTopics(bank, { topicIds: ["c"], existingIds: ["b1", "c1"], statuses: { c2: "YELLOW" }, inHomeworkUntil: { a1: iso(DAY) } }, "уже засчитан");
   assert.deepEqual(topics.map((topic) => [topic.id, topic.totalNumbers]), [["c", 1], ["a", 2]]);
-  assert.deepEqual(topics[0]?.numbers[0], { id: "c2", number: "5", status: "YELLOW", lessonMark: null, inHomeworkUntil: null, blockedReason: "уже засчитан" });
+  assert.deepEqual(topics[0]?.numbers[0], { id: "c2", number: "5", status: "YELLOW", lessonMark: null, inHomeworkUntil: null, note: null, blockedReason: "уже засчитан" });
   assert.deepEqual(topics[1]?.numbers.map((entry) => [entry.status, entry.inHomeworkUntil, entry.blockedReason]), [[null, iso(DAY), null], [null, null, null]]);
   assert.deepEqual([draftRoom(0), draftRoom(38), draftRoom(45)], [40, 2, 0]);
+  // A warning, not a lock: the number can be picked.
+  const noteOf = (id: string) => (id === "a2" ? "На занятии сегодня, ещё без отметки" : null);
+  const noted = draftPickerTopics(bank, { topicIds: [], existingIds: [], statuses: {}, inHomeworkUntil: {}, noteOf }, "уже засчитан");
+  assert.deepEqual(noted[0]?.numbers.map((entry) => [entry.note, entry.blockedReason]), [[null, null], ["На занятии сегодня, ещё без отметки", null]]);
 });
 
 // ───────────────────────────── board ─────────────────────────────
@@ -515,6 +529,21 @@ test("issueOutcomeOf: draft.issue.repeat — only failures, no success notice", 
 
 test("issueOutcomeOf: nobody new and nobody failed — everyone already has the homework", () => {
   assert.deepEqual(issueOutcomeOf({ issued: [], failed: [] }), { issuedCount: 0, notice: "alreadyIssued", failures: [], assignmentIds: [] });
+});
+
+test("issuedText: one student with his numbers, several by their first names, and until when", () => {
+  const ru = { one: ["ДЗ выдано: {name}, {n} номер, до {when}", "ДЗ выдано: {name}, {n} номера, до {when}", "ДЗ выдано: {name}, {n} номеров, до {when}"], many: "ДЗ выдано: {names}, до {when}", andMore: "и ещё {n}" };
+  const names = ["Саша Ким", "Артём Белов", "Кирилл Зайцев", "Полина Морозова", "Артём Жуков"];
+  const board = { deadlineAt: "2026-11-19T17:00:00.000Z", participants: names.map((name, index) => ({ id: `lp_${name}`, items: new Array(index + 2).fill(null) })) };
+  const said = (count: number, locale: "ru" | "en" = "ru", texts = ru) => issuedText(names.slice(0, count).map(who), board, texts, NOW, locale, MSK).replace(/\u00a0/g, " ");
+  assert.equal(said(1), "ДЗ выдано: Саша Ким, 2 номера, до чт, 19 ноября, 20:00");
+  assert.equal(said(3), "ДЗ выдано: Саша, Артём, Кирилл, до чт, 19 ноября, 20:00");
+  // Two of one first name are told apart; the fourth and the fifth are counted.
+  assert.equal(said(5), "ДЗ выдано: Саша, Артём Белов, Кирилл и ещё 2, до чт, 19 ноября, 20:00");
+  const en = { one: ["Homework assigned: {name}, {n} problem, due {when}", "Homework assigned: {name}, {n} problems, due {when}"], many: "", andMore: "" };
+  assert.equal(said(1, "en", en), "Homework assigned: Саша Ким, 2 problems, due Thu 19 November, 20:00");
+  // The figure is never left alone at the end of a line.
+  assert.ok(issuedText([who("Саша Ким")], board, ru, NOW, "ru", MSK).includes("2\u00a0номера"));
 });
 
 // The deadline of a draft row, worded like a homework row's.

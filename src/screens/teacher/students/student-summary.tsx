@@ -94,7 +94,7 @@ export function StudentSummary({ student }: StudentSummaryProps) {
               );
             })
           ) : (
-            <ListRow title={homeworks.data?.assignments.length ? dict.student.submissions.allDone : dict.students.review.emptyTitle} inset={0} divider={false} />
+            <ListRow title={homeworks.data?.assignments.length ? m.teacher.students.allDone : dict.students.review.emptyTitle} titleLines={2} inset={0} divider={false} />
           )
         ) : homeworks.isError ? null : (
           <LoadingState variant="list" count={2} accessibilityLabel={m.common.a11y.loading} />
@@ -135,7 +135,8 @@ export function StudentSummary({ student }: StudentSummaryProps) {
                   .join('. ')}
                 inset={0}
                 divider={index < ahead.length - 1}
-                onPress={() => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id })}
+                // On him, as from his card: in a class he had to be looked for once more.
+                onPress={() => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id, studentId: student.id })}
                 testID={`student-summary-lesson-${lesson.id}`}
               />
             );

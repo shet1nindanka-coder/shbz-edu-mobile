@@ -188,6 +188,7 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
             onRetry={retry}
             role={role}
             clashes={calendar.clashes}
+            ownTime={calendar.ownTime}
             nearestKey={calendar.nearestKey}
             now={now}
             onJump={(dayKey) => showDay(() => calendar.jumpTo(dayKey))}

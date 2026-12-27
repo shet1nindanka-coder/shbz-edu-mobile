@@ -9,9 +9,10 @@ import { useListPage } from '@/components/list-portions';
 import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { useSeenRows } from '@/components/stable-list';
 import { factsOf } from '@/domain/keep-together';
+import { PARENT_CALL_DUE_DAYS, PARENT_CALL_OVERDUE_DAYS } from '@/domain/parent-call-state';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type AppLink, type ScreenParams } from '@/navigation';
-import { useCurrentUser, useHintsEnabled } from '@/providers';
+import { Hint, useCurrentUser, useHintsEnabled } from '@/providers';
 import { ListToolbar } from '@/components/list-toolbar';
 import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
 import { unbrokenFacts } from '@/screens/teacher/facts-line';
@@ -22,6 +23,7 @@ import {
   studentFoundLabel,
   studentGroups,
   studentListEmpty,
+  studentTriggerCount,
   studentTriggerLabel,
   toStudentListQuery,
   withMoreStudents,
@@ -35,10 +37,11 @@ import { useLatched } from '@/screens/teacher/students/use-latched';
 import { useOnLeave } from '@/screens/teacher/students/use-on-leave';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, EmptyState, FactLine, ListCard, LoadingState, Notice, Panel, Panels, Screen, useEventAnnouncement } from '@/ui';
+import { Button, EmptyState, FactLine, ListCard, LoadingState, Notice, Panel, Panels, Screen, Text, useEventAnnouncement } from '@/ui';
 
 import { CallRow } from './list/call-row';
 import { callNamesakes, callsSummaryLine } from './logic';
+import { dropAskedCall, peekAskedCall } from './open-call';
 import { CallHistoryPanel } from './panels/call-history-panel';
 import { RecordCallPanel } from './panels/record-call-panel';
 import { HistorySheet } from './sheets/history-sheet';
@@ -98,6 +101,8 @@ type Overlay = { kind: 'record'; target: RecordCallTarget } | { kind: 'history';
  * same tab (he may be nobody's favorite), his row — sent by the server however little urgent he is — is scrolled to and
  * flashed for `HIGHLIGHT_FLASH_MS`; nothing is opened, and an id that is not in the list changes nothing. Each is a
  * new address, so it starts a new list, and the parameter is dropped once it has been used: a second tap works again.
+ * «Звонок родителям» of a student's card is the second link with «open him» laid beside it (`askCall`), and so says the calls row of the
+ * overview that whoever is due comes first: the page stays mounted with the student picked there last.
  *
  * Call comments are personal data: they are shown in the history only — never in a row — and never leave memory.
  */
@@ -316,11 +321,11 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
     void reloadAfterChange();
   };
 
-  const openRecord = (student: ParentCallStudentOverview) => {
+  function openRecord(student: ParentCallStudentOverview) {
     // The banner of the previous refusal would read as the result of this call.
     setNotice(null);
     openStudent(student);
-  };
+  }
   /** What stands beside the list on a tablet is a sheet over it in a narrow window. */
   const overlayOf = ({ studentId: id, studentName }: ParentCallStudentOverview, press: number): Overlay =>
     canRecord ? { kind: 'record', target: { studentId: id, studentName, opening: press } } : { kind: 'history', studentId: id };
@@ -344,6 +349,37 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
   const historyStudent = overlay?.kind === 'history' ? liveRow(overlay.studentId) : null;
   const recordTarget = overlay?.kind === 'record' ? overlay.target : null;
   const recordStudent = liveRow(recordTarget?.studentId);
+  // What another page has sent the teacher here for (`askCall`): from the overview — whoever is due, at the top of the list the overview
+  // counts over; from a card — the form of its student, once the answer to that link is here.
+  const arrive = useRef<{ urgent: () => void; student: (id: string) => void }>({ urgent: () => undefined, student: () => undefined });
+  useEffect(() => {
+    arrive.current = {
+      urgent: () => {
+        setState(INITIAL_STUDENT_LIST);
+        // Only a call that is typed and not saved keeps its student.
+        if (pickedId === null || !(pickedId in drafts)) {
+          setPickedId(null);
+          setOpened(false);
+        }
+        scrollRef.current?.scrollTo({ y: 0, animated: false });
+      },
+      student: (id) => {
+        const student = students?.find((row) => row.studentId === id);
+        if (student) openRecord(student);
+      },
+    };
+  });
+  useEffect(() => {
+    const asked = focused ? peekAskedCall() : null;
+    if (asked?.kind === 'urgent') {
+      dropAskedCall();
+      arrive.current.urgent();
+    } else if (asked?.kind === 'student' && asked.studentId === studentId && listed) {
+      dropAskedCall();
+      arrive.current.student(asked.studentId);
+    }
+  }, [focused, studentId, listed]);
+
   // Tablet: a picked student that left the list gives the panel back to the first row.
   const inPanel = liveRow(pickedId) ?? students?.[0] ?? null;
   const selected = panels ? inPanel : null;
@@ -415,7 +451,7 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
     />
   ));
 
-  const footer =
+  const more =
     data && students ? (
       <ListFooter
         shown={students.length}
@@ -431,6 +467,17 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
         testID="calls"
       />
     ) : null;
+  // When a row becomes «пора» was written nowhere.
+  const footer = (
+    <>
+      {more}
+      <Hint>
+        <Text variant="small" color="textMuted" style={panels ? styles.rule : null} testID="calls-rule">
+          {format(m.calls.list.rule, { due: PARENT_CALL_DUE_DAYS, overdue: PARENT_CALL_OVERDUE_DAYS })}
+        </Text>
+      </Hint>
+    </>
+  );
 
   const sheets = (
     <>
@@ -468,11 +515,11 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
       triggerLabel={studentTriggerLabel(resolvedScope, dict.students, scopeOptions, screenTitle('calls.list', m.shell.tabs))}
       // «Избранные и занятия на неделе» fits the button on no screen.
       triggerShort={resolvedScope === 'favorites' ? m.calls.scopeShort : undefined}
-      count={data ? data.counts.total : null}
+      count={studentTriggerCount(state, resolvedScope, data?.scopeCounts ?? null)}
       panelTitle={bar.panelTitle}
       groups={groups}
       onSelect={(key, value) => setState(withStudentChoice(state, key, value))}
-      chips={studentChips(groups)}
+      chips={studentChips(groups, data?.counts.total ?? null)}
       onRemoveChip={(key) => setState(withoutStudentChip(state, key))}
       onReset={() => setState(withoutStudentFilters(state))}
       resetLabel={bar.resetAll}
@@ -622,6 +669,7 @@ const useStyles = makeStyles((t) => ({
   panelBody: { paddingHorizontal: t.space.card, paddingTop: t.space.md },
   // On a phone it stands on the page, a little inside the card's edge; in a tablet's panel on the edge of the field over it.
   summary: { paddingHorizontal: t.tablet ? 0 : t.space.xxs },
+  rule: { paddingHorizontal: t.space.card, paddingVertical: t.space.md },
   // The rows of the previous selection while the new one loads (the site's `.shbz-list-results`).
   stale: { opacity: 0.55 },
 }));

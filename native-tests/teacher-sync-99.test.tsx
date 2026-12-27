@@ -41,7 +41,7 @@ describe('«Обзор» is one feed (§7.2)', () => {
     expect(textOf(byTestId(app, 'teacher-home-later')!)).toMatch(/^Дальше сегодня/);
     expect(idsOf(app, /^teacher-home-later-les_/)).toEqual([1, 2, 3, 4, 5].map((n) => `teacher-home-later-les_igor_day_${n}`));
     // (The time is of the machine's zone.)
-    expect(label(app, 'teacher-home-later-les_igor_day_1')).toMatch(/^\d\d:10, до \d\d:55, Софья Орлова$/);
+    expect(label(app, 'teacher-home-later-les_igor_day_1')).toMatch(/^\d\d:10, до \d\d:55, Софья Орлова, номеров пока нет$/);
     await tap(app, '#teacher-home-later-les_igor_day_1');
     expect(app.path()).toBe('/teacher/lessons/les_igor_day_1');
   });
@@ -108,30 +108,31 @@ describe('the number search (§7.1)', () => {
     // The staff know what a number is.
     expect(hasTestId(app, 'number-search-body')).toBe(false);
     await typeTestId(app, 'number-search-input', '21');
-    expect(rows(app)).toEqual(['211', '215', '218', '021001', '021002', '021003']);
+    // What begins with the digits, then what ends with them (round 7): the tile of a large topic shows the last three.
+    expect(rows(app)).toEqual(['211', '215', '218', '021001', '021002', '021003', '121', '521']);
     expect(label(app, 'number-search-row-021001')).toBe('№ 021001, Показательные уравнения, уровень 1');
     // The next digit is typed: nothing goes away before its answer.
     await app.rntl.act(async () => {
       app.rntl.fireEvent.changeText(byTestId(app, 'number-search-input') as never, '211');
     });
-    expect(rows(app)).toHaveLength(6);
+    expect(rows(app)).toHaveLength(8);
     await app.settle();
-    expect(rows(app)).toEqual(['211']);
+    expect(rows(app)).toEqual(['211', '010211']);
     await tap(app, '#number-search-row-211');
     expect(app.path()).toBe('/teacher/topics/top_quadratic/numbers/211');
   });
 
   it('says that there are others, that there is nothing, and what is close', async () => {
     const app = await visit({ as: 'ilya@example.com', url: '/number-search' });
-    expect(text(app, 'number-search-format')).toContain('только цифры');
+    expect(text(app, 'number-search-format')).toBe('Набери первые цифры номера');
     await typeTestId(app, 'number-search-input', '0');
     expect(rows(app)).toHaveLength(6);
     expect(text(app, 'number-search-more')).toContain('Есть и другие');
     await typeTestId(app, 'number-search-input', '999');
     expect(rows(app)).toEqual([]);
-    expect(text(app, 'number-search-none')).toBe('Номеров, которые начинаются на 999, нет.');
+    expect(text(app, 'number-search-none')).toBe('№ 999 нет');
     await typeTestId(app, 'number-search-input', '021004');
-    expect(text(app, 'number-search-none')).toBe('Номеров, которые начинаются на 021004, нет. Похожие:');
+    expect(text(app, 'number-search-none')).toBe('№ 021004 нет. Похожие:');
     expect(rows(app)).toEqual(['021001', '021002', '021003']);
     // A number close to the typed one is not what was typed: «Найти» does not open it, a tap does.
     await submit(app, '021004');

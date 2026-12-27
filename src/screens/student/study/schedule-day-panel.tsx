@@ -24,6 +24,8 @@ export type ScheduleDayPanelProps = {
   homeworkStates?: HomeworkStates;
   /** The day offered on an empty one (`jumpDay`); null = nothing ahead. */
   jumpKey: string | null;
+  /** That day has something of his own: its button says so. */
+  jumpIsOwn?: boolean;
   now: number;
   onJump: (dayKey: string) => void;
   onOpenLesson: (lesson: ScheduleLessonDto) => void;
@@ -45,7 +47,8 @@ export type ScheduleDayPanelProps = {
  *
  * Today begins with his own lessons, the one that is on first, then those of others and the homeworks; what is over is last
  * (`studentToday`): by time alone two finished lessons of others pushed the running one under the dock (Артём). Any other day is whole and by time. An empty
- * day says so and leads to the nearest one that has something.
+ * day says so and leads to the nearest one that has something — of his own, when there is any: «Ближайшее — сегодня» led a newcomer to
+ * lessons of others, with hers three days away (Вера).
  */
 export function ScheduleDayPanel({
   dayKey,
@@ -53,6 +56,7 @@ export function ScheduleDayPanel({
   deadlines,
   homeworkStates,
   jumpKey,
+  jumpIsOwn = false,
   now,
   onJump,
   onOpenLesson,
@@ -83,7 +87,7 @@ export function ScheduleDayPanel({
           <Text variant="body" color="textMuted" testID="schedule-day-empty">
             {m.student.schedule.dayEmpty}
           </Text>
-          {jumpKey ? <ScheduleDayJump dayKey={jumpKey} pickedKey={dayKey} now={now} onJump={onJump} testID="schedule-day-jump" /> : null}
+          {jumpKey ? <ScheduleDayJump dayKey={jumpKey} pickedKey={dayKey} now={now} onJump={onJump} label={jumpIsOwn ? m.student.schedule.jumpMine : undefined} testID="schedule-day-jump" /> : null}
         </View>
       ) : (
         <>

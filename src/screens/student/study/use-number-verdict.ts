@@ -2,10 +2,10 @@ import { skipToken, useQuery } from '@tanstack/react-query';
 
 import { qk, useApi } from '@/api';
 import type { HomeworkNumberStatus, HomeworkSummaryDto } from '@/api/types';
-import { isLookedAt, isMissingIn } from '@/domain/check-record';
+import { isLookedAt, isMarkOfOtherWork, isMissingIn } from '@/domain/check-record';
 import { useCheckRecords } from '@/providers';
 
-import { isEarlierVerdict, numberVerdict } from '../work/check-model';
+import { hasSeenChecks, isEarlierVerdict, isOlderMark, numberVerdict } from '../work/check-model';
 import type { NumberCheckLinesProps } from '../work/number-check-lines';
 import { useKeptVerdicts } from '../work/use-kept-verdicts';
 
@@ -19,12 +19,14 @@ export type ReadNumberVerdict = { check: Omit<NumberCheckLinesProps, 'number'> |
  * What the checks have said about a number, for its own page: the words of its card in the homework that the page names
  * (`numberPlace`), «на фото не нашли» among them. The page of that homework is read once when the phone has none — a red number
  * opened from «Мой прогресс» on another device has its answer and its remark as well. `check` is null when nothing has been said,
- * or the mark is newer (`numberVerdict`). A homework that has never been checked has nothing to wait for, and a read that has
- * failed is waited for no longer.
+ * or the mark is newer (`numberVerdict`). What was wrong before it was solved, and that a mark is older than the homework, are told here
+ * too (`KeptVerdict.wrong`, `isOlderMark`). A homework that has never been checked has nothing to wait for, and a read that has
+ * failed is waited for no longer. `spoken` — a lesson has judged the number (`useHasLessonSpoken`).
  */
 export function useNumberVerdict(
   assignment: Pick<HomeworkSummaryDto, 'id' | 'latestCheckStatus'> | null,
   number: { id: string; status: HomeworkNumberStatus | null } | null,
+  spoken: boolean,
 ): ReadNumberVerdict {
   const api = useApi();
   const assignmentId = assignment?.id ?? null;
@@ -43,7 +45,13 @@ export function useNumberVerdict(
   const unsolved = number.status === null || number.status === 'RED';
   const notFound = unsolved && check?.status === 'DONE' && isMissingIn(records.find((record) => record.id === check.id), number.id);
   if (verdict || notFound) {
-    return { check: { verdict, result: kept?.result, earlier: isEarlierVerdict(kept, check), notFound }, at: (notFound ? check?.createdAt : kept?.at) ?? null, reading: false };
+    const gallery = homework.data?.assignment.photoGallery;
+    const markIsOlder = isOlderMark({ ofOtherWork: isMarkOfOtherWork(records, number.id, number.status), notFound, kept, spoken, seenAll: gallery !== undefined && hasSeenChecks(gallery, records) });
+    return {
+      check: { verdict, result: kept?.result, earlier: isEarlierVerdict(kept, check), notFound, markIsOlder, wrong: kept?.wrong },
+      at: (notFound ? check?.createdAt : kept?.at) ?? null,
+      reading: false,
+    };
   }
   return { check: null, at: null, reading: homework.isLoading && assignment.latestCheckStatus !== null };
 }

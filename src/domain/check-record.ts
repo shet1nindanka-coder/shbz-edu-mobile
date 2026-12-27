@@ -18,8 +18,9 @@ export type CheckRecord = {
   /** Of the check, and what an earlier solution still waits for: see `keepCheckRecord`. */
   results: readonly CheckedNumber[];
   /**
-   * The numbers its photos could have held, with the marks they had when the check was last the newest one: the line of the newest
-   * check follows the marks, the row about an older one stays as it was read.
+   * The numbers its photos could have held, and marked `later` the ones the homework has got since — with the marks they had
+   * when the check was last the newest one: the line of the newest check follows the marks, the row about an older one stays as it was
+   * read.
    */
   numbers: readonly MarkedNumber[];
   completed: boolean;
@@ -84,15 +85,20 @@ export function keepCheckRecord(kept: readonly CheckRecord[], homework: CheckedH
   const results = [...own, ...waiting].map((result) => withRow(result, facts));
   const changedSince = facts.changedAt !== null && Date.parse(facts.changedAt) > Date.parse(check.createdAt);
   const known = before
-    ? new Set(before.numbers.map((number) => number.homeworkNumberId))
+    ? new Set(before.numbers.filter((number) => !number.later).map((number) => number.homeworkNumberId))
     : changedSince
       ? new Set(results.map((result) => result.homeworkNumberId))
       : null;
+  const seenBefore = new Map(before?.numbers.map((entry) => [entry.homeworkNumberId, entry]));
   const record: CheckRecord = {
     id: check.id,
     at,
     results,
-    numbers: homework.numbers.filter((number) => !known || known.has(number.homeworkNumberId)).map(({ homeworkNumberId, number, status }) => ({ homeworkNumberId, number, status })),
+    numbers: homework.numbers.map(({ homeworkNumberId, number, status }) => {
+      const seen = seenBefore.get(homeworkNumberId);
+      const marked = seen !== undefined && (seen.marked === true || seen.status !== status);
+      return { homeworkNumberId, number, status, ...(known && !known.has(homeworkNumberId) ? { later: true } : null), ...(marked ? { marked } : null) };
+    }),
     completed: homework.totalNumbers > 0 && homework.solvedCount === homework.totalNumbers,
     askedId: before ? before.askedId : facts.askedId,
   };
@@ -159,8 +165,19 @@ export function isLookedAt(records: readonly CheckRecord[], homeworkNumberId: st
 /** «На фото не нашли» about one number: it is not solved, and the photos of that check could have held it. */
 export function isMissingIn(record: CheckRecord | null | undefined, homeworkNumberId: string): boolean {
   const number = record?.numbers.find((entry) => entry.homeworkNumberId === homeworkNumberId);
-  if (!record || !number || number.status === "GREEN" || number.status === "YELLOW") return false;
+  if (!record || !number || number.later || number.status === "GREEN" || number.status === "YELLOW") return false;
   return !record.results.some((result) => result.homeworkNumberId === homeworkNumberId);
+}
+
+/**
+ * The mark of a number is not of this homework: the photos of the last check had nothing about it, no check the device knows of has judged
+ * it, and it has had this mark since the check was first seen — a teacher who marks it later has looked at this homework.
+ */
+export function isMarkOfOtherWork(records: readonly CheckRecord[], homeworkNumberId: string, status: HomeworkNumberStatus | null): boolean {
+  const newest = records.reduce<CheckRecord | undefined>((found, record) => (found && Date.parse(found.at) >= Date.parse(record.at) ? found : record), undefined);
+  const number = newest?.numbers.find((entry) => entry.homeworkNumberId === homeworkNumberId);
+  if (status === null || !number || number.later || number.marked || number.status !== status) return false;
+  return lastResultOf(records, homeworkNumberId) === undefined;
 }
 
 // ───────────────────────────── the rows of the bell ─────────────────────────────

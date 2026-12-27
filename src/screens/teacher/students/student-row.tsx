@@ -2,11 +2,11 @@ import type { Ref } from 'react';
 import { View, type ViewInstance } from 'react-native';
 
 import type { TeacherStudentRow } from '@/api/types';
-import { studentRowDetailParts } from '@/domain/student-row-details';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Avatar, IconButton, ListRow } from '@/ui';
 
+import { studentRowTexts, type AskedFact } from './asked-fact';
 import { usePanelRow } from './use-panel-row';
 
 export type StudentRowProps = {
@@ -21,6 +21,8 @@ export type StudentRowProps = {
   selected?: boolean;
   /** Another row on the screen bears the same name: the caption is the login. */
   namesake?: boolean;
+  /** What the list was filtered by: the caption answers it (`studentRowTexts`). */
+  asked?: AskedFact;
   /** The row sits in a tablet list panel (see `usePanelRow`). */
   panel?: boolean;
   /** Hairline under the row; a `ListCard` switches it off on its last row. */
@@ -34,18 +36,16 @@ export type StudentRowProps = {
  * under it ONE muted caption — the first present part of the site's details line (lesson → homework → not
  * solved → activity, device zone; 93-sync-teacher-students §2.3 [DECISION], design doc §1a «never two facts
  * joined by «·»»), and on the right the star of the viewer's favorites. For one of two full namesakes the caption is the
- * login: nothing else tells them apart (95 §2.3 [DECISION]). The whole row opens the card; the star toggles at once.
+ * login: nothing else tells them apart (95 §2.3 [DECISION]). Under a filter it is what the filter asks about. The whole row opens the card; the star toggles at once.
  * A screen reader hears the login and the whole line.
  */
-export function StudentRow({ student, now, onPress, onToggleFavorite, selected = false, namesake = false, panel = false, divider, rowRef }: StudentRowProps) {
+export function StudentRow({ student, now, onPress, onToggleFavorite, selected = false, namesake = false, asked = null, panel = false, divider, rowRef }: StudentRowProps) {
   const theme = useTheme();
   const styles = useStyles();
-  const { dict, locale, zone } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const panelRow = usePanelRow();
   const t = dict.students.list;
-  const parts = studentRowDetailParts(student, student.name, now, locale, dict.students.row, zone);
-  const caption = namesake ? student.email : parts[0];
-  const details = parts.join(' · ');
+  const { caption, details } = studentRowTexts(student, { asked, namesake, now, locale, zone }, dict, m);
 
   const panelProps = panel ? panelRow(selected, divider ?? true) : null;
   const inset = panelProps?.inset ?? theme.space.card;
@@ -58,6 +58,7 @@ export function StudentRow({ student, now, onPress, onToggleFavorite, selected =
         left={<Avatar name={student.name} tone="neutral" />}
         title={student.name}
         subtitle={caption}
+        subtitleLines={2}
         right={<View style={styles.starSlot} />}
         selected={selected}
         divider={divider}

@@ -5,7 +5,7 @@ import { lessonRowName } from '@/domain/auto-title';
 import { keepNames, keepTogether, keepWhen } from '@/domain/keep-together';
 import { deriveScheduledLessonStatus } from '@/domain/lesson-status';
 import { formatLessonWhen } from '@/domain/lesson-when';
-import { DEVICE_ZONE, type DisplayZone } from '@/domain/time-zone';
+import { DEVICE_ZONE, zonedDayKey, type DisplayZone } from '@/domain/time-zone';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 
 /** A lesson that waits for its time («Без времени»): no start and not finished (93-sync-lessons §2.4). */
@@ -55,6 +55,33 @@ export function lessonRunning(lesson: Pick<LessonListItem, 'status' | 'startsAt'
   return lesson.status !== 'FINISHED' && deriveScheduledLessonStatus(lesson, now) === 'ACTIVE';
 }
 
+/**
+ * A lesson of today that is still ahead has students and not one number: there is something to do before it begins, and its row read
+ * like the one of a ready lesson (Игорь, round 7). Of tomorrow's it is no news, and a pick that runs or has failed says it itself.
+ */
+function waitsForNumbers(lesson: Pick<LessonListItem, 'status' | 'startsAt'> & LessonCounts, now: number, lost: number, zone: DisplayZone): boolean {
+  const { startsAt, status, participantsCount, manage, failedCount, pendingCount } = lesson;
+  if (startsAt === null || status === 'FINISHED' || participantsCount === 0 || manage.hasNumbers) return false;
+  return Date.parse(startsAt) > now && zonedDayKey(startsAt, zone) === zonedDayKey(now, zone) && failedCount + pendingCount + lost === 0;
+}
+
+/** `m.common.lesson`: «ведёт {name}», «ведёт {name} и ещё {n}», «без ведущего», «ведёт разработчик». */
+export type LessonLeadersTexts = { ledBy: string; ledByMore: string; ledByAll: string; noLeader: string; ledByDeveloper: string };
+
+/** Who leads a lesson, one fact of its caption: the first of them by name, the others by their number. A developer may have no name to show. */
+export function lessonLeadersFact(leaders: readonly { name: string }[], t: LessonLeadersTexts): string {
+  if (leaders.length === 0) return t.noLeader;
+  const name = leaders.map((leader) => leader.name.trim()).find((entry) => entry !== '');
+  if (name === undefined) return t.ledByDeveloper;
+  return format(leaders.length > 1 ? t.ledByMore : t.ledBy, { name, n: leaders.length - 1 });
+}
+
+/** The same aloud, with every name: what is cut from the eye is not cut from the ear. */
+export function lessonLeadersSpoken(leaders: readonly { name: string }[], t: LessonLeadersTexts): string {
+  const names = leaders.map((leader) => leader.name.trim()).filter((name) => name !== '');
+  return (names.length > 1 ? format(t.ledByAll, { names: names.join(', ') }) : lessonLeadersFact(leaders, t)).replaceAll('\u00a0', ' ');
+}
+
 export type LessonRowMark =
   | { kind: 'status'; status: 'ACTIVE' | 'FINISHED' }
   | { kind: 'selecting'; ready: number; total: number }
@@ -80,8 +107,8 @@ export type LessonRowView = {
   /** The teacher's own title; an automatic one gives way to the only student («Илья Смирнов»), else «Математика». */
   title: string;
   /**
-   * «сегодня, 17:00» · «время не назначено» · «завтра, 16:00 · пока никто не записался» · «сегодня, 15:50 · 3 ученика» when a
-   * mark stands in the place of the students.
+   * «сегодня, 17:00» · «время не назначено» · «завтра, 16:00 · пока никто не записался» · «сегодня, 18:30 · номеров пока нет» ·
+   * «сегодня, 15:50 · 3 ученика» when a mark stands in the place of the students; for the developer «вчера, 17:00 · ведёт Анна Петрова».
    */
   caption: string;
   /** The lesson still waits for its time: the caption asks for an action. */
@@ -104,10 +131,14 @@ export type LessonRowOptions = {
   lost?: number;
   locale: Locale;
   t: Dictionary['planner'];
+  /** `m.common.lesson.noNumbers`, said of a lesson of today that has students and no numbers. */
+  noNumbers: string;
+  /** Who leads it is said at the end of the caption. For the developer: all rows of a teacher are his own. */
+  leaders?: LessonLeadersTexts;
   zone?: DisplayZone;
 };
 
-export function lessonRowView(lesson: LessonListItem, { now, past = false, lost = 0, locale, t, zone = DEVICE_ZONE }: LessonRowOptions): LessonRowView {
+export function lessonRowView(lesson: LessonListItem, { now, past = false, lost = 0, locale, t, noNumbers, leaders, zone = DEVICE_ZONE }: LessonRowOptions): LessonRowView {
   const { common, lessonsList, lessonStatus } = t;
   const { name, student } = lessonRowName(lesson, lesson.soloStudentName);
   // Any lesson without a start says «время не назначено» (the site's caption, 93-sync-lessons §2.4); only one that still
@@ -127,10 +158,14 @@ export function lessonRowView(lesson: LessonListItem, { now, past = false, lost 
   // now lost its student.
   const beside = nobody ? keepTogether(nobody) : mark !== null && audience ? keepNames(audience, [audience]) : null;
   const running = mark?.kind === 'status' && mark.status === 'ACTIVE';
+  const empty = waitsForNumbers(lesson, now, lost, zone) ? noNumbers : null;
+  const led = leaders ? lessonLeadersFact(lesson.leaders, leaders) : null;
+  // The name goes to the next line in one piece; «и ещё 1» is held by its own words.
+  const ledHeld = led && keepNames(led, lesson.leaders.map((leader) => leader.name));
 
   return {
     title: name,
-    caption: beside ? `${held}\u00a0· ${beside}` : held,
+    caption: [held, beside, empty && keepTogether(empty), ledHeld].filter(Boolean).join('\u00a0· '),
     attention,
     errors,
     mark: finished ? null : mark,
@@ -139,6 +174,8 @@ export function lessonRowView(lesson: LessonListItem, { now, past = false, lost 
       when,
       format(common.minutesShort, { n: lesson.durationMinutes }),
       lesson.soloStudentName ?? nobody ?? audience,
+      empty,
+      leaders ? lessonLeadersSpoken(lesson.leaders, leaders) : null,
       attention ? lessonsList.assignTime : null,
       errors,
       // The site's chip tooltip stays with the count for a screen reader.

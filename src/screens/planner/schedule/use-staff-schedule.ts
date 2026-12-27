@@ -21,10 +21,12 @@ import {
   monthOf,
   monthOfDayKey,
   ownClashes,
+  ownTimeOf,
   platformDayMarks,
   shiftMonth,
   staffDayMarks,
   withAnsweredDay,
+  type OwnTime,
   type ScheduleMonth,
   type StaffDayMark,
   type StaffRole,
@@ -71,6 +73,8 @@ export type StaffSchedule = {
   upcoming: { lessons: readonly ScheduleLessonDto[]; foldedKey: string | null; rest: number };
   /** The teacher's own lessons that go at the same time as another of his, with those others. */
   clashes: ReadonlyMap<string, readonly ScheduleLessonDto[]>;
+  /** What the teacher leads on the chosen day, in its week and in its month; null — a developer. */
+  ownTime: OwnTime | null;
   /** There have been lessons: «Впереди занятий нет.», not the words of a school that has none yet (97-sync-staff §2.5). */
   everHeld: boolean;
   /** The next portion of «Ближайшие»; absent when all of them are shown or asked for. */
@@ -172,6 +176,8 @@ export function useStaffSchedule(role: StaffRole): StaffSchedule {
   }, [platform, ownData, wholeData, foldedKey, zone]);
   const clashes = useMemo(() => ownClashes(platform ? NO_LESSONS : (ownData?.lessons ?? NO_LESSONS), role), [platform, ownData, role]);
 
+  const ownTime = useMemo(() => (platform ? null : ownTimeOf(ownData?.lessons ?? NO_LESSONS, role, selectedKey, now, zone)), [platform, ownData, role, selectedKey, now, zone]);
+
   // The developer's marks are of the shown month only: the days of his coming lessons count too.
   const nearestKey = useMemo(
     () => jumpDay([...marks.keys(), ...(platform ? upcoming.lessons.map((lesson) => zonedDayKey(lesson.startsAt, zone)) : [])], selectedKey, todayKey),
@@ -201,6 +207,7 @@ export function useStaffSchedule(role: StaffRole): StaffSchedule {
     nearestKey,
     upcoming,
     clashes,
+    ownTime,
     everHeld: platform ? marks.size > 0 : (ownData?.lessons.length ?? 0) > 0,
     showMore: next === null ? undefined : () => setShow(next),
     loadingMore: portion.growing && !calendarLoading,

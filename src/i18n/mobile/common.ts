@@ -128,13 +128,38 @@ const ru = {
     all: "Все номера",
     leftOf: "Осталось {left} из {total}",
     allSolved: "Все номера решены",
+    // Nothing is left, and one of them is yellow: «решено» is the word of the green mark alone.
+    allDone: "Все номера засчитаны",
     doneOf: "{done}/{total}",
     tileA11y: "{number}, {status}",
     // Over tiles that show only the last three digits.
     prefix: "Номера начинаются с {prefix}",
     // Numbers a homework does not take, folded after the ones that can be picked.
     counted: "Уже засчитаны ({n})",
-    allCounted: "Все номера темы уже засчитаны"
+    allCounted: "Все номера темы уже засчитаны",
+    // A mark that was there before this homework was touched: on its number, on the whole of it.
+    oldMark: "Отметка — с прошлой работы",
+    oldMarks: "Отметки — с прошлых работ"
+  },
+  // Why a number may not be a new one for the student (`useStudentNumberFacts`).
+  numberFacts: {
+    // {when} — «сегодня», «вчера», «24 дек.».
+    onLesson: "На занятии {when}, ещё без отметки",
+    // A homework whose deadline has passed, and one that has none at all.
+    inOverdue: "Уже в ДЗ до {date}, просрочено",
+    inHomework: "Уже в ДЗ"
+  },
+  // The row of a lesson in the lists of the staff (`@/components/lesson-row`).
+  lesson: {
+    // Of a lesson of today alone: tomorrow's are often still empty.
+    noNumbers: "номеров пока нет",
+    // For the developer, who sees everybody's. With the verb, or the name reads as one more student.
+    ledBy: "ведёт {name}",
+    ledByMore: "ведёт {name} и\u00a0ещё\u00a0{n}",
+    // Spoken in place of the line above: who the others are.
+    ledByAll: "ведут {names}",
+    noLeader: "без ведущего",
+    ledByDeveloper: "ведёт разработчик"
   },
   // What a statement says about itself when it cannot be shown whole.
   math: {
@@ -162,8 +187,8 @@ const ru = {
   },
   // «Расписание» of every role (`@/domain/schedule-days`, `@/components/schedule-day-elsewhere`).
   schedule: {
-    // The day a list leaves out, because it is open beside it.
-    dayAbove: "{day} — выше, под календарём",
+    // The day a list leaves out, because it is open beside it. At the right edge stands how many lessons it has there.
+    dayAbove: "{day} — под календарём",
     dayBeside: "{day} — слева",
     // Over the open lessons of a student who has none of his own ahead.
     noneOwn: "Твоих занятий впереди нет",
@@ -292,11 +317,27 @@ const en: typeof ru = {
     all: "All problems",
     leftOf: "{left} of {total} left",
     allSolved: "All problems are solved",
+    allDone: "All problems are done",
     doneOf: "{done}/{total}",
     tileA11y: "{number}, {status}",
     prefix: "Numbers start with {prefix}",
     counted: "Already counted ({n})",
-    allCounted: "Every problem of the topic is counted"
+    allCounted: "Every problem of the topic is counted",
+    oldMark: "The mark is from earlier work",
+    oldMarks: "The marks are from earlier work"
+  },
+  numberFacts: {
+    onLesson: "At the lesson {when}, not marked yet",
+    inOverdue: "Already in homework due {date}, overdue",
+    inHomework: "Already in homework"
+  },
+  lesson: {
+    noNumbers: "no problems yet",
+    ledBy: "led by {name}",
+    ledByMore: "led by {name} and\u00a0{n}\u00a0more",
+    ledByAll: "led by {names}",
+    noLeader: "no leader",
+    ledByDeveloper: "led by a developer"
   },
   math: {
     brokenFormula: "The formula is written with an error",
@@ -319,7 +360,7 @@ const en: typeof ru = {
     dayForms: ["{n} day", "{n} days"]
   },
   schedule: {
-    dayAbove: "{day} — above, under the calendar",
+    dayAbove: "{day} — under the calendar",
     dayBeside: "{day} — on the left",
     noneOwn: "You have no lessons ahead",
     homeworks: "homework: {n}"

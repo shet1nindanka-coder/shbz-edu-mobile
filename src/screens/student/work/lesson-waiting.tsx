@@ -18,7 +18,7 @@ import { Button, Card, CardPressArea, Icon, ListRow, PressableScale, Spinner, Te
 import { countUpcomingOpenLessons, entryWhen, topicsBeyondTitle } from '../study/schedule-model';
 import { useLessonSheet } from '../study/use-lesson-sheet';
 import { secondsUntil } from './logic';
-import { heldLessonLine, leadersLabel, nameIsTopic, nextLessonLine, requestRows, theoryOfLesson } from './sync-model';
+import { heldLessonLine, leadersLabel, nextLessonLine, requestRows, theoryOfLesson } from './sync-model';
 
 /** What a phone's line of small text holds of the lesson's name. */
 const SMALL_LINE = 40;
@@ -45,8 +45,8 @@ export type LessonWaitingProps = {
  * upper part is pressed as a whole and opens the window of this lesson over the page. What will be here and when — «Завтра в 11:55
  * здесь сами откроются номера и видеозвонок», five minutes before the start — is a plain line: the page has nothing else, and a
  * newcomer's hints are off. The whiteboard is not in it: it opens earlier, and its button stands over the card then. Under a
- * hairline the topics of the lesson that have a theory file, each opens it: what can be done meanwhile; the one topic the lesson is
- * named by is «Теория». The card has its words and its height from the first frame: nothing in it is read after it has come. No
+ * hairline the topics of the lesson that have a theory file, each opens it: what can be done meanwhile. The row is «Теория: …» with the
+ * topic, as on the page of a number: a bare «Теория» opened a file here and a list on «Обзор» (Вера, round 7). The card has its words and its height from the first frame: nothing in it is read after it has come. No
  * lesson of his own ahead: that, and the way on: «Записаться» while there is an open one, else «Расписание».
  *
  * The requests to join lessons that are on are a card of their own, «Ждём ответа учителя», over the student's next lesson: that one is
@@ -167,7 +167,6 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
   const move = scheduled?.startsAt === upcoming.startsAt ? moveOf(scheduled) : null;
   const moved = move && (move.from === null ? m.common.lessonMove.byTeacher : format(m.common.lessonMove.was, { when: formatLessonWhen(move.from, nowMs, locale, dict.planner.common.days, zone) }));
   const opens = entryWhen(upcoming.startsAt, nowMs, locale, zone, copy.entryWhen);
-  const plainTheory = theory.length === 1 && nameIsTopic(name, upcoming.topicTitles);
 
   return (
     <View style={styles.cards}>
@@ -216,7 +215,6 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
               <PressableScale
                 key={id}
                 accessibilityRole="button"
-                accessibilityLabel={format(dict.student.homework.theoryForTopic, { topic: title })}
                 onPress={() => navigation.openFiles([theoryFile], { title })}
                 scaleTo={1}
                 pressedStyle={styles.pressed}
@@ -225,7 +223,7 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
               >
                 <Icon name="bookOpen" size={theme.sizes.icon.md} color="textMuted" />
                 <Text variant="bodyMedium" numberOfLines={2} style={styles.grow}>
-                  {plainTheory ? m.shell.tabs.theory : title}
+                  {format(dict.student.homework.theoryForTopic, { topic: title })}
                 </Text>
                 <Icon name="chevronRight" size={theme.sizes.icon.md} color="textMuted" />
               </PressableScale>

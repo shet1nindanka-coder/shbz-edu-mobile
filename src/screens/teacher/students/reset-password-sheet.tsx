@@ -13,13 +13,15 @@ export type ResetPasswordSheetProps = {
   student: ResetPasswordTarget | null;
   onClose: () => void;
   /** The password was replaced and every session of the student ended. */
-  onDone: (student: ResetPasswordTarget) => void;
+  onDone: (student: ResetPasswordTarget, password: string) => void;
+  /** After the exit animation: the card with the new password opens only now. */
+  onClosed?: () => void;
   /** `404`: the student no longer exists (or is not this teacher's any more); `message` is localised. */
   onMissing: (message: string) => void;
 };
 
 /** "Reset password" for a student (docs/spec/04-teacher-students.md D2, §3.3) — see `PasswordResetSheet`. */
-export function ResetPasswordSheet({ student, onClose, onDone, onMissing }: ResetPasswordSheetProps) {
+export function ResetPasswordSheet({ student, onClose, onDone, onClosed, onMissing }: ResetPasswordSheetProps) {
   const api = useApi();
   const queryClient = useQueryClient();
   const { dict } = useI18n();
@@ -36,6 +38,7 @@ export function ResetPasswordSheet({ student, onClose, onDone, onMissing }: Rese
       onGone={() => void queryClient.invalidateQueries({ queryKey: qk('teacherStudents') })}
       onClose={onClose}
       onDone={onDone}
+      onClosed={onClosed}
       onMissing={onMissing}
       testIDPrefix="reset-password"
     />

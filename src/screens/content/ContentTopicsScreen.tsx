@@ -58,6 +58,8 @@ export function ContentTopicsScreen() {
   const [pickedId, setPickedId] = useState<string | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const panelRef = useRef<ScrollViewInstance>(null);
+  // The number read beside the tiles, by topic: gone back to a topic, the teacher finds the one he was at.
+  const [numberOf, setNumberOf] = useState<Readonly<Record<string, string>>>({});
   const chosen = useChosenRow(pickedId, scrollRef, panelRef);
 
   const topics = useQuery({ queryKey: qk('content', 'listTopics'), queryFn: () => api.content.listTopics() });
@@ -132,6 +134,8 @@ export function ContentTopicsScreen() {
                     topicId={selected.id}
                     title={selected.title}
                     isDeveloper={isDeveloper}
+                    numberId={numberOf[selected.id] ?? null}
+                    onChooseNumber={(numberId) => setNumberOf((current) => ({ ...current, [selected.id]: numberId }))}
                     onDelete={setDeleting}
                   />
                 ) : null}

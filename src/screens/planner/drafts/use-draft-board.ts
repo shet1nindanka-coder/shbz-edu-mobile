@@ -22,6 +22,7 @@ import {
   countIssued,
   issueOutcomeOf,
   issueStampSignature,
+  issuedText,
   markDraftIssued,
   markDraftParticipantPending,
   markDraftUnissued,
@@ -37,7 +38,7 @@ import { forgetLessonHomework, useNoteLessonHomework } from './lesson-homework';
 export type DraftNotice = {
   tone: 'success' | 'error';
   text: string;
-  /** «ДЗ выдано: 2 ученикам» — the homework it counts: what «Отменить» cancels, and without which the sentence is false. */
+  /** «ДЗ выдано: Артём, Кирилл, до …» — the homework it speaks of: what «Отменить» cancels, and without which the sentence is false. */
   issuedAssignmentIds?: string[];
 };
 
@@ -63,7 +64,7 @@ export function useDraftBoard(planId: string) {
   const queryClient = useQueryClient();
   const navigation = useAppNavigation();
   const stillHere = useStillHere();
-  const { dict, locale } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.homeworkPlans.board;
   const boardKey = qk('planner', 'getHomeworkPlanBoard', planId);
 
@@ -116,7 +117,7 @@ export function useDraftBoard(planId: string) {
   }, [notice]);
 
   // The board stays mounted under the student's card, where the homework can be cancelled: once one of those the notice
-  // counts is no longer issued, «ДЗ выдано: 1 ученику» is not true any more.
+  // names is no longer issued, «ДЗ выдано: …» is not true any more.
   const announced = notice?.issuedAssignmentIds;
   if (announced && data) {
     const standing = stillIssued(announced, data.participants);
@@ -355,7 +356,17 @@ export function useDraftBoard(planId: string) {
       if (outcome.notice === 'issuedTo') {
         setNotice({
           tone: 'success',
-          text: format(t.issuedTo, { n: plural(locale, outcome.issuedCount, t.issuedToForms) }),
+          text:
+            data?.deadlineAt === undefined || data.deadlineAt === null
+              ? format(t.issuedTo, { n: plural(locale, outcome.issuedCount, t.issuedToForms) })
+              : issuedText(
+                  result.issued,
+                  { deadlineAt: data.deadlineAt, participants: data.participants },
+                  { one: m.planner.drafts.issuedOne, many: m.planner.drafts.issuedMany, andMore: m.planner.lessonBoard.finish.andMore },
+                  now,
+                  locale,
+                  zone,
+                ),
           issuedAssignmentIds: outcome.assignmentIds,
         });
         setUndoIssueOpen(true);

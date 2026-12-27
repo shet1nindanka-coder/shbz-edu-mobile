@@ -42,9 +42,11 @@ describe('homework list card speaks what it shows (#234)', () => {
     expect(name).toMatch(/просрочено \d+ (день|дня|дней)/);
     expect(name).toContain('Решено 0/3');
     const shown = shownTexts(card as HostNode);
-    expect(shown.length).toBe(3); // the title, one caption, the progress
-    expect(shown[2]).toBe('0/3');
-    for (const text of shown) expect(name).toContain(text);
+    expect(shown.length).toBe(4); // the title, «перерешать» and the deadline of its caption, the progress
+    expect(shown[1]).toBe('перерешать');
+    expect(shown[3]).toBe('0/3');
+    // The eye has the deadline held in one piece.
+    for (const text of shown) expect(name).toContain(text.replaceAll('\u00a0', ' '));
     expect((card as HostNode).props.accessibilityRole).toBe('button');
 
     // The whole row opens the homework: there is no button inside it that a screen reader could not reach.

@@ -10,8 +10,8 @@ import { describe, it } from "node:test";
 import type { ActiveLessonDto, GetHomeworksResponse, HomeworkDeadlineSummary, HomeworkSummaryDto, LessonItemDto, StudentStreak } from "../src/api/types";
 import { getDictionary } from "../src/i18n/get-dictionary";
 import { markToneOf, toDeadlineItems } from "../src/screens/student/study/deadline-model";
-import { upcomingHomeworks } from "../src/screens/student/study/home-model";
-import { homeworksWithNumber, lessonWord, numberInHomeworks, numberPlace, type LessonWordTexts } from "../src/screens/student/study/number-model";
+import { unsetNumberIds, upcomingHomeworks } from "../src/screens/student/study/home-model";
+import { homeworksWithNumber, lessonWord, numberInHomeworks, numberPlace, outcomeSaysMark, type LessonWordTexts } from "../src/screens/student/study/number-model";
 import { correctedNow } from "@/domain/server-clock";
 import {
   NOTE_MAX_LENGTH,
@@ -134,8 +134,9 @@ describe("where a number is set", () => {
     assert.deepEqual(homeworksWithNumber(all.assignments, "121").map((entry) => entry.id), ["done", "doneLater"]);
   });
 
-  it("an unsolved number of no homework and no lesson is told so, and a solved one that no homework of his has ever had it", () => {
-    assert.deepEqual(of("127", "RED", list(near)), { homework: null, done: null, lesson: null, nowhere: "unset" });
+  it("a number of no homework and no lesson is told so; of a red and of a solved one where the mark has come from", () => {
+    // Илья, round 7: «Сейчас не задан» under a red one did not say where the red had come from.
+    assert.deepEqual(of("127", "RED", list(near)), { homework: null, done: null, lesson: null, nowhere: "red" });
     assert.equal(of("127", null, list())?.nowhere, "unset");
     // The lesson that may be on is not read yet: «сейчас не задан» about a number of it would not be true.
     assert.equal(numberPlace({ id: "127", status: null }, list(), undefined, now)?.nowhere, null);
@@ -156,11 +157,74 @@ describe("where a number is set", () => {
 
   it("the lesson that is on is named while it is on, and its closed extra part is not", () => {
     assert.deepEqual(of("207", "RED", list(near), lesson([item({})])), { homework: null, done: null, lesson: "li_1", nowhere: null });
-    assert.equal(of("207", "RED", list(near), lesson([item({})], "2026-11-16T08:59:00.000Z"))?.nowhere, "unset");
+    assert.equal(of("207", "RED", list(near), lesson([item({})], "2026-11-16T08:59:00.000Z"))?.nowhere, "red");
     const locked = lesson([item({ id: "li_main", homeworkNumberId: "204" }), item({ id: "li_extra", order: 2, isExtra: true })]);
     assert.equal(of("207", null, list(), locked)?.lesson, null);
     const open = lesson([item({ id: "li_main", homeworkNumberId: "204", passed: true }), item({ id: "li_extra", order: 2, isExtra: true })]);
     assert.equal(of("207", null, list(), open)?.lesson, "li_extra");
+  });
+});
+
+// Илья, Тимур, round 7: in one group with the rest the numbers nobody had given looked like a debt.
+describe("the numbers of a topic that nothing asks for", () => {
+  const now = Date.parse("2026-11-16T09:00:00.000Z");
+  const numbers = (["204", "207", "208", "211", "212"] as const).map((id) => ({ id, number: id, status: id === "211" ? ("RED" as const) : id === "212" ? ("GREEN" as const) : null }));
+  const holds = (...ids: string[]) => ids.map((id) => ({ homeworkNumberId: id, number: id, status: null }));
+  const item = (id: string, patch: Partial<LessonItemDto> = {}): LessonItemDto => ({
+    id: `li_${id}`, order: 1, isExtra: false, number: id, homeworkNumberId: id, topicId: "top", topicTitle: "Тема", conditionLatex: null,
+    result: null, submission: null, closed: false, canSubmit: true, passed: false, ...patch,
+  });
+  const homeworks = (...assignments: HomeworkSummaryDto[]) => ({ available: true, assignments });
+  const active = summary({ id: "hw", totalNumbers: 2, solvedCount: 0, numbers: holds("204", "900") });
+  const done = summary({ id: "done", totalNumbers: 1, solvedCount: 1, numbers: holds("207") });
+  const unset = (...args: [Parameters<typeof unsetNumberIds>[1], Parameters<typeof unsetNumberIds>[2]]) => {
+    const ids = unsetNumberIds({ numbers }, ...args, now);
+    return ids && [...ids];
+  };
+
+  it("are the unmarked ones that stand in no unfinished homework and not on the lesson that is on", () => {
+    assert.deepEqual(unset(homeworks(active, done), null), ["207", "208"]);
+    const lesson = (closesAt: string, ...items: LessonItemDto[]) => ({ items, closesAt });
+    assert.deepEqual(unset(homeworks(active), lesson("2026-11-16T10:00:00.000Z", item("207"))), ["208"]);
+    assert.deepEqual(unset(homeworks(active), lesson("2026-11-16T08:59:00.000Z", item("207"))), ["207", "208"], "the lesson is over");
+    // The extra part of the lesson is not named before it opens: here neither, or its tile would tell of it.
+    assert.deepEqual(unset(homeworks(), lesson("2026-11-16T10:00:00.000Z", item("204"), item("207", { order: 2, isExtra: true }))), ["207", "208"]);
+  });
+
+  it("are not guessed while the homeworks or the lesson are not read", () => {
+    assert.equal(unset(undefined, null), null);
+    assert.equal(unset({ available: false, assignments: [] }, null), null);
+    assert.equal(unset(homeworks(active), undefined), null);
+  });
+});
+
+// Полина, Артём, Мария, round 7: the page of a yellow number said it three times, in three words.
+describe("a number whose outcome is said under its statement", () => {
+  const says = (patch: Partial<Parameters<typeof outcomeSaysMark>[1]>, status: Parameters<typeof outcomeSaysMark>[0] = "YELLOW") =>
+    outcomeSaysMark(status, { verdict: null, lesson: null, reading: false, ...patch });
+
+  it("needs no mark over it, and an outcome that says something else leaves the mark", () => {
+    assert.equal(says({ verdict: "correctLater" }), true);
+    assert.equal(says({ lesson: { tone: "YELLOW", text: "Засчитано", remark: null } }), true);
+    assert.equal(says({}), false);
+    assert.equal(says({ verdict: "correctLater", lesson: { tone: "waiting", text: "Проверяется…", remark: null } }), false, "the lesson speaks, and it does not say the mark");
+    // The page would jump twice: the mark would go as the line comes.
+    assert.equal(says({ reading: true }), true);
+    for (const status of ["GREEN", null] as const) assert.equal(says({ verdict: "correctLater", reading: true }, status), false);
+  });
+
+  // Даша: 113 had «не решено» and «перерешай» on its page, and «перерешай» alone on its card in the homework.
+  it("is red once as well, as on its card in the homework", () => {
+    assert.equal(says({ verdict: "redo" }, "RED"), true);
+    assert.equal(says({ verdict: "teacherRedo" }, "RED"), true);
+    assert.equal(says({ lesson: { tone: "RED", text: "На занятии: перерешай", remark: null } }, "RED"), true);
+    assert.equal(says({ reading: true }, "RED"), true);
+    // Said of the time before, of a statement with the mistake, or that it waits: the mark is not said.
+    assert.equal(says({ verdict: "redo", earlier: true }, "RED"), false);
+    assert.equal(says({ verdict: "redo", broken: true }, "RED"), false);
+    assert.equal(says({ verdict: "teacher" }, "RED"), false);
+    assert.equal(says({ lesson: { tone: "failed", text: "Проверка не закончилась", remark: null } }, "RED"), false);
+    assert.equal(says({}, "RED"), false);
   });
 });
 
@@ -170,11 +234,12 @@ describe("what a lesson has said of a number, on its page", () => {
   const HANDED = "2026-11-16T09:00:00.000Z";
   const now = Date.parse("2026-11-16T10:00:00.000Z");
   const texts: LessonWordTexts = {
-    outcome: { accepted: "Принято", partial: "Засчитано", redo: "Перерешай", skipped: "Не успел", correct: "Верно", teacher: "Проверит учитель", unclear: "Фото не разобрали" },
+    outcome: { accepted: "Принято", partial: "Засчитано", redo: "Перерешай", skipped: "Не успел", correct: "Верно", teacher: "Проверит учитель", unclear: "Фото не разобрали", skippedToday: "Автопроверки кончились" },
     checking: "Проверяется…",
     failure: (code) => `Сорвалась: ${code}`,
     handedIn: "Сдано {when}",
     waits: "Сдано {when}, отметку поставит учитель",
+    unclear: "Сдано {when}, решение не разобрали",
     redo: "На занятии: перерешай",
     when: () => "сегодня в 12:00",
   };
@@ -210,9 +275,21 @@ describe("what a lesson has said of a number, on its page", () => {
     assert.equal(on({ result: null, submission: wrong }, "2026-11-16T09:30:00.000Z"), null);
   });
 
+  it("while it is on, a homework hears that the solution was handed in at the lesson", () => {
+    const asked = (patch: Partial<Submission>, inHomework: boolean) =>
+      lessonWord({ status: "RED", item: { result: null, submission: submission(patch) }, record: null, checkedAt: null, inHomework, now }, texts);
+    assert.equal(asked({}, true)?.text, "Сдано сегодня в 12:00, решение не разобрали");
+    assert.equal(asked({ checkSkipped: true }, true)?.text, "Сдано сегодня в 12:00, отметку поставит учитель");
+    assert.equal(asked({ verdict: "INCORRECT" }, true)?.text, "На занятии: перерешай");
+    // The page of the number and the card on «Занятие» are about the lesson already.
+    assert.equal(asked({}, false)?.text, "Фото не разобрали");
+    assert.equal(asked({ checkSkipped: true }, false)?.text, "Проверит учитель");
+  });
+
   it("when it is over — who marks it, or that it is to be solved again", () => {
-    assert.deepEqual(after({}), { tone: "waiting", text: "Сдано сегодня в 12:00, отметку поставит учитель", remark: null });
-    assert.deepEqual(after({ checkSkipped: true, comment: "Проверка выключена" })?.text, "Сдано сегодня в 12:00, отметку поставит учитель");
+    // A check that could not read the photo is not one that was left out (Софья, round 7).
+    assert.deepEqual(after({}), { tone: "waiting", text: "Сдано сегодня в 12:00, решение не разобрали", remark: null });
+    assert.deepEqual(after({ checkSkipped: true, comment: "Проверка выключена" }), { tone: "waiting", text: "Сдано сегодня в 12:00, отметку поставит учитель", remark: null });
     assert.deepEqual(after(wrong), { tone: "RED", text: "На занятии: перерешай", remark: "Ошибка в знаке." });
     // Its check was still on, or had broken off, when the lesson was last seen.
     for (const status of ["CHECKING", "FAILED"] as const) assert.equal(after({ status, verdict: null })?.text, "Сдано сегодня в 12:00");

@@ -7,6 +7,7 @@ import { normalizeHomeworkNumber } from "@/domain/numbers";
 import type { SolutionCheckErrorCode } from "@/domain/solution-check-error-text";
 import { format } from "@/lib/i18n";
 
+import type { NumberVerdict } from "../work/check-model";
 import { isCheckRunning, lessonFailure, lessonOutcome, lessonParts, splitHomeworks, visibleLessonItems, type LessonOutcome, type LessonOutcomeTexts } from "../work/logic";
 
 /**
@@ -43,11 +44,12 @@ export type NumberPlace = {
   /** The lesson that is on has set it. */
   lessonItem: LessonItemDto | null;
   /**
-   * Set nowhere now: `unset` — not solved, and a red number of no homework frightened and said nothing; `solved` — his homeworks have
-   * never had it, and where the mark has come from the app does not know. Null — it stands somewhere, or the lesson is not read. What a
-   * lesson has said of it (`lessonWord`) stands in the place of either.
+   * Set nowhere now: `unset` — without a mark; `red` — not solved, and it is said where the red has come from: it frightened, and
+   * «в твоих ДЗ его нет» did not explain it; `solved` — his homeworks have never had it, and the mark is of a lesson or of the teacher. Null
+   * — it stands somewhere, or the lesson is not read. What a lesson has said of it (`lessonWord`) stands in the place of any of them.
+   * SPEC-GAP: a red mark of a homework that was cancelled since is not told apart.
    */
-  nowhere: "unset" | "solved" | null;
+  nowhere: "unset" | "red" | "solved" | null;
 };
 
 export function numberPlace(
@@ -65,7 +67,23 @@ export function numberPlace(
   const lessonItem = items.find((item) => item.homeworkNumberId === number.id) ?? null;
   const solved = number.status === "GREEN" || number.status === "YELLOW";
   const somewhere = homework !== null || lessonItem !== null || lesson === undefined;
-  return { homework, lessonItem, nowhere: somewhere ? null : solved ? "solved" : "unset" };
+  return { homework, lessonItem, nowhere: somewhere ? null : solved ? "solved" : number.status === "RED" ? "red" : "unset" };
+}
+
+/**
+ * The line under the statement says what came of a yellow number, «верно, но не с первого раза», «Засчитано…»: its page said that three times,
+ * in three words (Полина, Артём, Мария, round 7). Then the mark, its word and its explanation are left out, and the page begins with the
+ * statement. The same of a red one under «перерешай», as on its card in the homework (Даша); of a check before the last one, or of a number
+ * whose statement has the mistake, the mark stays. `reading` — that line is still on its way: the page would jump twice.
+ */
+export function outcomeSaysMark(
+  status: HomeworkNumberStatus | null,
+  said: { verdict: NumberVerdict | null; earlier?: boolean; broken?: boolean; lesson: LessonOutcome | null; reading: boolean },
+): boolean {
+  if (status === "YELLOW") return said.lesson ? said.lesson.tone === "YELLOW" : said.verdict === "correctLater" || said.reading;
+  if (status !== "RED" || said.broken) return false;
+  if (said.lesson) return said.lesson.tone === "RED";
+  return ((said.verdict === "redo" || said.verdict === "teacherRedo") && !said.earlier) || said.reading;
 }
 
 /** So long a lesson that is over is worth a word on the page of its number. */
@@ -80,8 +98,10 @@ export type LessonWordTexts = {
   failure: (errorCode: SolutionCheckErrorCode | null) => string;
   /** «Сдано на занятии {when}» — its check was still on when the lesson was last seen. */
   handedIn: string;
-  /** «Сдано на занятии {when}, отметку поставит учитель» */
+  /** «Сдано на занятии {when}, отметку поставит учитель»: accepted without a check. */
   waits: string;
+  /** «Сдано на занятии {when}, решение не разобрали: проверит учитель»: the check has run and could not read it (Софья, round 7). */
+  unclear: string;
   /** «На занятии: перерешай», of the lesson that is on as well: a bare «Перерешай» did not say whose word it is (Вера). */
   redo: string;
   /** «сегодня в 17:36» */
@@ -93,7 +113,7 @@ export type LessonWordTexts = {
  * too (Полина: nothing at all of a photo that was being checked). When it is over (`record`) — that the solution was handed in and who marks it, or that it is to
  * be solved again: five minutes after «1 у учителя» the page said «в твоих ДЗ его нет» (Софья). A mark ends it, and so does a week;
  * that a teacher has confirmed «не решено» since cannot be told. `checkedAt` — when what a homework says of the number was handed in:
- * the newer one speaks. Null — nothing to say.
+ * the newer one speaks. `inHomework` — a homework asks: «Проверит учитель» there has to say that it was the lesson. Null — nothing to say.
  */
 export function lessonWord(
   said: {
@@ -101,26 +121,33 @@ export function lessonWord(
     item: Pick<LessonItemDto, "result" | "submission"> | null;
     record: LessonRecordOf<RecordedSubmission & NonNullable<LessonItemDto["submission"]>> | null;
     checkedAt: string | null;
+    inHomework?: boolean;
     now: number;
   },
   t: LessonWordTexts,
 ): LessonOutcome | null {
-  const { status, item, record, checkedAt, now } = said;
+  const { status, item, record, checkedAt, inHomework = false, now } = said;
   const isOlder = (at: string | undefined) => checkedAt !== null && at !== undefined && Date.parse(at) < Date.parse(checkedAt);
   if (item) {
     if (isOlder(item.submission?.submittedAt)) return null;
     if (isCheckRunning(item.submission?.status)) return { tone: "waiting", text: t.checking, remark: null };
     const failed = lessonFailure(item);
-    if (failed) return { tone: "muted", text: t.failure(failed.errorCode), remark: null };
+    // Red, as on «Занятие»: in grey it read as an explanation, and nobody handed the photo in again (Полина).
+    if (failed) return { tone: "failed", text: t.failure(failed.errorCode), remark: null };
     const outcome = lessonOutcome(item, t.outcome);
-    return outcome?.tone === "RED" ? { ...outcome, text: t.redo } : outcome;
+    if (outcome?.tone === "RED") return { ...outcome, text: t.redo };
+    return outcome?.tone === "waiting" && inHomework && item.submission ? withTeacher(item.submission, t) : outcome;
   }
   if (!record || status === "GREEN" || status === "YELLOW" || isOlder(record.submittedAt)) return null;
   if (now - Date.parse(record.submittedAt) >= LESSON_TOLD_MS) return null;
   const outcome = lessonOutcome(record, t.outcome);
-  const when = t.when(record.submittedAt);
   if (outcome?.tone === "RED") return { ...outcome, text: t.redo };
-  if (outcome?.tone === "waiting") return { tone: "waiting", text: format(t.waits, { when }), remark: null };
+  if (outcome?.tone === "waiting") return withTeacher(record.submission, t);
   // Marked, or not in time: the lesson has said all it had to.
-  return record.result === null ? { tone: "waiting", text: format(t.handedIn, { when }), remark: null } : null;
+  return record.result === null ? { tone: "waiting", text: format(t.handedIn, { when: t.when(record.submittedAt) }), remark: null } : null;
+}
+
+/** The solution is with the teacher, and why. */
+function withTeacher({ checkSkipped, submittedAt }: Pick<NonNullable<LessonItemDto["submission"]>, "checkSkipped" | "submittedAt">, t: LessonWordTexts): LessonOutcome {
+  return { tone: "waiting", text: format(checkSkipped ? t.waits : t.unclear, { when: t.when(submittedAt) }), remark: null };
 }

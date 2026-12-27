@@ -1,7 +1,7 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import { View } from 'react-native';
 
-import type { DeveloperPanelData, ServerMonitorView } from '@/api/types';
+import type { DeveloperPanelData, JournalFeed, ServerMonitorView } from '@/api/types';
 import { StatBox } from '@/components/stat-box';
 import { useI18n } from '@/i18n';
 import { useHintsEnabled } from '@/providers';
@@ -13,6 +13,13 @@ import { BudgetsBlock } from './budgets-block';
 import { aiCostRow, budgetRows, statSections, type StatTile } from './logic';
 import { ServerMonitorBlock } from './server-monitor-block';
 
+export type StatusTabProps = {
+  data: DeveloperPanelData;
+  monitor: UseQueryResult<ServerMonitorView>;
+  /** What the site and its services broke down on in the calls of the AI, of the last day (`AI_FAILURES_QUERY`). */
+  aiFailures: UseQueryResult<JournalFeed>;
+};
+
 /**
  * Status tab (07 §1.9 as changed by 91-sync-developer C4–C5, 93-sync-developer C2 and 97-sync-developer §2.1; the site's
  * «Статус»), four groups of bare figures, each with its title inside: «Сервер» (the server monitor), «Запуски ИИ сегодня»
@@ -20,16 +27,17 @@ import { ServerMonitorBlock } from './server-monitor-block';
  * (accounts, topics, files, the last photo retention). A note that carries data stands under its figure; one that only
  * explains it shows with hints on. Phone: a card per group; tablet: the server in the left panel, the rest in the right one.
  */
-export function StatusTab({ data, monitor }: { data: DeveloperPanelData; monitor: UseQueryResult<ServerMonitorView> }) {
+export function StatusTab({ data, monitor, aiFailures }: StatusTabProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
   const hintsOn = useHintsEnabled();
   const now = useNowTick(60_000);
   const t = dict.planner.devPanel;
-  const sections = statSections(data.stats, t, locale, zone, now, { files: m.developer.status.files, numberForms: dict.topics.widgets.numberForms });
+  const sections = statSections(data.stats, t, locale, zone, now, { ...m.developer.status, numberForms: dict.topics.widgets.numberForms });
   const budgets = budgetRows(data.aiBudgets);
 
+  const noteOf = (tile: StatTile) => tile.hint ?? (hintsOn ? tile.explanation : undefined);
   const figures = (title: string, tiles: readonly StatTile[], testID: string) => (
     <View style={styles.figures} testID={testID}>
       <Text variant="sectionTitle" accessibilityRole="header">
@@ -41,7 +49,8 @@ export function StatusTab({ data, monitor }: { data: DeveloperPanelData; monitor
             key={tile.key}
             caption={tile.label}
             value={tile.value}
-            hint={tile.hint ?? (hintsOn ? tile.explanation : undefined)}
+            hint={noteOf(tile)}
+            hintBeside={tiles.some((other) => noteOf(other) !== undefined)}
             accessibilityLabel={[tile.spoken ?? tile.label, tile.value, tile.hint, tile.explanation].filter(Boolean).join(', ')}
             attention={tile.attention}
             compact={tile.wide}
@@ -53,7 +62,7 @@ export function StatusTab({ data, monitor }: { data: DeveloperPanelData; monitor
     </View>
   );
 
-  const server = <ServerMonitorBlock query={monitor} />;
+  const server = <ServerMonitorBlock query={monitor} ai={{ enabled: data.settings.aiEnabled, failures: aiFailures.data ?? null }} />;
   const runs = budgets.length > 0 ? <BudgetsBlock budgets={budgets} cost={aiCostRow(data.stats, t, locale)} /> : null;
   const current = figures(t.status.nowTitle, sections.now, 'panel-now');
   const platform = figures(t.status.platformTitle, sections.platform, 'panel-platform');

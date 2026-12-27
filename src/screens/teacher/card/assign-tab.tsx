@@ -13,7 +13,7 @@ import { NumberSelectCard } from '@/components/number-select-card';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { shortDay } from '@/domain/dates';
 import { keepDashes, keepWhen } from '@/domain/keep-together';
-import { parseLocalDateTimeInput, zonedDayKey, zonedDayNumber } from '@/domain/time-zone';
+import { parseLocalDateTimeInput, zonedDayKey } from '@/domain/time-zone';
 import { format, plural, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused } from '@/navigation';
 import { useNowTick } from '@/services/clock';
@@ -51,6 +51,7 @@ import {
   issuedDeadline,
   liveDeadline,
   liveSelection,
+  numberNote,
   openingTopicId,
   pickTopic,
   selectedByTopic,
@@ -357,21 +358,17 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
 
   /** Why this number may not be a new one for the student: his lesson holds it, a homework does. */
   const footnoteOf = (item: AssignNumber): string | null => {
-    const startsAt = onLessons.get(item.id);
-    const days = dict.planner.common.days;
-    const daysAgo = startsAt === undefined ? 0 : zonedDayNumber(now, zone) - zonedDayNumber(startsAt, zone);
-    const day = startsAt === undefined ? null : daysAgo <= 0 ? days.today : daysAgo === 1 ? days.yesterday : shortDay(startsAt, locale, zone, now);
-    const over = unfinished.get(item.id);
+    const until = item.inHomeworkUntil;
     const facts = [
-      day === null ? null : format(m.teacher.assign.onLesson, { when: day }),
-      // «Уже в ДЗ до 9 дек.» (`inHomeworkUntil`, 94 R13; day numeric + month short, device zone; 93 §2.9.1), or a homework that is over.
-      item.inHomeworkUntil !== null
-        ? format(t.alreadyAssigned, { date: shortDay(item.inHomeworkUntil, locale, zone) })
-        : over === undefined
-          ? null
-          : over === null
-            ? m.teacher.assign.inHomework
-            : format(m.teacher.assign.inOverdue, { date: shortDay(over, locale, zone, now) }),
+      numberNote(
+        { lessonAt: onLessons.get(item.id), unfinishedUntil: until === null ? unfinished.get(item.id) : undefined },
+        { days: dict.planner.common.days, facts: m.common.numberFacts },
+        locale,
+        now,
+        zone,
+      ),
+      // «Уже в ДЗ до 9 дек.» (`inHomeworkUntil`, 94 R13; day numeric + month short, device zone; 93 §2.9.1).
+      until === null ? null : format(t.alreadyAssigned, { date: shortDay(until, locale, zone) }),
     ].filter((fact) => fact !== null);
     return facts.length > 0 ? joinFacts(facts) : null;
   };

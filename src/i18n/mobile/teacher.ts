@@ -20,8 +20,8 @@ const ru = {
     // «Звонки родителям» of two kinds: who of the names is overdue (the chip counts them) and whom it is time to call.
     callsOverdue: "просрочено:\u00a0{names}",
     callsDue: "пора:\u00a0{names}",
-    // A row of «Ученики» (the site's «{n} за 7 дней · {last}» — thirteen of what?).
-    pulseMeta: "решено {n} за 7 дней · {last}"
+    // A row of «Ученики» (the site's «{n} за 7 дней · {last}» — thirteen of what?): green and yellow together, «решено» is green alone.
+    pulseMeta: "засчитано {n} за 7 дней · {last}"
   },
   // Students list (`teacher.students`): wording the site does not have, and touch wording for its "click" hints.
   students: {
@@ -29,6 +29,8 @@ const ru = {
     openCardOf: "Открыть карточку: {name}",
     copyHint: "Нажмите, чтобы скопировать",
     empty: "Учеников пока нет",
+    // Beside the list, of a student whose homework is all done: the site's sentence is said to the student.
+    allDone: "Все ДЗ выполнены",
     // A star taken off on «Избранные»: the row is a thumb's width from it, and it went without a word.
     unstarred: "Убрали из избранных: {name}",
     // The same place when the star was not saved.
@@ -38,7 +40,10 @@ const ru = {
     created: "Ученик добавлен",
     // Without an answer; the site's line sends a teacher to look at PostgreSQL.
     notCreated: "Не удалось добавить ученика. Попробуйте ещё раз.",
-    passwordChanged: "Пароль обновлён",
+    // After «Готово» of the new password: whose it was.
+    passwordChanged: "Пароль обновлён: {name}",
+    // The heading of the same sheet as of a new account.
+    newPasswordOf: "Новый пароль: {name}",
     // The one line of the credentials sheet: after «Готово» the password cannot be shown again.
     passwordOnce: "Пароль виден только сейчас"
   },
@@ -70,6 +75,9 @@ const ru = {
     aiCheckingSent: "ИИ проверяет · отправлены {date}",
     aiNotChecked: "ИИ не проверил · фото {when}",
     noPhotos: "фото нет",
+    // Photos that came after the deadline: all of them, or the last ones.
+    sentLate: "сдано после срока",
+    sentLateLast: "досдано после срока",
     // … and before all of that: marks of this homework that did not get through.
     notSavedCount: "не сохранилось: {n}",
     // The same beside a number, over its buttons.
@@ -91,7 +99,10 @@ const ru = {
     // «История проверок»: a row is the time of the hand-in; in an opened run, when the answer of the AI came long after.
     checkedAt: "проверено в {time}",
     checkedOn: "проверено {when}",
-    // The AI could not judge a number that had a mark already: «ИИ: на проверке · было «не решено»».
+    // The AI could not judge a number: the site's «ИИ: на проверке» read as if it were still at it, one letter from «на проверку».
+    aiUnsure: "ИИ не уверен",
+    aiUnsureYours: "ИИ не уверен, решать вам",
+    // … that had a mark already: «ИИ не уверен · было «не решено»».
     doubtWas: "{verdict} · было «{status}»",
     // The student's note under a number is a question to the teacher (the student's field says so); the site's word for it is
     // «Заметка», the same as of the teacher's own.
@@ -102,6 +113,9 @@ const ru = {
     questionLine: "Вопрос: {text}",
     // After «Выполненные ДЗ (3)»: one of the folded homework has a question nobody has read.
     questionInside: "· вопрос",
+    // … or photos of today lie in one.
+    photosInside: "· фото сегодня",
+    questionAndPhotosInside: "· вопрос, фото сегодня",
     // Titles of the PDF viewer: «ДЗ 1 · Тема · Задания» (the menu's own «Задания (PDF)» would say PDF twice).
     tasks: "Задания",
     answers: "Ответы",
@@ -181,7 +195,44 @@ const ru = {
     expand: "Развернуть: {title}",
     collapse: "Свернуть: {title}",
     // «Открыть» repeats on every lesson card: its accessible name says which lesson.
-    openLessonOf: "Открыть занятие: {title}, {meta}"
+    openLessonOf: "Открыть занятие: {title}, {meta}",
+    // «Сводка». The site calls the topics «Что решает сейчас», also one of a month ago.
+    topicsTitle: "Последние темы",
+    // How a lesson ended, here and on «Занятия»: who led it, and — when the results do not say it — whether the student was there.
+    withOther: "с другим учителем",
+    notMarked: "посещаемость не отмечена",
+    skippedHe: "не успел {n}",
+    skippedShe: "не успела {n}",
+    presentNothing: "{attendance}, без номеров",
+    // «Засчитано» is green and yellow together, «решено» is green alone: in the whole app.
+    countedOf: "засчитано {n} из {total}",
+    counted: "Засчитано",
+    countedValue: "за 4 недели — {n}",
+    countedWeeks: "Засчитано по неделям: {weeks}",
+    countedHint: "Засчитано — решено и с ошибками вместе",
+    lessonAverageForms: ["в среднем {n} номер, засчитано {solved}", "в среднем {n} номера, засчитано {solved}", "в среднем {n} номеров, засчитано {solved}"],
+    topicLevel: "{topic} — уровень {level} из {max}",
+    homeworkCounts: { inWork: "в работе {n}", overdue: "просрочено {n}" },
+    sentLateCount: "после срока сдано: {n}",
+    // In place of the site's «Ошибок в ДЗ за 30 дней нет»: whether there was anything to find them in.
+    errorsNothingSent: "За 30 дней ни одного ДЗ не сдано",
+    errorsNoneFound: "Автопроверка ошибок не нашла",
+    // … there are, by the marks, and the check has said nothing of their kind.
+    errorsUnnamed: "Автопроверка не назвала, какие",
+    errorsByTopic: "По темам: {topics}",
+    unsolvedNumbers: "№\u00a0{numbers}",
+    // The last talk with the parents, without its comment.
+    parentCall: "Звонок родителям",
+    callTried: "не дозвонились {date}",
+    // Beside «Обновлено …» of the AI's summary.
+    portraitStale: "есть новые отметки",
+    // A student nobody has worked with yet.
+    since: "В школе с {date}",
+    notStarted: { male: "ещё не занимался", female: "ещё не занималась", unknown: "отметок пока нет" },
+    firstLesson: "Первое занятие",
+    nextLesson: "Ближайшее занятие",
+    oneMoreLesson: "Ещё занятие",
+    openLesson: "Открыть занятие: {when}"
   },
   assign: {
     titleSheet: "Название ДЗ",
@@ -198,12 +249,7 @@ const ru = {
     // A topic of the sheet, after its name or after «· выбрано 1».
     unsolved: "{label} · не решено\u00a0{n}",
     // A topic of «Не решено» on «Сводка», spoken: pressed, it opens «Выдать» on it.
-    fromUnsolved: "{topic}, не решено {n}. Выдать ДЗ",
-    // Under a number of a homework that is over and not done: the site's «Уже в ДЗ до …» looks at the deadlines ahead only.
-    inOverdue: "Уже в ДЗ до {date}, просрочено",
-    inHomework: "Уже в ДЗ",
-    // Under a number of a lesson that has begun and has no result yet: issued now, it comes to the student twice.
-    onLesson: "На занятии {when}, ещё без отметки"
+    fromUnsolved: "{topic}, не решено {n}. Выдать ДЗ"
   },
   // Texts the MOCK writes in place of the model (the AI summary of «Об ученике», the result of an AI edit).
   // The gendered sentences follow `guessNameGender` like the site's prompt (`studentGender`): `unknown` is
@@ -215,8 +261,13 @@ const ru = {
       female: "{name} пока решила немного номеров.",
       unknown: "Решённых номеров пока немного."
     },
-    clean: "Верно решает {percent}% отмеченных номеров.",
+    // Nothing of the last two weeks: «сейчас» of a topic of a month ago was untrue.
+    topicsLast: "{name}: последняя тема — {topic}.",
     mistakes: "Чаще всего {kinds}.",
+    // A kind that was met once is no habit.
+    mistakesOnce: "В ДЗ были ошибки: {kinds}.",
+    // Of homework alone: on a lesson she had handed in three (Софья).
+    nothingSent: "За месяц ни одного ДЗ не сдано.",
     noMistakes: "Повторяющихся ошибок в ДЗ за месяц нет.",
     activeDays: {
       male: "Занимался в {n} из последних 30 дней.",
@@ -242,6 +293,8 @@ const ru = {
     // Over that line in an empty segment: the second sentence of the site's text, «Занятия с другими учителями здесь не показаны»,
     // would deny it.
     noneYet: "Ваших занятий с учеником пока нет",
+    // Under the open past lessons, when «Сводка» knows of one that is not among them.
+    othersPast: "Занятия с другими учителями здесь не показаны",
     // The icon button of the printed sheet, spoken: the words of the lesson's «⋯».
     pdfOf: "Задания (PDF): {title}"
   }
@@ -257,18 +310,20 @@ const en: typeof ru = {
     notSolvedForms: ["not solved: {n}", "not solved: {n}"],
     callsOverdue: "overdue:\u00a0{names}",
     callsDue: "due:\u00a0{names}",
-    pulseMeta: "{n} solved in 7 days · {last}"
+    pulseMeta: "{n} counted in 7 days · {last}"
   },
   students: {
     openCardOf: "Open the card: {name}",
     copyHint: "Tap to copy",
     empty: "No students yet",
+    allDone: "All homework is done",
     unstarred: "Removed from favourites: {name}",
     notStarred: "Not added to favourites: {name}",
     notUnstarred: "Not removed from favourites: {name}",
     created: "Student added",
     notCreated: "Could not add the student. Please try again.",
-    passwordChanged: "Password updated",
+    passwordChanged: "Password updated: {name}",
+    newPasswordOf: "New password: {name}",
     passwordOnce: "The password is shown only now"
   },
   report: {
@@ -286,6 +341,8 @@ const en: typeof ru = {
     aiCheckingSent: "AI is checking · sent {date}",
     aiNotChecked: "Not checked by AI · photos {when}",
     noPhotos: "no photos",
+    sentLate: "handed in late",
+    sentLateLast: "finished late",
     notSavedCount: "not saved: {n}",
     markNotSaved: "mark not saved",
     markNotRemoved: "mark not removed",
@@ -299,6 +356,8 @@ const en: typeof ru = {
     notOnPhotoOf: "Not found in the photos: {numbers}",
     checkedAt: "checked at {time}",
     checkedOn: "checked {when}",
+    aiUnsure: "AI is not sure",
+    aiUnsureYours: "AI is not sure: your call",
     doubtWas: "{verdict} · was “{status}”",
     question: "The student’s question",
     questionTo: "Question about No. {n}",
@@ -306,6 +365,8 @@ const en: typeof ru = {
     questionsMore: "{numbers} and {n} more",
     questionLine: "Question: {text}",
     questionInside: "· question",
+    photosInside: "· photos today",
+    questionAndPhotosInside: "· question, photos today",
     tasks: "Tasks",
     answers: "Answers",
     lessonWaits: "Lesson problems to mark",
@@ -363,7 +424,36 @@ const en: typeof ru = {
     countsOf: "{counts} · of {total}",
     expand: "Expand: {title}",
     collapse: "Collapse: {title}",
-    openLessonOf: "Open lesson: {title}, {meta}"
+    openLessonOf: "Open lesson: {title}, {meta}",
+    topicsTitle: "Latest topics",
+    withOther: "with another teacher",
+    notMarked: "attendance not marked",
+    skippedHe: "not reached {n}",
+    skippedShe: "not reached {n}",
+    presentNothing: "{attendance}, no problems given",
+    countedOf: "{n} of {total} counted",
+    counted: "Counted",
+    countedValue: "in 4 weeks — {n}",
+    countedWeeks: "Counted by week: {weeks}",
+    countedHint: "Counted: solved and with mistakes together",
+    lessonAverageForms: ["{n} problem on average, {solved} counted", "{n} problems on average, {solved} counted"],
+    topicLevel: "{topic} — level {level} of {max}",
+    homeworkCounts: { inWork: "in progress {n}", overdue: "overdue {n}" },
+    sentLateCount: "handed in late: {n}",
+    errorsNothingSent: "No homework handed in for 30 days",
+    errorsNoneFound: "The AI check found no mistakes",
+    errorsUnnamed: "The AI check did not say which ones",
+    errorsByTopic: "By topic: {topics}",
+    unsolvedNumbers: "No.\u00a0{numbers}",
+    parentCall: "Parent call",
+    callTried: "no answer on {date}",
+    portraitStale: "there are new marks",
+    since: "At the school since {date}",
+    notStarted: { male: "no work yet", female: "no work yet", unknown: "no work yet" },
+    firstLesson: "First lesson",
+    nextLesson: "Next lesson",
+    oneMoreLesson: "One more lesson",
+    openLesson: "Open the lesson: {when}"
   },
   assign: {
     titleSheet: "Homework title",
@@ -374,10 +464,7 @@ const en: typeof ru = {
     titleField: "Title",
     drafts: "Homework drafts ({n})",
     unsolved: "{label} · {n}\u00a0not\u00a0solved",
-    fromUnsolved: "{topic}, {n} not solved. Assign homework",
-    inOverdue: "Already in homework due {date}, overdue",
-    inHomework: "Already in homework",
-    onLesson: "At the lesson {when}, not marked yet"
+    fromUnsolved: "{topic}, {n} not solved. Assign homework"
   },
   portraitScript: {
     topics: "{name} is working on: {topics}.",
@@ -386,8 +473,10 @@ const en: typeof ru = {
       female: "{name} has solved only a few problems so far.",
       unknown: "Only a few problems solved so far."
     },
-    clean: "Solves {percent}% of the marked problems correctly.",
+    topicsLast: "{name}: the last topic was {topic}.",
     mistakes: "Most often {kinds}.",
+    mistakesOnce: "Homework mistakes: {kinds}.",
+    nothingSent: "No homework handed in this month.",
     noMistakes: "No recurring homework mistakes this month.",
     activeDays: {
       male: "Practised on {n} of the last 30 days.",
@@ -409,6 +498,7 @@ const en: typeof ru = {
     giveHomework: "Homework",
     otherTeacher: "{when}, with another teacher",
     noneYet: "You have no lessons with this student yet",
+    othersPast: "Lessons with other teachers are not shown here",
     pdfOf: "Problems (PDF): {title}"
   }
 };

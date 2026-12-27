@@ -8,7 +8,7 @@ import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-f
 import { RetryWaitLine } from '@/components/retry-wait';
 import { developerPanelTabs } from '@/domain/developer-panel-tabs';
 import { format, useI18n } from '@/i18n';
-import { useAppNavigation, useRefetchOnFocus, type ScreenParams } from '@/navigation';
+import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type ScreenParams } from '@/navigation';
 import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
@@ -18,6 +18,7 @@ import { ActionsTab } from './panel/actions-tab';
 import { BroadcastTab } from './panel/broadcast-tab';
 import { budgetRows } from './panel/logic';
 import { PhotoRetentionDialog } from './panel/photo-retention-dialog';
+import { AI_FAILURES_QUERY } from './panel/server-monitor-logic';
 import { SettingsSaveActions, SettingsSaveBar, SettingsStatusLine, useSettingsStatusShown } from './panel/settings-save';
 import { SettingsTab } from './panel/settings-tab';
 import { StatusTab } from './panel/status-tab';
@@ -51,6 +52,7 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
   const window = useWindowDimensions();
   const api = useApi();
   const navigation = useAppNavigation();
+  const focused = useScreenFocused();
   const { dict, m } = useI18n();
   const t = dict.planner.devPanel;
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -73,12 +75,17 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
     queryKey: qk('developer', 'getServerMonitor'),
     queryFn: () => api.developer.getServerMonitor(),
   });
+  // Whether the AI works: what it has broken down on since yesterday, from the journal. Read again after every action, as the rest.
+  const aiFailures = useQuery({
+    queryKey: qk('developer', 'getJournal', AI_FAILURES_QUERY),
+    queryFn: () => api.developer.getJournal(AI_FAILURES_QUERY),
+  });
   const data = panel.data;
   const refreshFailure = refreshFailureOf(panel);
-  useRefetchOnFocus([panel, monitor], { always: true });
+  useRefetchOnFocus([panel, monitor, aiFailures], { always: true });
   const form = useSettingsForm(data?.settings);
 
-  const { refreshing, refresh } = usePullRefresh([panel, monitor]);
+  const { refreshing, refresh } = usePullRefresh([panel, monitor, aiFailures]);
 
   const selectTab = (next: DeveloperPanelTab) => {
     setActive(next);
@@ -154,10 +161,10 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
             ) : null}
             {/* Every tab stays mounted: a half-written broadcast or an action result survives a tab switch. */}
             <View style={active === 'status' ? tabStyle : styles.hidden}>
-              <StatusTab data={data} monitor={monitor} />
+              <StatusTab data={data} monitor={monitor} aiFailures={aiFailures} />
             </View>
             <View style={active === 'actions' ? tabStyle : styles.hidden}>
-              <ActionsTab budgets={budgets} />
+              <ActionsTab budgets={budgets} shown={active === 'actions' && focused} />
             </View>
             <View style={active === 'broadcast' ? tabStyle : styles.hidden}>
               <BroadcastTab students={data.students} />

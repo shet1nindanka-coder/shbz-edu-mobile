@@ -14,7 +14,22 @@ const ru = {
     // of runs and was read as money (97-sync-developer §2.1).
     budgetSpent: "{name}: {percent} % запусков на сегодня",
     // The tile «Файлы в хранилище» in two columns of a phone; the site's full name is spoken.
-    files: "Файлы"
+    files: "Файлы",
+    // The site's «Занятий идёт» is not how many go by the timetable (the statistics count those): it is how many are open for work.
+    lessonsOpen: "Занятий открыто",
+    lessonsOpenHint: "вход с 5 мин до начала и 20 мин после конца"
+  },
+  // The row «ИИ» of the states, and what a failed call of it means (`aiFailureText`).
+  ai: {
+    title: "ИИ",
+    failures: "Сбоев: {n}",
+    quiet: "Без сбоев за сутки",
+    off: "Выключен",
+    unknown: "нет данных",
+    quota: "Кончилась квота у поставщика ИИ: пополните счёт",
+    rateLimit: "Поставщик ИИ ограничил частоту запросов: пройдёт само",
+    timeout: "ИИ не ответил вовремя",
+    down: "У поставщика ИИ сбой"
   },
   // The «Сервер» block of the status tab: what the site shows on hover is a sheet on a phone (93-sync-developer §3.5.2).
   server: {
@@ -23,7 +38,11 @@ const ru = {
     last: "Последнее",
     // The time of the chart's last point next to the name; the value stands alone on the right.
     lastAt: "Последнее · {time}",
-    stripSheetTitle: "Внешние проверки"
+    stripSheetTitle: "Внешние проверки",
+    // An incident as a sentence: «3 из 35 узлов» did not say whether three worked or three failed.
+    worst: "В худший момент сайт открывался из {ok} мест проверки из\u00a0{total}: Россия {ruOk} из\u00a0{ruTotal}, за границей {abroadOk} из\u00a0{abroadTotal}",
+    over: "Прошло само, длилось {duration}",
+    ongoing: "Продолжается"
   },
   actions: {
     run: "Выполнить",
@@ -60,7 +79,10 @@ const ru = {
     refreshFailed: "Не удалось обновить журнал. Показаны прежние записи.",
     // The title of the «Выгрузить» menu carries the site's limit; its long hint does not fit a menu.
     exportLimit: "до {max} записей",
-    exportFailed: "Не удалось выгрузить журнал. Попробуйте ещё раз."
+    exportFailed: "Не удалось выгрузить журнал. Попробуйте ещё раз.",
+    // A row about a mark: whose, of which number, and what has become of it.
+    markSame: "{target} · отметка не изменилась",
+    markChanged: "{target} · {from} → {to}"
   }
 };
 
@@ -74,14 +96,30 @@ const en: typeof ru = {
   status: {
     budgetA11y: "{name}: {used} of {limit} used",
     budgetSpent: "{name}: {percent}% of today's runs",
-    files: "Files"
+    files: "Files",
+    lessonsOpen: "Lessons open",
+    lessonsOpenHint: "entry from 5 min before the start to 20 min after the end"
+  },
+  ai: {
+    title: "AI",
+    failures: "Failures: {n}",
+    quiet: "No failures in 24 h",
+    off: "Switched off",
+    unknown: "no data",
+    quota: "The AI provider's quota has run out: top up the account",
+    rateLimit: "The AI provider limits the request rate: it will pass by itself",
+    timeout: "The AI did not answer in time",
+    down: "The AI provider has an outage"
   },
   server: {
     min: "Minimum",
     max: "Maximum",
     last: "Latest",
     lastAt: "Latest · {time}",
-    stripSheetTitle: "External checks"
+    stripSheetTitle: "External checks",
+    worst: "At worst the site opened from {ok} of {total} test points: Russia {ruOk} of {ruTotal}, abroad {abroadOk} of {abroadTotal}",
+    over: "Over by itself, lasted {duration}",
+    ongoing: "Still going on"
   },
   actions: {
     run: "Run",
@@ -112,7 +150,9 @@ const en: typeof ru = {
     periodForms: ["For {n} day", "For {n} days"],
     refreshFailed: "Could not refresh the log. Showing the previous entries.",
     exportLimit: "up to {max} entries",
-    exportFailed: "Could not export the log. Please try again."
+    exportFailed: "Could not export the log. Please try again.",
+    markSame: "{target} · mark unchanged",
+    markChanged: "{target} · {from} → {to}"
   }
 };
 

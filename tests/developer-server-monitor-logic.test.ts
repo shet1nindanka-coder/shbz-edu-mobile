@@ -11,8 +11,10 @@ import assert from "node:assert/strict";
 import type { ServerMonitorView } from "@/api/types";
 import { SCHOOL_ZONE, fixedOffsetZone } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
+import { getMobileDictionary } from "@/i18n/mobile";
 import { createTestMock } from "@/mock/testing";
 import {
+  aiStateOf,
   availabilityCaption,
   availabilityStatusOf,
   availabilityTone,
@@ -45,6 +47,8 @@ import {
 
 const ru = getDictionary("ru").planner.devPanel.status.server;
 const en = getDictionary("en").planner.devPanel.status.server;
+const mru = getMobileDictionary("ru").developer.server;
+const days = getDictionary("ru").planner.common.days;
 const MOSCOW = SCHOOL_ZONE;
 const UTC = fixedOffsetZone(0);
 const NOW = "2026-12-21T11:15:00.000Z"; // 14:15 in Moscow
@@ -226,14 +230,18 @@ test("the strip: counts in its spoken label, the checked slots newest first, thr
   // The sheet lists only what was not «Доступен» (a day has 144 slots), newest first, in the site's tip words.
   const view = { from: "2026-12-21T09:55:00.000Z", to: "2026-12-21T11:15:00.000Z", availability: slots };
   assert.deepEqual(
-    stripSlotRows("day", view, ru, now, "ru", MOSCOW).map((row) => [row.index, row.status, row.text]),
+    stripSlotRows("day", view, ru, days, now, "ru", MOSCOW).map((row) => [row.index, row.status, row.text]),
     [
-      [5, "UNKNOWN", "13:45 · Нет данных · 0 из 0"],
-      [4, "DOWN", "13:35 · Недоступен · 2 из 20"],
-      [2, "DEGRADED", "13:15 · Частично · 14 из 20"],
+      [5, "UNKNOWN", "сегодня, 13:55 · Нет данных · 0 из 0"],
+      [4, "DOWN", "сегодня, 13:45 · Недоступен · 2 из 20"],
+      [2, "DEGRADED", "сегодня, 13:25 · Частично · 14 из 20"],
     ],
   );
-  assert.deepEqual(stripSlotRows("day", { ...view, availability: slots.slice(0, 1) }, ru, now, "ru", MOSCOW), []);
+  assert.deepEqual(stripSlotRows("day", { ...view, availability: slots.slice(0, 1) }, ru, days, now, "ru", MOSCOW), []);
+  // The check of a slot is made at its end, and yesterday's «16:50» is not to come (test people, round 7).
+  const yesterday = { from: "2026-12-20T13:30:00.000Z", to: "2026-12-20T13:50:00.000Z", availability: [slots[2]!, slots[0]!] };
+  assert.deepEqual(stripSlotRows("day", yesterday, ru, days, now, "ru", MOSCOW).map((row) => row.text), ["вчера, 16:40 · Частично · 14 из 20"]);
+  assert.deepEqual(stripSlotRows("week", yesterday, ru, days, now, "ru", MOSCOW).map((row) => row.text), ["20 дек., 16:40 · Частично · 14 из 20"]);
   assert.deepEqual(stripAxis("day", view, "ru", MOSCOW), ["12:55", "13:35", "14:15"]);
   // The middle of the week is 18 Dec, 02:45 in Moscow.
   assert.deepEqual(stripAxis("week", { from: "2026-12-14T11:15:00.000Z", to: NOW }, "ru", MOSCOW), ["14 дек.", "18 дек.", "21 дек."]);
@@ -312,6 +320,7 @@ test("incidents: an ongoing one, a closed range, a point event; the length on th
       ],
     },
     ru,
+    mru,
     "ru",
     MOSCOW,
   );
@@ -326,8 +335,10 @@ test("incidents: an ongoing one, a closed range, a point event; the length on th
   );
   assert.equal(
     rows[0]?.full,
-    "с 21 дек., 13:55 · 20 мин · продолжается · хуже всего: 0 из 20 узлов (Россия 0/10, за границей 0/10)",
+    "с 21 дек., 13:55 · 20 мин · продолжается · В худший момент сайт открывался из 0 мест проверки из\u00a020: Россия 0 из\u00a010, за границей 0 из\u00a010",
   );
+  // The sheet begins with how it ended; of a gap and a restart the site's hint says what they are.
+  assert.deepEqual(rows.map((row) => row.state), ["Продолжается", null, null, "Прошло само, длилось 30 мин"]);
   assert.equal(rows[1]?.full, "21 дек., 03:10 — 03:50 · 40 мин · процесс сайта или ВМ не работали");
   assert.equal(rows[2]?.hint, "выкатка или падение процесса");
   // A degraded incident without node counts has nothing to add.
@@ -339,6 +350,27 @@ test("incidents: an ongoing one, a closed range, a point event; the length on th
   assert.equal(incidentStatus("gap"), "DOWN");
   assert.equal(incidentStatus("degraded"), "DEGRADED");
   assert.equal(incidentStatus("reboot"), "UNKNOWN");
+});
+
+test("aiStateOf: whether the AI works, by what it has broken down on since yesterday (test people, round 7)", () => {
+  const m = getMobileDictionary("ru").developer;
+  const read = (ai: Parameters<typeof aiStateOf>[0]) => aiStateOf(ai, m, { now, locale: "ru", days, zone: MOSCOW });
+  const failure = (error: string | null, createdAt: string) => ({ error, createdAt }) as never;
+  assert.deepEqual(read({ enabled: true, failures: { entries: [], total: 0 } }), { label: "Без сбоев за сутки", failing: false, facts: [] });
+  assert.deepEqual(read({ enabled: true, failures: { entries: [failure("insufficient quota", "2026-12-21T10:30:00.000Z"), failure("x", "2026-12-20T18:00:00.000Z")], total: 2 } }), {
+    label: "Сбоев: 2",
+    failing: true,
+    facts: ["Кончилась квота у поставщика ИИ: пополните счёт", "сегодня,\u00a013:30"],
+  });
+  assert.equal(read({ enabled: true, failures: { entries: [failure("Invalid JSON", "2026-12-20T18:00:00.000Z")], total: 1 } }).facts.join(" · "), "Invalid JSON · вчера,\u00a021:00");
+  // «Пройдёт само» of a newer one hid the empty quota under it: that one asks for something to be done.
+  assert.deepEqual(read({ enabled: true, failures: { entries: [failure("429 Too Many Requests", "2026-12-21T12:30:00.000Z"), failure("insufficient quota", "2026-12-21T10:30:00.000Z")], total: 2 } }).facts, [
+    "Кончилась квота у поставщика ИИ: пополните счёт",
+    "сегодня,\u00a013:30",
+  ]);
+  // Not read is not «works», and what is switched off has not failed.
+  assert.deepEqual(read({ enabled: true, failures: null }), { label: "нет данных", failing: false, facts: [] });
+  assert.equal(read({ enabled: false, failures: { entries: [failure("x", NOW)], total: 1 } }).label, "Выключен");
 });
 
 test("sampledAtText: «снимок … · host», nothing before the first sample", () => {
@@ -358,7 +390,7 @@ test("against the mock: every tile, aria and incident row of the fixture's monit
     assert.ok(!tile.value.includes("NaN"));
     assert.ok(!sparkAria(tile.key, view.periods.day.series[tile.key], ru, "ru").includes("NaN"));
   }
-  for (const row of incidentRows(view, en, "en", MOSCOW)) {
+  for (const row of incidentRows(view, en, getMobileDictionary("en").developer.server, "en", MOSCOW)) {
     assert.ok(row.title.length > 0);
     assert.ok(!row.caption.includes("{"));
     assert.ok(!row.full.includes("{"));

@@ -10,9 +10,12 @@ import { describe, it } from "node:test";
 
 import { SCHOOL_ZONE, fixedOffsetZone } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
+import { getMobileDictionary } from "@/i18n/mobile";
+import { format } from "@/lib/i18n";
 import {
   INITIAL_ACCOUNT_LIST,
   accountChips,
+  accountTriggerCount,
   accountGroups,
   accountListEmpty,
   accountTriggerLabel,
@@ -281,6 +284,13 @@ describe("the «что показано» sheet", () => {
     assert.deepEqual(accountChips(state({ role: "teachers", lessons: "has" }), en), [
       { key: "lessons", label: en.directory.lessonsHas },
     ]);
+    // What was found stands on the last filter, and the button keeps the size of its tab.
+    assert.deepEqual(accountChips(state({ activity: "active", hw: "none", sort: "new" }), ru, 4).map((chip) => chip.count), [undefined, 4, undefined]);
+    const counts = { students: 15, teachers: 3, favorites: 9 };
+    assert.equal(accountTriggerCount(state({ activity: "active" }), "favorites", counts), 9);
+    assert.equal(accountTriggerCount(state({ scope: "all", hw: "has" }), "all", counts), 15);
+    assert.equal(accountTriggerCount(state({ role: "teachers", lessons: "has" }), null, counts), 3);
+    assert.equal(accountTriggerCount(state({ q: "ан" }), "all", counts), null);
   });
 
   it("removes one filter by its chip", () => {
@@ -301,24 +311,26 @@ describe("the «что показано» sheet", () => {
 });
 
 describe("teacher row caption", () => {
-  it("is one fact: the next lesson in the display zone, without the lesson count", () => {
-    assert.equal(
-      teacherRowCaption({ lessonCount: 1, nextLessonAt: "2026-12-05T15:00:00.000Z" }, "en", en, UTC),
-      en.directory.nextLesson.replace("{date}", "5 Dec, 15:00"),
-    );
+  const now = Date.parse("2026-12-04T09:00:00.000Z");
+  const none = getMobileDictionary("ru").accounts.row.noLessonsAhead;
+
+  it("is one fact, in the words of the students' rows: the day of the next lesson in the display zone (test people, round 7)", () => {
+    assert.equal(teacherRowCaption({ nextLessonAt: "2026-12-04T13:40:00.000Z" }, now, "ru", ru, none, MOSCOW), "занятие сегодня в 16:40");
+    assert.equal(teacherRowCaption({ nextLessonAt: "2026-12-05T14:00:00.000Z" }, now, "ru", ru, none, MOSCOW), "занятие завтра в 17:00");
+    assert.equal(teacherRowCaption({ nextLessonAt: "2026-12-08T15:00:00.000Z" }, now, "en", en, "", UTC), format(en.row.lessonOn, { date: "8 Dec", time: "15:00" }));
   });
 
-  it("says «Без занятий» for a teacher without lessons, nothing when all his lessons are behind", () => {
-    assert.equal(teacherRowCaption({ lessonCount: 0, nextLessonAt: null }, "ru", ru, MOSCOW), "Без занятий");
-    assert.equal(teacherRowCaption({ lessonCount: 12, nextLessonAt: null }, "ru", ru, MOSCOW), "");
+  it("says in one phrase that nothing is ahead, whether there was anything before or not", () => {
+    assert.equal(teacherRowCaption({ nextLessonAt: null }, now, "ru", ru, none, MOSCOW), "занятий впереди нет");
   });
 
   it("the sheet's line counts the lessons and names the next one", () => {
     assert.equal(
-      teacherLessonsLine({ lessonCount: 1, nextLessonAt: "2026-12-05T15:00:00.000Z" }, "en", en, UTC),
-      `1 lesson · ${en.directory.nextLesson.replace("{date}", "5 Dec, 15:00")}`,
+      teacherLessonsLine({ lessonCount: 1, nextLessonAt: "2026-12-05T15:00:00.000Z" }, now, "en", en, "", UTC),
+      `1 lesson · ${format(en.row.lessonTomorrow, { time: "15:00" })}`,
     );
-    assert.equal(teacherLessonsLine({ lessonCount: 0, nextLessonAt: null }, "ru", ru, MOSCOW), "Без занятий");
+    assert.equal(teacherLessonsLine({ lessonCount: 0, nextLessonAt: null }, now, "ru", ru, none, MOSCOW), "занятий впереди нет");
+    assert.equal(teacherLessonsLine({ lessonCount: 12, nextLessonAt: null }, now, "ru", ru, none, MOSCOW), "12 занятий · занятий впереди нет");
   });
 });
 

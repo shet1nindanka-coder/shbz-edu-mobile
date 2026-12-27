@@ -1,20 +1,40 @@
 import { View } from 'react-native';
 
-import { makeStyles } from '@/theme';
-import { Text } from '@/ui';
+import { format, useI18n } from '@/i18n';
+import { useAppNavigation } from '@/navigation';
+import { makeStyles, useTheme } from '@/theme';
+import { Icon, PressableScale, Text } from '@/ui';
 
 import { LoginLine } from '../list/login-line';
 
-export type CallPersonHeaderProps = { name: string; login: string | null };
+export type CallPersonHeaderProps = { studentId: string; name: string; login: string | null };
 
-/** Whose calls a tablet panel is about: the name, and the login under it for one of two namesakes. */
-export function CallPersonHeader({ name, login }: CallPersonHeaderProps) {
+/**
+ * Whose calls a tablet panel is about: the name, and the login under it for one of two namesakes. The name leads to his «Сводка»: what a
+ * parent is to be told stands there, and he had to be looked for in «Ученики» while the phone was ringing (Анна, Игорь). What is
+ * typed about the call waits.
+ */
+export function CallPersonHeader({ studentId, name, login }: CallPersonHeaderProps) {
   const styles = useStyles();
+  const theme = useTheme();
+  const navigation = useAppNavigation();
+  const { m } = useI18n();
   return (
     <View style={styles.header}>
-      <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2}>
-        {name}
-      </Text>
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={format(m.calls.openSummaryOf, { name })}
+        scaleTo={1}
+        onPress={() => navigation.open({ screen: 'teacher.student.about', studentId })}
+        pressedStyle={styles.pressed}
+        testID="call-open-summary"
+        style={styles.name}
+      >
+        <Text variant="sectionTitle" numberOfLines={2} style={styles.words}>
+          {name}
+        </Text>
+        <Icon name="chevronRight" size={theme.sizes.icon.sm} color="textMuted" />
+      </PressableScale>
       <LoginLine login={login} />
     </View>
   );
@@ -22,4 +42,8 @@ export function CallPersonHeader({ name, login }: CallPersonHeaderProps) {
 
 const useStyles = makeStyles((t) => ({
   header: { gap: t.space.xxxs },
+  // The chevron right after the name: at the far edge of the panel it would belong to nothing.
+  name: { alignSelf: 'flex-start', maxWidth: '100%', minHeight: t.sizes.minTouch, flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
+  words: { flexShrink: 1 },
+  pressed: { opacity: 0.6 },
 }));

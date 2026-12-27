@@ -147,7 +147,7 @@ describe('a draft after its deadline or its homework has changed', () => {
     expect(scrolled).toHaveBeenCalledTimes(1);
     await wait(app, 21_000);
     expect(hasTestId(app, 'draft-notice-undo')).toBe(false);
-    expect(textAt(app, 'draft-notice')).toBe('ДЗ выдано: 1 ученику.');
+    expect(textAt(app, 'draft-notice')).toMatch(/^ДЗ выдано: Илья \S+, \d+ номер[а-я]*, до \S+, \d+ \S+, \d\d:\d\d$/);
     expect(scrolled).toHaveBeenCalledTimes(1);
   });
 
@@ -155,7 +155,7 @@ describe('a draft after its deadline or its homework has changed', () => {
     const app = await visit({ as: ANNA, url: '/teacher/homework-plans/hp_manual' });
     await tap(app, '#draft-issue-all');
     await app.settle();
-    expect(textAt(app, 'draft-notice')).toContain('ДЗ выдано: 1 ученику.');
+    expect(textAt(app, 'draft-notice')).toMatch(/^ДЗ выдано: Мария /);
     const homework = app.mock.backend.store.homeworks.by('studentId', 'usr_maria').at(-1)!;
     await tap(app, '#draft-participant-homework-lp_hp_manual_maria');
     await app.settle();

@@ -35,6 +35,7 @@ import {
   requiredParam,
   routeFor,
   signUpParam,
+  topParam,
   stringParam,
   tabLandingHref,
   tabSegmentPatterns,
@@ -611,6 +612,9 @@ describe("route params", () => {
 
     assert.equal(path({ screen: "student.deadlines", signUp: true }, "STUDENT"), "/student/deadlines?signUp=1");
     assert.equal(path({ screen: "student.deadlines", day: "2026-12-26", lesson: "les_1" }, "STUDENT"), "/student/deadlines?day=2026-12-26&lesson=les_1");
+    // «Открыть расписание» of a newcomer: the page from its beginning. A link to today from the bell brings the day into sight.
+    assert.equal(path({ screen: "student.deadlines", day: "2026-12-26", top: true }, "STUDENT"), "/student/deadlines?day=2026-12-26&top=1");
+    assert.deepEqual([topParam("1"), topParam("0"), topParam(undefined)], [true, undefined, undefined]);
     assert.deepEqual(hrefFor({ screen: "student.deadlines", day: "26 декабря" }, "STUDENT"), { pathname: "/student/deadlines" });
     assert.equal(signUpParam("1"), true);
     for (const raw of [undefined, "", "abc", "0", "true"]) assert.equal(signUpParam(raw), undefined);
@@ -619,7 +623,7 @@ describe("route params", () => {
 
     const read = (file: string) => readFileSync(`src/app/${file}`, "utf8");
     for (const role of ["(teacher)/teacher", "(developer)/developer"]) assert.ok(read(`${role}/(tabs)/schedule.tsx`).includes("day={dayParam(day)}"), role);
-    assert.ok(read("(student)/student/(tabs)/deadlines.tsx").includes("signUp={signUpParam(signUp)}"));
+    assert.ok(read("(student)/student/(tabs)/deadlines.tsx").includes("signUp={signUpParam(signUp)} top={topParam(top)}"));
   });
 
   it("reads the new params in the route files (94 WP-5)", () => {

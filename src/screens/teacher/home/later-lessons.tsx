@@ -57,7 +57,7 @@ export function LiveLessons({ lessons, onOpen }: LiveLessonsProps) {
 }
 
 /** The time and the name of a row, on the first line of each other; a large text of the OS has the name under the time. */
-function TimeAndName({ time, who, live = false }: { time: string; who: string; live?: boolean }) {
+function TimeAndName({ time, who, live = false, note }: { time: string; who: string; live?: boolean; note?: string }) {
   const styles = useStyles();
   const { tablet } = useTheme();
   const { scale } = useTextScale();
@@ -72,6 +72,7 @@ function TimeAndName({ time, who, live = false }: { time: string; who: string; l
           {title}
         </Text>
         {facts.length > 0 ? <FactLine facts={facts} color="label" /> : null}
+        {note ? <Text variant="small">{note}</Text> : null}
       </View>
     </>
   );
@@ -86,8 +87,9 @@ export function LaterLessons({ later, onOpen, onMore }: LaterLessonsProps) {
   const styles = useStyles();
   const theme = useTheme();
   const wide = useWideTablet();
-  const { dict } = useI18n();
+  const { dict, m } = useI18n();
   const t = dict.teacherHome.next;
+  const { noNumbers } = m.common.lesson;
 
   if (later.kind === 'then') {
     const [lead = '', at = ''] = factsOf(t.then);
@@ -97,7 +99,7 @@ export function LaterLessons({ later, onOpen, onMore }: LaterLessonsProps) {
       <View style={styles.block} testID="teacher-home-later">
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel={format(t.then, { who: later.who, when: later.whenSpoken })}
+          accessibilityLabel={[format(t.then, { who: later.who, when: later.whenSpoken }), later.empty ? noNumbers : null].filter(Boolean).join(', ')}
           scaleTo={1}
           onPress={() => onOpen(later)}
           testID={`teacher-home-later-${later.id}`}
@@ -118,6 +120,11 @@ export function LaterLessons({ later, onOpen, onMore }: LaterLessonsProps) {
                 </Text>
               )),
               keepWhen(format(at, { when: later.when })),
+              later.empty ? (
+                <Text key="empty" color="textMuted">
+                  {keepTogether(noNumbers)}
+                </Text>
+              ) : null,
             ]}
             style={styles.text}
           />
@@ -130,14 +137,14 @@ export function LaterLessons({ later, onOpen, onMore }: LaterLessonsProps) {
     render: () => (
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={`${row.timeSpoken}, ${row.who}`}
+        accessibilityLabel={[row.timeSpoken, row.who, row.empty ? noNumbers : null].filter(Boolean).join(', ')}
         scaleTo={1}
         onPress={() => onOpen(row)}
         testID={`teacher-home-later-${row.id}`}
         style={[styles.row, styles.named]}
         pressedStyle={styles.pressed}
       >
-        <TimeAndName time={row.time} who={row.who} />
+        <TimeAndName time={row.time} who={row.who} note={row.empty ? noNumbers : undefined} />
       </PressableScale>
     ),
   }));

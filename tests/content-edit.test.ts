@@ -33,6 +33,9 @@ import {
   previewFailureAction,
   removalConfirmation,
   typedOver,
+  firstAddedNumber,
+  isSameNumbersText,
+  withRoomForNumber,
 } from "../src/screens/content/edit/topic-edit";
 import {
   clearEditorFocus,
@@ -55,6 +58,25 @@ const plan = (overrides: Partial<NumbersChangePreview> = {}): NumbersChangePrevi
     { number: "125", summary: "ничего не потеряется", hasStudentWork: false, isAssigned: false },
   ],
   ...overrides,
+});
+
+describe("«Добавить номер» of «Задачи» (разработчик, round 7)", () => {
+  const list = (...numbers: string[]) => numbers.map((number) => ({ number }));
+
+  it("puts the cursor after the last number, and that comma alone is no change", () => {
+    assert.equal(withRoomForNumber("401, 402"), "401, 402, ");
+    assert.equal(withRoomForNumber("401, 402, "), "401, 402, ");
+    assert.equal(withRoomForNumber("401-404,\n"), "401-404, ");
+    assert.equal(withRoomForNumber(""), "");
+    assert.equal(isSameNumbersText("401, 402, ", "401, 402"), true);
+    assert.equal(isSameNumbersText("401, 402, 403", "401, 402"), false);
+  });
+
+  it("knows the first of the numbers a save has added, and only when it has taken none away", () => {
+    assert.equal(firstAddedNumber(list("401", "402"), list("401", "402", "406", "407")), "406");
+    assert.equal(firstAddedNumber(list("401", "402"), list("401", "402")), null);
+    assert.equal(firstAddedNumber(list("401", "402"), list("402", "406")), null);
+  });
 });
 
 describe("topic edit form drafts", () => {

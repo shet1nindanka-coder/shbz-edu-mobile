@@ -10,9 +10,10 @@ import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-
 import { UndoToast } from '@/components/undo-toast';
 import { namesakeIds } from '@/domain/student-list';
 import { format, useI18n } from '@/i18n';
-import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
-import { useCurrentUser, useHintsEnabled } from '@/providers';
+import { useAppNavigation, useRefetchOnFocus, useScreenFocused, useTabAgain } from '@/navigation';
+import { useHintsEnabled } from '@/providers';
 import { ListToolbar } from '@/components/list-toolbar';
+import { useOpenCall } from '@/screens/calls/use-open-call';
 import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
@@ -21,9 +22,10 @@ import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Scre
 
 import { CreateStudentSheet } from './students/create-student-sheet';
 import { CredentialsSheet, type CreatedCredentials } from './students/credentials-sheet';
-import { heldCredentials, holdCredentials, releaseCredentials } from './students/held-credentials';
 import { invalidateStudents } from './students/invalidate-students';
+import { askedOf } from './students/asked-fact';
 import { ListFooter } from './students/list-footer';
+import { useStudentListState } from './students/list-memory';
 import {
   INITIAL_STUDENT_LIST,
   studentChips,
@@ -37,14 +39,15 @@ import {
   withStudentChoice,
   withStudentQuery,
   withoutStudentChip,
+  studentTriggerCount,
   withoutStudentFilters,
-  type StudentListState,
 } from './students/list-state';
 import { ResetPasswordSheet } from './students/reset-password-sheet';
 import { StudentActionsSheet, type StudentActionsTarget } from './students/student-actions-sheet';
 import { StudentRow } from './students/student-row';
 import { StudentSummary, StudentSummaryHead } from './students/student-summary';
 import { withNamedFavorites } from './students/unstarred';
+import { useHeldCredentials } from './students/use-held-credentials';
 import { useLatched } from './students/use-latched';
 import { useOnLeave } from './students/use-on-leave';
 import { useStarRefusal, type StarPress, type StarRefusal } from './students/use-star-refusal';
@@ -73,7 +76,9 @@ const NOTICE_SCROLL_DELAY_MS = 200;
  * stays so after the first star: `withFirstStar`); a search looks at every student. Rows come in portions of 30 with
  * «Показать ещё».
  *
- * A row: the avatar, the name, one fact under it (the login for one of two namesakes) and the star. A star taken off on the
+ * What was chosen stays while the teacher goes over to «Звонки» (`useStudentListState`).
+ *
+ * A row: the avatar, the name, one fact under it — what a filter was asked for, if one is on; the login for one of two namesakes — and the star. A star taken off on the
  * favorites leaves the row in its place and offers «Вернуть» (`useUnstarred`). A phone row opens the student's
  * card on «Об ученике»; a tablet shows the list on the left, its toolbar on top of the same panel — as on the twin page
  * «Звонки», so the field stands still when the title switches between them — and the selected student's summary on the
@@ -92,18 +97,26 @@ export function TeacherStudentsScreen() {
   const bar = dict.students.toolbar;
   const mt = m.teacher.students;
   const navigation = useAppNavigation();
+  const openCall = useOpenCall();
   const scrollRef = useRef<ScrollViewInstance>(null);
   // «занимался вчера» of the rows; a minute is as fine as they show.
   const now = useNowTick(60_000);
 
-  const [state, setState] = useState<StudentListState>(INITIAL_STUDENT_LIST);
+  const [state, setState] = useStudentListState();
+  // «ученики» of the dock, pressed on this very page: the list from the beginning.
+  useTabAgain(() => setState(INITIAL_STUDENT_LIST));
   const [notice, setNotice] = useState<ListNotice | null>(null);
-  const userId = useCurrentUser().id;
-  // A password not yet confirmed with «Готово» comes back when the list is opened again.
-  const [overlay, setOverlay] = useState<Overlay | null>(() => {
-    const credentials = heldCredentials(userId);
-    return credentials ? { kind: 'credentials', credentials } : null;
-  });
+  const { waiting, hold, release } = useHeldCredentials();
+  // A password not yet confirmed with «Готово» comes back when the list is opened again, or comes to the front; confirmed on the card of
+  // the student, it is gone from here as well.
+  const [overlay, setOverlay] = useState<Overlay | null>(waiting ? { kind: 'credentials', credentials: waiting } : null);
+  const focused = useScreenFocused();
+  const [wasFocused, setWasFocused] = useState(focused);
+  if (focused !== wasFocused) {
+    setWasFocused(focused);
+    if (focused && overlay === null && waiting) setOverlay({ kind: 'credentials', credentials: waiting });
+  }
+  if (overlay?.kind === 'credentials' && waiting === null) setOverlay(null);
   // The sheet to open once the current one has finished closing.
   const queued = useRef<Overlay | null>(null);
   // The student opened last: the tablet's second panel shows him; null = the first of the list.
@@ -208,6 +221,12 @@ export function TeacherStudentsScreen() {
     setOverlay(null);
   };
 
+  /** The login and the password to pass on: they wait for «Готово». */
+  const showCredentials = (credentials: CreatedCredentials) => {
+    hold(credentials);
+    switchOverlay({ kind: 'credentials', credentials });
+  };
+
   /** Closes the open sheet and opens `next` after its exit animation. */
   const switchOverlay = (next: Overlay) => {
     queued.current = next;
@@ -225,6 +244,10 @@ export function TeacherStudentsScreen() {
   const onAssign = (student: StudentActionsTarget) => {
     closeOverlay();
     navigation.open({ screen: 'teacher.student.assign', studentId: student.id });
+  };
+  const onCall = (student: StudentActionsTarget) => {
+    closeOverlay();
+    openCall(student.id);
   };
   const onResetPassword = (student: StudentActionsTarget) => {
     // The banner of the previous action would read as the result of this one.
@@ -255,6 +278,7 @@ export function TeacherStudentsScreen() {
       onPress={onRow}
       onToggleFavorite={toggleFavorite}
       namesake={namesakes.has(student.id)}
+      asked={askedOf(state)}
       selected={theme.tablet ? student.id === selected?.id : student.id === chosen.markedId}
       panel={theme.tablet}
       divider={index < all.length - 1}
@@ -280,11 +304,11 @@ export function TeacherStudentsScreen() {
         clearLabel: dict.students.scope.reset,
       }}
       triggerLabel={studentTriggerLabel(resolvedScope, dict.students, scopeOptions, screenTitle('teacher.students', m.shell.tabs))}
-      count={page ? page.total : null}
+      count={studentTriggerCount(state, resolvedScope, page?.counts ?? null)}
       panelTitle={bar.panelTitle}
       groups={groups}
       onSelect={(key, value) => setState((current) => withStudentChoice(current, key, value))}
-      chips={studentChips(groups)}
+      chips={studentChips(groups, page?.total ?? null)}
       onRemoveChip={(key) => setState((current) => withoutStudentChip(current, key))}
       onReset={() => setState(withoutStudentFilters)}
       resetLabel={bar.resetAll}
@@ -429,32 +453,28 @@ export function TeacherStudentsScreen() {
         )}
       </Screen>
       {/* Beside the screen, whose tree is another one in a narrow window: a half-typed new student was gone with a split. */}
-      <StudentActionsSheet student={overlay?.kind === 'actions' ? overlay.student : null} onClose={closeOverlay} onAssign={onAssign} onResetPassword={onResetPassword} onClosed={openQueued} />
+      <StudentActionsSheet student={overlay?.kind === 'actions' ? overlay.student : null} onClose={closeOverlay} onAssign={onAssign} onCall={onCall} onResetPassword={onResetPassword} onClosed={openQueued} />
       <CreateStudentSheet
         visible={overlay?.kind === 'create'}
         onClose={closeOverlay}
-        onCreated={(credentials) => {
-          holdCredentials(userId, credentials);
-          switchOverlay({ kind: 'credentials', credentials });
-        }}
+        onCreated={showCredentials}
         onClosed={openQueued}
       />
       <CredentialsSheet
         credentials={overlay?.kind === 'credentials' ? overlay.credentials : null}
         title={dict.students.createForm.createdTitle}
         onDone={() => {
-          releaseCredentials();
+          const shown = overlay?.kind === 'credentials' ? overlay.credentials : null;
+          release();
           closeOverlay();
-          announce({ tone: 'success', text: mt.created });
+          announce({ tone: 'success', text: shown?.changed ? format(mt.passwordChanged, { name: shown.name }) : mt.created });
         }}
       />
       <ResetPasswordSheet
         student={overlay?.kind === 'reset' ? overlay.student : null}
         onClose={closeOverlay}
-        onDone={() => {
-          closeOverlay();
-          announce({ tone: 'success', text: mt.passwordChanged });
-        }}
+        onDone={({ name, login = '' }, password) => showCredentials({ name, login, password, changed: true })}
+        onClosed={openQueued}
         onMissing={(message) => {
           closeOverlay();
           announce({ tone: 'error', text: message });

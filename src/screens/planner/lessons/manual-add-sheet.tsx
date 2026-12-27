@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { errorText, qk, useApi } from '@/api';
 import type { IsoDateTime, LessonBankTopic } from '@/api/types';
 import { LessonNumberPicker, countSelectedTopics, togglePickedId } from '@/components/lesson-number-picker';
+import { useStudentNumberFacts } from '@/components/student-number-facts';
 import { LIMITS } from '@/api/types/limits';
 import { planItemsRoom } from '@/domain/plan-items-limit';
 import { format, useI18n } from '@/i18n';
@@ -17,7 +18,9 @@ import { addPickerTopics } from './board-logic';
 
 export type ManualAddSheetProps = {
   visible: boolean;
-  /** Whose set gets the numbers: the title says it, as the AI pick's does; the owner keeps the name while the sheet slides away. */
+  /** Whose set gets the numbers: his marks, lessons and homework are said on the cards. The owner keeps him while the sheet slides away. */
+  studentId: string | null;
+  /** The title says him, as the AI pick's does. */
   studentName: string | null;
   /** Numbers already in the participant's set: they are not offered. */
   existingIds: readonly string[];
@@ -26,7 +29,7 @@ export type ManualAddSheetProps = {
   extraCount: number;
   /** The student's active homework per number — the «уже в ДЗ до …» footnote. */
   inHomeworkUntil: Readonly<Record<string, IsoDateTime>>;
-  /** The topic of the bank the sheet opens on: the one of this set (`topicOfSet`), not the first of the bank. */
+  /** The topic of the bank the sheet opens on: the one of this set (`topicOfSet`); null — nobody has a number yet, and it is the student's own. */
   topicOf: (bank: readonly LessonBankTopic[]) => string | null;
   /** The limit of the set saves is cooling down (`429`): the owner keeps it, a reopened sheet is still locked. */
   waitSeconds: number;
@@ -45,13 +48,13 @@ const BANK_STALE_MS = 10 * 60 * 1000;
 
 /**
  * «+ Добавить номер» (93-sync-lessons §2.7.7; 94 R18): the one number picker of the platform over the bank
- * minus the student's numbers — a topic select and the grid of cards with statements, no status badges (the
- * bank knows none), the «уже в ДЗ до …» footnote — with several numbers picked at once, then «В основную» /
+ * minus the student's numbers — a topic select and the grid of cards with statements, his mark and where else he has the number already
+ * («уже в ДЗ до …», «На занятии вчера, ещё без отметки») — with several numbers picked at once, then «В основную» /
  * «В доп.». The whole set is saved (`saveLessonItems`). A part that cannot take the picked numbers is locked and the
  * line above the buttons says how many places it has left; when neither can take one more, nothing else is picked. It waits for the
  * answer: closed at the press, ten picked numbers were gone with the first lost connection.
  */
-export function ManualAddSheet({ visible, studentName, existingIds, mainCount, extraCount, inHomeworkUntil, topicOf, waitSeconds, onClose, onClosed, onAdd }: ManualAddSheetProps) {
+export function ManualAddSheet({ visible, studentId, studentName, existingIds, mainCount, extraCount, inHomeworkUntil, topicOf, waitSeconds, onClose, onClosed, onAdd }: ManualAddSheetProps) {
   const styles = useStyles();
   const api = useApi();
   const { dict, m } = useI18n();
@@ -74,7 +77,14 @@ export function ManualAddSheet({ visible, studentName, existingIds, mainCount, e
     staleTime: BANK_STALE_MS,
   });
   const bankTopics = bank.data?.topics;
-  const topics = useMemo(() => (bankTopics ? addPickerTopics(bankTopics, set.existingIds, inHomeworkUntil) : null), [bankTopics, set.existingIds, inHomeworkUntil]);
+  const facts = useStudentNumberFacts(studentId, visible);
+  const { statusOf, noteOf } = facts;
+  // The topic is chosen once, and a line must not come under a card that is being read; while the sheet slides away nothing is asked.
+  const settled = facts.settled || !visible;
+  const topics = useMemo(
+    () => (bankTopics && settled ? addPickerTopics(bankTopics, set.existingIds, inHomeworkUntil, { statusOf, noteOf }) : null),
+    [bankTopics, settled, set.existingIds, inHomeworkUntil, statusOf, noteOf],
+  );
 
   const [pickedIds, setPickedIds] = useState<string[]>([]);
   // A number that has meanwhile reached the set (another device, an AI pick) is no longer offered.
@@ -149,7 +159,7 @@ export function ManualAddSheet({ visible, studentName, existingIds, mainCount, e
       {topics ? (
         <LessonNumberPicker
           topics={topics}
-          initialTopicId={bankTopics ? topicOf(bankTopics) : null}
+          initialTopicId={(bankTopics ? topicOf(bankTopics) : null) ?? facts.openingTopicId}
           selectedIds={picked}
           onToggle={(id) => choose((current) => togglePickedId(current, id))}
           remaining={room.pick - picked.length}

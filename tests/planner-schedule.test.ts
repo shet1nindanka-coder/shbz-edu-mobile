@@ -18,7 +18,8 @@ import {
   monthOf,
   monthOfDayKey,
   ownClashes,
-  ownDayMinutes,
+  ownSpan,
+  ownTimeOf,
   platformDayMarks,
   relativeDay,
   shiftMonth,
@@ -74,6 +75,7 @@ const card = {
   leaderAssigned: "Ведущий уже назначен",
   seats: "Занято {taken} из {capacity}",
   seatsUnlimited: "Записано: {taken}",
+  led: { ledBy: "ведёт {name}", ledByMore: "ведёт {name} и ещё {n}", ledByAll: "ведут {names}", noLeader: "без ведущего", ledByDeveloper: "ведёт разработчик" },
 };
 
 test("months: the device-zone month, shifts across years, the month of a day key", () => {
@@ -210,7 +212,8 @@ test("staffListParts: two titled parts only when a teacher has both kinds; the d
 test("staffRowName: an auto-titled lesson of one student is his name, and the caption goes on to who leads it", () => {
   const solo = { id: "a", isOpen: false, autoTitle: true, title: "Математика, четверг 18:00", nameNearTime: "Математика", studentNames: ["Софья"] };
   assert.deepEqual(staffRowName(lesson(solo)), { name: "Софья", student: null });
-  assert.deepEqual(staffLessonMeta(lesson(solo), "DEVELOPER", card), { caption: "Ведёт Игорь", full: "Софья · Ведёт Игорь" });
+  assert.deepEqual(staffLessonMeta(lesson(solo), "TEACHER", card), { caption: "Ведёт Игорь", full: "Софья · Ведёт Игорь" });
+  assert.deepEqual(staffLessonMeta(lesson(solo), "DEVELOPER", card), { caption: "Ведёт Игорь", full: "Софья · ведёт Игорь" });
   assert.deepEqual(staffRowName(lesson({ ...solo, autoTitle: false, nameNearTime: "Подготовка" })), { name: "Подготовка", student: "Софья" });
   assert.deepEqual(staffRowName(lesson({ ...solo, studentNames: ["Софья", "Артём"] })), { name: "Математика", student: null });
   // An open lesson never names its students.
@@ -220,21 +223,20 @@ test("staffRowName: an auto-titled lesson of one student is his name, and the ca
 test("staffLessonMeta: students first, then the leaders (the viewer's own lesson: only the others), then the seats", () => {
   // Someone else's open lesson.
   assert.deepEqual(staffLessonMeta(lesson({ id: "a" }), "TEACHER", card), { caption: "Ведёт Игорь", full: "Ведёт Игорь · Занято 3 из 10" });
-  assert.deepEqual(staffLessonMeta(lesson({ id: "a", otherTeacherNames: ["Игорь", "Анна"] }), "DEVELOPER", card), {
+  assert.deepEqual(staffLessonMeta(lesson({ id: "a", otherTeacherNames: ["Игорь", "Анна"] }), "TEACHER", card), {
     caption: "Ведут: Игорь, Анна",
     full: "Ведут: Игорь, Анна · Занято 3 из 10",
   });
-  assert.deepEqual(staffLessonMeta(lesson({ id: "a", otherTeacherNames: [], hasTeacher: false, capacity: null }), "DEVELOPER", card), {
+  assert.deepEqual(staffLessonMeta(lesson({ id: "a", otherTeacherNames: [], hasTeacher: false, capacity: null }), "TEACHER", card), {
     caption: "Ведущий пока не назначен",
     full: "Ведущий пока не назначен · Записано: 3",
   });
   // A developer leads it: his name stays with the server. To a teacher a row without a caption is his own, so this one says that there
-  // is a leader; the developer's row is as it was.
+  // is a leader.
   assert.deepEqual(staffLessonMeta(lesson({ id: "a", otherTeacherNames: [], hasTeacher: true }), "TEACHER", card), {
     caption: "Ведущий уже назначен",
     full: "Ведущий уже назначен · Занято 3 из 10",
   });
-  assert.equal(staffLessonMeta(lesson({ id: "a", otherTeacherNames: [], hasTeacher: true }), "DEVELOPER", card).caption, null);
   // The teacher's own open lesson: «Вместе с вами» of the others; nothing when he leads alone.
   assert.deepEqual(staffLessonMeta(lesson({ id: "a", canOpenBoard: true, otherTeacherNames: ["Игорь"] }), "TEACHER", card), {
     caption: "Вместе с вами: Игорь",
@@ -246,12 +248,20 @@ test("staffLessonMeta: students first, then the leaders (the viewer's own lesson
     caption: "Софья, Артём",
     full: "Софья, Артём · Вместе с вами: Игорь",
   });
-  assert.deepEqual(staffLessonMeta(lesson({ id: "a", isOpen: false, canOpenBoard: true, studentNames: ["Софья"] }), "DEVELOPER", card), {
-    caption: "Софья",
-    full: "Софья · Ведёт Игорь",
-  });
   // An open lesson never names its students (the list is not the meta's business).
   assert.equal(staffLessonMeta(lesson({ id: "a", studentNames: ["Софья"] }), "TEACHER", card).caption, "Ведёт Игорь");
+});
+
+test("staffLessonMeta: every row of the developer names who leads the lesson, after the students who are not its title", () => {
+  const caption = (patch: Partial<ScheduleLessonDto>) => staffLessonMeta(lesson({ id: "a", canOpenBoard: true, ...patch }), "DEVELOPER", card).caption;
+  assert.equal(caption({ isOpen: false, studentNames: ["Софья"] }), "Софья · ведёт Игорь");
+  assert.equal(caption({ isOpen: false, studentNames: ["Софья", "Артём"], otherTeacherNames: ["Игорь", "Анна"] }), "Софья, Артём · ведёт Игорь и ещё 1");
+  // Who the other one is, the row says aloud.
+  assert.equal(staffLessonMeta(lesson({ id: "a", canOpenBoard: true, otherTeacherNames: ["Игорь", "Анна"] }), "DEVELOPER", card).full, "ведут Игорь, Анна · Занято 3 из 10");
+  assert.equal(caption({}), "Ведёт Игорь");
+  assert.equal(caption({ otherTeacherNames: [], hasTeacher: true }), "Ведёт разработчик");
+  assert.equal(caption({ otherTeacherNames: [], hasTeacher: false }), "Без ведущего");
+  assert.equal(caption({ isOpen: false, studentNames: ["Софья"], otherTeacherNames: [], hasTeacher: false }), "Софья · без ведущего");
 });
 
 test("staffSeats / staffRowSeats: only an open lesson has seats; without a limit they are words, never a lone figure", () => {
@@ -317,14 +327,62 @@ test("ownClashes: two of the teacher's own lessons at one time, each with the ot
   assert.deepEqual(list([dasha, nikita], "DEVELOPER"), []);
 });
 
-test("ownDayMinutes: how long the teacher leads that day, from two own lessons on", () => {
-  const own = (hour: number, minutes: number, patch: Partial<ScheduleLessonDto> = {}) =>
-    lesson({ id: `${hour}`, startsAt: `2026-12-29T${hour}:00:00.000Z`, durationMinutes: minutes, canOpenBoard: true, ...patch });
-  assert.equal(ownDayMinutes([own(10, 60), own(12, 60, { status: "FINISHED" }), lesson({ id: "чужое", durationMinutes: 90 }), own(15, 45)], "TEACHER"), 165);
+const ownAt = (startsAt: string, minutes: number, patch: Partial<ScheduleLessonDto> = {}) =>
+  lesson({ id: startsAt, startsAt, durationMinutes: minutes, canOpenBoard: true, ...patch });
+
+test("ownSpan: how many lessons the teacher leads and how long, over and ahead; the time two of them share is counted once", () => {
+  const own = (hour: number, minutes: number, patch: Partial<ScheduleLessonDto> = {}) => ownAt(`2026-12-29T${hour}:00:00.000Z`, minutes, patch);
+  const day = (lessons: ScheduleLessonDto[], role: "TEACHER" | "DEVELOPER" = "TEACHER") => ownSpan(lessons, role, "2026-12-29", "2026-12-29", MSK);
+  assert.deepEqual(day([own(10, 60), own(12, 60, { status: "FINISHED" }), lesson({ id: "чужое", startsAt: "2026-12-29T10:00:00.000Z", durationMinutes: 90 }), own(15, 45)]), {
+    lessons: 3,
+    minutes: 165,
+    together: false,
+  });
   // Two at 16:00 are one hour, not an hour and three quarters; one inside another adds nothing, one that goes on after it adds its end.
-  assert.equal(ownDayMinutes([own(13, 60), own(13, 45)], "TEACHER"), 60);
-  assert.equal(ownDayMinutes([own(13, 120), own(14, 30), own(14, 90)], "TEACHER"), 150);
-  assert.equal(ownDayMinutes([own(10, 60), lesson({ id: "чужое" })], "TEACHER"), null, "its length is in the row");
-  assert.equal(ownDayMinutes([], "TEACHER"), null);
-  assert.equal(ownDayMinutes([own(10, 60), own(12, 60)], "DEVELOPER"), null);
+  assert.deepEqual(day([own(13, 60), own(13, 45)]), { lessons: 2, minutes: 60, together: true });
+  assert.deepEqual(day([own(13, 120), own(14, 30), own(14, 90)]), { lessons: 3, minutes: 150, together: true });
+  // One that begins when the other ends shares nothing with it.
+  assert.equal(day([own(13, 60), own(14, 60)])?.together, false);
+  assert.equal(day([lesson({ id: "чужое", startsAt: "2026-12-29T10:00:00.000Z" })]), null);
+  assert.equal(day([own(10, 60), own(12, 60)], "DEVELOPER"), null);
+  // The day of the device's zone: 23:30 in Moscow is the 29th there and here, 22:30 UTC is the 30th in Moscow.
+  assert.equal(day([own(20, 60), own(22, 60)])?.lessons, 1);
+});
+
+test("ownTimeOf: the picked day from two lessons on, its week from Monday to Sunday, its month", () => {
+  const now = Date.parse("2026-12-27T13:30:00.000Z");
+  const all = [
+    ownAt("2026-12-01T09:00:00.000Z", 60, { status: "FINISHED" }),
+    // Monday 21 and Sunday 27 are one week, Monday 28 is the next.
+    ownAt("2026-12-21T09:00:00.000Z", 60, { status: "FINISHED" }),
+    ownAt("2026-12-27T09:00:00.000Z", 60, { status: "FINISHED" }),
+    ownAt("2026-12-27T15:00:00.000Z", 30),
+    ownAt("2026-12-28T09:00:00.000Z", 90),
+    ownAt("2027-01-02T09:00:00.000Z", 45),
+  ];
+  const at = (dayKey: string, lessons = all) => {
+    const { day, week, month } = ownTimeOf(lessons, "TEACHER", dayKey, now, MSK);
+    return [day, week, month].map((span) => span && [span.lessons, span.minutes]);
+  };
+  assert.deepEqual(at("2026-12-27"), [[2, 90], [3, 150], [5, 300]]);
+  // One lesson of a day says its length in its row; an empty day still has its week.
+  assert.deepEqual(at("2026-12-21"), [null, [3, 150], [5, 300]]);
+  assert.deepEqual(at("2026-12-24"), [null, [3, 150], [5, 300]]);
+  // The week of 28 December goes on into January, the month does not.
+  assert.deepEqual(at("2026-12-30"), [null, [2, 135], [5, 300]]);
+  assert.deepEqual(at("2027-01-02"), [null, [2, 135], [1, 45]]);
+  assert.deepEqual(at("2027-02-10"), [null, null, null]);
+});
+
+test("ownTimeOf: a week and a month that began before the calendar does are not summed up", () => {
+  const now = Date.parse("2026-12-27T13:30:00.000Z");
+  const november = [ownAt("2026-11-17T09:00:00.000Z", 60, { status: "FINISHED" }), ownAt("2026-11-18T09:00:00.000Z", 60, { status: "FINISHED" })];
+  const { week, month } = ownTimeOf(november, "TEACHER", "2026-11-17", now, MSK);
+  // 45 days back is 12 November: the week of the 16th is whole, November is not.
+  assert.deepEqual([week?.lessons, month], [2, null]);
+  // No more than 150 lessons that are over come: the first of them may have had others before it.
+  const many = Array.from({ length: 150 }, (_, index) => ownAt(new Date(Date.parse("2026-12-10T06:00:00.000Z") + index * 2 * 60 * 60_000).toISOString(), 60, { status: "FINISHED" }));
+  assert.equal(ownTimeOf(many, "TEACHER", "2026-12-15", now, MSK).month, null);
+  assert.ok(ownTimeOf(many, "TEACHER", "2026-12-15", now, MSK).week);
+  assert.ok(ownTimeOf(many.slice(1), "TEACHER", "2026-12-15", now, MSK).month);
 });

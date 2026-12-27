@@ -83,7 +83,10 @@ const ru = {
     willAttach: "Файл прикрепится к теме, когда вы сохраните изменения.",
     discardFile: "Убрать выбранный файл",
     waitUploads: "Дождитесь окончания загрузки файлов.",
-    openNumber: "Открыть номер {number}"
+    openNumber: "Открыть номер {number}",
+    // Under the list of «Задачи», and the way back to it from «Сохранено» when a number was added.
+    addNumber: "Добавить номер",
+    openAnswers: "Открыть «Задачи»"
   }
 };
 
@@ -149,7 +152,9 @@ const en: typeof ru = {
     willAttach: "The file will be attached to the topic when you save the changes.",
     discardFile: "Remove the chosen file",
     waitUploads: "Wait for the files to finish uploading.",
-    openNumber: "Open problem {number}"
+    openNumber: "Open problem {number}",
+    addNumber: "Add a problem",
+    openAnswers: "Open “Problems”"
   }
 };
 

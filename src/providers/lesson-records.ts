@@ -33,8 +33,15 @@ export function useKeepLessonRecords(): void {
 
 /** What the last lesson with a hand-in of this number has said of it; null — none this phone has seen within a week. */
 export function useLessonRecord(homeworkNumberId: string): LessonRecord | null {
+  return useLessonRecords()(homeworkNumberId);
+}
+
+/** The same of many numbers. */
+export function useLessonRecords(): (homeworkNumberId: string) => LessonRecord | null {
   const { data = NONE } = useQuery<LessonRecordsOf<LessonSubmissionDto>>({ queryKey: RECORDS_KEY, queryFn: skipToken, staleTime: Infinity, gcTime: PERSIST_MAX_AGE_MS });
-  const record = data[homeworkNumberId];
-  // New demo data have the same ids and know nothing of that lesson.
-  return record && record.seenAt >= dataBeganAt() ? record : null;
+  return (homeworkNumberId) => {
+    const record = data[homeworkNumberId];
+    // New demo data have the same ids and know nothing of that lesson.
+    return record && record.seenAt >= dataBeganAt() ? record : null;
+  };
 }

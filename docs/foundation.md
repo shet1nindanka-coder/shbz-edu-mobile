@@ -2,8 +2,9 @@
 
 Public API of the shared layers, as reported by the agents that built them. Area screens and mock members build on these; read the section you need before writing code. The code is the final authority — if a signature here disagrees with the source, trust the source and fix this file.
 
-The section **«After the first walk of the test people»** right below lists the small shared pieces of the rounds (`docs/qa/`), its last part
-**«The sixth walk»** — a tablet that is turned or split — and **«The fifth walk»** — what survives a lost connection and a closed app;
+The section **«After the first walk of the test people»** right below lists the small shared pieces of the rounds (`docs/qa/`), among them
+**«The seventh walk»** — what is known of a number for one student —, **«The sixth walk»** — a tablet that is turned or split — and **«The
+fifth walk»** — what survives a lost connection and a closed app;
 **«Sync of 24.12.2026 (99)»** — what the latest sync (`docs/spec/99-sync-contract.md`) added to the shared layers; **«Sync of 23.12.2026, evening (98)»** after it, the sync before it; **«Sync of 23.12.2026 (96)»**, the video call's engine, provider and
 host, `ctx.submissions`, `ctx.lessonCalls`, the personal AI shares; **«December sync (94)»**, what the sync of 21.12.2026 did.
 Where an older line further down disagrees with one of them, the newer section wins.
@@ -273,6 +274,45 @@ A tablet: held upright, on its side, sharing its screen. The rule of a window th
   on the page of the number and in the bell.
 - **`turnedView`** (`@/domain/pinch-zoom`) — the view of a zoomed photo in a window of another shape: the same place in the middle, as large as it was.
 - Colours: `rowSelected`; `segActiveBg` of the dark theme is lighter than its track.
+
+### The seventh walk (27.12.2026)
+
+- **`useStudentNumberFacts(studentId | null, enabled)`** (`@/components/student-number-facts`) → `{ settled, statusOf(id), inHomeworkUntil(id), noteOf(id),
+  isOnLesson(id), openingTopicId }` — what the platform knows of every number for ONE student, for a sheet that offers him the bank (the bank knows no student). It
+  reads what his card reads (`getAssignBoard`, `getStudentOverview`, `listStudentLessons`, `getStudentHomeworks`, the same keys), each read may fail in
+  silence, and `settled` comes after 1.5 s at the latest: draw the cards then, or they change places under the finger. What has not answered by then stays unknown until the
+  next opening. `studentId` null — nothing is
+  asked, `settled` at once. The rules (`unmarkedLessonNumbers`, `unfinishedHomeworkNumbers`, `openingTopicId`, `numberNote`) are pure, in its `logic`;
+  the words are `m.common.numberFacts`.
+- **`PickerNumber.note`** — that line on a card of `LessonNumberPicker`, between the mark of a lesson and «уже в ДЗ до …»; when it speaks of a homework
+  itself, leave `inHomeworkUntil` null. **`PickerNumber.counted`** — the number counts as done and can be picked all the same: a card as bright as the
+  others in the fold «Уже засчитаны (5)». `blockedReason` is still for one that cannot be picked. A card picked in the open fold stays there; folded, it goes up.
+- **`useSectionOpened(screen, callback)`** (`@/navigation`) — this first page of a section was opened by the dock, a link or «На главную» from another page. «Назад» says nothing: it only
+  uncovers the page. Heard also by a page that something still lies over, before the navigation begins — so a page drops there what it kept for the way back.
+  Its other half is `useTabAgain`: the section is in front already.
+- **The search over the page it has opened** — `nav.isUnderSheet(link)` (the page under the bell or the search is the one `link` opens) and `nav.openInPlace(link)`
+  (closes the sheet and puts the page in the place of that one, so «Назад» leads past it). `<NumberSearchButton />` (`@/screens/shell`) — the search in the
+  header of a pushed page.
+- **`DayElsewhereRow count`** — how many lessons the left-out day has in this list, from the `day` row of `withDayFolded` (`row.count`). Without it the row is
+  a remark («Твоих занятий впереди нет»). `ScheduleDayJump label?` — a template with {date} in place of «Ближайшее — {date}».
+- **`AllNumbersSheet`** — `note?` (one muted line first), `apart?: { title, ids }` (unmarked numbers of these ids in a group of their own at the end; one with a mark
+  stays with its mark). **`NumbersOverview`** — «Все номера засчитаны» over a yellow one, «решены» when all are green. `m.common.numbers.oldMark(s)` — the one
+  wording of «Отметка — с прошлой работы», on the homework and on the page of the number.
+- **`lessonRowView`** takes `noNumbers` («номеров пока нет» of a lesson of today that is ahead, has students and no numbers, and no pick on its way or
+  failed) and `leaders` (`m.common.lesson`; the developer's rows end with who leads the lesson). `lessonLeadersFact(leaders, texts)` is that fact alone, `lessonLeadersSpoken` the same aloud, with every name. In `LessonRowBase`
+  the attention colour is of the first fact of the caption, not of what follows it.
+- **`checkSummary`** — «Перерешать» names also the numbers the check had left to the teacher and he has marked «не решено». `texts.left` («Ещё сдать: 113, 120»)
+  stands in place of `missing` while every unsolved number without a verdict is named; of a long homework, or when the teacher has given another number since
+  (`MarkedNumber.later`, set by `keepCheckRecord`), the open one alone is «На фото не нашли: 120». Not «Осталось»: that word is of the figure under it, which counts
+  the numbers to be solved again as well.
+- **`isMarkOfOtherWork(records, id, status)`** (`@/domain/check-record`) — the number came with this mark and nobody has judged it in this homework: «Отметка — с прошлой
+  работы», and no «перерешать» in the list. **`isUntouched(homework)`** (`student/work/sync-model`) — no check and no photo: only then the marks of a homework are
+  called older. **`useReadCheckRecords`** — the records and `asking`: the page of a number is being read for the first time, and what they say may change.
+- **`useHeldCredentials()`** (`teacher/students`) → `{ waiting, hold, release }` — a new password until «Готово», one entry that every mounted page follows: confirmed
+  on one, it is gone from the others. A list shows whatever waits, the card of a student his own alone.
+- **`useStudentNextLessonRead`** — `useStudentNextLesson` with `reading`, for a card that must not move when the answer comes.
+- **`StatBox hintBeside`** — another box of the group has a note: the figure stays under its caption. **`student.deadlines ?top=1`** — the page from its beginning
+  («Открыть расписание» of a newcomer); a link with `?day` alone brings the day into sight, also today.
 
 ## Sync of 24.12.2026 (99)
 

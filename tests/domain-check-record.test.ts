@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { homeworkChangedAt, homeworkTimes, isLookedAt, isMissingIn, keepCheckRecord, numbersToAsk, recordOfRow, type CheckRecord } from "@/domain/check-record";
+import { homeworkChangedAt, homeworkTimes, isLookedAt, isMarkOfOtherWork, isMissingIn, keepCheckRecord, numbersToAsk, recordOfRow, type CheckRecord } from "@/domain/check-record";
 import { checkSummary, type CheckedNumber, type MarkedNumber } from "@/domain/check-summary";
 
 import { studentWork } from "../src/i18n/mobile/student-work";
@@ -19,18 +19,40 @@ const page = (id: string, minutes: number, marks: Marks, results: Record<string,
   latestCheck: { id, status, createdAt: at(minutes), checkedAt: status === "CHECKING" ? null : at(minutes + 1), results: Object.entries(results).map(([number, verdict]) => ({ homeworkNumberId: `id_${number}`, number, verdict })) },
 });
 const NOTHING = { changedAt: null, askedId: null };
-const said = (record: CheckRecord | undefined) => record && checkSummary(record.results, record.numbers, studentWork.ru.check, record.askedId)?.text.replaceAll("\u00a0", " ");
+const words = studentWork.ru.check;
+const said = (record: CheckRecord | undefined) => record && checkSummary(record.results, record.numbers, words, record.askedId)?.text.replaceAll("\u00a0", " ");
 
 describe("the checks a device remembers", () => {
+  // Даша, round 7: 127 came red and was not on the photo.
+  it("tells the mark a number came with from one that is of this homework", () => {
+    const first = keepCheckRecord([], page("c1", 0, { "121": "GREEN", "127": "RED" }, { "121": "CORRECT" }), NOTHING);
+    assert.equal(isMarkOfOtherWork(first, "id_127", "RED"), true);
+    assert.equal(isMarkOfOtherWork(first, "id_121", "GREEN"), false, "the check has judged it");
+    // Handed in later and judged wrong; and after that a third photo without it.
+    const second = keepCheckRecord(first, page("c2", 10, { "121": "GREEN", "127": "RED" }, { "127": "INCORRECT" }), NOTHING);
+    assert.equal(isMarkOfOtherWork(second, "id_127", "RED"), false);
+    const third = keepCheckRecord(second, page("c3", 20, { "121": "GREEN", "127": "RED" }, { "121": "CORRECT" }), NOTHING);
+    assert.equal(isMarkOfOtherWork(third, "id_127", "RED"), false);
+    // The teacher has marked it himself since: known before the homework is read again, and after it.
+    const unmarked = keepCheckRecord([], page("c1", 0, { "121": "GREEN", "127": null }, { "121": "CORRECT" }), NOTHING);
+    assert.equal(isMarkOfOtherWork(unmarked, "id_127", "RED"), false);
+    const marked = keepCheckRecord(unmarked, page("c1", 0, { "121": "GREEN", "127": "RED" }, { "121": "CORRECT" }), NOTHING);
+    assert.equal(isMarkOfOtherWork(marked, "id_127", "RED"), false);
+    // … also when he has set the very mark it had.
+    const cleared = keepCheckRecord(first, page("c1", 0, { "121": "GREEN", "127": null }, { "121": "CORRECT" }), NOTHING);
+    assert.equal(isMarkOfOtherWork(keepCheckRecord(cleared, page("c1", 0, { "121": "GREEN", "127": "RED" }, { "121": "CORRECT" }), NOTHING), "id_127", "RED"), false);
+    assert.equal(isMarkOfOtherWork([], "id_127", "RED"), false);
+  });
+
   it("a check that has ended keeps its numbers after the next one; the newest one follows the marks", () => {
     const first = keepCheckRecord([], page("c1", 0, { "211": "YELLOW", "215": "RED", "218": null }, { "211": "CORRECT" }), NOTHING);
-    assert.equal(said(first[0]), "Засчитано не с первого раза: 211 · На фото не нашли: 215, 218");
+    assert.equal(said(first[0]), "Засчитано не с первого раза: 211 · Ещё сдать: 215, 218");
     // The next hand-in runs, and ends: the first one is as it was read.
     assert.equal(keepCheckRecord(first, page("c2", 10, { "211": "YELLOW", "215": "RED", "218": null }, {}, "CHECKING"), NOTHING), first);
     const second = keepCheckRecord(first, page("c2", 10, { "211": "YELLOW", "215": "GREEN", "218": "GREEN" }, { "215": "CORRECT", "218": "CORRECT" }), NOTHING);
     assert.deepEqual(second.map((record) => [record.id, said(record), record.completed]), [
       ["c2", "Верно: 215, 218", true],
-      ["c1", "Засчитано не с первого раза: 211 · На фото не нашли: 215, 218", false],
+      ["c1", "Засчитано не с первого раза: 211 · Ещё сдать: 215, 218", false],
     ]);
     // The teacher has corrected 215 since.
     const corrected = keepCheckRecord(second, page("c2", 10, { "211": "YELLOW", "215": "YELLOW", "218": "GREEN" }, { "215": "CORRECT", "218": "CORRECT" }), NOTHING);
@@ -52,22 +74,24 @@ describe("the checks a device remembers", () => {
     const grown = page("c1", 0, { "112": null, "113": "GREEN", "121": null }, { "113": "CORRECT" });
     // The bell has let its row about the change go: the record knows without it.
     const thursday = keepCheckRecord(monday, grown, NOTHING);
+    // «Ещё сдать: 112» would be a lie beside «Осталось 2 из 3».
     assert.equal(said(thursday[0]), "Верно: 113 · На фото не нашли: 112");
+    assert.equal(said(keepCheckRecord(thursday, { ...grown, numbers: grown.numbers.map((entry) => (entry.number === "121" ? { ...entry, status: "GREEN" as const } : entry)) }, NOTHING)[0]), "Верно: 113 · Ещё сдать: 112");
     assert.deepEqual([isMissingIn(thursday[0], "id_112"), isMissingIn(thursday[0], "id_121"), isMissingIn(thursday[0], "id_113")], [true, false, false]);
     // Another phone sees that check for the first time after the change: which number is new it cannot know.
     const [late] = keepCheckRecord([], grown, { changedAt: at(60), askedId: null });
     assert.equal(said(late), "Верно: 113");
     assert.equal(isMissingIn(late, "id_112"), false);
-    assert.equal(said(keepCheckRecord([], grown, { changedAt: at(-60), askedId: null })[0]), "Верно: 113 · На фото не нашли: 112, 121");
+    assert.equal(said(keepCheckRecord([], grown, { changedAt: at(-60), askedId: null })[0]), "Верно: 113 · Ещё сдать: 112, 121");
   });
 
   // Саша: 218 is with the teacher, he hands in 215 alone — and read that 218 was in no photo.
   it("a number the teacher is to look at stays with him after the next hand-in", () => {
     const first = keepCheckRecord([], page("c1", 0, { "211": "GREEN", "215": "RED", "218": "RED" }, { "211": "CORRECT", "218": "UNCERTAIN" }), NOTHING);
-    assert.equal(said(first[0]), "Верно: 211 · Проверит учитель: 218 · На фото не нашли: 215");
+    assert.equal(said(first[0]), "Верно: 211 · Проверит учитель: 218 · Ещё сдать: 215");
     const another = page("c2", 10, { "211": "GREEN", "215": "RED", "218": "RED" }, { "211": "CORRECT" });
     const second = keepCheckRecord(first, another, NOTHING);
-    assert.equal(said(second[0]), "Верно: 211 · Проверит учитель: 218 · На фото не нашли: 215");
+    assert.equal(said(second[0]), "Верно: 211 · Проверит учитель: 218 · Ещё сдать: 215");
     assert.equal(isMissingIn(second[0], "id_218"), false);
     assert.equal(isMissingIn(second[0], "id_215"), true);
     // Seen again it is the same record, and through a third check it goes on.
@@ -76,30 +100,30 @@ describe("the checks a device remembers", () => {
     assert.equal(said(third[0]), "Верно: 215 · Проверит учитель: 218");
     // The teacher has marked it: solved, or — unmarked before — not solved. Then his answer is there and nothing is waited for.
     const solved = keepCheckRecord(second, page("c2", 10, { "211": "GREEN", "215": "RED", "218": "YELLOW" }, { "211": "CORRECT" }), NOTHING);
-    assert.equal(said(solved[0]), "Верно: 211 · На фото не нашли: 215");
+    assert.equal(said(solved[0]), "Верно: 211 · Ещё сдать: 215");
     const unmarked = keepCheckRecord([], page("c1", 0, { "218": null }, { "218": "UNCERTAIN" }), NOTHING);
     assert.equal(isMissingIn(keepCheckRecord(unmarked, page("c2", 10, { "218": "RED" }, {}), NOTHING)[0], "id_218"), true);
     // A later verdict ends it as well.
     const judged = keepCheckRecord(second, page("c3", 20, { "211": "GREEN", "215": "RED", "218": "RED" }, { "218": "INCORRECT" }), NOTHING);
-    assert.equal(said(keepCheckRecord(judged, page("c4", 30, { "211": "GREEN", "215": "RED", "218": "RED" }, { "211": "CORRECT" }), NOTHING)[0]), "Верно: 211 · На фото не нашли: 215, 218");
+    assert.equal(said(keepCheckRecord(judged, page("c4", 30, { "211": "GREEN", "215": "RED", "218": "RED" }, { "211": "CORRECT" }), NOTHING)[0]), "Верно: 211 · Ещё сдать: 215, 218");
   });
 
   // The record follows the marks at every look: once it had been read as «не решено», the carried verdict compared RED with RED.
   it("«не решено» of the teacher is his answer, whether or not the page was opened in between", () => {
     const left = keepCheckRecord([], page("c1", 0, { "215": null, "218": null }, { "218": "UNCERTAIN" }), NOTHING);
-    assert.equal(said(left[0]), "Проверит учитель: 218 · На фото не нашли: 215");
+    assert.equal(said(left[0]), "Проверит учитель: 218 · Ещё сдать: 215");
     assert.equal(isLookedAt(left, "id_218", null), false);
     const looked = keepCheckRecord(left, page("c1", 0, { "215": null, "218": "RED" }, { "218": "UNCERTAIN" }), NOTHING);
-    assert.equal(said(looked[0]), "На фото не нашли: 215");
+    assert.equal(said(looked[0]), "Перерешать: 218 · Ещё сдать: 215");
     const next = page("c2", 10, { "215": "GREEN", "218": "RED" }, { "215": "CORRECT" });
     for (const kept of [left, looked]) {
-      assert.equal(said(keepCheckRecord(kept, next, NOTHING)[0]), "Верно: 215 · На фото не нашли: 218");
+      assert.equal(said(keepCheckRecord(kept, next, NOTHING)[0]), "Верно: 215 · Ещё сдать: 218");
       assert.equal(isLookedAt(kept, "id_218", "RED"), true);
     }
     // Marked after the next check was recorded: the carried verdict ends as well.
     const carried = keepCheckRecord(left, page("c2", 10, { "215": "GREEN", "218": null }, { "215": "CORRECT" }), NOTHING);
     assert.equal(said(carried[0]), "Верно: 215 · Проверит учитель: 218");
-    assert.equal(said(keepCheckRecord(carried, next, NOTHING)[0]), "Верно: 215");
+    assert.equal(said(keepCheckRecord(carried, next, NOTHING)[0]), "Верно: 215 · Перерешать: 218");
     assert.equal(isLookedAt(carried, "id_218", "RED"), true);
     // Red from before the verdict: nothing tells that he has looked.
     const red = keepCheckRecord([], page("c1", 0, { "218": "RED" }, { "218": "UNCERTAIN" }), NOTHING);
@@ -116,16 +140,16 @@ describe("the checks a device remembers", () => {
     const read = (rows: ReturnType<typeof row>, assignedAt: string[] = [], kept = first) => keepCheckRecord(kept, seen, { ...NOTHING, rows, assignedAt });
 
     it("its page is asked, and a mark set after the check ends the waiting for good", () => {
-      assert.equal(said(first[0]), "Проверит учитель: 211 · На фото не нашли: 215");
+      assert.equal(said(first[0]), "Проверит учитель: 211 · Ещё сдать: 215");
       assert.deepEqual(numbersToAsk(first, seen).map(({ number, leftAt }) => [number, leftAt]), [["211", at(1)]]);
       const marked = read(row(at(20)));
-      assert.equal(said(marked[0]), "На фото не нашли: 215");
+      assert.equal(said(marked[0]), "Перерешать: 211 · Ещё сдать: 215");
       assert.equal(isLookedAt(marked, "id_211", "RED"), true);
       assert.deepEqual(numbersToAsk(marked, seen), []);
       // Kept: the next look needs no page, and the next hand-in does not bring the old verdict back.
       assert.equal(keepCheckRecord(marked, seen, NOTHING), marked);
       const next = page("c2", 30, { "211": "RED", "215": "GREEN" }, { "215": "CORRECT" });
-      assert.equal(said(keepCheckRecord(marked, next, NOTHING)[0]), "Верно: 215 · На фото не нашли: 211");
+      assert.equal(said(keepCheckRecord(marked, next, NOTHING)[0]), "Верно: 215 · Ещё сдать: 211");
     });
 
     it("red from before the check goes on waiting, and through the next hand-in it is asked about its own check", () => {
@@ -137,7 +161,7 @@ describe("the checks a device remembers", () => {
       const carried = keepCheckRecord(waits, next, NOTHING);
       assert.equal(said(carried[0]), "Верно: 215 · Проверит учитель: 211");
       // Marked between the two checks: after the one that had left it to him.
-      assert.equal(said(keepCheckRecord(carried, next, { ...NOTHING, rows: row(at(20)) })[0]), "Верно: 215");
+      assert.equal(said(keepCheckRecord(carried, next, { ...NOTHING, rows: row(at(20)) })[0]), "Верно: 215 · Перерешать: 211");
     });
 
     it("a note and a deadline are written into the same row: neither is a mark", () => {

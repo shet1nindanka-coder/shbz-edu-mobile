@@ -68,7 +68,7 @@ describe('the page of a number (Полина, Даша, Саша, Софья)', 
   it('an unsolved one that is set nowhere is told so', async () => {
     const app = await visit({ as: 'dasha@example.com', url: '/student/numbers/127' });
     expect(hasTestId(app, 'number-homework')).toBe(false);
-    expect(textIn(app, 'number-nowhere')).toBe('Сейчас не задан: в твоих ДЗ его нет');
+    expect(textIn(app, 'number-nowhere')).toBe('Сейчас не задан: отметка с занятия или от учителя');
   });
 
   it('one of the lesson that is on leads to the lesson', async () => {
@@ -107,7 +107,7 @@ describe('the page of a number (Полина, Даша, Саша, Софья)', 
     await app.rntl.fireEvent.changeText(byTestId(app, 'number-note-input') as never, 'повторить');
     await wait(app, 3_000, 'saved');
     expect(textIn(app, 'number-note-status')).toBe('Сохранено');
-    expect(textIn(app, 'number-note-status-owner')).toBe('Учитель видит вопросы только к номерам из ДЗ');
+    expect(textIn(app, 'number-note-status-owner')).toBe('Учитель это не увидит: спроси на занятии');
 
     await app.open('/student/numbers/310');
     expect(prop(app, 'number-note-input', 'placeholder')).toBe('Вопрос учителю: что непонятно?');

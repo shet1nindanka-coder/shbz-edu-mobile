@@ -6,6 +6,7 @@ import { errorText, qk, useApi } from '@/api';
 import type { HomeworkPlanParticipant, LessonBankTopic } from '@/api/types';
 import { LIMITS } from '@/api/types/limits';
 import { LessonNumberPicker, countSelectedTopics, togglePickedId } from '@/components/lesson-number-picker';
+import { useStudentNumberFacts } from '@/components/student-number-facts';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button, LoadingState, Notice } from '@/ui';
@@ -20,7 +21,10 @@ export type DraftAddSheetProps = {
   participant: HomeworkPlanParticipant | null;
   /** The topics of the draft: they come first. */
   topicIds: readonly string[];
-  /** The topic of the bank the sheet opens on: of this set, of an empty one — of what it was asked for; null — the first. */
+  /**
+   * The topic of the bank the sheet opens on: of this set, of an empty one — of what it was asked for; null — the draft's own, and of a
+   * draft without numbers the one the student works on now.
+   */
   topicOf: (bank: readonly LessonBankTopic[]) => string | null;
   /** The limit of the set saves is cooling down (`429`). */
   waitSeconds: number;
@@ -37,7 +41,8 @@ const BANK_STALE_MS = 10 * 60 * 1000;
 /**
  * «+ Добавить номер» of a homework draft (97-sync-staff §2.7): the one number picker of the platform over the bank minus the
  * numbers of the set, several at once, with the student's marks. A counted number is dimmed and says why: the homework
- * would be refused with it. It waits for the answer, as the sheet of a lesson does.
+ * would be refused with it. One that stands on a lesson without a mark yet, or in a homework that is overdue, says so and can be picked:
+ * a number was given home on the very day it had been handed in on a lesson. It waits for the answer, as the sheet of a lesson does.
  */
 export function DraftAddSheet({ visible, participant: asked, topicIds, topicOf, waitSeconds, onClose, onClosed, onAdd }: DraftAddSheetProps) {
   const styles = useStyles();
@@ -57,16 +62,20 @@ export function DraftAddSheet({ visible, participant: asked, topicIds, topicOf, 
     staleTime: BANK_STALE_MS,
   });
   const bankTopics = bank.data?.topics;
+  const facts = useStudentNumberFacts(participant?.studentId ?? null, visible);
+  const { noteOf } = facts;
+  // The topic is chosen once, and a line must not come under a card that is being read; while the sheet slides away nothing is asked.
+  const settled = facts.settled || !visible;
   const topics = useMemo(
     () =>
-      bankTopics && participant
+      bankTopics && participant && settled
         ? draftPickerTopics(
             bankTopics,
-            { topicIds, existingIds: setNumberIds(participant.items), statuses: participant.statuses, inHomeworkUntil: participant.inHomeworkUntil },
+            { topicIds, existingIds: setNumberIds(participant.items), statuses: participant.statuses, inHomeworkUntil: participant.inHomeworkUntil, noteOf },
             solvedBlocked,
           )
         : null,
-    [bankTopics, participant, topicIds, solvedBlocked],
+    [bankTopics, participant, settled, topicIds, noteOf, solvedBlocked],
   );
 
   const [pickedIds, setPickedIds] = useState<string[]>([]);
@@ -136,7 +145,7 @@ export function DraftAddSheet({ visible, participant: asked, topicIds, topicOf, 
       {topics ? (
         <LessonNumberPicker
           topics={topics}
-          initialTopicId={bankTopics ? topicOf(bankTopics) : null}
+          initialTopicId={(bankTopics ? topicOf(bankTopics) : null) ?? (topicIds.length === 0 ? facts.openingTopicId : null)}
           selectedIds={picked}
           onToggle={(id) => choose((current) => togglePickedId(current, id))}
           remaining={room - picked.length}

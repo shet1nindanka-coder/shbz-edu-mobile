@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { View, type ScrollViewInstance } from 'react-native';
+import { View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 
 import { errorText, isNotFoundError, qk, useApi } from '@/api';
 import type { ImportTarget } from '@/api/types';
 import type { ViewerFile } from '@/components/files';
 import { MoreButton } from '@/components/action-sheet';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
+import { putCaret } from '@/components/put-caret';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useStillHere, type ScreenParams } from '@/navigation';
 import { useCurrentUser } from '@/providers';
@@ -18,7 +19,7 @@ import { Button, IconButton, LoadingState, Notice, Panel, Panels, Screen, Segmen
 import { TopicActionsSheet } from './browse/topic-actions-sheet';
 import { AnswersSection } from './edit/answers-section';
 import { NumbersConfirmDialog } from './edit/numbers-confirm-dialog';
-import { findNumberEntry, pageOfNumber } from './edit/topic-edit';
+import { findNumberEntry, pageOfNumber, withRoomForNumber } from './edit/topic-edit';
 import { TopicFormSection } from './edit/topic-form-section';
 import { useTopicEditForm, type EditNotice } from './edit/use-topic-edit-form';
 import { DeleteTopicDialog } from './shared/delete-topic-dialog';
@@ -37,6 +38,9 @@ const NO_QUERIES: readonly [] = [];
 type EditSection = 'topic' | 'answers' | 'import';
 /** What the panel next to the form shows on a tablet. */
 type SideSection = Exclude<EditSection, 'topic'>;
+
+/** The field of another section is mounted and laid out. */
+const LAID_OUT_MS = 80;
 
 /** Where the pieces above the highlighted row start; the screen scrolls to it once all are known. */
 type FocusScroll = { header: number | null; panels: number | null; row: number | null; done: boolean; timer: ReturnType<typeof setTimeout> | null };
@@ -67,7 +71,7 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
 
   // Opened by «← К теме» of a number reached through number search: the site's `/edit?number=N#topic-answers`
   // (07 §1.3, §1.4b) — the statements-and-answers section, on the page of that number, the number highlighted.
-  const [focusNumber] = useState(() => peekEditorFocus(topicId));
+  const [focusNumber, setFocusNumber] = useState(() => peekEditorFocus(topicId));
   useEffect(() => clearEditorFocus(), []);
   const [section, setSection] = useState<EditSection>(focusNumber === null ? 'topic' : 'answers');
   const [notice, setNotice] = useState<EditNotice | null>(null);
@@ -78,6 +82,12 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
   // Deleted from this screen: it is on its way out, so the 404 of the last refetch is not news.
   const [deleted, setDeleted] = useState(false);
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const numbersRef = useRef<TextInputInstance>(null);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => {
+    const pending = timers.current;
+    return () => pending.forEach(clearTimeout);
+  }, []);
   const focusScroll = useRef<FocusScroll>({ header: null, panels: null, row: null, done: false, timer: null });
   useEffect(
     () => () => {
@@ -86,6 +96,12 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
     },
     [],
   );
+
+  /** The list of «Задачи» on the page of this number, its row lit. */
+  const showNumber = (number: string) => {
+    setFocusNumber(number);
+    setAnswersPage(null);
+  };
 
   const detail = useQuery({
     queryKey: qk('content', 'getTopic', topicId),
@@ -101,13 +117,45 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
   const { refreshing, refresh } = usePullRefresh([isDeveloper && detail]);
 
   // Both keep their state while another section is shown (typed text, picked files, a loaded JSON).
-  const form = useTopicEditForm({ topicId, detail: data, onNotice: setNotice });
+  // «Задачи» beside the form of a tablet: a new number is shown there at once, and a button that leads to where he is would only push both
+  // halves down.
+  const inSight = theme.tablet && section === 'answers';
+  const form = useTopicEditForm({
+    topicId,
+    detail: data,
+    onNotice: (next) => {
+      setNotice(next && inSight ? { ...next, added: undefined } : next);
+      if (inSight && next?.added !== undefined) showNumber(next.added);
+    },
+  });
   const importTarget = useMemo<ImportTarget>(() => ({ topicId }), [topicId]);
   const importState = useImportPanel({ target: importTarget });
 
   // The edit screen is the developer's (07 §0.2); and a topic deleted elsewhere has nothing left to edit —
   // the cached copy must not stay editable.
   if (!isDeveloper || (!deleted && isNotFoundError(detail.error))) return <NotFoundScreen />;
+
+  // «Добавить номер»: the field «Номера» with the cursor after the last of them. On a phone it is another section, laid out first.
+  const addNumber = () => {
+    const list = withRoomForNumber(form.values.numbers);
+    form.setNumbers(list);
+    if (!theme.tablet) setSection('topic');
+    timers.current.push(
+      setTimeout(() => {
+        const input = numbersRef.current;
+        if (!input) return;
+        input.focus();
+        putCaret(input, { start: list.length, end: list.length });
+      }, LAID_OUT_MS),
+    );
+  };
+  /** «Открыть «Задачи»» after a save. */
+  const openAdded = (number: string) => {
+    setNotice(null);
+    showNumber(number);
+    setSection('answers');
+    focusScroll.current = { header: focusScroll.current.header, panels: null, row: null, done: false, timer: null };
+  };
 
   const scrollToTop = () => scrollRef.current?.scrollTo({ y: 0, animated: false });
   // The highlighted number may sit below the fold of its page: once the header, the card and the row know
@@ -131,6 +179,8 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
   const openFile = (file: ViewerFile, title: string) => navigation.openFiles([file], { title });
 
   const topic = data?.topic;
+  // A new number has neither a statement nor an answer: that is what he goes to «Задачи» for.
+  const added = notice?.added;
   const focused = topic ? findNumberEntry(topic.homeworkNumbers, focusNumber) : null;
   const shownAnswersPage = answersPage ?? (topic ? pageOfNumber(topic.homeworkNumbers, focusNumber) : null) ?? 1;
   const uploading = form.theory.uploading || form.homework.uploading;
@@ -202,6 +252,7 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
         setAnswersPage(page);
         scrollToTop();
       }}
+      onAddNumber={addNumber}
       onOpenNumber={(entry) => {
         // The number screen then offers no second way here: its "back" is this editor.
         markNumberOpened(topicId, entry.number, 'editor');
@@ -269,7 +320,16 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
             {/* In the order things happened: the check that could not be made, then the outcome of the save. */}
             {form.previewError ? <Notice tone="error" text={form.previewError} testID="edit-preview-error" /> : null}
             {notice ? (
-              <Notice tone={notice.tone} text={notice.text} onDismiss={() => setNotice(null)} dismissLabel={m.common.actions.close} testID="edit-notice" />
+              <Notice
+                tone={notice.tone}
+                text={notice.text}
+                onDismiss={() => setNotice(null)}
+                dismissLabel={m.common.actions.close}
+                action={
+                  added !== undefined ? <Button label={m.content.edit.openAnswers} size="sm" variant="outline" onPress={() => openAdded(added)} testID="edit-notice-answers" /> : undefined
+                }
+                testID="edit-notice"
+              />
             ) : null}
             {/* The cached topic stays on screen when a refresh fails (offline): say so instead of replacing it. */}
             {refreshFailure && !deleted ? (
@@ -280,7 +340,7 @@ export function ContentTopicEditScreen({ topicId }: ContentTopicEditScreenProps)
               <Panels>
                 {theme.tablet || section === 'topic' ? (
                   <Panel weight={2}>
-                    <TopicFormSection topic={topic} form={form} onOpenFile={openFile} onNotice={setNotice} />
+                    <TopicFormSection topic={topic} form={form} numbersRef={numbersRef} onOpenFile={openFile} onNotice={setNotice} />
                   </Panel>
                 ) : null}
                 {theme.tablet ? (

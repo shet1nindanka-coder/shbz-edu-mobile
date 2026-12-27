@@ -9,6 +9,7 @@ import { BottomSheet } from '@/ui';
 import { LoginLine } from '../list/login-line';
 import { CallHistory } from './call-history';
 import { RecordCallFields, RecordCallSave } from './record-call-form';
+import { useSummaryLink } from './summary-link';
 import type { RecordCallForm, RecordCallTarget } from './use-record-call';
 
 export type { RecordCallTarget } from './use-record-call';
@@ -32,7 +33,7 @@ export type RecordCallSheetProps = {
  * record form — outcome, the day, the staff-only comment, Save in the sheet's footer — and the student's earlier
  * calls under it, without a caption. After Save the sheet stays with its spinner until the list has the new
  * state, then closes. Closed with something typed and not saved, it waits for the same student in the memory of the app, and his row
- * says «звонок не записан»; another student starts empty.
+ * says «звонок не записан»; another student starts empty. «Сводка» beside the name leads to what a parent is told.
  */
 export function RecordCallSheet({ target, form, student, login, settling, onClose }: RecordCallSheetProps) {
   const styles = useStyles();
@@ -42,18 +43,24 @@ export function RecordCallSheet({ target, form, student, login, settling, onClos
   const shownLogin = useLatched(student ? (login ?? '') : null) || null;
   const person = shown && form.shown && shown.studentId === form.shown.studentId ? shown : null;
   const history = person && person.history.length > 0 ? person : null;
+  // While the call is being saved the sheet stays open, also when the screen loses focus (it is only
+  // hidden until the user returns): a refusal and the typed comment must not go away with it.
+  const close = () => {
+    if (!form.isBusy()) onClose();
+  };
+  const summary = useSummaryLink(form.shown && !form.pending ? { id: form.shown.studentId, name: form.shown.studentName } : null, close);
 
   return (
     <BottomSheet
       visible={target !== null}
-      // While the call is being saved the sheet stays open, also when the screen loses focus (it is only
-      // hidden until the user returns): a refusal and the typed comment must not go away with it.
-      onClose={() => {
-        if (!form.isBusy()) onClose();
+      onClose={close}
+      onClosed={() => {
+        form.reset();
+        summary.onClosed();
       }}
-      onClosed={form.reset}
       closeLabel={m.common.actions.close}
       title={form.shown?.studentName}
+      titleAction={summary.action}
       dismissible={!form.pending}
       footer={<RecordCallSave form={form} settling={settling} />}
       // «Не дозвонились» came to where ✕ had been, and the call was turned into another one.

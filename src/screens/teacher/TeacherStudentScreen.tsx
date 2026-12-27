@@ -13,6 +13,7 @@ import { RetryWaitLine } from '@/components/retry-wait';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type ScreenParams } from '@/navigation';
 import { useCurrentUser } from '@/providers';
+import { useOpenCall } from '@/screens/calls/use-open-call';
 import { useKeptForm } from '@/services/kept-forms';
 import { DetailAppBar, NotFoundScreen, useBackTitle } from '@/screens/shell';
 import { makeStyles, useTheme, WIDE_TABLET_MIN_WIDTH } from '@/theme';
@@ -28,8 +29,10 @@ import { StudentMenuSheet, type StudentMenuAction } from './card/student-menu-sh
 import { useCardVisit } from './card/use-card-visit';
 import { useKnownName } from './card/use-known-name';
 import { useStudentReport } from './card/use-student-report';
+import { CredentialsSheet } from './students/credentials-sheet';
 import { DeleteStudentDialog } from './students/delete-student-dialog';
 import { ResetPasswordSheet } from './students/reset-password-sheet';
+import { useHeldCredentials } from './students/use-held-credentials';
 import { useOnLeave } from './students/use-on-leave';
 
 export type TeacherStudentSegment = 'about' | 'review' | 'assign' | 'lessons';
@@ -47,7 +50,7 @@ const SCREEN = {
 } as const;
 
 /** The one sheet or dialog that is open; two modals are never on screen together. */
-type Overlay = 'menu' | 'reset' | 'delete';
+type Overlay = 'menu' | 'reset' | 'credentials' | 'delete';
 
 /**
  * The student card: the header with the student's name, the "⋯" menu (the login, PDF reports, reset
@@ -62,6 +65,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   const theme = useTheme();
   const api = useApi();
   const navigation = useAppNavigation();
+  const openCall = useOpenCall();
   const focused = useScreenFocused();
   const { dict, m } = useI18n();
   const t = dict.students.detail;
@@ -76,14 +80,17 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   useRefetchOnFocus([card]);
   const cardFailure = loadFailureOf(card);
   // The memory of groups and places (the review, the lessons) lives for a visit; the file viewer (a photo, a PDF, the
-  // report) keeps it.
+  // report) and a lesson opened from here keep it.
   const visit = useCardVisit();
-  const report = useStudentReport(studentId, visit.openingViewer);
+  const report = useStudentReport(studentId, visit.leavingForMoment);
 
   // A homework that was begun and not issued: its tab counts the numbers.
   const begun = useKeptForm(assignFormOf(studentId), { empty: EMPTY_ASSIGN_FORM, isForm: isAssignForm, isEmpty: isAssignFormEmpty }).value.selected.length;
 
-  const [overlay, setOverlay] = useState<Overlay | null>(null);
+  // The new password to pass on, until «Готово»: also of a card that was left and opened again. Of this student alone: over the card of
+  // another one stood the password of a pupil just created.
+  const { waiting, hold, release } = useHeldCredentials();
+  const [overlay, setOverlay] = useState<Overlay | null>(waiting ? 'credentials' : null);
   // What to do once the menu has finished closing.
   const queued = useRef<StudentMenuAction | null>(null);
   const [notice, setNotice] = useState<{
@@ -121,6 +128,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
 
   const activeCount = card.data?.activeHomeworksCount ?? 0;
   const target = { id: student.id, name: student.name, login: student.email };
+  const credentials = waiting?.login === student.email ? waiting : null;
 
   const runQueued = () => {
     const action = queued.current;
@@ -130,6 +138,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
     setNotice(null);
     if (action.kind === 'segment') action.run();
     else if (action.kind === 'report') report.start(action.period);
+    else if (action.kind === 'parentCall') openCall(studentId);
     else if (action.kind === 'deleteStudent') {
       // The question counts what will go: the facts of now, not of the moment the card was opened.
       void card.refetch();
@@ -249,11 +258,11 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
       {segment === 'about' ? (
         <AboutTab studentId={studentId} chrome={chrome} />
       ) : segment === 'review' ? (
-        <ReviewTab studentId={studentId} assignmentId={assignmentId} chrome={chrome} visit={visit.n} onOpenViewer={visit.openingViewer} />
+        <ReviewTab studentId={studentId} assignmentId={assignmentId} chrome={chrome} visit={visit.n} onOpenViewer={visit.leavingForMoment} />
       ) : segment === 'assign' ? (
         <AssignTab studentId={studentId} chrome={chrome} />
       ) : (
-        <LessonsTab studentId={studentId} studentName={student.name} chrome={chrome} visit={visit.n} onOpenViewer={visit.openingViewer} />
+        <LessonsTab studentId={studentId} studentName={student.name} chrome={chrome} visit={visit.n} onLeavingForMoment={visit.leavingForMoment} />
       )}
 
       {/* S8: generation takes seconds — a blocking indicator; the report opens when the sheet is gone.
@@ -278,15 +287,25 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
       <ResetPasswordSheet
         student={overlay === 'reset' ? target : null}
         onClose={() => setOverlay(null)}
-        onDone={() => {
+        onDone={({ name, login = '' }, password) => {
+          hold({ name, login, password, changed: true });
           setOverlay(null);
-          setNotice({
-            tone: 'success',
-            text: m.teacher.students.passwordChanged,
-          });
+        }}
+        onClosed={() => {
+          if (credentials) setOverlay('credentials');
         }}
         // `404`: the sheet has re-read the card, which now answers "not found" — the shell above takes over.
         onMissing={() => setOverlay(null)}
+      />
+
+      <CredentialsSheet
+        credentials={overlay === 'credentials' ? credentials : null}
+        title={dict.students.createForm.createdTitle}
+        onDone={() => {
+          release();
+          setOverlay(null);
+          if (credentials) setNotice({ tone: 'success', text: credentials.changed ? format(m.teacher.students.passwordChanged, { name: credentials.name }) : m.teacher.students.created });
+        }}
       />
 
       {/* The developer's delete (94 R5). Done: back to «Аккаунты», whose list the dialog has invalidated. */}

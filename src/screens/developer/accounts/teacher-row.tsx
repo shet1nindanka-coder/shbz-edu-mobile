@@ -8,6 +8,8 @@ export type TeacherRowProps = {
   teacher: AccountTeacherRow;
   /** Another row of the list bears the same name: the caption is the login. */
   namesake: boolean;
+  /** The clock of the list: «занятие сегодня в 16:40» counts calendar days of the device zone. */
+  now: number;
   /** Hairline under the row; off on the last row of the card. */
   divider: boolean;
   /** Tap: copy login / reset password / delete. */
@@ -15,13 +17,13 @@ export type TeacherRowProps = {
 };
 
 /**
- * A teacher of the accounts list: the name and one caption — the next lesson «занятие 5 дек., 18:00» (or «Без
- * занятий»), or the login of one of two namesakes. The lesson count and the login are spoken and stand in the teacher's sheet.
+ * A teacher of the accounts list: the name and one caption — the next lesson «занятие сегодня в 18:00» (or «занятий
+ * впереди нет»), or the login of one of two namesakes. The lesson count and the login are spoken and stand in the teacher's sheet.
  */
-export function TeacherRow({ teacher, namesake, divider, onPress }: TeacherRowProps) {
+export function TeacherRow({ teacher, namesake, now, divider, onPress }: TeacherRowProps) {
   const { dict, m, locale, zone } = useI18n();
-  const caption = namesake ? teacher.email : teacherRowCaption(teacher, locale, dict.students, zone);
-  const lessons = teacherLessonsLine(teacher, locale, dict.students, zone);
+  const caption = namesake ? teacher.email : teacherRowCaption(teacher, now, locale, dict.students, m.accounts.row.noLessonsAhead, zone);
+  const lessons = teacherLessonsLine(teacher, now, locale, dict.students, m.accounts.row.noLessonsAhead, zone);
 
   return (
     <AccountRow

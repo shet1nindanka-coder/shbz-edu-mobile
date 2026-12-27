@@ -5,13 +5,13 @@ import type { LessonItemDto } from '@/api/types';
 import { MathContent, MathInlineText, findBrokenFormulas } from '@/components/math';
 import { RetryWaitLine, type RetryWaitLineProps } from '@/components/retry-wait';
 import { keepEnd } from '@/domain/keep-together';
-import { checkErrorText } from '@/domain/solution-check-error-text';
 import { format, plural, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, Notice, ProgressBar, Spinner, Text, TextButton } from '@/ui';
 
 import { joinFacts } from '../study/schedule-model';
+import { lessonCheckErrorText } from './lesson-check-error';
 import { isCheckRunning, lessonFailure, lessonOutcome, waitsForTeacher } from './logic';
 import { OutcomeLine } from './outcome-line';
 import { useLessonOutcomeTexts } from './use-lesson-outcome-texts';
@@ -110,7 +110,11 @@ export function LessonItemCard({
   const todo = outcome === null || outcome.tone === 'RED';
   const about = joinFacts([topicTitle, item.isExtra ? t.extraChip : null]);
   // With the teacher nothing is asked of him: «Пересдать» under «проверит учитель» called to do it again.
-  const other = waitsForTeacher(item) ? m.studentWork.lesson.resubmitOther : null;
+  const waits = waitsForTeacher(item);
+  const other = waits ? m.studentWork.lesson.resubmitOther : null;
+  // The number is his move here although the homework has counted it: said before the button asks for it again. One that waits for the
+  // teacher says it too: «проверит учитель» and a button stood there without a word of the homework (Софья, round 7).
+  const counted = !solvedInHomework ? null : waits ? m.studentWork.lesson.countedInHomework : todo ? m.studentWork.lesson.solvedInHomework : null;
   const sendAgain = again ? plural(locale, kept, m.studentWork.lesson.sendAgainForms) : null;
 
   return (
@@ -162,7 +166,7 @@ export function LessonItemCard({
 
       {failure ? (
         <Text variant="smallMedium" color="dangerText" accessibilityRole="alert" testID={`lesson-check-error-${item.number}`}>
-          {checkErrorText(failure.errorCode, dict.student.checkErrors)}
+          {lessonCheckErrorText(failure.errorCode, dict, m)}
         </Text>
       ) : null}
 
@@ -182,10 +186,9 @@ export function LessonItemCard({
 
       {showSubmit ? (
         <View style={styles.submit}>
-          {/* The number is his move here although the homework has counted it: said before the button asks for it again. */}
-          {solvedInHomework && todo ? (
+          {counted ? (
             <Text variant="small" color="textMuted" testID={`lesson-solved-in-homework-${item.number}`}>
-              {keepEnd(m.studentWork.lesson.solvedInHomework)}
+              {keepEnd(counted)}
             </Text>
           ) : null}
           <View ref={submitRef} collapsable={false} onLayout={onSubmitLayout}>
@@ -225,7 +228,7 @@ export function LessonItemCard({
             />
           ) : (
             <Hint>
-              <Text variant="hint">{format(t.upTo, { max: maxPhotos })}</Text>
+              <Text variant="hint">{format(m.studentWork.lesson.upTo, { max: maxPhotos })}</Text>
             </Hint>
           )}
         </View>

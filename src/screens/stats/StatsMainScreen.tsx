@@ -43,6 +43,7 @@ import { BlockHead } from './parts/block-head';
 import { FooterCard } from './parts/footer-card';
 import { HoursCards } from './parts/hours-cards';
 import { HoursRow } from './parts/hours-row';
+import type { LessonsExport } from './parts/export-button';
 import { HoursSheet } from './parts/hours-sheet';
 import { HowToSheet } from './parts/how-to-sheet';
 import { StudentJourneyRow } from './parts/journey-row';
@@ -126,6 +127,8 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
     },
   });
 
+  const lessonsFile: LessonsExport = { run: () => exporter.mutate(), pending: exporter.isPending, error: exportError, wait: exportWait };
+
   const [periodOpen, setPeriodOpen] = useState(false);
   const [howTo, setHowTo] = useState<HowToBlock | null>(null);
   const [hoursId, setHoursId] = useState<string | null>(null);
@@ -152,8 +155,8 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
       notCredited: notCreditedLines(data.hours, texts, locale),
       footnotes: hoursFootnotes(data.hours, ranges.running, texts, locale),
       progress: progressCards(data.progress, texts, locale),
-      topics: data.progress.topics.map((row) => topicRowView(row, texts, m.stats.progress.topicStuck)),
-      attention: data.progress.attention.rows.map((row) => journeyRowView(row, 'attention', null, context)),
+      topics: data.progress.topics.map((row) => topicRowView(row, texts, m.stats.progress)),
+      attention: data.progress.attention.rows.map((row) => journeyRowView(row, 'attention', null, context, m.stats.progress.rowCurrent)),
       footer: footerView(data, texts, locale, m.stats.footer.bankShares),
     };
   }, [data, locale, zone, texts, dict, m]);
@@ -313,6 +316,10 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
               {keepEnd(note.text)}
             </Text>
           ))}
+          {/* Which lesson it is, only the file says. */}
+          {view.footnotes.some((note) => note.key === 'withoutLeader') ? (
+            <TextButton label={m.stats.hours.lessonsFile} disabled={exporter.isPending || exportWait.waiting} onPress={() => exporter.mutate()} style={styles.link} testID="stats-hours-note-file" />
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -331,7 +338,7 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
         <View style={styles.part}>
           <BlockHead title={texts.progress.topics.columns.topic} testID="stats-topics-head">
             <Text variant="small" color="textMuted" style={styles.figureName}>
-              {texts.progress.topics.columns.current}
+              {m.stats.progress.topicCurrent}
             </Text>
           </BlockHead>
           <ListCard testID="stats-topics">
@@ -397,6 +404,7 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
                 row={row}
                 sort={sort}
                 figure={teacherFigure(row, sort, view.figures)}
+                led={data.hours.rows.some((entry) => entry.id === row.id && entry.total.minutes > 0)}
                 divider={index < teachers.length - 1}
                 inset={rowInset}
                 onPress={setTeacherId}
@@ -413,8 +421,8 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
   const sheets = (
     <>
       <HowToSheet block={howTo} onClose={() => setHowTo(null)} />
-      <HoursSheet row={view.hours.find((row) => row.id === hoursId) ?? null} onClose={() => setHoursId(null)} />
-      <NotCreditedSheet visible={notCreditedOpen} lines={view.notCredited?.lines ?? []} onClose={() => setNotCreditedOpen(false)} />
+      <HoursSheet row={view.hours.find((row) => row.id === hoursId) ?? null} file={lessonsFile} onClose={() => setHoursId(null)} />
+      <NotCreditedSheet visible={notCreditedOpen} lines={view.notCredited?.lines ?? []} file={lessonsFile} onClose={() => setNotCreditedOpen(false)} />
       <JourneySheet
         student={data.progress.attention.rows.find((row) => row.id === studentId) ?? null}
         context={view.context}

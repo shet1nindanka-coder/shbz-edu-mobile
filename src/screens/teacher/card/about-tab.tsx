@@ -13,8 +13,8 @@ import { useTheme } from '@/theme';
 import { LoadingState } from '@/ui';
 
 import { AboutContent } from './about-content';
-import { homeworkNames } from './about-logic';
 import { CardScreen, type CardChrome } from './card-screen';
+import { useAboutReads } from './use-about-reads';
 import { useStudentGone } from './use-student-gone';
 
 export type AboutTabProps = { studentId: string; chrome: CardChrome };
@@ -22,15 +22,15 @@ export type AboutTabProps = { studentId: string; chrome: CardChrome };
 /**
  * `teacher.student.about` — «Об ученике», the first and default segment of the card (the site's
  * `/teacher/students/[studentId]`, owner decision 01.12.2026): a summary for a teacher who sees the student
- * for the first time. The AI's three paragraphs on top, the four blocks of facts, then the speed and the
- * teachers' note. It fills itself; nothing here names the next numbers. A DEVELOPER opens the same tab
+ * for the first time. The AI's three paragraphs on top, the four blocks of facts — what a parent asks first of them (`AboutFacts`) —, then
+ * the speed and the teachers' note. It fills itself; nothing here names the next numbers. A DEVELOPER opens the same tab
  * (94 R4).
  */
 export function AboutTab({ studentId, chrome }: AboutTabProps) {
   const listStyle = useListPageStyle();
   const theme = useTheme();
   const api = useApi();
-  const { m, locale } = useI18n();
+  const { m } = useI18n();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const now = useNowTick(60_000);
 
@@ -38,15 +38,11 @@ export function AboutTab({ studentId, chrome }: AboutTabProps) {
     queryKey: qk('teacherStudents', 'getStudentOverview', studentId),
     queryFn: () => api.teacherStudents.getStudentOverview(studentId),
   });
-  useRefetchOnFocus([overview]);
-  // Only for the names of the last homework: the page does not wait for it, and a homework it does not know keeps its topic.
-  const homeworks = useQuery({
-    queryKey: qk('teacherStudents', 'getStudentHomeworks', studentId),
-    queryFn: () => api.teacherStudents.getStudentHomeworks(studentId),
-  });
+  const { reads, queries } = useAboutReads(studentId);
+  useRefetchOnFocus([overview, ...queries]);
   useStudentGone(studentId, overview.error);
   const failure = loadFailureOf(overview);
-  const { refreshing, refresh } = usePullRefresh([overview]);
+  const { refreshing, refresh } = usePullRefresh([overview, ...queries]);
   const data = overview.data;
 
   let content;
@@ -57,9 +53,7 @@ export function AboutTab({ studentId, chrome }: AboutTabProps) {
       <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} testID="about-loading" />
     );
   } else {
-    content = (
-      <AboutContent studentId={studentId} data={data} homeworkNames={homeworkNames(homeworks.data?.assignments ?? [], locale)} now={now} scrollRef={scrollRef} />
-    );
+    content = <AboutContent studentId={studentId} data={data} reads={reads} now={now} scrollRef={scrollRef} />;
   }
 
   return (

@@ -4,10 +4,13 @@
 // row says and offers (95-sync-lessons §2.8). Days and times are DEVICE-zone. No React — unit-tested in tests/planner-schedule.test.ts.
 import type { ScheduleLessonDto } from '@/api/types';
 import { lessonRowName } from '@/domain/auto-title';
+import { lessonLeadersFact, lessonLeadersSpoken, type LessonLeadersTexts } from '@/components/lesson-row/logic';
 import { keepTogether } from '@/domain/keep-together';
+import { addDaysToDayKey } from '@/domain/moscow-time';
 import { isOwnScheduleLesson, scheduleListParts } from '@/domain/open-lesson';
 import { todayOrder, withDayFolded, type DayFoldedRow } from '@/domain/schedule-days';
 import { buildMonthWeeks, dayKeyOf } from '@/domain/schedule-view';
+import { capitalized } from '@/domain/text';
 import { nextZonedMidnight, zonedDayKey, zonedParts, type DisplayZone } from '@/domain/time-zone';
 import { format } from '@/lib/i18n';
 
@@ -155,21 +158,75 @@ export function ownClashes<T extends Pick<ScheduleLessonDto, 'id' | 'startsAt' |
   return clashes;
 }
 
+export type OwnSpan = {
+  lessons: number;
+  minutes: number;
+  /** Some of them go at one time, which is counted once: «10 занятий, 7 ч 30 мин» is less than their rows add up to. */
+  together: boolean;
+};
+
 /**
- * Minutes the teacher leads that day, what is over included: he added 60, 60 and 45 up himself. Two lessons that go at one time take that
- * time once: he is free when the later one ends. Null — one lesson, whose row says it, or none.
+ * What the teacher leads from one day to another, both included: how many lessons and how long, over and ahead alike — he added 60, 60 and
+ * 45 up himself. Two lessons that go at one time take that time once: he is free when the later one ends. This is the timetable: what is
+ * paid for is «засчитано» of the statistics. Null — nothing. A developer leads none.
  */
-export function ownDayMinutes(lessons: readonly Pick<ScheduleLessonDto, 'startsAt' | 'durationMinutes' | 'enrolled' | 'canOpenBoard'>[], role: StaffRole): number | null {
-  const own = lessons.filter((lesson) => isOwnScheduleLesson(lesson, role)).sort((left, right) => startMinute(left) - startMinute(right));
-  if (own.length < 2) return null;
+export function ownSpan(
+  lessons: readonly Pick<ScheduleLessonDto, 'startsAt' | 'durationMinutes' | 'enrolled' | 'canOpenBoard'>[],
+  role: StaffRole,
+  from: string,
+  to: string,
+  zone: DisplayZone,
+): OwnSpan | null {
+  const own = lessons
+    .filter((lesson) => {
+      const day = zonedDayKey(lesson.startsAt, zone);
+      return day >= from && day <= to && isOwnScheduleLesson(lesson, role);
+    })
+    .sort((left, right) => startMinute(left) - startMinute(right));
+  if (own.length === 0) return null;
   let taken = 0;
+  let whole = 0;
   let until = -Infinity;
   for (const lesson of own) {
+    const starts = startMinute(lesson);
     const ends = lessonEndsAt(lesson);
-    taken += Math.max(0, ends - Math.max(until, startMinute(lesson)));
+    whole += ends - starts;
+    taken += Math.max(0, ends - Math.max(until, starts));
     until = Math.max(until, ends);
   }
-  return taken / 60_000;
+  return { lessons: own.length, minutes: taken / 60_000, together: taken < whole };
+}
+
+/** The past the teacher's calendar holds: 45 days, and no more than 150 lessons that are over (`planner.getSchedule`). */
+const HELD_PAST_MS = 45 * 24 * 60 * 60_000;
+const HELD_PAST_LESSONS = 150;
+
+/** What the teacher leads on the picked day, in its week (Monday – Sunday) and in its month. */
+export type OwnTime = { day: OwnSpan | null; week: OwnSpan | null; month: OwnSpan | null };
+
+/**
+ * The line under the date of the picked day (Игорь, round 7: «а за неделю сколько?»). One lesson of a day says its length in its own row, so
+ * the day has a sum from two on. A week or a month that began before the calendar does is not summed up: it would be a part of it.
+ */
+export function ownTimeOf(
+  lessons: readonly Pick<ScheduleLessonDto, 'startsAt' | 'durationMinutes' | 'enrolled' | 'canOpenBoard' | 'status'>[],
+  role: StaffRole,
+  dayKey: string,
+  now: number,
+  zone: DisplayZone,
+): OwnTime {
+  const over = lessons.filter((lesson) => lesson.status === 'FINISHED').map(startMinute);
+  const heldFrom = zonedDayKey(over.length < HELD_PAST_LESSONS ? now - HELD_PAST_MS : Math.min(...over), zone);
+  const spanOf = (from: string, to: string) => (from > heldFrom ? ownSpan(lessons, role, from, to, zone) : null);
+
+  const { year, monthIndex } = monthOfDayKey(dayKey);
+  const weekday = (new Date(`${dayKey}T00:00:00Z`).getUTCDay() + 6) % 7;
+  const day = ownSpan(lessons, role, dayKey, dayKey, zone);
+  return {
+    day: day !== null && day.lessons > 1 ? day : null,
+    week: spanOf(addDaysToDayKey(dayKey, -weekday), addDaysToDayKey(dayKey, 6 - weekday)),
+    month: spanOf(dayKeyOf(year, monthIndex, 1), dayKeyOf(year, monthIndex, new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate())),
+  };
 }
 
 /** The teacher's own lessons and others' in one list or one day. A developer has none of his own. */
@@ -257,10 +314,15 @@ export type StaffMetaTexts = {
   leaderAssigned: string;
   seats: string;
   seatsUnlimited: string;
+  /** `m.common.lesson`: the developer reads who leads a lesson in the words of «занятия». */
+  led: LessonLeadersTexts;
 };
 
 export type StaffLessonMeta = {
-  /** The row's one caption: the students who are not its title, else the leaders; null when there is nothing to say. */
+  /**
+   * The row's caption: the students who are not its title, else the leaders; the developer, who sees the lessons of every teacher, reads both.
+   * Null when there is nothing to say.
+   */
   caption: string | null;
   /** Every part, in the site's order (students · leaders · seats) — the row's spoken label. */
   full: string;
@@ -273,13 +335,17 @@ type MetaLesson = Pick<ScheduleLessonDto, 'autoTitle' | 'nameNearTime' | 'otherT
  * leads it — a teacher on his own lesson hears only the others («Вместе с вами: …», nothing when he leads
  * alone), anyone else «Ведёт …» / «Ведут: …» / «Ведущий пока не назначен» — then the seats of an open lesson.
  * One caption per row (design §1a): the first of the students and the leaders; the rest is spoken. A lesson led by a developer comes
- * without a name: a teacher reads «Ведущий уже назначен», so that a row without a caption is always his own. The developer sees the row
- * as it was.
+ * without a name: a teacher reads «Ведущий уже назначен», so that a row without a caption is always his own. The developer's rows all end
+ * with who leads them, in the words of «занятия»: «Даша Белова · ведёт Анна Петрова», «· ведёт разработчик», «· без ведущего».
  */
 export function staffLessonMeta(lesson: MetaLesson, role: StaffRole, texts: StaffMetaTexts): StaffLessonMeta {
   const students = !lesson.isOpen && lesson.studentNames.length > 0 ? lesson.studentNames.join(', ') : null;
   const others = lesson.otherTeacherNames;
-  const leaders = isOwnScheduleLesson(lesson, role)
+  const developer = role === 'DEVELOPER';
+  const led = others.length > 0 ? others.map((name) => ({ name })) : lesson.hasTeacher ? [{ name: '' }] : [];
+  const leaders = developer
+    ? lessonLeadersFact(led, texts.led)
+    : isOwnScheduleLesson(lesson, role)
     ? others.length > 0
       ? format(texts.coTeachers, { names: others.join(', ') })
       : null
@@ -288,16 +354,16 @@ export function staffLessonMeta(lesson: MetaLesson, role: StaffRole, texts: Staf
       : others.length === 1
         ? format(texts.teacher, { name: others[0] ?? '' })
         : lesson.hasTeacher
-          ? role === 'TEACHER'
-            ? texts.leaderAssigned
-            : null
+          ? texts.leaderAssigned
           : texts.noTeacher;
   const seats = staffSeats(lesson, texts);
   // A lesson for one student is named by him: the caption goes on to who leads it.
   const named = staffRowName(lesson).student === null && lesson.studentNames.length === 1;
+  const shown = named ? null : students;
   return {
-    caption: (named ? null : students) ?? leaders,
-    full: [students, leaders, seats].filter((part): part is string => Boolean(part)).join(' · '),
+    caption: developer ? capitalized([shown, leaders].filter((part) => part !== null).join(' · ')) : (shown ?? leaders),
+    // «и ещё 1» is for the eye alone.
+    full: [students, developer ? lessonLeadersSpoken(led, texts.led) : leaders, seats].filter((part): part is string => Boolean(part)).join(' · '),
   };
 }
 

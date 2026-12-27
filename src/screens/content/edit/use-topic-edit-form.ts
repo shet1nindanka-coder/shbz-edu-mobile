@@ -15,8 +15,10 @@ import {
   NO_TOPIC_DRAFTS,
   canConfirmRemoval,
   draftedValue,
+  firstAddedNumber,
   hasTopicDrafts,
   isNumbersChangePreview,
+  isSameNumbersText,
   isTopicDrafts,
   missingRequiredField,
   numbersFieldText,
@@ -26,7 +28,8 @@ import {
   type TopicFormValues,
 } from './topic-edit';
 
-export type EditNotice = { tone: 'success' | 'error'; text: string };
+/** `added` — the first of the numbers this save has added: its statement and answer come next. */
+export type EditNotice = { tone: 'success' | 'error'; text: string; added?: string };
 
 type Confirmation = Pick<UpdateTopicRequest, 'confirmNumbersRemoval' | 'allowAssignedRemoval'>;
 
@@ -132,7 +135,7 @@ export function useTopicEditForm({
   const dirty =
     values.title !== saved.title ||
     values.description !== saved.description ||
-    values.numbers !== saved.numbers ||
+    !isSameNumbersText(values.numbers, saved.numbers) ||
     theory.file !== null ||
     homework.file !== null;
 
@@ -158,6 +161,7 @@ export function useTopicEditForm({
   const runUpdate = async (confirmation?: Confirmation) => {
     setPhase('saving');
     setUnanswered(null);
+    const before = detail?.topic.homeworkNumbers ?? [];
     try {
       const result = await update.mutateAsync({
         title: values.title,
@@ -180,7 +184,7 @@ export function useTopicEditForm({
       setPlanError(null);
       // "Could not check, saving as is" is over once the save went through.
       setPreviewError(null);
-      onNotice({ tone: 'success', text: t.notices.saved });
+      onNotice({ tone: 'success', text: t.notices.saved, added: firstAddedNumber(before, result.topic.homeworkNumbers) ?? undefined });
     } catch (failure) {
       if (hasErrorCode(failure, 'numbersConfirm', 'numbersAssigned') && isNumbersChangePreview(failure.details)) {
         // The set of dangerous numbers changed since the preview: the dialog shows what is true now.

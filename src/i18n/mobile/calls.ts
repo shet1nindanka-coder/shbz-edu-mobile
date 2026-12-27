@@ -9,9 +9,9 @@ const ru = {
     // The chip of a row in one word; the site's «Пора позвонить» / «Просрочено» stay in the spoken name.
     due: "пора",
     overdue: "просрочено",
-    // The caption of a row whose call is due before the parents were reached a single time.
+    // The parents were never reached, and nobody has tried since.
     never: "не звонили",
-    // An unanswered try of today or yesterday: «не дозвонились сегодня».
+    // An unanswered try after the last talk: «не дозвонились сегодня», «не дозвонились 10 дней назад».
     noAnswer: "не дозвонились {ago}",
     // Something is typed about a call to these parents, or it was sent without an answer: the journal does not have it.
     unsaved: "звонок не записан"
@@ -19,6 +19,12 @@ const ru = {
   // The button of the list: «★ Избранные» is the name of the shorter list next door («Ученики»), here the students of the week's
   // lessons are in it too. The sheet has the whole phrase.
   scopeShort: "★ и занятия",
+  list: {
+    // Under the list, a hint: when «пора» and «просрочено» come.
+    rule: "Звоним раз в {due} дней, новому ученику — в первый месяц; через {overdue} дней — «просрочено»"
+  },
+  // The name over a call, and «Сводка» in its sheet, spoken.
+  openSummaryOf: "Открыть сводку: {name}",
   form: {
     // The privacy promise next to the lock of the comment field (the site's label is just «Комментарий»). The
     // journal is shared by every teacher (and read by the developer); students and parents never see it.
@@ -57,6 +63,10 @@ const en: typeof ru = {
     unsaved: "call not logged"
   },
   scopeShort: "★ + lessons",
+  list: {
+    rule: "A call every {due} days, a new student within the first month; after {overdue} days it is overdue"
+  },
+  openSummaryOf: "Open the summary: {name}",
   form: {
     staffOnly: "teachers only",
     attemptHint: "A failed attempt does not reset the reminder.",

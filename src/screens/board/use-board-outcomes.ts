@@ -6,10 +6,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { qk, useApi } from '@/api';
 import type { LessonItemDto, LessonSubmissionDto } from '@/api/types';
-import { checkErrorText } from '@/domain/solution-check-error-text';
 import { format, useI18n } from '@/i18n';
 import { useScreenLive } from '@/navigation';
 
+import { lessonCheckErrorText } from '../student/work/lesson-check-error';
 import { isCheckRunning, lessonFailure, lessonOutcome } from '../student/work/logic';
 import { useLessonChecks } from '../student/work/use-lesson-checks';
 import { useLessonOutcomeTexts } from '../student/work/use-lesson-outcome-texts';
@@ -35,7 +35,7 @@ export function useBoardOutcomes({ lessonId, onToast }: { lessonId: string; onTo
 
   const wordOf = (item: LessonItemDto): string | null => {
     const failure = lessonFailure(item);
-    const outcome = failure ? checkErrorText(failure.errorCode, dict.student.checkErrors) : (lessonOutcome(item, texts)?.text ?? null);
+    const outcome = failure ? lessonCheckErrorText(failure.errorCode, dict, m) : (lessonOutcome(item, texts)?.text ?? null);
     return outcome && format(m.studentWork.lesson.outcomeA11y, { number: item.number, outcome });
   };
   // By the submission: a check ends once, and its word is said once.

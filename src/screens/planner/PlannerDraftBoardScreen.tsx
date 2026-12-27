@@ -8,6 +8,7 @@ import { ActionSheet, MoreButton, SheetActionRow, type SheetAction } from '@/com
 import { useHandout } from '@/components/lessons';
 import { LoadFailure, isWaitingForNetwork } from '@/components/load-failure';
 import { RetryWaitLine, useWaitText } from '@/components/retry-wait';
+import { useStudentNumberFacts } from '@/components/student-number-facts';
 import { UndoToast } from '@/components/undo-toast';
 import { uncapitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
@@ -140,6 +141,11 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
   const sheetParticipant = useLatched(participantBy(openId));
   const aiParticipant = useLatched(participantBy(aiFor));
   const addParticipant = useLatched(participantBy(addFor));
+  // Where else his numbers are already is said on the card of each, whoever has put it into the set. Of a draft for several — of the one
+  // whose set is open; of a homework that is given nothing is asked.
+  const [first] = plan?.participants ?? [];
+  const worked = ids.length === 1 ? (first ?? null) : participantBy(openStudent.id);
+  const facts = useStudentNumberFacts(worked && !isIssued(worked) ? worked.studentId : null, true);
 
   if (controller.notFound) return <NotFoundScreen description={errorText(board.error, dict.shells.notFoundDescription)} />;
 
@@ -237,6 +243,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
         key={current.homeworkNumberId}
         item={current}
         inHomeworkUntil={participant.inHomeworkUntil[current.homeworkNumberId] ?? null}
+        note={participant.id === worked?.id ? facts.noteOf(current.homeworkNumberId) : null}
         issued={isIssued(participant)}
         busy={controller.anyBusy || controller.waits.items.waiting || views.get(participant.id)?.planState.pending === true}
         removed={removed}

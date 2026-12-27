@@ -62,6 +62,11 @@ export type StudentScheduleSections = {
   past: ScheduleLessonDto[];
 };
 
+/** The days that have something of the student's own to come: a lesson that is not over (`mine`), a homework that is not done. */
+export function ownDays(mine: readonly Pick<ScheduleLessonDto, "startsAt">[], homeworks: readonly { deadlineAt: string; status: string }[], zone: DisplayZone): Set<string> {
+  return new Set([...mine.map((lesson) => lesson.startsAt), ...homeworks.filter((homework) => homework.status !== "DONE").map((homework) => homework.deadlineAt)].map((at) => zonedDayKey(at, zone)));
+}
+
 /** What puts a lesson of others under «Можно записаться». */
 const SIGNUP_LISTED: ReadonlySet<ScheduleLessonDto["signup"]> = new Set(["available", "request", "requested", "declined"]);
 
@@ -115,7 +120,7 @@ export type StudentScheduleLayout = {
 /**
  * The page's one list (site `app/(dashboard)/student/deadlines/page.tsx`, `DeadlinesCalendar`; 97-sync-student-shell §2.6). Under
  * the month it leaves out the chosen day: that one is inline there already (owner 09.12.2026: not twice). [MOBILE] The gap is
- * named, «Вт, 29 дек. — выше, под календарём»: left out without a word, the lessons were taken for cancelled. The titles are
+ * named, «Вт, 29 дек. — под календарём»: left out without a word, the lessons were taken for cancelled. The titles are
  * counted on everything ahead, not on what is left, or a part would change its name with the picked day. No day is open under the
  * month (`selectedKey` null: another month is shown) — nothing is left out.
  */
@@ -128,6 +133,8 @@ export function studentScheduleLayout(
     nextUpShown: boolean;
     /** Where the list stood when the student came: it does not change its place under his finger. Default — by what is ahead. */
     openFirst?: boolean;
+    /** The day stands in sight beside the list (a tablet): it is left out of the list wherever that begins. */
+    beside?: boolean;
     /** `dict.schedule.sections`. */
     texts: { mine: string; open: string; canSignUp: string; canLead: string };
   },
@@ -135,8 +142,9 @@ export function studentScheduleLayout(
   const ahead = [...sections.mine, ...sections.open];
   const parts = scheduleListParts(ahead, "STUDENT", options.texts);
   const openFirst = options.openFirst ?? opensFirst(sections);
-  // Above the month the list is whole: the day under it is still out of sight.
-  const folded = openFirst ? null : selectedKey;
+  // Above the month of a phone the list is whole: the day under it is still out of sight. On a tablet both are before the eyes, and the
+  // lessons of today stood there twice (Саша, round 7).
+  const folded = openFirst && !options.beside ? null : selectedKey;
   const list = { own: withDayFolded(sections.mine, folded, zone), other: withDayFolded(sections.open, folded, zone) };
   return {
     openFirst,
@@ -183,21 +191,23 @@ export function clashingLessons(lesson: Pick<ScheduleLessonDto, "id" | "startsAt
 
 /**
  * Which of two lessons at one hour the page «Занятие» will open, the one that begins first — a key of `m.student.schedule.opens`: «откроется
- * то, что началось раньше» left the student to compare 15:50 with 16:05 himself (Кирилл). `clashing` — `clashingLessons` of this lesson,
+ * то, что началось раньше» left the student to compare 15:50 with 16:05 himself (Кирилл). `startsAt` — when the earlier of them begins: «это»
+ * after the name of the other one was read as that one (Мария), a time is taken for no other. `clashing` — `clashingLessons` of this lesson,
  * not empty. His own ones decide while there are any; one he waits to be let into only when there are none. Of two that begin together
  * nothing is promised.
  */
 export function opensInsteadOf(
   lesson: Pick<ScheduleLessonDto, "startsAt">,
   clashing: readonly Pick<ScheduleLessonDto, "startsAt" | "enrolled">[],
-): "this" | "yours" | "thisFirst" | "other" | "either" {
+): { key: "this" | "yours" | "theirs" | "either"; startsAt: string } {
   const own = clashing.filter((other) => other.enrolled);
   const isOwn = own.length > 0;
   const first = Math.min(...(isOwn ? own : clashing).map((other) => Date.parse(other.startsAt)));
   const at = Date.parse(lesson.startsAt);
-  if (at === first) return "either";
-  if (at < first) return isOwn ? "this" : "thisFirst";
-  return isOwn ? "yours" : "other";
+  const startsAt = new Date(Math.min(at, first)).toISOString();
+  if (at === first) return { key: "either", startsAt };
+  if (!isOwn) return { key: "theirs", startsAt };
+  return { key: at < first ? "this" : "yours", startsAt };
 }
 
 /**
@@ -385,13 +395,13 @@ export function rowBadge(lesson: Pick<ScheduleLessonDto, "status" | "enrolled" |
 }
 
 /**
- * «Ты в списке» of an open lesson, «Назначено учителем» of one the teacher set up; null — the lesson is not the student's. Of an
- * open one that is over there is no list any more: «Твоё занятие» (`past`).
+ * «Ты в списке» of an open lesson, «Назначено учителем» of one the teacher set up; null — the lesson is not the student's. Of one that is
+ * over there is neither a list nor an assignment any more: «Твоё занятие» (`past`), whichever it was.
  */
 export function ownStateOf(lesson: Pick<ScheduleLessonDto, "enrolled" | "isOpen" | "status">): "enrolledBadge" | "assignedBadge" | "past" | null {
   if (!lesson.enrolled) return null;
-  if (!lesson.isOpen) return "assignedBadge";
-  return lesson.status === "FINISHED" ? "past" : "enrolledBadge";
+  if (lesson.status === "FINISHED") return "past";
+  return lesson.isOpen ? "enrolledBadge" : "assignedBadge";
 }
 
 /**

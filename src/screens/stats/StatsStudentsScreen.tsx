@@ -85,8 +85,8 @@ export function StatsStudentsScreen({ topic: topicParam, q: qParam, onBack }: St
   const now = useNowTick(60_000);
   const context = useMemo<StatsTextContext>(() => ({ now: new Date(now), locale, zone, texts }), [now, locale, zone, texts]);
   const rows = useMemo(
-    () => (page ? page.rows.map((row) => journeyRowView(row, page.mode, page.topic?.topicId ?? null, context)) : []),
-    [page, context],
+    () => (page ? page.rows.map((row) => journeyRowView(row, page.mode, page.topic?.topicId ?? null, context, m.stats.progress.rowCurrent)) : []),
+    [page, context, m],
   );
   const picked = page?.rows.find((row) => row.id === studentId) ?? null;
   // The panel of a tablet always shows somebody: the tapped student while he is in the list, else the first one.
@@ -138,7 +138,7 @@ export function StatsStudentsScreen({ topic: topicParam, q: qParam, onBack }: St
       <View style={[styles.list, switching && !growing ? styles.stale : null]} testID="stats-students-list">
         {page.mode === 'topic' && page.topic ? (
           <View style={[styles.boxes, edge]} testID="stats-topic-figures">
-            {topicFigures(page.topic, texts).map((figure) => (
+            {topicFigures(page.topic, texts, m.stats.progress.topicCurrent).map((figure) => (
               <StatBox
                 key={figure.key}
                 caption={figure.label}

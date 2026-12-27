@@ -1,6 +1,7 @@
 // Shared UI / service layer behaviour on the native tree: the press guard of Button / TextButton, the
 // pull-to-refresh spinner offline, and the photo pager's `contentOffset` (native only: web has no such prop).
 import { describe, expect, it, jest } from '@jest/globals';
+import { StyleSheet, type ViewStyle } from 'react-native';
 
 import { visibleText, visit } from './support/drive';
 import type { HostNode } from './support/tree';
@@ -17,6 +18,16 @@ function findPager(root: HostNode): HostNode | null {
   return found;
 }
 
+/** The width of the pages inside the pager: the first host view below it that has one. */
+function pageWidthOf(pager: HostNode): number {
+  let width = 0;
+  walk(pager, (node) => {
+    const own = node === pager ? undefined : StyleSheet.flatten(node.props.style as ViewStyle | undefined)?.width;
+    if (width === 0 && typeof own === 'number') width = own;
+  });
+  return width;
+}
+
 describe('file viewer pager', () => {
   it('keeps contentOffset constant while the user swipes (a changed prop is a programmatic jump on a phone)', async () => {
     const PHOTOS = [
@@ -29,7 +40,9 @@ describe('file viewer pager', () => {
     const pager = findPager(root);
     expect(pager).not.toBeNull();
     const initial = pager!.props.contentOffset as { x: number; y: number };
-    const pageWidth = initial.x; // opened on the second photo
+    expect(initial.x).toBeGreaterThan(0); // opened on the second photo
+    // A phone reports the width the pager was laid out with, and that is the width of a page.
+    const pageWidth = pageWidthOf(pager!);
     expect(pageWidth).toBeGreaterThan(0);
     expect(visibleText(app)).toContain('2 из 3');
 

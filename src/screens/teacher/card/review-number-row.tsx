@@ -68,7 +68,7 @@ export function ReviewNumberRow({ number, result, doubt, missing, question: aske
   const t = dict.students.review;
   const word = doubt ? 'ai' : numberWord(number.status, result?.verdict ?? null);
   const status = statusLabel(number.status, m.common.statuses);
-  const verdict = result && word === 'ai' ? t.verdict[result.verdict].chip : '';
+  const verdict = result && word === 'ai' ? (result.verdict === 'UNCERTAIN' ? mt.aiUnsure : t.verdict[result.verdict].chip) : '';
   const notSaved = lost === undefined ? null : lost === null ? mt.markNotRemoved : mt.markNotSaved;
   const caption = notSaved ?? (doubt ? format(mt.doubtWas, { verdict, status: keepTogether(status) }) : verdict || (missing ? mt.notOnPhoto : ''));
   const attention = notSaved !== null || (!doubt && word === 'ai' && result?.verdict === 'INCORRECT');
@@ -76,7 +76,7 @@ export function ReviewNumberRow({ number, result, doubt, missing, question: aske
   // Spoken: what the AI wrote too. A verdict it could not reach leads the line — its comment alone («Верно.») would read as one.
   const comment = word === 'ai' ? (result?.comment?.trim() ?? '') : '';
   const said = doubt || result?.verdict === 'UNCERTAIN' ? [caption, comment] : [comment || caption];
-  const spoken = [...(notSaved ? [notSaved, status] : word === 'teacher' ? [status] : said), question].filter(Boolean);
+  const spoken = [...(notSaved ? [notSaved, status] : word === 'teacher' ? [status, missing ? mt.notOnPhoto : ''] : said), question].filter(Boolean);
   // While the number waits, no answer is lit: the same colour once more is an answer, not a mark taken off.
   const mark = useClearedMark(number.homeworkNumberId, doubt ? null : number.status, onStatus);
 

@@ -18,6 +18,7 @@ import {
   costText,
   durationText,
   entryActor,
+  entryRowLine,
   entrySectionLabel,
   entrySubline,
   entrySummary,
@@ -45,6 +46,7 @@ import {
 const ru = getDictionary("ru").planner.journal;
 const en = getDictionary("en").planner.journal;
 const mru = getMobileDictionary("ru").developer.journal;
+const mdev = getMobileDictionary("ru").developer;
 
 test("initialJournalState: a week, everything else off; a notification's outcome and period win", () => {
   assert.deepEqual(initialJournalState(), {
@@ -293,16 +295,39 @@ test("journalCountShown: «Показано N из M» only while something is n
 test("row texts: the actor or «Система», the object and the start of the error", () => {
   assert.equal(entryActor(entry("a"), ru), "Система");
   assert.equal(entryActor(entry("a", { actorName: "Анна" }), ru), "Анна");
-  assert.equal(entrySubline(entry("a")), "");
-  assert.equal(entrySubline(entry("a", { progressTarget: "Илья · № 010101 · Тема", summary: "Зелёный" })), "Илья · № 010101 · Тема · Зелёный");
-  assert.equal(entrySubline(entry("a", { targetLabel: "Тема 1" })), "Тема 1");
+  assert.equal(entrySubline(entry("a"), mdev), "");
+  assert.equal(entrySubline(entry("a", { progressTarget: "Илья · № 010101 · Тема", summary: "Зелёный" }), mdev), "Илья · № 010101 · Тема · Зелёный");
+  assert.equal(entrySubline(entry("a", { targetLabel: "Тема 1" }), mdev), "Тема 1");
   // The object is said once (the site's journalSubline): not when the summary or the progress target name it.
-  assert.equal(entrySubline(entry("a", { targetLabel: "Тема 1", summary: "Создана тема «Тема 1»" })), "Создана тема «Тема 1»");
-  assert.equal(entrySubline(entry("a", { targetLabel: "Тема 2", summary: "Создана тема" })), "Тема 2 · Создана тема");
-  assert.equal(entrySubline(entry("a", { targetLabel: "Илья", progressTarget: "Илья · № 010101", summary: "Зелёный" })), "Илья · № 010101 · Зелёный");
+  assert.equal(entrySubline(entry("a", { targetLabel: "Тема 1", summary: "Создана тема «Тема 1»" }), mdev), "Создана тема «Тема 1»");
+  assert.equal(entrySubline(entry("a", { targetLabel: "Тема 2", summary: "Создана тема" }), mdev), "Тема 2 · Создана тема");
+  assert.equal(entrySubline(entry("a", { targetLabel: "Илья", progressTarget: "Илья · № 010101", summary: "Зелёный" }), mdev), "Илья · № 010101 · Зелёный");
   const long = "x".repeat(ERROR_PREVIEW_MAX + 10);
-  assert.equal(entrySubline(entry("a", { error: long })), `${"x".repeat(ERROR_PREVIEW_MAX)}…`);
-  assert.equal(entrySubline(entry("a", { summary: "s", error: "boom" })), "s · boom");
+  assert.equal(entrySubline(entry("a", { error: long }), mdev), `${"x".repeat(ERROR_PREVIEW_MAX)}…`);
+  assert.equal(entrySubline(entry("a", { summary: "s", error: "boom" }), mdev), "s · boom");
+  // Of the AI alone the error is said in words; the delivery of a message times out as well (test people, round 7).
+  assert.equal(entrySubline(entry("a", { category: "AI", error: "insufficient quota" }), mdev), mdev.ai.quota);
+  assert.equal(entrySubline(entry("a", { category: "DATA", error: "Request timed out" }), mdev), "Request timed out");
+});
+
+test("entryRowLine: a row about a mark says whether it has changed, not the start of a cut sentence (test people, round 7)", () => {
+  const m = getMobileDictionary("ru");
+  const mark = (previousStatus: string | null, status: string | null, patch: Partial<JournalEntry> = {}) =>
+    entry("a", {
+      action: "progress.status",
+      progressTarget: "Кирилл Зайцев · № 312 · Производная и исследование функций",
+      summary: "Завершение занятия: не решено, отметка подтверждена",
+      meta: { i18n: { key: "progress.status", params: { source: "lesson_finish", previousStatus, status, decision: "reaffirmed" } } },
+      ...patch,
+    });
+  assert.equal(entryRowLine(mark("RED", "RED"), m), "Кирилл Зайцев · № 312 · отметка не изменилась");
+  assert.equal(entryRowLine(mark("RED", "GREEN"), m), "Кирилл Зайцев · № 312 · не решено → решено");
+  assert.equal(entryRowLine(mark(null, "YELLOW"), m), "Кирилл Зайцев · № 312 · не отмечено → с ошибками");
+  assert.equal(entryRowLine(mark("RED", "RED"), getMobileDictionary("en")), "Кирилл Зайцев · № 312 · mark unchanged");
+  // Nothing readable, or something went wrong: the line of any other row.
+  const old = mark(null, null, { meta: null });
+  assert.equal(entryRowLine(old, m), entrySubline(old, m.developer));
+  assert.match(entryRowLine(mark("RED", "GREEN", { error: "boom" }), m), /boom$/);
 });
 
 test("entrySummary: a summary that only repeats the action is left out of the row and the detail", () => {
@@ -311,10 +336,10 @@ test("entrySummary: a summary that only repeats the action is left out of the ro
   assert.equal(entrySummary(entry("a", login)), null);
   // The action's own template without parameters, in other words (en «Signed in» under «Sign in»).
   assert.equal(entrySummary(entry("a", { ...login, actionLabel: "Sign in", summary: "Signed in" })), null);
-  assert.equal(entrySubline(entry("a", { ...login, actionLabel: "Sign in", summary: "Signed in" })), "");
+  assert.equal(entrySubline(entry("a", { ...login, actionLabel: "Sign in", summary: "Signed in" }), mdev), "");
   // The object stays when the summary goes: «whose password».
   assert.equal(
-    entrySubline(entry("a", { action: "student.password_reset", actionLabel: "Сброс пароля ученика", summary: "Сброшен пароль ученика", targetLabel: "Мария Волкова", meta: { i18n: { key: "student.password_reset" } } })),
+    entrySubline(entry("a", { action: "student.password_reset", actionLabel: "Сброс пароля ученика", summary: "Сброшен пароль ученика", targetLabel: "Мария Волкова", meta: { i18n: { key: "student.password_reset" } } }), mdev),
     "Мария Волкова",
   );
   // A template with parameters, or of another key, says more than the action.

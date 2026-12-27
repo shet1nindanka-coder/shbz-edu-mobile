@@ -142,6 +142,19 @@ test("callRowCaption: the days since the parents were reached, only while a call
   assert.equal(callRowCaption(student({ lastReachedAt: "2026-11-05T10:00:00.000Z", reminder: calm }), ru, texts, "ru"), undefined);
 });
 
+test("callRowCaption: an empty caption hides nothing — never called, not reached since, or soon due (test people, round 7)", () => {
+  const calm = (daysSinceAnchor: number) => ({ state: "ok", daysSinceAnchor, daysUntilDue: 30 - daysSinceAnchor, hasReachedCall: true }) as const;
+  const reached = (days: number) => student({ lastReachedAt: "2026-11-05T10:00:00.000Z", reminder: calm(days) });
+  // Лев, Тимур: added lately and never called.
+  assert.equal(callRowCaption(student({ reminder: { ...calm(12), hasReachedCall: false } }), ru, texts, "ru"), "не звонили");
+  // Илья: talked to, tried since, not answered.
+  assert.equal(callRowCaption({ ...reached(20), attemptAfterLastReached: true, attemptDaysAgo: 10 }, ru, texts, "ru"), "не дозвонились 10 дней назад");
+  // Three days before «пора» the row says how long ago it was; until then it has nothing to say.
+  assert.equal(callRowCaption(reached(27), ru, texts, "ru"), "27 дней назад");
+  assert.equal(callRowCaption(reached(26), ru, texts, "ru"), undefined);
+  assert.equal(callRowCaption(reached(28), en, callsStrings.en.row, "en"), "28 days ago");
+});
+
 test("callRowCaption: a full namesake has the login there, whatever the state (95 §2.1 item 5)", () => {
   const due = student({ reminder: { state: "due", daysSinceAnchor: 35, daysUntilDue: 0, hasReachedCall: false } });
   assert.equal(callRowCaption(due, ru, texts, "ru", { namesake: true }), "kirill@example.com");
@@ -260,15 +273,15 @@ test("isCallDateError: the three day refusals go under the day choice, nothing e
 
 // ───────────────────────────── the answer to «Сохранить» (test people, round 5) ─────────────────────────────
 
-test("callRowCaption: a calm row names only what was done today", () => {
+test("callRowCaption: a calm row answers what was done today", () => {
   const today = "2026-11-24T08:00:00.000Z";
   assert.equal(callRowCaption(student({ lastReachedAt: today }), ru, texts, "ru"), "сегодня");
   const yesterday = student({ lastReachedAt: "2026-11-23T08:00:00.000Z", reminder: { state: "ok", daysSinceAnchor: 1, daysUntilDue: 29, hasReachedCall: true } });
   assert.equal(callRowCaption(yesterday, ru, texts, "ru"), undefined);
   // Added today and not called: «сегодня» would be a call.
-  assert.equal(callRowCaption(student(), ru, texts, "ru"), undefined);
+  assert.equal(callRowCaption(student(), ru, texts, "ru"), "не звонили");
   assert.equal(callRowCaption({ ...yesterday, attemptAfterLastReached: true, attemptDaysAgo: 0 }, ru, texts, "ru"), "не дозвонились сегодня");
-  assert.equal(callRowCaption({ ...yesterday, attemptAfterLastReached: true, attemptDaysAgo: 1 }, ru, texts, "ru"), undefined);
+  assert.equal(callRowCaption({ ...yesterday, attemptAfterLastReached: true, attemptDaysAgo: 1 }, ru, texts, "ru"), "не дозвонились вчера");
 });
 
 test("callRowCaption: an unanswered try of today or yesterday stands instead of the days on a due row", () => {

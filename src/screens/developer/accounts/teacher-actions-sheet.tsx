@@ -4,6 +4,7 @@ import type { AccountTeacherRow } from '@/api/types';
 import { SheetActionRow, SheetActionSeparator } from '@/components/action-sheet';
 import { format, useI18n } from '@/i18n';
 import { useLatched } from '@/screens/teacher/students';
+import { useNowTick } from '@/services/clock';
 import { makeStyles } from '@/theme';
 import { BottomSheet, CopyRow, Text } from '@/ui';
 
@@ -31,6 +32,7 @@ export function TeacherActionsSheet({ teacher, onClose, onSelect, onClosed }: Te
   const t = dict.students.teachersManager;
   const copy = dict.topics.widgets.copy;
   const shown = useLatched(teacher);
+  const now = useNowTick(60_000);
 
   return (
     <BottomSheet
@@ -54,7 +56,7 @@ export function TeacherActionsSheet({ teacher, onClose, onSelect, onClosed }: Te
             testID="teacher-actions-login"
           />
           <Text variant="small" color="textMuted" testID="teacher-actions-lessons">
-            {teacherLessonsLine(shown, locale, dict.students, zone)}
+            {teacherLessonsLine(shown, now, locale, dict.students, m.accounts.row.noLessonsAhead, zone)}
           </Text>
           <View accessibilityRole="menu" style={styles.actions}>
             <SheetActionRow

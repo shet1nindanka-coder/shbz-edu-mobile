@@ -14,6 +14,7 @@
 //   useVisit()               a number that grows with every return to the screen, from another page or to the app after a while
 //   useStillHere()           () => still mounted and focused: ask it before navigating when a request ends
 //   useTabAgain(callback)    the lit item of the dock was pressed again while this screen is in front (from `@/ui`)
+//   useSectionOpened(screen, callback)   this section was opened by the dock or a link, not by «Назад»; heard under what lies over it too
 //   useRefetchOnFocus(queries, { always? })   refetch on return to the screen
 export {
   navigateBackTo,
@@ -56,6 +57,7 @@ export { useDockFrame } from './use-dock-frame';
 export { useFrontPage } from './use-front-page';
 export { useRefetchOnFocus, type FocusQuery, type RefetchOnFocusOptions } from './use-refetch-on-focus';
 export { useScreenLive } from './use-screen-live';
+export { useSectionOpened } from './use-section-opened';
 export { useStillHere } from './use-still-here';
 export { useVisit } from './use-visit';
 export { useTabAgain } from '@/ui';

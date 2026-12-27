@@ -8,7 +8,7 @@ import { ActionSheet } from '@/components/action-sheet';
 import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { NumbersOverview } from '@/components/numbers';
 import { homeworkLabel } from '@/domain/auto-title';
-import { isLookedAt, isMissingIn } from '@/domain/check-record';
+import { isLookedAt, isMarkOfOtherWork, isMissingIn } from '@/domain/check-record';
 import { checkSummary, type CheckSummary } from '@/domain/check-summary';
 import { deadlineCaption } from '@/domain/deadline-caption';
 import { pickFocusNumberId } from '@/domain/number-focus';
@@ -16,14 +16,14 @@ import { serverClockOffset } from '@/domain/server-clock';
 import { checkErrorText } from '@/domain/solution-check-error-text';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
-import { getPendingStudentNote, useCheckRecords, useNoteAskedNumber } from '@/providers';
+import { getPendingStudentNote, useNoteAskedNumber, useReadCheckRecords } from '@/providers';
 import { useHomeworkChange, useHomeworkNews, useReadHomeworkNews } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { refreshQueries, usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, IconButton, LoadingState, Notice, Text, useDockInset } from '@/ui';
 
-import { handInStep, isEarlierVerdict, isSettling, resultFocusId, saysPreparing } from './check-model';
+import { handInStep, hasSeenChecks, isEarlierVerdict, isSettling, resultFocusId, saysPreparing } from './check-model';
 import { CheckResultNotice } from './check-result-notice';
 import { HomeworkCheckBlock } from './homework-check-block';
 import { HomeworkNumberCard } from './homework-number-card';
@@ -32,14 +32,15 @@ import { HomeworkPhotosBlock } from './homework-photos-block';
 import { HomeworkSentPhotos, type SentPhotosFold } from './homework-sent-photos';
 import { KeptRoom } from './kept-room';
 import { isTyping } from './is-typing';
-import { UNAVAILABLE_RECHECK_MS, isCheckRunning, isHomeworkCompleted } from './logic';
-import { deadlineTone, heldChanges, homeworkFact, homeworkHint, homeworkTitles, homeworkUrgency, marksAreOld, mistakesOutOfSight, newestDraftId, numbersByTopic, theoryOfNumber, theoryTopics, topicCount } from './sync-model';
+import { UNAVAILABLE_RECHECK_MS, isCheckRunning, isHomeworkCompleted, liveItemOf } from './logic';
+import { deadlineTone, heldChanges, homeworkFact, homeworkHints, homeworkTitles, homeworkUrgency, marksAreOld, mistakesOutOfSight, newestDraftId, numbersByTopic, theoryOfNumber, theoryTopics, topicCount } from './sync-model';
 import { useCheckResult } from './use-check-result';
 import { useHomeworkCheck } from './use-homework-check';
 import { useHomeworkPhotoWindows } from './use-homework-photo-windows';
 import { useHomeworkPhotos } from './use-homework-photos';
 import { useHomeworkTasksPdf } from './use-homework-tasks-pdf';
 import { useKeptVerdicts } from './use-kept-verdicts';
+import { useLessonChecks } from './use-lesson-checks';
 import { useOnReturn, useScreenLive } from './use-screen-live';
 import { stayUnder, useBringIntoSight, useScrollTo, useShowUnder } from './use-scroll-to';
 
@@ -48,6 +49,8 @@ const LONG_TITLE = 28;
 
 /** A formula is drawn after its card: for so long after a press the page may still move to show the whole statement. */
 const STATEMENT_SETTLE_MS = 700;
+/** So long the first look at a check waits for the marks set since: on a slow line the page is drawn without them. */
+const MARKS_WAIT_MS = 1500;
 /** The page has gone to its top by then, and what lies below its edge is measured where it will stay. */
 const AT_TOP_MS = 400;
 export type HomeworkDetailProps = {
@@ -58,6 +61,10 @@ export type HomeworkDetailProps = {
   checked?: boolean;
   /** The number whose card is open at first (`?number=`); an unknown one is ignored. */
   initialNumber?: string;
+  /** The number he has stopped at in this homework, wherever it was open then (`useOpenHomework`); one that has left it is ignored. */
+  stoppedAt?: string;
+  /** He has chosen a number of it, or has come for one. */
+  onNumber?: (homeworkNumberId: string) => void;
   /** The scroller the parts are placed in: the page moves to a result, to the photos just taken, to the statement of a number. */
   scrollRef: RefObject<ScrollViewInstance | null>;
   /** Where the frame that shows them takes the parts: `HomeworkPage` on a phone, `HomeworkPanel` in the list of a tablet. */
@@ -87,7 +94,7 @@ export type HomeworkDetailProps = {
  * draws only the windows over it: the number, the photos, the crop with its frame, an open photo, the check that runs live through
  * the change; the frame alone is drawn anew.
  */
-export function HomeworkDetail({ assignmentId, grid = false, checked = false, initialNumber, scrollRef, parts, onUsed }: HomeworkDetailProps) {
+export function HomeworkDetail({ assignmentId, grid = false, checked = false, initialNumber, stoppedAt, onNumber, scrollRef, parts, onUsed }: HomeworkDetailProps) {
   const styles = useStyles();
   const theme = useTheme();
   const [theoryOpen, setTheoryOpen] = useState(false);
@@ -98,8 +105,11 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   const { dict, m, locale, zone } = useI18n();
   const live = useScreenLive();
 
-  // The number whose card is shown; null = let the screen choose (the first that needs help). `own` — he has pressed its tile.
-  const [picked, setPicked] = useState<{ id: string; own: boolean } | null>(null);
+  // The number whose card is shown; null = let the screen choose (the first that needs help). `by` — he has pressed its tile, he had stopped
+  // at it before, the page has chosen it.
+  const [kept, setPicked] = useState<{ id: string; by: 'hand' | 'memory' | 'page' } | null>(null);
+  /** The same, with what this very render chooses. */
+  let picked = kept;
 
   const dockInset = useDockInset();
   const scrollTo = useScrollTo(scrollRef, { underStatusBar: !grid });
@@ -116,6 +126,11 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   });
   const data = detail.data;
   const { isStale } = detail;
+
+  // The lesson that is on, one entry with its tab and with the page of a number: a number handed in there says so here, whether «Занятие» was
+  // opened or not. Nothing on the page waits for it, and reading it tells nobody that he is in class.
+  const lesson = useQuery({ queryKey: qk('studentWork', 'getLiveLesson'), queryFn: ({ signal }) => api.studentWork.getLiveLesson({ signal }) });
+  const lessonStale = lesson.isStale;
 
   // `404 homeworkNotFound`: an unknown id, or a homework the teacher has cancelled — also when it is
   // discovered by an upload, a check start or a poll. The list is the place to land on (00 §3.3).
@@ -145,7 +160,17 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   useReadHomeworkNews(assignmentId, live && data !== undefined && !gone);
 
   const latestCheck = data?.assignment.latestCheck ?? null;
-  const records = useCheckRecords(assignmentId, data?.assignment);
+  const { records, asking } = useReadCheckRecords(assignmentId, data?.assignment);
+  // On a phone that has not seen this check yet the page waits for what the teacher has marked since: for a second it said «Проверит
+  // учитель: 218» of a number he had looked at, and jumped up a line under the finger (Саша). Not for long, and not once it is drawn.
+  const [isDrawn, setIsDrawn] = useState(false);
+  const holds = data !== undefined && !isDrawn && asking;
+  if (data !== undefined && !isDrawn && !asking) setIsDrawn(true);
+  useEffect(() => {
+    if (!holds) return;
+    const timer = setTimeout(() => setIsDrawn(true), MARKS_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [holds]);
   const noteAskedNumber = useNoteAskedNumber(assignmentId);
   const change = useHomeworkChange(assignmentId);
 
@@ -178,7 +203,7 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     // that waits for the teacher since an earlier hand-in still does.
     const record = records.find((entry) => entry.id === ended.id);
     if ((record ?? ended).results.length === 0) return { tone: 'warning', text: copy.noneFound };
-    const words = { correct: copy.correct, counted: copy.counted, redo: copy.redo, broken: copy.broken, teacher: copy.teacher, missing: copy.missing, more: copy.more };
+    const words = { correct: copy.correct, counted: copy.counted, redo: copy.redo, broken: copy.broken, teacher: copy.teacher, missing: copy.missing, left: copy.left, more: copy.more };
     return record ? checkSummary(record.results, record.numbers, words, record.askedId) : null;
   };
 
@@ -230,12 +255,35 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     live,
   });
   // The number the result is about is open under it. The link's own number and the student's choice count for more.
-  const [focusedFor, setFocusedFor] = useState<string | null>(null);
-  if (cameForId !== focusedFor) {
-    setFocusedFor(cameForId);
-    const id = latestCheck && linkedId === null && !picked?.own ? resultFocusId(numbers, latestCheck.results) : null;
-    if (id !== null) setPicked({ id, own: false });
+  const [focused, setFocused] = useState<{ checkId: string | null; id: string | null }>({ checkId: null, id: null });
+  if (cameForId !== focused.checkId) {
+    const id = latestCheck && linkedId === null && picked?.by !== 'hand' ? resultFocusId(numbers, latestCheck.results) : null;
+    setFocused({ checkId: cameForId, id });
+    if (id !== null) {
+      picked = { id, by: 'page' };
+      setPicked(picked);
+    }
   }
+  // The number he had stopped at: over the draft that waits and the page's own choice, not over a link's number, nor a result he comes for or
+  // has not heard yet. Taken up again when another copy of the page has it changed.
+  const [resumed, setResumed] = useState<string | undefined>(undefined);
+  if (assignment && resumed !== stoppedAt) {
+    setResumed(stoppedAt);
+    const inIt = stoppedAt !== undefined && numbers.some((number) => number.id === stoppedAt);
+    if (inIt && picked?.id !== stoppedAt && linkedId === null && !checked && !unheard) {
+      picked = { id: stoppedAt, by: 'memory' };
+      setPicked(picked);
+    }
+  }
+  const numberTold = useRef(onNumber);
+  useEffect(() => {
+    numberTold.current = onNumber;
+  });
+  // Whoever comes for a number, or for a result, has stopped at it.
+  const cameTo = linkedId ?? focused.id;
+  useEffect(() => {
+    if (cameTo !== null) numberTold.current?.(cameTo);
+  }, [cameTo]);
 
   // The line comes before his eyes — not out from under the words he is typing: then the page stays where it is.
   const resultRef = useRef<ViewInstance>(null);
@@ -288,16 +336,18 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   useEffect(() => {
     revealRef.current = reveal;
   });
+  // Not before the page is drawn: there would be nothing to bring into sight.
+  const cameForDrawn = holds ? null : cameForId;
   useEffect(() => {
-    if (cameForId === null) return;
+    if (cameForDrawn === null) return;
     revealUntil.current = Date.now() + STATEMENT_SETTLE_MS;
     const timer = setTimeout(() => revealRef.current(), AT_TOP_MS);
     return () => clearTimeout(timer);
-  }, [cameForId]);
+  }, [cameForDrawn]);
   // The window has become wider or narrower, and the page is drawn anew from its top: the card of the number he has chosen, or was
   // writing a question under, comes back into sight. Without a choice of his own the page stands at its top, as whenever it opens.
   const drawnAs = useRef(grid);
-  const own = picked?.own === true;
+  const own = picked !== null && picked.by !== 'page';
   useEffect(() => {
     if (drawnAs.current === grid) return;
     drawnAs.current = grid;
@@ -308,8 +358,12 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     // Once per change of the window: another number picked meanwhile is brought into sight by its own press.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grid]);
+  const choose = (id: string) => {
+    setPicked({ id, by: 'hand' });
+    onNumber?.(id);
+  };
   const pick = (id: string) => {
-    setPicked({ id, own: true });
+    choose(id);
     revealUntil.current = 0;
     showUntil.current = Date.now() + STATEMENT_SETTLE_MS;
   };
@@ -319,6 +373,7 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   // Server-side changes: a read already on its way (a realtime re-read) is kept, not cancelled.
   useOnReturn(live, () => {
     if (isStale) void refreshQueries(queryClient, { queryKey: qk('studentWork', 'getHomework', assignmentId), exact: true });
+    if (lessonStale) void refreshQueries(queryClient, { queryKey: qk('studentWork', 'getLiveLesson'), exact: true });
   });
 
   const pull = usePullRefresh([detail]);
@@ -335,7 +390,7 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   const sentAt = running ? (latestCheck?.createdAt ?? null) : null;
   const photoWindows = useHomeworkPhotoWindows({ state: photos, title: photosTitle, sentAt, handingIn: check.starting, gallery: assignment?.photoGallery });
 
-  const used = own || theoryOpen || fold.open || photoWindows.isOpen;
+  const used = picked?.by === 'hand' || theoryOpen || fold.open || photoWindows.isOpen;
   const usedRef = useRef(onUsed);
   useEffect(() => {
     usedRef.current = onUsed;
@@ -344,17 +399,21 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     if (used) usedRef.current?.();
   }, [used]);
 
+  // What the page would show, whether it is drawn or not: its item of the lesson is followed.
+  const selectedId = pickFocusNumberId(numbers, picked?.id ?? linkedId ?? draftedId);
+  const lessonItem = liveItemOf(lesson.data?.active, selectedId ?? undefined, nowMs);
+  useLessonChecks(lesson.data?.active && lessonItem ? { lessonId: lesson.data.active.lessonId, items: [lessonItem] } : null, live);
+
   let body;
   let footer: ReactNode = null;
   /** The number on the card. */
   let selected: StudentHomeworkNumberDto | undefined;
-  if (data && assignment && !gone && !rereading) {
+  if (data && assignment && !gone && !rereading && !holds) {
     const deadline = deadlineCaption(assignment.deadlineAt, completed, nowMs, locale, m.common.deadline, zone, { withTime: true });
     const daysLeft = homeworkUrgency(assignment.deadlineAt, completed, nowMs, zone);
-    const selectedId = pickFocusNumberId(numbers, picked?.id ?? linkedId ?? draftedId);
     // The number the screen chose itself is kept as well, from the first settled read on: the check that marks it solved
     // must not swap the card — and move the verdicts under it — while the student reads.
-    if (selectedId !== null && picked?.id !== selectedId && !detail.isFetching) setPicked({ id: selectedId, own: false });
+    if (selectedId !== null && picked?.id !== selectedId && !detail.isFetching) setPicked({ id: selectedId, by: 'page' });
     selected = assignment.numbers.find((number) => number.homeworkNumberId === selectedId);
     const manyTopics = topicCount(assignment.numbers) > 1;
     const refreshFailure = refreshFailureOf(detail);
@@ -382,8 +441,8 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     // Handed in, it is not late any more: «просрочено 3 дня» in red stood over a homework that had just gone (Кирилл). «Проверяется…» is
     // said when it is with them, not before.
     const onItsWay = running ? t.running : check.starting ? dict.schedule.card.requestingJoin : null;
-    const hint = homeworkHint(deadline.attention && onItsWay === null, marksAreOld(assignment) && !completed);
-    const line = hint === 'overdue' ? words.overdue : hint === 'oldMarks' ? words.oldMarks : dict.student.homework.statusHint;
+    const hints = homeworkHints(deadline.attention && onItsWay === null, marksAreOld(assignment) && !completed);
+    const hintWords = { overdue: words.overdue, oldMarks: words.oldMarks, oldMarksToo: m.common.numbers.oldMarks, status: dict.student.homework.statusHint };
 
     const step = handInStep({ running, attached, completed });
     const uploadsWait = photos.limit.waiting && photos.unsent.length > 0;
@@ -450,9 +509,13 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
                 testID="homework-overview"
               />
               {/* About the deadline or the marks of this card, so inside it: nothing stands above a card (98 §3.2). */}
-              <Text variant="small" color="textMuted" testID="homework-hint">
-                {line}
-              </Text>
+              <View style={styles.hints} testID="homework-hint">
+                {hints.map((hint) => (
+                  <Text key={hint} variant="small" color="textMuted">
+                    {hintWords[hint]}
+                  </Text>
+                ))}
+              </View>
             </Card>
           </View>
         ) : null}
@@ -466,11 +529,13 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
                 number={selected}
                 notesEnabled={data.notesEnabled}
                 noteMaxLength={data.limits.noteMaxLength}
-                result={verdicts[selected.homeworkNumberId]?.result}
-                saidAt={verdicts[selected.homeworkNumberId]?.at ?? null}
+                kept={verdicts[selected.homeworkNumberId]}
                 earlier={isEarlierVerdict(verdicts[selected.homeworkNumberId], latestCheck, check.starting)}
                 looked={isLookedAt(records, selected.homeworkNumberId, selected.status)}
-                notFound={!running && isMissingIn(records.find((record) => record.id === latestCheck?.id), selected.homeworkNumberId)}
+                missingAt={!running && latestCheck && isMissingIn(records.find((record) => record.id === latestCheck.id), selected.homeworkNumberId) ? latestCheck.createdAt : null}
+                seenAll={hasSeenChecks(assignment.photoGallery, records)}
+                ofOtherWork={isMarkOfOtherWork(records, selected.homeworkNumberId, selected.status)}
+                lessonItem={lessonItem}
                 statementRef={statementRef}
                 onStatementLayout={() => {
                   if (Date.now() < showUntil.current) showUnder(statementRef.current, numbersRef.current, covered);
@@ -480,7 +545,7 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
                 nowMs={nowMs}
                 // The number he is writing under is his choice, whoever had opened it.
                 onNoteFocus={() => {
-                  if (selectedId !== null) setPicked({ id: selectedId, own: true });
+                  if (selectedId !== null) choose(selectedId);
                 }}
               />
             ) : null
@@ -584,6 +649,7 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
 
 const useStyles = makeStyles((t) => ({
   numbers: { gap: t.space.sm },
+  hints: { gap: t.space.xxs },
   work: { gap: t.space.md },
   actions: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
 }));

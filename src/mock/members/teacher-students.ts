@@ -593,7 +593,21 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     };
   };
 
-  /** A short scripted summary in three paragraphs (the mocked model): no number codes, no advice on what to solve next. */
+  /** A photo of a homework came in the last 30 days: attached now, or sent with a check. */
+  const handedInLately = (studentId: string): boolean => {
+    const since = ctx.now() - 30 * DAY;
+    return store.homeworks
+      .by("studentId", studentId)
+      .some((homework) => [...q.homeworkPhotos(homework.id), ...store.homeworkChecks.by("assignmentId", homework.id)].some((sent) => Date.parse(sent.createdAt) >= since));
+  };
+
+  /** Topics older than this are not «сейчас». */
+  const WORKING_NOW_DAYS = 14;
+
+  /**
+   * A short scripted summary in three paragraphs (the mocked model): no number codes, no advice on what to solve next. No figure that
+   * stands on the page beside it either: the summary is rewritten once a day, and its 75 % stood over 89 % (Анна, Игорь).
+   */
   const scriptPortrait = (studentId: string, locale: "ru" | "en"): string => {
     const student = q.student(studentId);
     const t = getMobileDictionary(locale).teacher.portraitScript;
@@ -602,18 +616,25 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     const name = student?.name.split(" ")[0] ?? "";
     // [MOBILE] The scripted model writes in the student's grammatical gender (the site's `studentGender`).
     const gender = guessNameGender(student?.name ?? "") ?? "unknown";
-    const topics = overview.current.topics.map((topic) => topic.title);
-    const first = [
-      topics.length > 0 ? format(t.topics, { name, topics: topics.join(", ") }) : format(t.topicsNone[gender], { name }),
-      overview.level.cleanPercent !== null ? format(t.clean, { percent: overview.level.cleanPercent }) : null,
-    ];
-    const mistakes = overview.weak.mistakes.slice(0, 2).map((entry) => kinds[entry.kind as keyof typeof kinds] ?? null).filter(Boolean);
-    const second = mistakes.length > 0 ? format(t.mistakes, { kinds: mistakes.join(locale === "ru" ? " и " : " and ") }) : t.noMistakes;
+    const { topics } = overview.current;
+    const now = topics.filter((topic) => topic.daysSinceActivity <= WORKING_NOW_DAYS).map((topic) => topic.title);
+    const [last] = topics;
+    const first = now.length > 0 ? format(t.topics, { name, topics: now.join(", ") }) : last ? format(t.topicsLast, { name, topic: last.title }) : format(t.topicsNone[gender], { name });
+    const named = (entries: typeof overview.weak.mistakes) =>
+      entries
+        .slice(0, 2)
+        .map((entry) => kinds[entry.kind as keyof typeof kinds] ?? null)
+        .filter(Boolean)
+        .join(locale === "ru" ? " и " : " and ");
+    // Met twice or more it is a habit; once it is a mistake.
+    const often = named(overview.weak.mistakes.filter((entry) => entry.count > 1));
+    const once = named(overview.weak.mistakes);
+    const second = often ? format(t.mistakes, { kinds: often }) : once ? format(t.mistakesOnce, { kinds: once }) : handedInLately(studentId) ? t.noMistakes : t.nothingSent;
     const third = [
       format(t.activeDays[gender], { n: overview.discipline.activeDays30 }),
       overview.discipline.homework.overdue > 0 ? plural(locale, overview.discipline.homework.overdue, t.overdueForms) : null,
     ];
-    return [first.filter(Boolean).join(" "), second, third.filter(Boolean).join(" ")].join("\n");
+    return [first, second, third.filter(Boolean).join(" ")].join("\n");
   };
 
   ctx.jobs.handle(PORTRAIT_JOB, (job) => {

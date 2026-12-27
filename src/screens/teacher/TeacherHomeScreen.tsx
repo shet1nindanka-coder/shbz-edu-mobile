@@ -17,6 +17,7 @@ import { zonedDayKey } from '@/domain/time-zone';
 import { format, plural, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { Hint } from '@/providers';
+import { askCall } from '@/screens/calls/open-call';
 import { ShellAppBar } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
@@ -45,7 +46,7 @@ import {
 
 import { joinFacts, keepFact } from './facts-line';
 import { LaterLessons, LiveLessons } from './home/later-lessons';
-import { alsoLive, attentionTarget, attentionTexts, callsDetails, callsShown, laterLessonsView, lessonEndClock, lessonHeadLines, lessonWho } from './home/overview-model';
+import { alsoLive, attentionFacts, attentionTarget, attentionTexts, callsDetails, callsShown, laterLessonsView, lessonEndClock, lessonHeadLines, lessonWho } from './home/overview-model';
 import { PairRows } from './home/pair-rows';
 import { PulseCard } from './home/pulse-card';
 
@@ -121,8 +122,22 @@ export function TeacherHomeScreen() {
     const callsSeen = item.kind === 'calls' ? callsShown(item, t.attention.andMore, mt) : null;
     // The facts of a student stand apart («не решено: 6 · 1 ДЗ в работе»): a comma glued two figures. `FactLine` breaks between them
     // and leaves no dot at the end of a line. The calls have a sentence of their own.
-    const facts = callsSeen ? [callsSeen.details] : row.details.map(keepFact);
-    const details = facts.filter(Boolean).join(' · ');
+    const seen = item.kind === 'calls' ? null : attentionFacts(item, row.details, locale, texts.shown, m.teacher.review.toReviewForms);
+    const facts = callsSeen ? [callsSeen.details] : (seen?.facts ?? []).map(keepFact);
+    const details = [seen?.toReview, ...facts].filter(Boolean).join(' · ');
+    const line = (
+      <FactLine
+        facts={[
+          seen?.toReview ? (
+            <Text key="review" variant="smallStrong" style={{ color: theme.status.YELLOW.text }}>
+              {keepTogether(seen.toReview)}
+            </Text>
+          ) : null,
+          ...facts,
+        ]}
+        factLines={theme.tablet ? 2 : undefined}
+      />
+    );
     const chip = <Chip label={callsSeen?.chip ?? row.chip} tone={row.chipTone} size="sm" />;
     return (
       <ListRow
@@ -140,19 +155,23 @@ export function TeacherHomeScreen() {
         titleLines={2}
         // The chip is a wide phrase («ДЗ просрочено · 9 дн.»): on a phone it goes under the name, so the name and the details
         // keep the row's width; a tablet has the room for it on the right.
-        subtitle={details || undefined}
         subtitleNode={
-          theme.tablet ? undefined : (
+          theme.tablet ? (
+            details ? line : undefined
+          ) : (
             <View style={styles.attentionTexts}>
               {chip}
-              {details ? <FactLine facts={facts} /> : null}
+              {details ? line : null}
             </View>
           )
         }
-        subtitleLines={2}
         right={theme.tablet ? chip : undefined}
         accessibilityLabel={[spoken.title, spoken.chip, calls ?? joinFacts(spoken.details)].filter(Boolean).join('. ')}
-        onPress={() => navigation.open(attentionTarget(item))}
+        onPress={() => {
+          // The page behind the dock keeps the student picked there last: whoever is due comes first.
+          if (item.kind === 'calls') askCall({ kind: 'urgent' });
+          navigation.open(attentionTarget(item));
+        }}
         inset={wide ? 0 : undefined}
         divider={divider}
         testID={`teacher-home-attention-${row.key}`}
@@ -178,7 +197,7 @@ export function TeacherHomeScreen() {
     </View>
   );
 
-  const next = nextLesson ? lessonRowView(nextLesson, { now, lost: lost.countOf(nextLesson.id), locale, t: dict.planner, zone }) : null;
+  const next = nextLesson ? lessonRowView(nextLesson, { now, lost: lost.countOf(nextLesson.id), locale, t: dict.planner, noNumbers: m.common.lesson.noNumbers, zone }) : null;
   const live = pick?.live === true;
   // A running lesson: until when, and with whom — unless its name is that student already.
   const liveCaption = pick?.live

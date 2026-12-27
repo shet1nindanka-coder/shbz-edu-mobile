@@ -121,7 +121,8 @@ src/components/     Shared composites and hooks used by several areas: math (Mat
                     area builds its own weeks), schedule-day-head (the picked day under it), day-panel-reveal (a tap on a day scrolls its panel into view),
                     lesson-number-picker (the one number grid of the platform), number-select-card, stable-list
                     (useSeenRows / useStableGroups — rows do not jump), chosen-row (useChosenRow — the row whose panel stood beside
-                    the list when a tablet is split), disclosure-row (every fold),
+                    the list when a tablet is split), student-number-facts (useStudentNumberFacts — what is known of a number for ONE
+                    student before it is given to him, for every «Добавить номер»), disclosure-row (every fold),
                     lesson-call-button (useLessonHeaderActions — «Доска» · «Видеозвонок» of a lesson's header),
                     lesson-row (the one row of a lesson in the staff's lists), schedule-row-time (the left column of every
                     schedule row),
@@ -136,7 +137,8 @@ src/services/       Device services: session (secure storage), preferences, biom
                     the phone's one camera), unsent-photos / kept-forms / lost-marks / board-outbox (what a person has made and the server
                     has not got). Each hides platform differences.
 src/navigation/     Screen registry (`ScreenId`), `NavTarget` → route mapping, per-role tab config,
-                    `useAppNavigation()` / `useNavTarget()`, `useScreenFocused()`, `useRefetchOnFocus()`.
+                    `useAppNavigation()` / `useNavTarget()`, `useScreenFocused()`, `useRefetchOnFocus()`, `useFrontPage()`,
+                    `useSectionOpened()`.
 src/providers/      Composition root (`AppProviders`): `useSession()`, `useCurrentUser()`, `usePreferences()`,
                     `<Hint>`, pending-writes queue (offline note saving), demo backend access,
                     `<LessonCallProvider>` / `useLessonCall()` (the one call of the app).
@@ -262,7 +264,8 @@ Rules:
   mobile-only texts from `m.<area>.*`, always in both languages. Placeholders via `format()`, plural forms via
   `plural(locale, n, forms)`. Words (owner 09.12.2026): «занятие», not «урок»; «срок», not «дедлайн»;
   «Учитель»; a text only a student sees says «ты». A number's status in words is the site's
-  (`m.common.statuses`): «решено / с ошибками / не решено / не отмечено» (94 R3). A field with `maxLength`
+  (`m.common.statuses`): «решено / с ошибками / не решено / не отмечено» (94 R3). **«Засчитано» is green and yellow together,
+  «решено» is green alone** — in every figure and title (round 7 of the test people). A field with `maxLength`
   gets its «287 / 300» counter from `TextField` / `TextArea` by itself (94 R14).
 - **Styling** — `makeStyles` + theme tokens from `useTheme()`; no hard-coded colours, radii, font sizes or
   spacing in screens, and nothing outside the scales: heights 28 · 36 · 44 · 52, radii 8 · 12 · 16 · 24,

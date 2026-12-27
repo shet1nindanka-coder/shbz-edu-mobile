@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import type { LessonBoardItem } from '@/api/types';
+import type { HomeworkNumberStatus, LessonBoardItem } from '@/api/types';
 import { MathContent } from '@/components/math';
 import { statusLabel } from '@/components/numbers';
 import { shortDay } from '@/domain/dates';
+import { isCountedAsSolved } from '@/domain/homework-solved';
+import { keepEnd } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Badge, Card, IconButton, Text, TextButton, accessibilityLabelOf } from '@/ui';
@@ -14,6 +16,8 @@ import { SubmissionInfo, type SubmissionInfoProps } from './submission-info';
 
 export type BoardItemCardProps = {
   item: LessonBoardItem;
+  /** The student's mark of the number as it is now (`useMarkNow`); `item.studentStatus` is the one from before the lesson. */
+  markNow?: HomeworkNumberStatus | null;
   /** Another request of this participant is running, or set saves are cooling down: no removal now. */
   busy: boolean;
   spentMinutes?: number;
@@ -49,7 +53,7 @@ export type BoardItemCardProps = {
  * The bank's answer is under the statement behind «Показать ответ»: a teacher who prepares the lesson solved every number by hand,
  * though the page knew it. Closed at first — the screen may be turned to the student; a number without an answer has no link.
  */
-export function BoardItemCard({ item, busy, spentMinutes, now, live, unseen = false, answerShown, onToggleAnswer, removed, reveal, onRemove, onHistory, onOpenPhoto, photos, onReview }: BoardItemCardProps) {
+export function BoardItemCard({ item, markNow = null, busy, spentMinutes, now, live, unseen = false, answerShown, onToggleAnswer, removed, reveal, onRemove, onHistory, onOpenPhoto, photos, onReview }: BoardItemCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -70,17 +74,23 @@ export function BoardItemCard({ item, busy, spentMinutes, now, live, unseen = fa
     </View>
   );
   // «уже в ДЗ до 24 дек.» is the one caption when the number sits in an active homework of the student
-  // (93-sync-lessons §2.7.4): a fact, grey; the reason is still read out.
-  const inHomework = item.inHomeworkUntil
-    ? format(dict.planner.lessonBoard.row.inHomeworkUntil, { date: shortDay(item.inHomeworkUntil, locale, zone, now) })
-    : null;
+  // (93-sync-lessons §2.7.4): a fact, grey; the reason is still read out. Done there already, it says so in place of the date.
+  const mark = markNow ?? item.studentStatus;
+  const countedInHomework = item.inHomeworkUntil !== null && isCountedAsSolved(mark);
+  const inHomework = !item.inHomeworkUntil
+    ? null
+    : countedInHomework
+      ? mark === 'GREEN'
+        ? t.solvedInHomework
+        : keepEnd(t.countedInHomework)
+      : format(dict.planner.lessonBoard.row.inHomeworkUntil, { date: shortDay(item.inHomeworkUntil, locale, zone, now) });
   // Once the number has a result the reason is over: beside a mark «новый номер» reads as the state of the work.
   const reason = item.result === null ? (reasons[item.reason] ?? t.reasons.NEW) : null;
   // «новый номер» is nearly every number: it is only spoken. «пробел в теме» and «повторение» tell something.
   const caption = inHomework ?? (item.reason in reasons && item.reason !== 'NEW' ? reason : null);
   // Main part only, until the lesson gives a result: the student's current status of the number. Only the
   // one that asks for attention is drawn (red); every status is still read out.
-  const studentStatus = !item.isExtra && item.result === null ? item.studentStatus : null;
+  const studentStatus = !item.isExtra && item.result === null && !countedInHomework ? item.studentStatus : null;
   const statusText = studentStatus ? statusLabel(studentStatus, m.common.statuses) : null;
 
   return (
@@ -95,7 +105,7 @@ export function BoardItemCard({ item, busy, spentMinutes, now, live, unseen = fa
             {item.isExtra ? <Badge tone="none" label={dict.planner.lessonBoard.extraChip} /> : null}
           </View>
           {caption || studentStatus === 'RED' ? (
-            <Text variant="small" color="textMuted" numberOfLines={1} testID={inHomework ? `lesson-item-in-homework-${item.id}` : `lesson-item-caption-${item.id}`}>
+            <Text variant="small" color="textMuted" numberOfLines={2} testID={inHomework ? `lesson-item-in-homework-${item.id}` : `lesson-item-caption-${item.id}`}>
               {caption}
               {studentStatus === 'RED' ? (
                 <Text variant="small" color="redText">

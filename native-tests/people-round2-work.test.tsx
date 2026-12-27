@@ -68,7 +68,7 @@ describe('the result of a check (Кирилл, Вера, Саша, Мария)',
     const app = await visit({ as: DASHA, url: '/student/homeworks' });
     await tap(app, '#homework-card-hw_dasha_first');
     // The check ended before this phone was switched on.
-    expect(resultIn(app)).toBe('Перерешать: 113 · На фото не нашли: 112');
+    expect(resultIn(app)).toBe('Перерешать: 113 · Ещё сдать: 112');
     await showHomeworkNumber(app, '112');
     expect(textIn(app, 'number-not-found-112')).toBe('Автопроверка: на фото не нашли');
 
@@ -99,7 +99,7 @@ describe('the result of a check (Кирилл, Вера, Саша, Мария)',
     if (list) expect(list.assignments.find((entry) => entry.id === 'hw_dasha_first')?.latestCheckStatus).toMatch(/PENDING|CHECKING/);
     await wait(app, 60_000, 'the check has ended');
     const result = resultIn(app);
-    expect(result).toMatch(/^(Верно|Засчитано не с первого раза): \d+ · На фото не нашли: \d+$/);
+    expect(result).toMatch(/^(Верно|Засчитано не с первого раза): \d+ · Ещё сдать: \d+$/);
     // Whoever is named has said the same on his card.
     const counted = /Засчитано не с первого раза: (\d+)/.exec(result)?.[1];
     if (counted) {
@@ -130,7 +130,7 @@ describe('the result of a check (Кирилл, Вера, Саша, Мария)',
       return resultIn(app);
     };
     const first = await handIn(1);
-    expect(first).toMatch(/ · На фото не нашли: 113$/);
+    expect(first).toMatch(/ · Ещё сдать: 113$/);
     await showHomeworkNumber(app, '113');
     expect(textIn(app, 'number-not-found-113')).toBe('Автопроверка: на фото не нашли');
     expect(textIn(app, 'check-result-113')).toMatch(/^Прошлая проверка: перерешай/);
@@ -359,7 +359,7 @@ describe('a lesson (Полина, Артём, Софья)', () => {
       },
     });
     await tap(app, '#lesson-tile-010205');
-    expect(textIn(app, 'lesson-solved-in-homework-010205')).toBe('Этот номер уже решён в ДЗ. На занятии отметка отдельная');
+    expect(textIn(app, 'lesson-solved-in-homework-010205')).toBe('В ДЗ уже засчитан. На занятии отметка отдельная');
     await tap(app, '#lesson-tile-010207');
     expect(hasTestId(app, 'lesson-solved-in-homework-010207')).toBe(false);
 

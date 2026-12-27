@@ -4,7 +4,7 @@ import { formatPastMoment } from '@/domain/lesson-when';
 import { useI18n } from '@/i18n';
 import { ListRow } from '@/ui';
 
-import { costText, entryActor, entrySectionLabel, entrySubline } from './journal-logic';
+import { costText, entryActor, entryRowLine, entrySectionLabel, entrySubline } from './journal-logic';
 
 export type JournalEntryCardProps = {
   entry: JournalEntry;
@@ -20,7 +20,7 @@ export type JournalEntryCardProps = {
 /**
  * One row of the journal feed (91-sync-developer C7, 93-sync-developer C3, 97-sync-developer §2.4; the site's
  * `JournalEntry`, after GitHub's audit log): the phrase «кто → что», «над чем» (`journalSubline`, without a summary that
- * only repeats the action) and the start of the error under it, the moment on the right — the feed has no days between
+ * only repeats the action; of a mark — whether it has changed, `entryRowLine`) and the start of the error under it, the moment on the right — the feed has no days between
  * its rows, so the day stands at the time, as in a mailbox: «16:37», «вчера, 15:30», «14 дек., 11:20» (device zone). A row carries one
  * caption and one element on the right (docs/design/glass-over-paper.md §1 rule 2): a failed entry draws its
  * caption in red instead of the site's «ошибка» tag (the site colours the error text the same way), and the
@@ -28,12 +28,12 @@ export type JournalEntryCardProps = {
  * The row opens every field of the entry — the site's expanded `<details>`.
  */
 export function JournalEntryCard({ entry, now, divider, selected, onOpen }: JournalEntryCardProps) {
-  const { dict, locale, zone } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.journal;
   const failed = entry.outcome === 'failed';
   const action = entry.actionLabel ?? entry.action;
   const actor = entryActor(entry, t);
-  const subline = entrySubline(entry);
+  const subline = entrySubline(entry, m.developer);
   const moment = formatPastMoment(entry.createdAt, now, locale, dict.planner.common.days, zone);
   const cost = costText(entry.costRub, locale);
   const section = entrySectionLabel(entry, t);
@@ -45,8 +45,9 @@ export function JournalEntryCard({ entry, now, divider, selected, onOpen }: Jour
       // lines on a narrow phone, and a title is never cut.
       titleLines={3}
       // A failure without an error text or an object still shows that it failed.
-      subtitle={subline || (failed ? t.failed : undefined)}
-      subtitleLines={2}
+      subtitle={entryRowLine(entry, m) || (failed ? t.failed : undefined)}
+      // What to do about a failure ends its line («… пополните счёт»): on a small phone it takes a third.
+      subtitleLines={failed ? 3 : 2}
       subtitleTone={failed ? 'attention' : 'muted'}
       meta={moment}
       divider={divider}

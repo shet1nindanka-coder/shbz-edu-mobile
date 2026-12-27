@@ -30,7 +30,7 @@ import { CancelHomeworkDialog } from './cancel-homework-dialog';
 import { CardScreen, type CardChrome, type CardMenuRow } from './card-screen';
 import { ReviewAssignmentCard } from './review-assignment-card';
 import { ReviewAssignmentPanel } from './review-assignment-panel';
-import { HomeworkAside } from './homework-head';
+import { HomeworkArrived, HomeworkAside } from './homework-head';
 import {
   buildReviewRows,
   galleryPhotos,
@@ -55,7 +55,7 @@ import {
 } from './review-logic';
 import { ReviewNumbersSheet } from './review-numbers-sheet';
 import { ReviewQuestionLink } from './review-question-link';
-import { reviewSummary } from './review-summary';
+import { reviewSummary, sentToday } from './review-summary';
 import { StudentDrafts } from './student-drafts';
 import { useLanding } from './use-landing';
 import { useReadQuestions } from './use-read-questions';
@@ -207,7 +207,8 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   // The groups are a new map at every render, the order seldom changes: its ids are the key of the memo.
   const orderKey = JSON.stringify(reviewOrder(groups));
   const order = useMemo(() => JSON.parse(orderKey) as ReviewOrder, [orderKey]);
-  const completedOpen = completedToggled ?? (focus !== null && order.done.includes(focus.id));
+  // A tablet with nothing current opens the completed ones by itself, as the past lessons (`LessonsTab`): the panel beside them must not be empty.
+  const completedOpen = completedToggled ?? ((focus !== null && order.done.includes(focus.id)) || (tablet && order.active.length === 0));
   const ready = data !== undefined;
   const rows = useMemo(
     () => (ready && assignments ? buildReviewRows(assignments, order, completedOpen) : NO_ROWS),
@@ -305,7 +306,11 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   // What stands in the second panel of a tablet.
   const first = rows.find((row) => row.kind === 'assignment');
   const selected = tablet ? (rows.find((row) => row.kind === 'assignment' && row.assignment.id === pickedId) ?? first) : undefined;
-  const selectedRow = selected?.kind === 'assignment' ? selected : null;
+  // … nor when he has folded them again.
+  const [firstDone] = order.done;
+  const underFold = tablet && !selected ? assignments?.find((assignment) => assignment.id === (pickedId !== null && order.done.includes(pickedId) ? pickedId : firstDone)) : undefined;
+  const selectedRow: Extract<ReviewRow, { kind: 'assignment' }> | null =
+    selected?.kind === 'assignment' ? selected : underFold ? { kind: 'assignment', key: underFold.id, assignment: underFold, folded: true } : null;
 
   // The homeworks that are open now join what this visit remembers; a new visit begins with nothing.
   const kept = round.visit === visit ? round : { visit, homeworks: NOTHING_SEEN, done: NOTHING_MARKED };
@@ -432,13 +437,15 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   });
 
   // Every number of a completed homework is solved: a question in one that nobody has read is seen without the fold being opened.
-  const askedInside = (assignments ?? []).some(
-    (assignment) => order.done.includes(assignment.id) && assignment.numbers.some((number) => hasQuestion(number, { marked: review.markedHere, read, fresh: isFreshHomework(assignment, now) })),
-  );
+  // So are the photos of today: the works of the evening are looked for by their day.
+  const completed = (assignments ?? []).filter((assignment) => order.done.includes(assignment.id));
+  const askedInside = completed.some((assignment) => assignment.numbers.some((number) => hasQuestion(number, { marked: review.markedHere, read, fresh: isFreshHomework(assignment, now) })));
+  const photosInside = sentToday(completed, now, zone);
+  const { questionInside, photosInside: photosWord, questionAndPhotosInside } = m.teacher.review;
   const completedToggle = (row: Extract<ReviewRow, { kind: 'completedToggle' }>) => (
     <DisclosureRow
       label={format(t.completedHomeworks, { n: row.count })}
-      meta={askedInside ? m.teacher.review.questionInside : undefined}
+      meta={askedInside && photosInside ? questionAndPhotosInside : askedInside ? questionInside : photosInside ? photosWord : undefined}
       expanded={row.open}
       onToggle={() => setCompletedToggled(!row.open)}
       testID="review-completed-toggle"
@@ -537,6 +544,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
                         <View style={styles.rowTexts}>
                           <FactLine facts={factsOf(keepTimes(unbrokenFacts(summary.caption)))} color={summary.attention ? 'redText' : 'textMuted'} factLines={2} />
                           <HomeworkAside aside={summary.aside} assignmentId={`row-${row.assignment.id}`} />
+                          <HomeworkArrived text={summary.arrived} assignmentId={`row-${row.assignment.id}`} />
                           <ReviewQuestionLink question={summary.question} />
                         </View>
                       }
@@ -544,7 +552,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
                       selected={row.assignment.id === selectedAssignment?.id}
                       {...panelRow(row.assignment.id === selectedAssignment?.id, true)}
                       onPress={() => pick(row.assignment.id)}
-                      accessibilityLabel={[summary.title, summary.aside?.text, summary.question?.text, summary.caption, summary.done].filter(Boolean).join('. ')}
+                      accessibilityLabel={[summary.title, summary.aside?.text, summary.arrived, summary.question?.text, summary.caption, summary.done].filter(Boolean).join('. ')}
                       testID={`review-assignment-toggle-${row.assignment.id}`}
                     />
                   </View>
@@ -588,6 +596,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
           assignment={numbersAssignment}
           doubts={(numbersAssignment && review.doubts.get(numbersAssignment.id)) ?? NO_DOUBTS}
           missing={numbersAssignment ? missingOf(numbersAssignment) : NO_NUMBERS}
+          marked={review.markedHere}
           numberId={shownNumbers?.numberId ?? null}
           viaAll={shownNumbers?.viaAll ?? false}
           lessonMode={lessonMode}

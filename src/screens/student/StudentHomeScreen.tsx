@@ -8,6 +8,7 @@ import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { pickNextLesson } from '@/domain/schedule-view';
 import { correctedNow } from '@/domain/server-clock';
 import { showStudentStarter } from '@/domain/student-starter';
+import { zonedDayKey } from '@/domain/time-zone';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { useCurrentUser } from '@/providers';
@@ -54,7 +55,7 @@ export function StudentHomeScreen() {
   const theme = useTheme();
   const api = useApi();
   const user = useCurrentUser();
-  const { dict, m } = useI18n();
+  const { dict, m, zone } = useI18n();
   const navigation = useAppNavigation();
 
   const homeworks = useQuery({
@@ -76,8 +77,14 @@ export function StudentHomeScreen() {
     queryFn: ({ signal }) => api.studentStudy.getProgressTopics({ signal }),
   });
   const lessonSheet = useLessonSheet();
+  const deviceNow = useNowTick(TICK_MS);
+  const now = schedule.data
+    ? correctedNow(schedule.data.serverNow, schedule.dataUpdatedAt, deviceNow)
+    : correctedNow(homeworks.data?.serverNow, homeworks.dataUpdatedAt, deviceNow);
   const topicSheet = useTopicSheet({
     topics: progress.data?.topics ?? NO_TOPICS,
+    homeworks: homeworks.data,
+    now,
     onOpenNumber: (number) => navigation.open({ screen: 'student.number', number }),
     testID: 'home-progress-sheet',
   });
@@ -89,10 +96,6 @@ export function StudentHomeScreen() {
   useRefetchOnFocus([homeworks, deadlines, streak, schedule, progress]);
   useScheduleChangeRefresh(schedule.data?.lessons, schedule.data?.serverNow, schedule.refetch);
 
-  const deviceNow = useNowTick(TICK_MS);
-  const now = schedule.data
-    ? correctedNow(schedule.data.serverNow, schedule.dataUpdatedAt, deviceNow)
-    : correctedNow(homeworks.data?.serverNow, homeworks.dataUpdatedAt, deviceNow);
   const assignments = homeworks.data?.assignments ?? [];
   const { upcoming, more } = upcomingHomeworks(assignments, now);
   // As the clock has them: without a connection a lesson that is over went on being «Идёт сейчас».
@@ -132,7 +135,8 @@ export function StudentHomeScreen() {
     <StarterCard
       openLessonCount={openLessonCount}
       hasLesson={hasLesson}
-      onOpenSchedule={() => navigation.open(openLessonCount > 0 && !hasLesson ? { screen: 'student.deadlines', signUp: true } : { screen: 'student.deadlines' })}
+      // Today: the calendar keeps the day that was picked in it, and «Открыть расписание» showed an empty 13 December (Вера).
+      onOpenSchedule={() => navigation.open(openLessonCount > 0 && !hasLesson ? { screen: 'student.deadlines', signUp: true } : { screen: 'student.deadlines', day: zonedDayKey(now, zone), top: true })}
       onOpenTheory={() => navigation.open({ screen: 'student.theory' })}
       testID="home-starter"
     />
@@ -190,7 +194,7 @@ export function StudentHomeScreen() {
       testID="home-streak-error"
     />
   ) : null;
-  const weekCard = streak.data ? <WeekCard streak={streak.data} today={streakToday} testID="home-streak" /> : streakFailure;
+  const weekCard = streak.data ? <WeekCard streak={streak.data} today={streakToday} hasHomework={upcoming.length > 0} testID="home-streak" /> : streakFailure;
   const progressCard = progress.data ? (
     <ProgressCard topics={progress.data.topics} onOpenTopic={topicSheet.open} testID="home-progress" />
   ) : isLoadFailed(progress) ? (

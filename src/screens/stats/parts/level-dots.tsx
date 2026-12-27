@@ -14,11 +14,12 @@ export type LevelDotsProps = {
 
 /**
  * The level of a topic as three dots, ●●○ — the second of three. Not a status, so not a status colour: filled dots are
- * ink, empty ones an outline. Nothing is drawn when the level is unknown (`levelView`).
+ * ink, empty ones an outline. Nothing is drawn when the level is unknown, and none when nothing is solved: three empty circles read as
+ * something that has not loaded (`levelView`).
  */
 export function LevelDots({ level, silent = false, testID }: LevelDotsProps) {
   const styles = useStyles();
-  if (!level) return null;
+  if (!level || level.level === 0) return null;
   return (
     <View
       accessible={!silent}

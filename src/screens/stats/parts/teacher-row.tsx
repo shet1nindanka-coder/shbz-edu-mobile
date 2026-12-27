@@ -9,6 +9,8 @@ export type TeacherRowProps = {
   sort: TeacherSort;
   /** The value of the current sort's column (`teacherFigure`). */
   figure: string;
+  /** He has led lessons in the period (`hours.rows`): the site's «ничего за период» looks at this block alone, and stood at a teacher of nine lessons. */
+  led: boolean;
   divider: boolean;
   /** Horizontal padding of the row: 0 inside a padded tablet panel, the card padding otherwise. */
   inset?: number;
@@ -19,11 +21,11 @@ export type TeacherRowProps = {
  * A teacher of «Работа учителей»: the name and, on the right, the figure the list is sorted by. «ничего за период» needs
  * attention, so it is the one label a row may have. The row opens the sheet with all five figures.
  */
-export function TeacherRow({ row, sort, figure, divider, inset, onPress }: TeacherRowProps) {
+export function TeacherRow({ row, sort, figure, led, divider, inset, onPress }: TeacherRowProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.planner.statistics.work;
-  const idle = isIdleTeacher(row);
+  const idle = isIdleTeacher(row) && !led;
   return (
     <ListRow
       title={row.name}

@@ -10,6 +10,7 @@ import type { PlatformStatisticsResponse, StatsStudentRow, StatsTopicStep, Teach
 import { statsRanges, trendOf } from "@/domain/stats-period";
 import { SCHOOL_ZONE, fixedOffsetZone } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
+import { getMobileDictionary } from "@/i18n/mobile";
 import { hrefFor, hrefToPath, type AppLink } from "@/navigation/routes";
 import {
   countedCaption,
@@ -38,6 +39,7 @@ import {
   trendView,
   type StatsTextContext,
 } from "@/screens/stats/logic";
+import { markedCounts } from "@/screens/teacher/card/about-logic";
 
 const DAY = 24 * 60 * 60_000;
 /** Monday 21 December 2026, 14:20 Moscow. */
@@ -95,6 +97,9 @@ const student = (overrides: Partial<StatsStudentRow> = {}): StatsStudentRow => (
   ],
   ...overrides,
 });
+
+const mobile = getMobileDictionary("ru").stats.progress;
+const rowView = (row: StatsStudentRow, mode: Parameters<typeof journeyRowView>[1], topicId: string | null) => journeyRowView(row, mode, topicId, context, mobile.rowCurrent);
 
 describe("statistics: links and the period", () => {
   const path = (link: AppLink) => {
@@ -221,12 +226,12 @@ describe("statistics: «Прогресс учеников»", () => {
   const topic = { topicId: "quad", title: "Квадратные функции", order: 1, worked: 7, current: 3, mastered: 0, stuck: 2 };
 
   it("a topic row draws «Застряли» only when somebody is, a dash for nobody, and speaks all four figures", () => {
-    const row = topicRowView(topic, ru, "Застряли: {n}");
+    const row = topicRowView(topic, ru, mobile);
     assert.deepEqual([row.stuck, row.current], ["Застряли: 2", "3"]);
-    assert.equal(row.accessibilityLabel, "Ученики темы «Квадратные функции». Учеников: 7. Сейчас: 3. До 3 уровня: 0. Застряли: 2");
-    const quiet = topicRowView({ ...topic, stuck: 0, current: 0 }, ru, "Застряли: {n}");
+    assert.equal(row.accessibilityLabel, "Ученики темы «Квадратные функции». Учеников: 7. Решают: 3. До 3 уровня: 0. Застряли: 2");
+    const quiet = topicRowView({ ...topic, stuck: 0, current: 0 }, ru, mobile);
     assert.deepEqual([quiet.stuck, quiet.current], [null, "—"]);
-    assert.deepEqual(topicFigures(topic, ru).map((figure) => figure.value), [7, 3, 0, 2]);
+    assert.deepEqual(topicFigures(topic, ru, mobile.topicCurrent).map((figure) => figure.value), [7, 3, 0, 2]);
   });
 
   it("dots: a known level, or nothing solved; solved numbers without a level draw none", () => {
@@ -243,30 +248,35 @@ describe("statistics: «Прогресс учеников»", () => {
         { kind: "inactive", since: ago(18) },
       ],
     });
-    const view = journeyRowView(row, "attention", null, context);
-    assert.equal(view.caption, "просрочено 2 ДЗ");
-    assert.equal(view.tone, "attention");
+    const view = rowView(row, "attention", null);
+    assert.deepEqual(view.facts, [{ text: "просрочено 2 ДЗ", tone: "attention" }]);
     // The dots are those of the topic he is on: solved numbers without a level draw none.
     assert.equal(view.level, null);
+    // The list is opened for the reason: dots under it were a riddle (test people, round 7). The level is still spoken.
+    const known = rowView(student({ attention: [{ kind: "inactive", since: ago(18) }], steps: [step({ topicId: "log", isCurrent: true, green: 3, level: 2 })] }), "attention", null);
+    assert.equal(known.level, null);
+    assert.match(known.accessibilityLabel, /уровень 2 из 3/);
     for (const reason of reasonTexts(row, context)) assert.ok(view.accessibilityLabel.includes(reason));
     assert.equal(reasonTexts(row, context).length, 2);
-    const idle = journeyRowView(student({ attention: [{ kind: "inactive", since: ago(18) }] }), "attention", null, context);
-    assert.deepEqual([idle.caption, idle.tone], ["не занимается 18 дней", "muted"]);
+    const idle = rowView(student({ attention: [{ kind: "inactive", since: ago(18) }] }), "attention", null);
+    assert.deepEqual(idle.facts, [{ text: "не занимается 18 дней", tone: "muted" }]);
   });
 
-  it("the list of a topic: «трудно», else «сейчас», else nothing — and the dots of that topic", () => {
-    const stuck = journeyRowView(student(), "topic", "quad", context);
-    assert.deepEqual([stuck.caption, stuck.tone], ["трудно", "attention"]);
-    const past = journeyRowView(student(), "topic", "log", context);
-    assert.deepEqual([past.caption, past.level?.level], [null, 2]);
+  // «Решают — 3» over a list with two «сейчас» in it: the third was on the topic too, and had «трудно» alone (round 7).
+  it("the list of a topic: who is on it, in the word of the figure over it, who is stuck, else nothing — and the dots of that topic", () => {
+    const stuck = rowView(student(), "topic", "quad");
+    assert.deepEqual(stuck.facts, [{ text: "решает", tone: "muted" }, { text: "трудно", tone: "attention" }]);
+    assert.equal(stuck.accessibilityLabel.startsWith("Маша. решает. трудно"), true);
+    const past = rowView(student(), "topic", "log");
+    assert.deepEqual([past.facts, past.level?.level], [[], 2]);
     assert.equal(past.accessibilityLabel, "Маша. Логарифмы, уровень 2 из 3");
-    const now = journeyRowView(student({ steps: [step({ topicId: "log", isCurrent: true })] }), "topic", "log", context);
-    assert.deepEqual([now.caption, now.tone], ["сейчас", "muted"]);
+    const now = rowView(student({ steps: [step({ topicId: "log", isCurrent: true })] }), "topic", "log");
+    assert.deepEqual(now.facts, [{ text: "решает", tone: "muted" }]);
   });
 
   it("a search says the topic the student is on, or that there is none", () => {
-    assert.equal(journeyRowView(student(), "search", null, context).caption, "Квадратные функции");
-    assert.equal(journeyRowView(student({ steps: [] }), "search", null, context).caption, "Ещё не занимался темами");
+    assert.equal(rowView(student(), "search", null).facts[0]?.text, "Квадратные функции");
+    assert.equal(rowView(student({ steps: [] }), "search", null).facts[0]?.text, "Ещё не занимался темами");
   });
 
   it("when a topic was worked on: since, a span, one date; the year only when it is far (98 R8); the reader's zone", () => {
@@ -282,12 +292,15 @@ describe("statistics: «Прогресс учеников»", () => {
     assert.equal(when("2026-12-09T22:30:00Z", null, false, fixedOffsetZone(60)), "9 дек.");
   });
 
-  it("the steps keep the order of the wire; the counts are spoken, the bar has no «не отмечено»", () => {
-    const [log, quad] = journeySteps(student(), context);
-    assert.deepEqual([log.title, log.trouble, log.current], ["Логарифмы", false, null]);
-    assert.deepEqual([quad.trouble, quad.current], [true, "сейчас"]);
-    assert.deepEqual(quad.counts, { green: 1, yellow: 0, red: 4, none: 0 });
-    assert.equal(quad.accessibilityLabel, "Квадратные функции. сейчас. трудно. с 1 дек.. Решено: 1. С ошибками: 0. Не решено: 4");
+  it("the steps keep the order of the wire; the bar and its words are those of the student's card (test people, round 7)", () => {
+    const marks = (counts: Parameters<typeof markedCounts>[0]) => markedCounts(counts, dicts.ru.students.about, getMobileDictionary("ru").teacher.card.countsOf);
+    const [log, quad] = journeySteps(student({ steps: [step({ topicId: "log", title: "Логарифмы" }), step({ topicId: "quad", title: "Квадратные функции", numberCount: 8, green: 1, yellow: 0, red: 4, trouble: true, isCurrent: true, firstAt: "2026-12-01T12:00:00Z", level: null })] }), context, marks);
+    assert.deepEqual([log.title, log.trouble], ["Логарифмы", null]);
+    assert.equal(quad.trouble, "трудно");
+    // Of all numbers of the topic: one red of six filled the bar.
+    assert.deepEqual(quad.counts, { green: 1, yellow: 0, red: 4, none: 3 });
+    assert.equal(quad.marks, "решено 1, не решено 4 · из 8");
+    assert.equal(quad.accessibilityLabel, "Квадратные функции. сейчас. трудно. с 1 дек.. решено 1, не решено 4 · из 8");
   });
 
   it("nothing stands over the list but what the page does not say; the count is spoken (98 §3)", () => {

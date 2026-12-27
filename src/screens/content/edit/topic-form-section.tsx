@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, type Ref } from 'react';
 import { View, type TextInputInstance } from 'react-native';
 
 import type { TopicDetail } from '@/api/types';
@@ -16,6 +16,8 @@ import type { EditNotice, TopicEditForm } from './use-topic-edit-form';
 export type TopicFormSectionProps = {
   topic: TopicDetail['topic'];
   form: TopicEditForm;
+  /** The field «Номера», for the cursor. */
+  numbersRef: Ref<TextInputInstance>;
   onOpenFile: (file: ViewerFile, title: string) => void;
   onNotice: (notice: EditNotice | null) => void;
 };
@@ -26,7 +28,7 @@ export type TopicFormSectionProps = {
  * boxes that open their own sheet. No card title and no «Файлы» caption (§1a): the fields and the boxes
  * name themselves. Rendered inside one card; the save button belongs to the screen.
  */
-export function TopicFormSection({ topic, form, onOpenFile, onNotice }: TopicFormSectionProps) {
+export function TopicFormSection({ topic, form, numbersRef, onOpenFile, onNotice }: TopicFormSectionProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.topics.edit;
@@ -58,6 +60,7 @@ export function TopicFormSection({ topic, form, onOpenFile, onNotice }: TopicFor
         testID="edit-description"
       />
       <NumbersField
+        inputRef={numbersRef}
         value={form.values.numbers}
         onChangeText={form.setNumbers}
         rows={5}

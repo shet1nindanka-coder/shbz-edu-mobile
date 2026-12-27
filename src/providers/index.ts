@@ -36,9 +36,9 @@ export {
   type StudentNoteResult,
   type StudentProfilePayload,
 } from './pending-writes';
-export { useBellRows, useCheckRecords, useKeptCheckRecords, useNoteAskedNumber } from './check-records';
+export { useBellRows, useCheckRecords, useKeptCheckRecords, useNoteAskedNumber, useReadCheckRecords } from './check-records';
 export { clearUnsentPhotos, unsentPhotos, useUnsentHomeworks, useUnsentOfLesson, useUnsentPhotos, useUnsentPhotosCount } from './unsent-photos';
-export { useLessonRecord, type LessonRecord } from './lesson-records';
+export { useLessonRecord, useLessonRecords, type LessonRecord } from './lesson-records';
 export { useKeepLessonMoves, useLessonMove, useLessonMoves } from './lesson-moves';
 export { markLaunchReady } from './launch-ready';
 export { Hint, PreferencesProvider, useHintsEnabled, usePreferences, type PreferencesValue } from './preferences-provider';

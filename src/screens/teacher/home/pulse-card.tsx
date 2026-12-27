@@ -6,6 +6,7 @@ import { useAppNavigation } from '@/navigation';
 import { makeStyles, useTheme } from '@/theme';
 import { Avatar, Icon, ListCard, ListCardTitle, ListRow, SectionCard, STATUS_ICONS, Text, TextButton } from '@/ui';
 
+import { useShowAllStudents } from '../students/list-memory';
 import { pulseRest, pulseRowView } from './overview-model';
 import { PairRows } from './pair-rows';
 import { PulseMore } from './pulse-more';
@@ -21,8 +22,8 @@ export type PulseCardProps = {
 };
 
 /**
- * «Ученики» of the overview (99 §7.2): the focus students, eight at first — «Показать ещё 1» unfolds the rest in place, for the
- * section opens on another selection («★ Избранные») — and «Список учеников». A tablet lays the rows in two columns inside the
+ * «Ученики» of the overview (99 §7.2): the focus students, eight at first — «Показать ещё 1» unfolds the rest in place — and «Список
+ * учеников», which opens on everybody. A tablet lays the rows in two columns inside the
  * card, in the order of reading; an odd last one leaves the right half empty. Nobody in focus yet — how to get someone there.
  */
 export function PulseCard({ pulse, now, loading, failure, onMore }: PulseCardProps) {
@@ -31,6 +32,7 @@ export function PulseCard({ pulse, now, loading, failure, onMore }: PulseCardPro
   const { dict, m, locale, zone } = useI18n();
   const t = dict.teacherHome.pulse;
   const navigation = useAppNavigation();
+  const showAll = useShowAllStudents();
   const openList = () => navigation.open({ screen: 'teacher.students' });
 
   if (pulse.total === 0) {
@@ -50,7 +52,7 @@ export function PulseCard({ pulse, now, loading, failure, onMore }: PulseCardPro
   // The cells of a tablet lie on the padding of the grid.
   const inset = theme.tablet ? 0 : undefined;
   const student = (source: TeacherHomeSummary['pulse']['rows'][number], divider: boolean) => {
-    const row = pulseRowView(source, now, locale, { ...t, meta: m.teacher.home.pulseMeta }, zone, dict.students.row);
+    const row = pulseRowView(source, now, locale, { ...t, meta: m.teacher.home.pulseMeta, metaSr: m.teacher.home.pulseMeta }, zone, dict.students.row);
     return (
       <ListRow
         key={row.id}
@@ -88,7 +90,20 @@ export function PulseCard({ pulse, now, loading, failure, onMore }: PulseCardPro
         {format(t.shownPart, rest.part)}
       </Text>
     ) : null;
-  const all = <ListRow title={t.all} chevron inset={inset} divider={false} onPress={openList} testID="teacher-home-pulse-all" />;
+  const all = (
+    <ListRow
+      title={t.all}
+      chevron
+      inset={inset}
+      divider={false}
+      onPress={() => {
+        // These rows are the favorites already: the list is asked for the others.
+        showAll();
+        openList();
+      }}
+      testID="teacher-home-pulse-all"
+    />
+  );
 
   if (theme.tablet) {
     return (

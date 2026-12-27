@@ -1,0 +1,94 @@
+// What is known of a number for one student before it is given to him (src/components/student-number-facts/logic.ts; test people, rounds
+// 6 and 7: Игорь gave a number that the student was solving at the lesson of that hour).
+/// <reference path="../node_modules/@types/node/assert.d.ts" />
+/// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
+/// <reference path="../node_modules/@types/node/test.d.ts" />
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import type { AssignBoardTopic, HomeworkNumberStatus, TeacherHomeworkAssignment, TeacherStudentLesson } from "@/api/types";
+import { numberNote, openingTopicId, unfinishedHomeworkNumbers, unmarkedLessonNumbers, type NumberFacts } from "@/components/student-number-facts/logic";
+import { fixedOffsetZone } from "@/domain/time-zone";
+import { getDictionary } from "@/i18n/get-dictionary";
+
+import { common } from "../src/i18n/mobile/common";
+import { teacher } from "../src/i18n/mobile/teacher";
+
+const MSK = fixedOffsetZone(180);
+const NOW = Date.parse("2026-12-27T13:30:00.000Z");
+
+describe("the topic to open on", () => {
+  const topic = (id: string, title: string, statuses: (HomeworkNumberStatus | null)[]) =>
+    ({ id, title, numbers: statuses.map((status, index) => ({ id: `${id}${index}`, status })) }) as unknown as AssignBoardTopic;
+  const topics = [topic("first", "Линейные уравнения", [null]), topic("done", "Квадратные функции", ["GREEN", "YELLOW"]), topic("now", "Производная", ["GREEN", "RED"])];
+  const current = (ids: string[], newest: string | null = null) => ({ topics: ids.map((id) => ({ id })), homeworks: newest ? [{ topic: newest }] : [] });
+
+  it("is the one he works on now, else that of his newest homework, with something left to give; else the first", () => {
+    assert.equal(openingTopicId(topics, current(["done", "now"])), "now");
+    assert.equal(openingTopicId(topics, current(["gone"], "Производная")), "now");
+    assert.equal(openingTopicId(topics, current(["done"], "Квадратные функции")), "first");
+    assert.equal(openingTopicId(topics, null), "first");
+    assert.equal(openingTopicId([], null), null);
+  });
+});
+
+describe("where a number stands already", () => {
+  it("a lesson of the last week that has begun and has no result for it; the latest of several", () => {
+    const lesson = (startsAt: string | null, items: Record<string, string | null>) =>
+      ({ startsAt, items: Object.entries(items).map(([homeworkNumberId, result]) => ({ homeworkNumberId, result })) }) as unknown as TeacherStudentLesson;
+    const found = unmarkedLessonNumbers(
+      [
+        lesson("2026-12-25T10:00:00.000Z", { n1: null, n3: null }),
+        lesson("2026-12-27T13:00:00.000Z", { n1: null, n2: "SOLVED" }),
+        lesson("2026-12-27T17:00:00.000Z", { n4: null }),
+        lesson("2026-12-19T10:00:00.000Z", { n5: null }),
+        lesson(null, { n6: null }),
+      ],
+      NOW,
+    );
+    assert.deepEqual([...found].sort(), [["n1", "2026-12-27T13:00:00.000Z"], ["n3", "2026-12-25T10:00:00.000Z"]]);
+  });
+
+  it("a homework that is over and not done; one that is ahead or done is not of this list", () => {
+    const hw = (statuses: Record<string, HomeworkNumberStatus | null>, deadlineAt: string | null) => {
+      const numbers = Object.entries(statuses).map(([homeworkNumberId, status]) => ({ homeworkNumberId, status }));
+      const solvedCount = numbers.filter(({ status }) => status === "GREEN" || status === "YELLOW").length;
+      return { deadlineAt, numbers, solvedCount, totalNumbers: numbers.length } as unknown as TeacherHomeworkAssignment;
+    };
+    const found = unfinishedHomeworkNumbers(
+      [hw({ n1: "RED", n2: null, n3: "GREEN" }, "2026-12-25T17:00:00.000Z"), hw({ n1: "RED" }, "2026-12-20T17:00:00.000Z"), hw({ n4: "YELLOW" }, "2026-12-20T17:00:00.000Z"), hw({ n5: null }, "2027-01-02T17:00:00.000Z"), hw({ n6: null }, null)],
+      NOW,
+    );
+    assert.deepEqual([...found], [["n1", "2026-12-25T17:00:00.000Z"], ["n2", "2026-12-25T17:00:00.000Z"], ["n6", null]]);
+  });
+});
+
+describe("the line of a card", () => {
+  const texts = (locale: "ru" | "en") => ({ days: getDictionary(locale).planner.common.days, facts: common[locale].numberFacts });
+  const note = (facts: NumberFacts, locale: "ru" | "en" = "ru", zone = MSK) => numberNote(facts, texts(locale), locale, NOW, zone);
+
+  it("names the day of the lesson and the deadline that is over", () => {
+    assert.equal(note({}), null);
+    assert.equal(note({ lessonAt: "2026-12-27T13:00:00.000Z" }), "На занятии сегодня, ещё без отметки");
+    assert.equal(note({ lessonAt: "2026-12-26T13:00:00.000Z" }), "На занятии вчера, ещё без отметки");
+    assert.equal(note({ lessonAt: "2026-12-24T13:00:00.000Z" }), "На занятии 24 дек., ещё без отметки");
+    assert.equal(note({ unfinishedUntil: "2026-12-25T17:00:00.000Z" }), "Уже в ДЗ до 25 дек., просрочено");
+    assert.equal(note({ unfinishedUntil: null }), "Уже в ДЗ");
+    assert.equal(note({ lessonAt: "2026-12-27T13:00:00.000Z", unfinishedUntil: "2026-12-25T17:00:00.000Z" }), "На занятии сегодня, ещё без отметки · уже в ДЗ до 25 дек., просрочено");
+    assert.equal(note({ lessonAt: "2026-12-27T13:00:00.000Z", unfinishedUntil: null }, "en"), "At the lesson today, not marked yet · already in homework");
+  });
+
+  it("the day is the one of the device", () => {
+    // 22:00 UTC of the 26th is the 27th in Moscow already.
+    assert.equal(note({ lessonAt: "2026-12-26T22:00:00.000Z" }), "На занятии сегодня, ещё без отметки");
+    assert.equal(note({ lessonAt: "2026-12-26T22:00:00.000Z" }, "ru", fixedOffsetZone(0)), "На занятии вчера, ещё без отметки");
+  });
+
+  it("says it with the words of the page «Выдать»", () => {
+    for (const locale of ["ru", "en"] as const) {
+      const { onLesson, inOverdue, inHomework } = teacher[locale].assign as unknown as Record<string, string>;
+      // Once the page reads these very keys, there is nothing to compare.
+      if (onLesson !== undefined) assert.deepEqual({ onLesson, inOverdue, inHomework }, common[locale].numberFacts);
+    }
+  });
+});

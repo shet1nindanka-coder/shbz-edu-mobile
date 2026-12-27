@@ -384,6 +384,37 @@ export function unreadOfSameLesson<R extends Pick<NotificationItem, 'type' | 'pa
   return storyOf(item, rows, known).filter((row) => row !== item && row.readAt === null && row.type !== NOTIFICATION_TYPES.lessonCancelled);
 }
 
+// ───────────────────────────── the rows of the staff ─────────────────────────────
+
+/** `m.shell.notifications`: what a check has left in the homework of a teacher's row. */
+export type StaffRowTexts = { staffChecked: string; staffCredited: string; staffNotSolved: string; staffToReview: string };
+
+/**
+ * «ДЗ 3 · Логарифмы · автопроверка: засчитано — 3» of the row «Софья Орлова прислала решение». The server counts the verdicts, «верно —
+ * 3», and the homework the row opens has 2 green and 1 yellow: a number that was red is «с ошибками» after a right answer (Анна, Игорь,
+ * round 7). So the row says what the card there says, «засчитано» and «на проверку». Photos that wait, a check that has found nothing and
+ * every other row stay as the server has written them. [MOBILE]: the bell of the site keeps «верно».
+ */
+export function staffRowText(item: Pick<NotificationItem, 'type' | 'title' | 'body' | 'params'>, texts: StaffRowTexts, locale: Locale): { title: string; body: string | null } {
+  const asWritten = { title: item.title, body: item.body };
+  const { params } = item;
+  if (item.type !== NOTIFICATION_TYPES.homeworkSubmitted || !params || Number(params.photos) > 0 || params.nothingFound === true) return asWritten;
+  const summary = (
+    [
+      [params.correct, texts.staffCredited],
+      [params.incorrect, texts.staffNotSolved],
+      [params.uncertain, texts.staffToReview],
+    ] as const
+  )
+    .filter(([n]) => Number(n) > 0)
+    .map(([n, text]) => format(text, { n: Number(n) }))
+    .join(', ');
+  if (summary === '') return asWritten;
+  // The name of the homework alone: the server's own line without its state.
+  const homework = renderNotificationText(item.type, { ...params, photos: 0, correct: 0, incorrect: 0, uncertain: 0, reviewed: false }, locale)?.body;
+  return { title: item.title, body: [homework, format(texts.staffChecked, { summary })].filter(Boolean).join(' · ') };
+}
+
 /** What the bell says about a homework in the lists: it has not been opened yet, the teacher has changed it, its check is over. */
 export type HomeworkNews = { isNew: boolean; isChanged: boolean; isChecked: boolean };
 

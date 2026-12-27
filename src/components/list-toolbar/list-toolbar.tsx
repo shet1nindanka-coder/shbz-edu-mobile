@@ -24,7 +24,7 @@ export type ListToolbarProps = {
   triggerLabel: string;
   /** What the button shows of a label too long for it («★ Избранные»); the sheet and a screen reader keep the whole one. */
   triggerShort?: string;
-  /** How many rows match the search and the filters now; null while unknown. */
+  /** The size of what the button names; under a filter the number of what is found is on its chip. Null while unknown, and of a search. */
   count: number | null;
   panelTitle: string;
   groups: readonly ToolbarGroup[];
@@ -45,7 +45,7 @@ export type ListToolbarProps = {
   doneLabel: string;
   /** «Убрать фильтр «{label}»». */
   removeChipLabel: string;
-  /** «Найдено: N», spoken when a search has brought it: the eye has the same number on the button. */
+  /** «Найдено: N», spoken when a search or a filter has brought it. */
   foundLabel?: string | null;
   /** Extra items to the right of the filter button (a menu of the page). */
   aside?: React.ReactNode;
@@ -125,8 +125,8 @@ export function ListToolbar({
           {chips.map((chip) => (
             <RemovableChip
               key={chip.key}
-              label={chip.label}
-              accessibilityLabel={format(removeChipLabel, { label: chip.label })}
+              label={chip.count === undefined ? chip.label : `${chip.label}\u00a0· ${chip.count}`}
+              accessibilityLabel={[format(removeChipLabel, { label: chip.label }), chip.count].filter((part) => part !== undefined).join(', ')}
               onPress={() => (chip.remove ? onSelect(chip.remove.key, chip.remove.value) : onRemoveChip(chip.key))}
               testID={`${testID}-chip-${chip.key}`}
             />

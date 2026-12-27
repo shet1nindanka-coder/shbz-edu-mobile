@@ -31,8 +31,10 @@ export type PasswordResetSheetProps = {
   /** Reads to refresh when the account turned out to be gone. */
   onGone?: () => void;
   onClose: () => void;
-  /** The password was replaced and every session of the account ended. */
-  onDone: (target: ResetPasswordTarget) => void;
+  /** The password was replaced and every session of the account ended. `password` — to be passed on: the caller shows it once more. */
+  onDone: (target: ResetPasswordTarget, password: string) => void;
+  /** After the exit animation: the card with the new password opens only now (two modals never overlap). */
+  onClosed?: () => void;
   /** The account no longer exists (or is out of the caller's reach); `message` is localised. */
   onMissing: (message: string) => void;
   /** Prefix of the sheet's testIDs (`<prefix>-sheet`, `-input`, `-submit`, …). */
@@ -44,7 +46,7 @@ export type PasswordResetSheetProps = {
  * the live policy check, named by the heading «Новый пароль для …» alone — no label, no placeholder; the
  * site's "what happens next" paragraph is the field's accessibility hint (docs/design/glass-over-paper.md
  * §1a). The site redirects to the list with a banner; here the sheet closes in place and the caller shows
- * the notice. A failure that can be retried (invalid, rate limit, save, no connection) stays inside the
+ * the login and the new password to pass on (`CredentialsSheet`), as of a new account. A failure that can be retried (invalid, rate limit, save, no connection) stays inside the
  * sheet with the typed password kept.
  *
  * One sheet for both targets: `ResetPasswordSheet` (a teacher's or the developer's student) and the
@@ -60,6 +62,7 @@ export function PasswordResetSheet({
   onGone,
   onClose,
   onDone,
+  onClosed,
   onMissing,
   testIDPrefix,
 }: PasswordResetSheetProps) {
@@ -79,7 +82,7 @@ export function PasswordResetSheet({
       setPassword('');
       setError(null);
       onReplaced?.();
-      onDone(input.target);
+      onDone(input.target, input.password);
     },
     onError: (failure) => {
       limit.note(failure);
@@ -118,6 +121,7 @@ export function PasswordResetSheet({
     <BottomSheet
       visible={target !== null}
       onClose={cancel}
+      onClosed={onClosed}
       closeLabel={t.cancel}
       showClose={false}
       dismissible={!reset.isPending}

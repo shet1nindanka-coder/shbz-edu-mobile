@@ -39,6 +39,7 @@ import {
   monthOf,
   opensInTab,
   opensInsteadOf,
+  ownDays,
   monthOfDayKey,
   ownStateOf,
   relativeDay,
@@ -144,6 +145,32 @@ describe("the two lists under the calendar", () => {
     // Under another month no day is open: nothing is left out.
     assert.deepEqual(rows(null), ["second", "first", "old"]);
     assert.deepEqual(studentScheduleLayout(splitStudentSchedule([]), "2026-12-26", MSK, { nextUpShown: false, texts: ru.schedule.sections }).past, []);
+  });
+
+  // Six people, round 7: 7, 9 and 8 lessons to sign up for while one pressed the days. The titles say the whole, whatever day is picked.
+  it("the rows of a list and the figure in the line of the picked day make the number of its title", () => {
+    const at = (id: string, day: number, patch: Partial<ScheduleLessonDto> = {}) => lesson({ id, startsAt: `2026-12-${day}T15:00:00.000Z`, ...patch });
+    const own = { enrolled: true, signup: "enrolled" } as const;
+    const over = { ...own, status: "FINISHED" } as const;
+    const split = splitStudentSchedule([
+      at("a", 13), at("b", 13), at("c", 14), at("d", 26), at("e", 29), at("asked", 29, { status: "ACTIVE", signup: "requested" }),
+      at("mine-1", 13, own), at("mine-2", 26, own), at("past-1", 9, over), at("past-2", 9, over), at("past-3", 10, over),
+    ]);
+    const counted = (rows: ReturnType<typeof studentScheduleLayout>["past"]) => rows.reduce((sum, row) => sum + (row.kind === "lesson" ? 1 : row.count), 0);
+    for (const day of ["2026-12-09", "2026-12-13", "2026-12-14", "2026-12-26", "2026-12-29", "2026-12-30", null]) {
+      const { list, past } = studentScheduleLayout(split, day, MSK, { nextUpShown: true, texts: ru.schedule.sections });
+      assert.deepEqual([counted(list!.other), counted(list!.own), counted(past)], [split.open.length, split.mine.length, split.past.length], String(day));
+    }
+    assert.deepEqual([split.open.length, split.mine.length, split.past.length], [6, 2, 3]);
+  });
+
+  // Вера, round 7: «Ближайшее — сегодня» led her to lessons of others; hers was three days away.
+  it("an empty day leads to what is the student's own: a lesson that is not over, a homework that is not done", () => {
+    const mine = [lesson({ id: "mine", startsAt: "2026-12-30T21:30:00.000Z" })];
+    const homework = (deadlineAt: string, status: "PENDING" | "DONE") => ({ deadlineAt, status });
+    // 31 December in Moscow already.
+    assert.deepEqual([...ownDays(mine, [homework("2026-12-29T17:00:00.000Z", "PENDING"), homework("2026-12-28T17:00:00.000Z", "DONE")], MSK)], ["2026-12-31", "2026-12-29"]);
+    assert.equal(ownDays([], [homework("2026-12-28T17:00:00.000Z", "DONE")], MSK).size, 0);
   });
 
   // Тимур, round 4: a page of lessons, and no word whether one of them was his.
@@ -344,15 +371,20 @@ describe("a lesson row", () => {
   it("says which of two lessons at one hour «Занятие» will open", () => {
     const at = (time: string, enrolled: boolean) => ({ startsAt: `2026-12-12T${time}:00.000Z`, enrolled });
     const own = at("15:05", true);
-    assert.equal(opensInsteadOf(at("14:50", false), [own]), "this");
-    assert.equal(opensInsteadOf(at("15:30", false), [own]), "yours");
+    const says = (...args: Parameters<typeof opensInsteadOf>) => {
+      const { key, startsAt } = opensInsteadOf(...args);
+      return `${key} ${startsAt.slice(11, 16)}`;
+    };
+    assert.equal(says(at("14:50", false), [own]), "this 14:50");
+    assert.equal(says(at("15:30", false), [own]), "yours 15:05");
     // Two that begin together: nothing is promised.
-    assert.equal(opensInsteadOf(at("15:05", false), [own]), "either");
+    assert.equal(says(at("15:05", false), [own]), "either 15:05");
     // With several the earliest; one he waits to be let into only while he has none of his own.
-    assert.equal(opensInsteadOf(at("14:50", false), [own, at("14:40", true)]), "yours");
-    assert.equal(opensInsteadOf(at("14:50", false), [own, at("14:40", false)]), "this");
-    assert.equal(opensInsteadOf(at("14:50", false), [at("14:40", false)]), "other");
-    assert.equal(opensInsteadOf(at("14:50", false), [at("15:00", false)]), "thisFirst");
+    assert.equal(says(at("14:50", false), [own, at("14:40", true)]), "yours 14:40");
+    assert.equal(says(at("14:50", false), [own, at("14:40", false)]), "this 14:50");
+    // Мария, round 7: «откроется это» after the name of the other one was read as that one. The time is said, from either side the same.
+    assert.equal(says(at("14:50", false), [at("14:40", false)]), "theirs 14:40");
+    assert.equal(says(at("14:40", false), [at("14:50", false)]), "theirs 14:40");
   });
 
   // Даша, round 6: her 16:40 stood under two running lessons of others.
@@ -518,7 +550,8 @@ describe("a lesson row", () => {
     assert.deepEqual(said({ enrolled: true, signup: "locked", status: "ACTIVE" }), [["Идёт сейчас", "Ты в списке"], true, who]);
     // A lesson that is over is muted as a whole, and nobody is in its list any more.
     assert.deepEqual(said({ enrolled: true, signup: "closed", status: "FINISHED" }), [["Твоё занятие"], false, who]);
-    assert.deepEqual(said({ enrolled: true, isOpen: false, signup: null, status: "FINISHED" }), [["Назначено учителем"], false, who]);
+    // … nor is it «назначено» any more, beside «Твоё занятие» of an open one (Саша, round 7).
+    assert.deepEqual(said({ enrolled: true, isOpen: false, signup: null, status: "FINISHED" }), [["Твоё занятие"], false, who]);
     assert.deepEqual(said({}), [null, null, who]);
     assert.equal(ownStateOf({ enrolled: false, isOpen: true, status: "PLANNED" }), null);
   });

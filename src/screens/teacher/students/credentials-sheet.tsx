@@ -8,13 +8,13 @@ import { BottomSheet, Button, Enter, Icon, isOverlayCovered, PressableScale, Tex
 import { buildCredentialLines, credentialsMessage, type CredentialLine } from './credentials-message';
 import { useLatched } from './use-latched';
 
-/** What the sheet shows; exists only in memory, between the create call and «Готово». */
-export type CreatedCredentials = { name: string; login: string; password: string };
+/** What the sheet shows; exists only in memory, between the answer of the server and «Готово». `changed` — the account was there, its password is new; `role` — whose account, where a list has both. */
+export type CreatedCredentials = { name: string; login: string; password: string; changed?: boolean; role?: 'STUDENT' | 'TEACHER' };
 
 export type CredentialsSheetProps = {
-  /** The new account; `null` closes the sheet. */
+  /** The new account, or the one with a new password; `null` closes the sheet. */
   credentials: CreatedCredentials | null;
-  /** Heading, e.g. `dict.students.createForm.createdTitle`. */
+  /** Heading of a new account, e.g. `dict.students.createForm.createdTitle`; a new password is headed by whose it is. */
   title: string;
   /**
    * «Готово»: the only way the sheet ends. Leaving the screen (a reminder tap) only hides the sheet's
@@ -35,8 +35,9 @@ function canShare(): boolean {
 }
 
 /**
- * Shown once after an account is created (docs/spec/04-teacher-students.md D1): site, login and password
- * as the message the teacher passes on. Each line copies its own value; «Скопировать» copies the whole
+ * Shown once after an account is created (docs/spec/04-teacher-students.md D1) or has got a new password: site, login and password
+ * as the message the teacher passes on. [MOBILE] The site shows nothing after a password was replaced, and «Передайте учителю новый
+ * пароль» came when it was gone from the screen (разработчик). Each line copies its own value; «Скопировать» copies the whole
  * message; «Поделиться» hands it to a messenger. After «Готово» the password cannot be shown again —
  * only replaced — so the sheet ignores the backdrop, the drag and the back button, and says so in one line
  * (the site's paragraph and the «Сообщение для передачи» caption are cut, docs/design/glass-over-paper.md
@@ -117,10 +118,10 @@ export function CredentialsSheet({ credentials, title, onDone }: CredentialsShee
         <View style={styles.content}>
           <View style={styles.intro}>
             <Text variant="dialogTitle" accessibilityRole="header">
-              {title}
+              {shown.changed ? format(m.teacher.students.newPasswordOf, { name: shown.name }) : title}
             </Text>
             {/* The one thing that cannot be undone here: said once, in one line. */}
-            <Text variant="small" color="textMuted" accessibilityLabel={format(t.intro, { name: shown.name })}>
+            <Text variant="small" color="textMuted" accessibilityLabel={shown.changed ? undefined : format(t.intro, { name: shown.name })}>
               {m.teacher.students.passwordOnce}
             </Text>
           </View>

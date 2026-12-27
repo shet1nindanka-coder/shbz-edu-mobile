@@ -155,15 +155,32 @@ export function studentGroups(
   return groups;
 }
 
-/** Chips of the groups: a chosen option that is not the group's default (groups with `chip: false` never). */
-export function studentChips(groups: readonly ToolbarGroup[]): ToolbarChip[] {
+/**
+ * How many rows were found stands on the chip of the filter that has found them — of two on the last one, it is of both. On the button it
+ * read «Все ученики 9», while the sheet under it said «Все ученики 15» (Игорь). The order filters nothing.
+ */
+export function withFoundCount(chips: readonly ToolbarChip[], found: number | null): ToolbarChip[] {
+  const last = chips.findLastIndex((chip) => chip.key !== 'sort');
+  return chips.map((chip, index) => (index === last && found !== null ? { ...chip, count: found } : chip));
+}
+
+/** The number on the button: the size of the tab it names; a search looks at everybody and has none. */
+export function studentTriggerCount(state: Pick<StudentListState, 'q'>, scope: StudentListScope | null, counts: { favorites: number; all: number } | null): number | null {
+  return state.q.trim() !== '' || scope === null || counts === null ? null : counts[scope];
+}
+
+/**
+ * Chips of the groups: a chosen option that is not the group's default (groups with `chip: false` never). `found` — how many rows
+ * there are now (`withFoundCount`).
+ */
+export function studentChips(groups: readonly ToolbarGroup[], found: number | null = null): ToolbarChip[] {
   const chips: ToolbarChip[] = [];
   for (const group of groups) {
     if (group.chip === false || group.value === (group.defaultValue ?? '')) continue;
     const option = group.options.find((candidate) => candidate.value === group.value);
     if (option) chips.push({ key: group.key, label: option.label });
   }
-  return chips;
+  return withFoundCount(chips, found);
 }
 
 /** The label of the «что показано» button: the tab when tabs are shown, else the section. */

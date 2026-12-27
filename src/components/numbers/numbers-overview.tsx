@@ -39,7 +39,7 @@ export type NumbersOverviewProps = {
 
 /**
  * The numbers of a homework without growing the screen (docs/design/glass-over-paper.md §7, principle 5):
- * «Осталось 13 из 50», the bar by status, ONE row of tiles — up to six numbers all of them, in the order of the homework, of
+ * «Осталось 13 из 50» («Все номера решены» when all are green, «засчитаны» when one is yellow), the bar by status, ONE row of tiles — up to six numbers all of them, in the order of the homework, of
  * more the ones that still need work (those that need help first, then the unmarked) with the way to «Все номера». The owner
  * shows one card — of the selected number — under it. Fifty numbers take as much room as five.
  *
@@ -65,7 +65,8 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, aside
     <View style={styles.block} testID={testID}>
       <View style={styles.head}>
         <Text variant="bodyBold" accessibilityRole="header" style={styles.left} testID={testID ? `${testID}-left` : undefined}>
-          {left > 0 ? format(m.common.numbers.leftOf, { left, total: numbers.length }) : m.common.numbers.allSolved}
+          {/* «Решено» is the word of the green mark: over a yellow tile nothing else on the page called it so. */}
+          {left > 0 ? format(m.common.numbers.leftOf, { left, total: numbers.length }) : counts.yellow > 0 ? m.common.numbers.allDone : m.common.numbers.allSolved}
         </Text>
         {aside ? (
           <Text

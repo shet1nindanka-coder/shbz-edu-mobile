@@ -32,9 +32,9 @@ export function HowToSheet({ block, onClose }: HowToSheetProps) {
               <Text variant="body">{legend.level}</Text>
             </View>
             <View style={styles.sample}>
-              <View style={styles.glyph}>
-                <View style={styles.trouble} />
-              </View>
+              <Text variant="smallStrong" color="redText">
+                {texts.progress.row.trouble}
+              </Text>
               <Text variant="body">{legend.trouble}</Text>
             </View>
           </View>
@@ -52,5 +52,4 @@ const useStyles = makeStyles((t) => ({
   legend: { gap: t.space.xs },
   sample: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   glyph: { width: t.space.xl + t.space.xxs, alignItems: 'center' },
-  trouble: { width: t.space.xxs, height: t.space.lg, borderRadius: t.radii.full, backgroundColor: t.status.RED.solid },
 }));

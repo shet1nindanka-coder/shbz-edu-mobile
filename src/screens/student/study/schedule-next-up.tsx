@@ -90,7 +90,8 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
     if (!next) {
       return (
         <Card testID="schedule-next-lesson-empty">
-          <Text variant="cardTitle">{t.noLessonTitle}</Text>
+          {/* The words of the list under it and of «Занятие»: the site's «Занятий впереди нет» stood over a page of lessons. */}
+          <Text variant="cardTitle">{m.common.schedule.noneOwn}</Text>
           <Hint>
             <Text variant="small" color="textMuted" style={styles.gapTop}>
               {canSignUp ? t.noLessonHint : t.noLessonNoOpenHint}
@@ -254,9 +255,10 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
     const leftLabel = overdue || daysLeft < 2 ? null : format(plural(locale, daysLeft, t.deadlineLeftForms), { n: daysLeft });
     // How long ago is seen; the day it was due is said besides.
     const dueDate = overdue ? format(t.deadlineDue, { date: formatInZone(item.deadlineAt, 'dayMonth', locale, zone) ?? '' }) : null;
-    // One of them is shown: how many there are — of that day, or overdue — when there is more than one.
+    // One of them is shown: how many more there are, of that day or overdue. «Просрочено 3 дня · всего просрочено: 2» had two figures in a
+    // row and no word what the second one counts (Кирилл).
     const also = alsoPending(deadlines, item, overdue, now, zone);
-    const more = also === 0 ? null : overdue ? format(copy.overdueTotal, { n: also + 1 }) : format(copy.deadlineMore, { n: also });
+    const more = also === 0 ? null : format(copy.deadlineMore, { n: also });
     const state = homeworkStates?.get(item.assignmentId) ?? null;
     const running = state?.running === true;
     const progress = format(t.deadlineProgress, { solved: item.solvedNumbers, total: item.totalNumbers });

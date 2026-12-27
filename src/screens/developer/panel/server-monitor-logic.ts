@@ -7,6 +7,9 @@ import {
   SERVER_METRIC_ORDER,
   type AvailabilitySlotDto,
   type AvailabilityStatus,
+  type JournalFeed,
+  type JournalOutcome,
+  type JournalSection,
   type Locale,
   type ServerIncidentDto,
   type ServerMetricKey,
@@ -16,8 +19,12 @@ import {
 import { SOURCE_LABELS } from '@/domain/availability-sources';
 import { formatInZone, shortDateTime } from '@/domain/dates';
 import { keepTimes, keepTogether } from '@/domain/keep-together';
+import { pastMomentInWords, type NearDayTexts } from '@/domain/lesson-when';
 import { zonedDayKey, type DisplayZone } from '@/domain/time-zone';
+import type { MobileDictionary } from '@/i18n';
 import { format, type Dictionary } from '@/lib/i18n';
+
+import { aiFailureText, failureToName } from './ai-failure';
 
 export type ServerDict = Dictionary['planner']['devPanel']['status']['server'];
 type DurationsDict = ServerDict['durations'];
@@ -66,6 +73,31 @@ export function videoStateOf(video: ServerMonitorView['video']): VideoState {
 export function videoNowText(video: ServerMonitorView['video'], t: ServerDict): string | null {
   if (!video?.ok) return null;
   return format(t.videoNow, { calls: video.calls, people: video.people, ms: video.latencyMs ?? 0 });
+}
+
+/** The journal of what the AI has broken down on since yesterday: the row counts it, and leads to these very entries. */
+export const AI_FAILURES_QUERY: { section: JournalSection[]; outcome: JournalOutcome; days: number } = { section: ['ai'], outcome: 'broken', days: 1 };
+
+export type AiState = {
+  label: string;
+  failing: boolean;
+  /** «Кончилась квота у поставщика ИИ: пополните счёт» and «сегодня, 13:30»: the failure to do something about (`failureToName`). */
+  facts: readonly string[];
+};
+
+/** Whether the AI works: the panel had the site, Telegram and the calls, and an empty quota was found in the journal by chance. Not read — «нет данных», never «работает». */
+export function aiStateOf(
+  { enabled, failures }: { enabled: boolean; failures: Pick<JournalFeed, 'entries' | 'total'> | null },
+  m: MobileDictionary['developer'],
+  { now, locale, days, zone }: { now: number; locale: Locale; days: NearDayTexts; zone: DisplayZone },
+): AiState {
+  if (!enabled) return { label: m.ai.off, failing: false, facts: [] };
+  if (failures === null) return { label: m.ai.unknown, failing: false, facts: [] };
+  const failure = failureToName(failures.entries);
+  if (!failure) return { label: m.ai.quiet, failing: false, facts: [] };
+  const cause = aiFailureText(failure.error, m.ai) ?? failure.error;
+  const when = pastMomentInWords(failure.createdAt, now, locale, days, zone);
+  return { label: format(m.ai.failures, { n: failures.total }), failing: true, facts: [cause, when.replace(/ /g, '\u00a0')].filter((fact): fact is string => Boolean(fact)) };
 }
 
 // ───────────────────────────── numbers and durations ─────────────────────────────
@@ -271,8 +303,9 @@ export function stripAria(slots: readonly AvailabilitySlotDto[], t: ServerDict):
 export type StripSlotRow = { index: number; status: AvailabilityStatus; text: string };
 
 /**
- * The slots whose check was not «Доступен», newest first, each as the site's hover tip («14:10 · Частично ·
- * 14 из 20»): the strip's sheet on a phone, which has no hover. A day has 144 slots — the sheet lists only
+ * The slots whose check was not «Доступен», newest first, each as the site's hover tip («сегодня, 14:10 · Частично ·
+ * 14 из 20»): the strip's sheet on a phone, which has no hover. [MOBILE] The time is the end of the slot, when its check was made, with
+ * its day: the site's start of it was ten minutes off the incident it had begun, and yesterday's «16:50» stood in the future (разработчик). A day has 144 slots — the sheet lists only
  * the ones that need attention, under the counts of every status (`stripCountsText`); empty slots are the
  * strip's bare track.
  */
@@ -280,6 +313,7 @@ export function stripSlotRows(
   period: MonitorPeriod,
   view: Pick<ServerMonitorPeriodDto, 'from' | 'to' | 'availability'>,
   t: ServerDict,
+  days: NearDayTexts,
   now: number,
   locale: Locale,
   zone: DisplayZone,
@@ -288,7 +322,8 @@ export function stripSlotRows(
   const rows: StripSlotRow[] = [];
   slots.forEach((slot, index) => {
     if (!slot.status || slot.status === 'UP') return;
-    const time = pointTime(bucketStart(view, index, slots.length), period, now, locale, zone);
+    const at = bucketStart(view, index + 1, slots.length);
+    const time = period === 'day' ? pastMomentInWords(at, now, locale, days, zone) : pointTime(at, period, now, locale, zone);
     rows.push({
       index,
       status: slot.status,
@@ -391,10 +426,12 @@ export type IncidentRow = {
   caption: string;
   /** The length on the right; null for a point event (restart, reboot). */
   duration: string | null;
-  /** The site's whole line («… · 40 мин · хуже всего: …»): the row's sheet and its spoken name. */
+  /** The whole line («… · 40 мин · В худший момент…»): its spoken name. */
   full: string;
   /** `hints.*` or `worst`; null when there is nothing to add. */
   hint: string | null;
+  /** «Прошло само, длилось 20 мин» / «Продолжается» of what was seen from outside; null — its hint says how it was. */
+  state: string | null;
 };
 
 /** A template without its «· {name}» part: the duration stands on the right of the row, not in the caption. */
@@ -402,7 +439,13 @@ function withoutPart(template: string, name: string): string {
   return template.replace(new RegExp(`\\s*·\\s*\\{${name}\\}`), '');
 }
 
-export function incidentRows(view: Pick<ServerMonitorView, 'now' | 'incidents'>, t: ServerDict, locale: Locale, zone: DisplayZone): IncidentRow[] {
+export function incidentRows(
+  view: Pick<ServerMonitorView, 'now' | 'incidents'>,
+  t: ServerDict,
+  m: MobileDictionary['developer']['server'],
+  locale: Locale,
+  zone: DisplayZone,
+): IncidentRow[] {
   const now = Date.parse(view.now);
   const at = (iso: string) => shortDateTime(iso, locale, zone, now);
   const i = t.incidents;
@@ -429,7 +472,7 @@ export function incidentRows(view: Pick<ServerMonitorView, 'now' | 'incidents'>,
       incident.kind === 'gap' || incident.kind === 'restart'
         ? i.hints[incident.kind]
         : incident.totalCount
-          ? format(i.worst, {
+          ? format(m.worst, {
               ok: incident.okCount ?? 0,
               total: incident.totalCount,
               ruOk: incident.ruOk ?? 0,
@@ -446,6 +489,7 @@ export function incidentRows(view: Pick<ServerMonitorView, 'now' | 'incidents'>,
       duration: length,
       full: hint ? `${when} · ${hint}` : when,
       hint,
+      state: incident.kind !== 'unreachable' && incident.kind !== 'degraded' ? null : incident.to === null ? m.ongoing : format(m.over, { duration: length ?? '' }),
     };
   });
 }

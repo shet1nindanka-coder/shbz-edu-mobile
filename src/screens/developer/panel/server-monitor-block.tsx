@@ -2,15 +2,18 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import type { ServerMonitorView } from '@/api/types';
+import type { JournalFeed, ServerMonitorView } from '@/api/types';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
+import { useAppNavigation } from '@/navigation';
 import { makeStyles } from '@/theme';
-import { Chip, EmptyState, ListCard, ListRow, LoadingState, SectionCaption, Segmented, Text } from '@/ui';
+import { Chip, EmptyState, FactLine, ListCard, ListRow, LoadingState, SectionCaption, Segmented, Text } from '@/ui';
 
 import { ServerAvailabilityStrip } from './server-availability-strip';
 import { ServerMetricTile } from './server-metric-tile';
 import {
+  AI_FAILURES_QUERY,
+  aiStateOf,
   availabilityCaption,
   availabilityStatusOf,
   availabilityTone,
@@ -32,19 +35,25 @@ import {
 } from './server-monitor-logic';
 import { ServerMonitorSheet, type ServerSheet } from './server-monitor-sheet';
 
+export type ServerMonitorBlockProps = {
+  query: UseQueryResult<ServerMonitorView>;
+  ai: { enabled: boolean; failures: JournalFeed | null };
+};
+
 /**
  * «Сервер» — the first block of the panel's status tab (93-sync-developer C2, §3.5.2; 94 R24; 97-sync-developer §2.2; the
  * site's `DeveloperServerMonitor`): the title with the time and host of the last sample; the external availability,
- * the Telegram delivery and the video server of the lesson calls as three rows (a coloured chip only when
- * something is wrong, else the muted status word); the «Сутки | Неделя» switch, the metric tiles with their sparklines and,
+ * the Telegram delivery and the video server of the lesson calls as three rows under the one of the AI (a coloured chip only when
+ * something is wrong, else the muted status word; [MOBILE] the site has no row of the AI, though its journal knows of every failure); the «Сутки | Неделя» switch, the metric tiles with their sparklines and,
  * when the monitor is on, the strip of external checks; the week's incidents — a part with its caption, or one muted line
  * for a quiet week. Every element opens its details in a sheet — there is no hover on touch. Rendered inside one card (a
  * phone) or a panel (a tablet): the rows and the tiles lie on it. Read-only: the query is refreshed on entry, on return and
  * after each action.
  */
-export function ServerMonitorBlock({ query }: { query: UseQueryResult<ServerMonitorView> }) {
+export function ServerMonitorBlock({ query, ai }: ServerMonitorBlockProps) {
   const styles = useStyles();
-  const { dict, locale, zone } = useI18n();
+  const navigation = useAppNavigation();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.devPanel.status.server;
   const [period, setPeriod] = useState<MonitorPeriod>('day');
   const [sheet, setSheet] = useState<ServerSheet | null>(null);
@@ -72,9 +81,10 @@ export function ServerMonitorBlock({ query }: { query: UseQueryResult<ServerMoni
   const telegram = telegramStateOf(view.telegram);
   const video = videoStateOf(view.video);
   const tiles = view.latest ? metricTiles(view.latest, t, locale) : [];
-  const incidents = incidentRows(view, t, locale, zone);
+  const incidents = incidentRows(view, t, m.developer.server, locale, zone);
   const availabilityNote = availabilityCaption(view.availability.latest, t, now, locale, zone);
   const sources = view.availability.latest ? sourceLines(view.availability.latest, t) : [];
+  const aiState = aiStateOf(ai, m.developer, { now, locale, days: dict.planner.common.days, zone });
   const telegramNote = telegramCaption(view.telegram, t, now, locale, zone);
 
   return (
@@ -92,6 +102,17 @@ export function ServerMonitorBlock({ query }: { query: UseQueryResult<ServerMoni
         </View>
 
         <ListCard testID="server-states">
+          {/* First of them: it is what the panel is opened for when a teacher says that nothing is being checked. */}
+          <ListRow
+            title={m.developer.ai.title}
+            // The time at its end is half of the answer: it is never cut, and no dot is left at the end of the line before it.
+            subtitleNode={aiState.facts.length > 0 ? <FactLine facts={aiState.facts} color="redText" /> : undefined}
+            right={<StateMark label={aiState.label} tone={aiState.failing ? 'red' : null} />}
+            accessibilityLabel={[m.developer.ai.title, aiState.label, ...aiState.facts].join(', ')}
+            onPress={() => navigation.open({ screen: 'developer.journal', section: AI_FAILURES_QUERY.section.join(','), outcome: AI_FAILURES_QUERY.outcome, days: AI_FAILURES_QUERY.days })}
+            inset={0}
+            testID="server-ai"
+          />
           <ListRow
             title={t.availability}
             subtitle={availabilityNote ?? undefined}

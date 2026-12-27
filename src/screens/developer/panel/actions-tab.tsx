@@ -5,14 +5,14 @@ import { View } from 'react-native';
 import { failedActionText, qk, useApi } from '@/api';
 import type { PanelAction, PhotoRetentionQuestion, RetentionConfirmation } from '@/api/types';
 import { RetryWaitLine } from '@/components/retry-wait';
-import { keepEnd } from '@/domain/keep-together';
+import { keepDashes, keepEnd } from '@/domain/keep-together';
 import { useI18n } from '@/i18n';
 import { useHintsEnabled } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { Chip, Dialog, Icon, IconTile, ListCard, ListRow, Panel, Panels, Spinner, useStatusAnnouncement } from '@/ui';
 
 import { BudgetsBlock } from './budgets-block';
-import { PANEL_ACTION_ROWS, type ActionConfirm, type BudgetRow, type PanelActionRow } from './logic';
+import { modelLines, PANEL_ACTION_ROWS, type ActionConfirm, type BudgetRow, type PanelActionRow } from './logic';
 import { PhotoRetentionDialog } from './photo-retention-dialog';
 import type { PanelResult } from './result-line';
 import { useRetryLock } from './use-retry-lock';
@@ -21,13 +21,13 @@ import { useRetryLock } from './use-retry-lock';
  * Actions tab (07 §1.9 as changed by 93-sync-developer C2, 94 R24; layout: docs/design/glass-over-paper.md §7,
  * §1a): the seven service actions as rows of one card, each with the site's icon. A row is the action's name;
  * what it does is a hint (shown only with hints on), and the outcome is a glyph on the right — a spinner while
- * it runs (the availability check takes a few seconds), a tick when it is done, a red «Ошибка» with the
- * server's message under the name when it failed. The whole row runs the action; the photo clean-up may answer
+ * it runs (the availability check takes a few seconds), a tick when it is done, a red «Ошибка» when it failed, with the
+ * server's answer under the name either way ([MOBILE] the site shows a line under the buttons). The whole row runs the action; the photo clean-up may answer
  * with a question first (`PhotoRetentionDialog`), which is no failure. The panel data and the
  * server monitor are refreshed after every action, as the site refreshes its page. A tablet shows the AI
  * budgets next to the list: two of the actions change them.
  */
-export function ActionsTab({ budgets }: { budgets: readonly BudgetRow[] }) {
+export function ActionsTab({ budgets, shown }: { budgets: readonly BudgetRow[]; shown: boolean }) {
   const styles = useStyles();
   const theme = useTheme();
   const queryClient = useQueryClient();
@@ -40,7 +40,7 @@ export function ActionsTab({ budgets }: { budgets: readonly BudgetRow[] }) {
   };
 
   const rows = PANEL_ACTION_ROWS.map((row, index) => (
-    <ActionRow key={row.action} row={row} divider={index < PANEL_ACTION_ROWS.length - 1} onSettled={afterAction} />
+    <ActionRow key={row.action} row={row} shown={shown} divider={index < PANEL_ACTION_ROWS.length - 1} onSettled={afterAction} />
   ));
 
   if (theme.tablet) {
@@ -60,13 +60,26 @@ export function ActionsTab({ budgets }: { budgets: readonly BudgetRow[] }) {
   return <ListCard testID="panel-actions">{rows}</ListCard>;
 }
 
-function ActionRow({ row, divider, onSettled }: { row: PanelActionRow; divider: boolean; onSettled: (action: PanelAction) => void }) {
+type ActionRowProps = {
+  row: PanelActionRow;
+  /** The tab is in front: an answer that has been read goes when it is left, a failure stays. */
+  shown: boolean;
+  divider: boolean;
+  onSettled: (action: PanelAction) => void;
+};
+
+function ActionRow({ row, shown, divider, onSettled }: ActionRowProps) {
   const styles = useStyles();
   const theme = useTheme();
   const api = useApi();
   const { dict, m } = useI18n();
   const t = dict.planner.devPanel;
   const [result, setResult] = useState<PanelResult | null>(null);
+  const [wasShown, setWasShown] = useState(shown);
+  if (shown !== wasShown) {
+    setWasShown(shown);
+    if (!shown && result?.ok) setResult(null);
+  }
   const [confirming, setConfirming] = useState(false);
   // The server's question before solution photos are deleted: nothing has been done yet.
   const [question, setQuestion] = useState<PhotoRetentionQuestion | null>(null);
@@ -102,8 +115,9 @@ function ActionRow({ row, divider, onSettled }: { row: PanelActionRow; divider: 
   const description = t.actions[row.hint];
   const failed = !run.isPending && result !== null && !result.ok;
   const done = !run.isPending && result !== null && result.ok;
-  // An error message always stays on screen; the description of the action is a hint.
-  const caption = failed ? result.message : hints && !run.isPending ? description : undefined;
+  // The answer stays on screen, a good one too: «Проверить подключение к ИИ» had only a tick, and what was asked is how it answered. The
+  // description of the action is a hint.
+  const caption = (failed || done) && result.message ? result.message : hints && !run.isPending ? description : undefined;
   // Everything the row says or stands for, for a screen reader: the name, what it does, how it went.
   const spoken = [title, description, run.isPending ? t.actionRunning : result?.message].filter(Boolean).join('. ');
 
@@ -116,8 +130,8 @@ function ActionRow({ row, divider, onSettled }: { row: PanelActionRow; divider: 
         title={keepEnd(title)}
         // The names are sentences («Разморозить зависшие проверки»): they wrap instead of ending in «…».
         titleLines={2}
-        subtitle={caption}
-        subtitleLines={4}
+        subtitle={caption && keepDashes(modelLines(caption))}
+        subtitleLines={5}
         subtitleTone={failed ? 'attention' : 'muted'}
         right={
           run.isPending ? (

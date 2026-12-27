@@ -59,7 +59,7 @@ export function ReviewAssignmentCard({ studentId, assignment, expanded, folded, 
           they are what tells several homeworks of the same topic apart. */}
       <CardPressArea
         accessibilityLabel={format(expanded ? m.teacher.card.collapse : m.teacher.card.expand, { title: summary.title })}
-        accessibilityParts={[summary.aside?.text ?? '', facts, summary.caption, summary.completed ? dict.students.review.completed : '']}
+        accessibilityParts={[summary.aside?.text ?? '', summary.arrived ?? '', facts, summary.caption, summary.completed ? dict.students.review.completed : '']}
         expanded={expanded}
         onPress={(event) => onToggle(event.nativeEvent.pageY)}
         testID={`review-assignment-toggle-${assignment.id}`}
@@ -98,6 +98,7 @@ export function ReviewAssignmentCard({ studentId, assignment, expanded, folded, 
         onCancel={onCancel}
         explained={expanded}
         aside={summary.aside}
+        arrived={expanded ? null : summary.arrived}
       />
       <HomeworkAiEditStatus studentId={studentId} assignment={assignment} aiEdit={aiEdit} testID={`review-ai-edit-status-${assignment.id}`} />
       {expanded ? (

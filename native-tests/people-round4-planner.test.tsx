@@ -94,7 +94,7 @@ describe('the picked day of the schedule', () => {
     await app.settle();
     const at = listRows(app).indexOf('elsewhere-all');
     expect(at).toBeGreaterThan(0);
-    expect(textAt(app, 'staff-schedule-day-elsewhere-all')).toBe('Чт, 19 нояб. — выше, под календарём');
+    expect(textAt(app, 'staff-schedule-day-elsewhere-all')).toBe('Чт, 19 нояб. — под календарём5');
     await tap(app, '#calendar-next');
     await app.advance(1000);
     await app.settle();
@@ -108,11 +108,12 @@ describe('the picked day of the schedule', () => {
     await tap(app, '#calendar-day-2026-11-21');
     const rows = listRows(app);
     expect(rows.slice(rows.indexOf('elsewhere-own') - 1, rows.indexOf('elsewhere-own') + 2)).toEqual(['les_dasha_info', 'elsewhere-own', 'les_budget']);
-    expect(textAt(app, 'staff-schedule-day-elsewhere-own')).toBe('Сб, 21 нояб. — выше, под календарём');
+    expect(textAt(app, 'staff-schedule-day-elsewhere-own')).toBe('Сб, 21 нояб. — под календарём1');
+    expect(byTestId(app, 'staff-schedule-day-elsewhere-own')?.props.accessibilityLabel).toBe('Сб, 21 нояб. — под календарём, занятий: 1');
 
     const tablet = await visit({ as: ANNA, url: '/teacher/schedule', arrange: onTablet });
     await tap(tablet, '#calendar-day-2026-11-21');
-    expect(textAt(tablet, 'staff-schedule-day-elsewhere-own')).toBe('Сб, 21 нояб. — слева');
+    expect(textAt(tablet, 'staff-schedule-day-elsewhere-own')).toBe('Сб, 21 нояб. — слева1');
     expect(byTestId(tablet, 'staff-schedule-day-elsewhere-own')?.props.accessibilityRole).toBeUndefined();
   });
 
@@ -128,13 +129,13 @@ describe('the picked day of the schedule', () => {
     expect(dayTitle(app)).toMatch(/^16 ноября/);
   });
 
-  it('says how long the teacher leads that day, from two own lessons on', async () => {
+  it('says how much the teacher leads that day, from two own lessons on, that week and that month', async () => {
     const app = await visit({ as: IGOR, url: '/teacher/schedule' });
     await tap(app, '#calendar-day-2026-11-19');
     // 12:00, 15:00, 16:00 and 18:00 are his.
-    expect(textAt(app, 'staff-schedule-day-hours')).toBe('Вы ведёте 4 ч');
+    expect(labelOf(app, 'staff-schedule-day-hours')).toMatch(/^Вы ведёте 4 занятия, 4 ч, за неделю \d+ занят[а-я]+, \d+ ч( \d+ мин)?, за месяц \d+ занят[а-я]+, \d+ ч( \d+ мин)?$/);
     await tap(app, '#calendar-day-2026-11-18');
-    expect(hasTestId(app, 'staff-schedule-day-hours')).toBe(false);
+    expect(labelOf(app, 'staff-schedule-day-hours')).toMatch(/^За неделю /);
   });
 });
 

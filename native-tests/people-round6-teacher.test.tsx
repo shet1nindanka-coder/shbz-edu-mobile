@@ -153,7 +153,7 @@ describe('what the card of a student says', () => {
     const app = await visit({ as: ANNA, url: ILYA, arrange: onSide });
     const topics = idsOf(app, /^about-unsolved-/);
     const other = topics.at(-1)!;
-    expect(labelOf(app, other)).toMatch(/^.+, не решено \d+\. Выдать ДЗ$/);
+    expect(labelOf(app, other)).toMatch(/^.+, не решено \d+\. Выдать ДЗ\. № \d[\d, ]*/);
     const title = labelOf(app, other).split(', не решено')[0]!;
     await tap(app, `#${other}`);
     expect(app.path()).toBe(`${ILYA}/assign`);

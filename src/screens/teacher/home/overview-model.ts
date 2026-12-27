@@ -75,14 +75,22 @@ export function lessonEndClock(lesson: { startsAt: string; durationMinutes: numb
   return formatInZone(Date.parse(lesson.startsAt) + lesson.durationMinutes * 60_000, 'time', locale, zone) ?? '';
 }
 
-/** One lesson of the rest of the day: «17:40–18:25  Даша Белова» — till when, or the breaks have to be counted in the head. */
-export type LaterLessonRow = { id: string; time: string; timeSpoken: string; who: string };
+/**
+ * One lesson of the rest of the day: «17:40–18:25  Даша Белова» — till when, or the breaks have to be counted in the head. `empty` — a
+ * student is in it and not one number yet: he comes in an hour, and the row read like the one of a ready lesson (Игорь).
+ */
+export type LaterLessonRow = { id: string; time: string; timeSpoken: string; who: string; empty: boolean };
 
 /** What stands under the nearest lesson: «Дальше: Даша Белова · 17:40–18:25», or the rest of today row by row. */
 export type LaterLessons =
-  | { kind: 'then'; id: string; who: string; when: string; whenSpoken: string }
+  | { kind: 'then'; id: string; who: string; when: string; whenSpoken: string; empty: boolean }
   /** `hidden` — how many more there are today: «Ещё сегодня: 2» leads to today in the schedule. */
   | { kind: 'today'; rows: LaterLessonRow[]; hidden: number };
+
+/** Nobody has given the student of this lesson a number, and no pick is on its way or was lost (that has a mark of its own on «занятия»). */
+function withoutNumbers({ participantsCount, manage, failedCount, pendingCount }: LessonListItem): boolean {
+  return participantsCount > 0 && !manage.hasNumbers && failedCount + pendingCount === 0;
+}
 
 /**
  * The lessons after the shown one (99 §7.2): the rest of today in the zone of the device; nothing more today and a lesson is
@@ -107,14 +115,15 @@ export function laterLessonsView(
   const [first] = rows;
   if (!first) return null;
   if (rows.length === 1) {
-    const then = { kind: 'then', id: first.id, who: lessonWho(first) } as const;
+    // Of tomorrow's lesson it is no news, as in the list of lessons.
+    const then = { kind: 'then', id: first.id, who: lessonWho(first), empty: today && withoutNumbers(first) } as const;
     if (today) return { ...then, when: span(first).shown, whenSpoken: span(first).spoken };
     const day = formatLessonWhen(first.startsAt, now, locale, days, zone);
     return { ...then, when: day, whenSpoken: day };
   }
   return {
     kind: 'today',
-    rows: rows.map((lesson) => ({ id: lesson.id, time: span(lesson).shown, timeSpoken: span(lesson).spoken, who: lessonWho(lesson) })),
+    rows: rows.map((lesson) => ({ id: lesson.id, time: span(lesson).shown, timeSpoken: span(lesson).spoken, who: lessonWho(lesson), empty: withoutNumbers(lesson) })),
     hidden,
   };
 }
@@ -137,6 +146,23 @@ export function attentionTarget(item: StudentAttentionItem | CallsAttentionItem)
 export function attentionTexts(t: HomeTexts, { home, review }: Pick<MobileDictionary['teacher'], 'home' | 'review'>): { shown: HomeTexts; spoken: HomeTexts } {
   const spoken = { ...t, attention: { ...t.attention, reviewChipForms: review.toReviewForms } };
   return { spoken, shown: { ...spoken, attention: { ...spoken.attention, redChipForms: home.notSolvedForms, redForms: home.notSolvedForms } } };
+}
+
+/**
+ * The facts of a student in «Требует внимания» for the eye. What waits for a mark comes first, in the words of its chip, when the chip is
+ * taken by something else: a grey «проверить 1 номер» among three grey facts was missed (Игорь). `toReview` is that fact, or null.
+ */
+export function attentionFacts(
+  item: StudentAttentionItem,
+  details: readonly string[],
+  locale: Locale,
+  shown: HomeTexts,
+  toReviewForms: readonly string[],
+): { toReview: string | null; facts: readonly string[] } {
+  if (item.reason === 'review' || item.review === 0) return { toReview: null, facts: details };
+  const { reviewForms, reviewLessonForms } = shown.attention;
+  const said = plural(locale, item.review, item.reviewLessonId ? reviewLessonForms : reviewForms);
+  return { toReview: plural(locale, item.review, toReviewForms), facts: details.filter((fact) => fact !== said) };
 }
 
 /** Names in one part of the calls row; the rest are a number. */
@@ -176,7 +202,7 @@ export function callsShown(item: CallsRow, andMore: string, m: MobileDictionary[
 export type PulseRowView = {
   id: string;
   name: string;
-  /** «решено 4 за 7 дней · вчера» or «занятие сегодня в 17:00». */
+  /** «засчитано 4 за 7 дней · вчера» or «занятие сегодня в 17:00». */
   meta: string;
   /** The same in words for a screen reader. */
   metaSpoken: string;
@@ -188,7 +214,9 @@ export type PulseRowView = {
 /**
  * One student of «Ученики» (the site's `TeacherStudentsPulse` row), days in the device zone. A student without
  * any marks shows the nearest lesson or homework due date instead of «пока без отметок» when `rowTexts` is
- * given (`describePulseMeta` with `upcoming`, 93-sync-teacher-students §2.6).
+ * given (`describePulseMeta` with `upcoming`, 93-sync-teacher-students §2.6). [MOBILE] A lesson of today does not hide what he has done in
+ * the week: it stands at the top of the page already, and the best student of the week read as one who has done nothing (Игорь). Spoken
+ * are both.
  */
 export function pulseRowView(
   row: StudentPulseRow,
@@ -199,24 +227,28 @@ export function pulseRowView(
   rowTexts?: Dictionary['students']['row'],
 ): PulseRowView {
   const daysAgo = calendarDaysAgo(row.lastActiveAt ? new Date(row.lastActiveAt) : null, new Date(now), zone);
-  const meta = describePulseMeta(
-    {
-      solved7: row.solved7,
-      daysAgo,
-      lessonAt: row.lessonAt ? new Date(row.lessonAt) : null,
-      nextLessonAt: row.nextLessonAt ? new Date(row.nextLessonAt) : null,
-      homeworkDueAt: row.homeworkDueAt ? new Date(row.homeworkDueAt) : null,
-    },
-    locale,
-    t,
-    zone,
-    rowTexts ? { rowTexts, now: new Date(now) } : undefined,
-  );
+  const lessonAt = row.lessonAt ? new Date(row.lessonAt) : null;
+  const describe = (lesson: Date | null) =>
+    describePulseMeta(
+      {
+        solved7: row.solved7,
+        daysAgo,
+        lessonAt: lesson,
+        nextLessonAt: row.nextLessonAt ? new Date(row.nextLessonAt) : null,
+        homeworkDueAt: row.homeworkDueAt ? new Date(row.homeworkDueAt) : null,
+      },
+      locale,
+      t,
+      zone,
+      rowTexts ? { rowTexts, now: new Date(now) } : undefined,
+    );
+  const atWork = row.solved7 > 0;
+  const meta = describe(atWork ? null : lessonAt);
   return {
     id: row.id,
     name: row.name,
     meta: meta.text,
-    metaSpoken: meta.sr,
+    metaSpoken: atWork && lessonAt ? `${meta.sr}. ${describe(lessonAt).sr}` : meta.sr,
     red: row.redCount,
     redSpoken: row.redCount > 0 ? plural(locale, row.redCount, t.redForms) : '',
   };

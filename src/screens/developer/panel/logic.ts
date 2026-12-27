@@ -40,6 +40,16 @@ export function budgetRows(budgets: readonly AiBudgetUsage[] | undefined): Budge
   });
 }
 
+// ───────────────────────────── the answer of an action ─────────────────────────────
+
+/**
+ * «Модели отвечают, мс: gpt-6.1-sol — 640, gpt-6-luna — 410.» as a line for every model: a name has hyphens, a caption breaks at them, and
+ * «gpt-6-» / «luna — 410» was hard to read. Any other answer stays as it came.
+ */
+export function modelLines(message: string): string {
+  return message.replace(/: (?=[\w.-]+ — \d)/, ':\n').replace(/( — \d+), (?=[\w.-]+ — \d)/g, '$1\n');
+}
+
 // ───────────────────────────── status blocks ─────────────────────────────
 
 export type StatTileKey =
@@ -76,7 +86,8 @@ export type StatTile = {
 
 /**
  * «Сейчас» and «Платформа» of the Status tab, in the site's order. A gauge keeps its zero (98 §3.4); a note stands only
- * where it adds something: «Занятий идёт» has none, «Зависших проверок» one above 0.
+ * where it adds something: «Зависших проверок» has one above 0. [MOBILE] «Занятий открыто» in place of «Занятий идёт»: the statistics said «Идут
+ * 2 занятия» of the same minute.
  */
 export function statSections(
   stats: DeveloperPanelStats,
@@ -84,15 +95,15 @@ export function statSections(
   locale: Locale,
   zone: DisplayZone,
   now: number,
-  /** `m.developer.status.files` and `dict.topics.widgets.numberForms`. */
-  short: { files: string; numberForms: readonly string[] },
+  /** Of `m.developer.status`, and `dict.topics.widgets.numberForms`. */
+  short: { files: string; lessonsOpen: string; lessonsOpenHint: string; numberForms: readonly string[] },
 ): { now: StatTile[]; platform: StatTile[] } {
   const s = t.status;
   return {
     now: [
       { key: 'queue', label: s.queue, value: String(stats.queueLength), explanation: s.queueHint, wide: false },
       { key: 'aiQueue', label: s.aiQueue, value: String(stats.aiQueueLength), explanation: s.aiQueueHint, wide: false },
-      { key: 'liveLessons', label: s.liveLessons, value: String(stats.liveLessons), wide: false },
+      { key: 'liveLessons', label: short.lessonsOpen, value: String(stats.liveLessons), explanation: short.lessonsOpenHint, wide: false },
       {
         key: 'staleChecks',
         label: s.staleChecks,

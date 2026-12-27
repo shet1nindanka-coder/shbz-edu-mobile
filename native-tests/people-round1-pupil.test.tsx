@@ -73,7 +73,7 @@ describe('the one button of a homework (Артём, Кирилл, Вера)', ()
     const result = resultIn(app);
     expect(result).toMatch(/^Верно: \d+/);
     // He stood on 211, and the photo had another number.
-    if (!/Верно: [\d, ]*211/.test(result)) expect(result).toMatch(/На фото не нашли: [\d, ]*211/);
+    if (!/Верно: [\d, ]*211/.test(result)) expect(result).toMatch(/Ещё сдать: [\d, ]*211/);
     // The page stays on his number; the old photos are folded under the new ones.
     expect(hasTestId(app, 'number-card-211')).toBe(true);
     expect(hasTestId(app, 'homework-sent-fold')).toBe(true);

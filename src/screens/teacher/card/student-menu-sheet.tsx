@@ -9,7 +9,7 @@ import { BottomSheet, CopyRow } from '@/ui';
 
 import type { CardMenuRow } from './card-screen';
 
-export type StudentMenuAction = { kind: 'report'; period: ReportPeriod } | { kind: 'resetPassword' } | { kind: 'deleteStudent' } | { kind: 'segment'; run: () => void };
+export type StudentMenuAction = { kind: 'report'; period: ReportPeriod } | { kind: 'parentCall' } | { kind: 'resetPassword' } | { kind: 'deleteStudent' } | { kind: 'segment'; run: () => void };
 
 export type StudentMenuSheetProps = {
   visible: boolean;
@@ -30,8 +30,8 @@ export type StudentMenuSheetProps = {
 
 /**
  * The "⋯" menu of the student card (docs/spec/04-teacher-students.md S3, mobile note): the login to copy, then the row of the
- * segment in front («ДЗ»: hide the staff's diagnostics while the phone is shown to the student) and the
- * rows of the platform's action sheets — the three PDF reports and "reset password" (the site's «Отчёт ▾» and «⋯»).
+ * segment in front («ДЗ»: hide the staff's diagnostics while the phone is shown to the student), «Звонок родителям» — his form in
+ * «Звонки», for a developer his history — and the rows of the platform's action sheets — the three PDF reports and "reset password" (the site's «Отчёт ▾» and «⋯»).
  * Deleting a student is the developer's: since he opens the card from «Аккаунты» (94 R5) the row is there for him only,
  * last and red, under a line; the dialog confirms it. Every report row names itself («Отчёт: 30 дней»), so the rows need
  * no caption and no explanation above or under them (docs/design/glass-over-paper.md §1a, §7).
@@ -75,6 +75,7 @@ export function StudentMenuSheet({ visible, student, reportsBlocked, reportsWait
                 testID={segmentRow.testID}
               />
             ) : null}
+            <SheetActionRow label={m.teacher.card.parentCall} icon="phone" onPress={() => onSelect({ kind: 'parentCall' })} testID="student-menu-call" />
             {reports.map((report) => (
               <SheetActionRow
                 key={report.period}

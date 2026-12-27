@@ -1,9 +1,9 @@
 // Pure rules of the student «Обзор» (site `app/(dashboard)/student/page.tsx`, 93-sync-student S1). No React.
-import type { StudentProgressCountsDto } from "@/api/types";
+import type { ActiveLessonDto, GetHomeworksResponse, StudentProgressCountsDto, StudentProgressTopicDto } from "@/api/types";
 import { isHomeworkOverdue } from "@/domain/statuses";
 import { progressBarShares } from "@/domain/student-progress";
 
-import { splitHomeworks } from "../work/logic";
+import { lessonParts, splitHomeworks, visibleLessonItems } from "../work/logic";
 
 /** The site's `UpcomingDeadlinesCard limit={4}`. */
 const UPCOMING_LIMIT = 4;
@@ -38,6 +38,27 @@ export function progressBarParts(counts: StudentProgressCountsDto): ProgressBarP
   return { ...shares, none };
 }
 
+/**
+ * The unmarked numbers of a topic that nothing asks for now: no unfinished homework has them, and the lesson that is on has not set them.
+ * In one group with the rest «Не отмечено · 6» looked like a debt of numbers nobody had given (Илья, Тимур, round 7). Null — the
+ * homeworks or the lesson are not read, and nothing is guessed. `lesson` — null when none is on.
+ */
+export function unsetNumberIds(
+  topic: Pick<StudentProgressTopicDto, "numbers">,
+  homeworks: Pick<GetHomeworksResponse, "available" | "assignments"> | undefined,
+  lesson: Pick<ActiveLessonDto, "items" | "closesAt"> | null | undefined,
+  now: number,
+): ReadonlySet<string> | null {
+  if (!homeworks?.available || lesson === undefined) return null;
+  const isOn = lesson !== null && Date.parse(lesson.closesAt) > now;
+  const set = new Set([
+    ...splitHomeworks(homeworks.assignments, now).active.flatMap(({ numbers }) => numbers.map((number) => number.homeworkNumberId)),
+    // The numbers of the extra part are not named before it opens: here neither (`numberPlace`).
+    ...(isOn ? visibleLessonItems(lessonParts(lesson.items)).map((item) => item.homeworkNumberId) : []),
+  ]);
+  return new Set(topic.numbers.filter(({ id, status }) => status === null && !set.has(id)).map(({ id }) => id));
+}
+
 /** Route name of the tab «обзор» (`useCurrentTab`). */
 export const HOME_TAB = "(home)";
 
@@ -47,7 +68,7 @@ export type ProgressReturn = "leaving" | "over";
 /**
  * Where a student who opened a number from «Мой прогресс» is now (`tab` — null while something lies over the tabs). `back` — the
  * overview is in front again: the sheet of the topic opens once more. Another tab in front — he has gone elsewhere, and it is
- * forgotten.
+ * forgotten; so it is when he asks for the overview itself, «обзор» in the dock, over the page of the number (`useSectionOpened`).
  */
 export function progressReturn(state: ProgressReturn | null, tab: string | null): ProgressReturn | "back" | null {
   if (state === null) return null;

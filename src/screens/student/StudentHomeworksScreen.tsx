@@ -47,8 +47,9 @@ export type StudentHomeworksScreenProps = NonNullable<ScreenParams['student.home
  * done.
  *
  * When the overdue ones lie past the first rows, a red line over the list says how many: one opens by it, several are led to and
- * lit for a moment. Left for another section, the page is on «Активные» again: a homework opened from the bell was not to be
- * found under «Выполненные».
+ * lit for a moment. Left for another section, the page is on «Активные» again, and so it is after a homework of that half was opened from
+ * the bell, over the page that stood on «Выполненные»: «‹ Домашние задания» leads to where that one lies. One he has just finished does
+ * not turn the list over.
  *
  * A tablet shows both halves in the left panel as two titled parts of one list and the selected homework in the right one, so a
  * row selects instead of pushing a screen; a link to a homework shows the same with it picked, and the way back it came by. The one
@@ -132,9 +133,15 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
   const shown = segment === 'active' ? active : archived;
 
   // The homework that is shown: the picked one while it exists, else the first active.
-  const { open: picked, pick, close } = useOpenHomework(linked?.assignmentId ?? null, { live, tablet: theme.tablet });
+  const { open: picked, last, pick, close, stopAt } = useOpenHomework(linked?.assignmentId ?? null, { live, tablet: theme.tablet });
   const pickedId = picked?.id ?? null;
   const all = [...active, ...archived];
+  // The list is in front again, and something was opened over it meanwhile.
+  const [lastSeen, setLastSeen] = useState(last);
+  if (live && lastSeen !== last) {
+    setLastSeen(last);
+    if (!theme.tablet && segment === 'done' && active.some((homework) => homework.id === last?.id)) setSegment('active');
+  }
   // A linked homework is shown also when the list does not have it: its own request says whether it exists.
   const known = pickedId !== null && (pickedId === linked?.assignmentId || !data || all.some((homework) => homework.id === pickedId));
   const selectedId = (known ? pickedId : null) ?? all[0]?.id ?? null;
@@ -196,6 +203,8 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
         grid={theme.tablet}
         checked={asLinked && linked?.checked}
         initialNumber={asLinked ? linked?.number : undefined}
+        stoppedAt={picked?.id === detailId ? picked.numberId : undefined}
+        onNumber={(numberId) => stopAt(detailId, numberId)}
         scrollRef={detailScrollRef}
         parts={parts}
         onUsed={() => {

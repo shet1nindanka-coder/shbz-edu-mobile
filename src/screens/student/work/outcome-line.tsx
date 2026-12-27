@@ -4,14 +4,15 @@ import type { HomeworkNumberStatus } from '@/api/types';
 import { makeStyles, useTheme, type ColorToken } from '@/theme';
 import { Icon, STATUS_ICONS, Text, type IconName } from '@/ui';
 
-/** `waiting` — nobody has judged it yet: the teacher will. */
-export type OutcomeTone = HomeworkNumberStatus | 'waiting' | 'muted';
+/** `waiting` — nobody has judged it yet: the teacher will; `failed` — its check broke off, and the photo is to be handed in once more. */
+export type OutcomeTone = HomeworkNumberStatus | 'waiting' | 'failed' | 'muted';
 
 const TONE_COLOR: Record<OutcomeTone, ColorToken> = {
   GREEN: 'greenText',
   YELLOW: 'yellowText',
   RED: 'redText',
   waiting: 'label',
+  failed: 'dangerText',
   muted: 'textMuted',
 };
 
@@ -31,7 +32,7 @@ export function OutcomeLine({ tone, text, aligned = false, testID }: OutcomeLine
   const styles = useStyles();
   const theme = useTheme();
   const color = TONE_COLOR[tone];
-  const icon: IconName | null = tone === 'waiting' ? 'clock' : tone === 'muted' ? null : STATUS_ICONS[tone];
+  const icon: IconName | null = tone === 'waiting' ? 'clock' : tone === 'muted' || tone === 'failed' ? null : STATUS_ICONS[tone];
   return (
     <View style={styles.row}>
       {icon ? (

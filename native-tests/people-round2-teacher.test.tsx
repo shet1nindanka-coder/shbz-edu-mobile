@@ -97,7 +97,7 @@ describe('a doubt of the AI about a number that had a mark', () => {
     expect(textAt(app, 'review-waiting-hw_sasha_open')).toBe('на проверку · 1 номер');
     await tap(app, '#review-assignment-toggle-hw_sasha_open');
     await app.settle();
-    expect(textAt(app, 'review-number-open-num_218')).toBe('218ИИ: на проверке · было «не решено»');
+    expect(textAt(app, 'review-number-open-num_218')).toBe('218ИИ не уверен · было «не решено»');
     expect(isLit(app, 'review-number-status-num_218-RED')).toBe(false);
     expect(isLit(app, 'review-number-status-num_211-RED')).toBe(true);
 

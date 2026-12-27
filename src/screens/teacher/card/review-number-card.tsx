@@ -19,9 +19,9 @@ export type ReviewNumberCardProps = {
   number: TeacherHomeworkNumber;
   /** Verdict of the latest finished check for this number, if it has one. */
   result: TeacherHomeworkCheckResult | undefined;
-  /** The AI could not judge it although it had a mark already, and nobody has answered: «ИИ: на проверке · было «не решено»». */
+  /** The AI could not judge it although it had a mark already, and nobody has answered: «ИИ не уверен · было «не решено»». */
   doubt: boolean;
-  /** A check has ended and has nothing about this number. */
+  /** A check has ended and has nothing about this number (`saysMissing`). */
   missing: boolean;
   /** What it is judged by (`numberPhotos`). */
   photos: readonly HomeworkPhotoRef[];
@@ -66,7 +66,12 @@ export function ReviewNumberCard({ number, result, doubt, missing, photos, lesso
       )}
     </Field>
   );
-  const verdict = result ? t.verdict[result.verdict].chip : missing ? mt.notOnPhoto : '';
+  const unsure = result?.verdict === 'UNCERTAIN';
+  const verdict = unsure ? (doubt ? mt.aiUnsure : mt.aiUnsureYours) : result ? t.verdict[result.verdict].chip : missing ? mt.notOnPhoto : '';
+  // The mark is his answer: «ИИ не уверен» and the comment of a check that could not decide («Верно.») would only argue with it. Answered
+  // in this very window, they leave their place empty: what stands under them does not move.
+  const answered = unsure && !doubt && number.status !== null;
+  const [answeredBefore] = useState(answered);
 
   const noPhotos =
     photos.length === 0 ? (
@@ -132,8 +137,14 @@ export function ReviewNumberCard({ number, result, doubt, missing, photos, lesso
       }
       tail={
         <View style={styles.part}>
-          {verdict || result?.comment ? (
-            <View style={styles.said}>
+          {(verdict || result?.comment) && !(answered && answeredBefore) ? (
+            <View
+              style={[styles.said, answered ? styles.gone : null]}
+              accessibilityElementsHidden={answered}
+              importantForAccessibility={answered ? 'no-hide-descendants' : 'auto'}
+              aria-hidden={answered || undefined}
+              testID={answered ? undefined : `review-number-said-${number.homeworkNumberId}`}
+            >
               {/* A colour only where the verdict asks for attention; «Верно» is a plain fact, and so is what the teacher has overruled. */}
               {result?.verdict === 'INCORRECT' && numberWord(number.status, result.verdict) === 'ai' ? (
                 <Chip tone="red" label={verdict} style={styles.verdict} />
@@ -217,6 +228,7 @@ const useStyles = makeStyles((t) => ({
   field: { gap: t.space.xxs },
   task: { gap: t.space.md },
   said: { gap: t.space.sm },
+  gone: { opacity: 0 },
   verdict: { alignSelf: 'flex-start' },
   diagnostics: { gap: t.space.xxs, paddingLeft: t.sizes.icon.sm + t.space.sm, paddingBottom: t.space.xs },
   history: { alignSelf: 'flex-start' },

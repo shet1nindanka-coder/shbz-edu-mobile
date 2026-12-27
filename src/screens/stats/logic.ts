@@ -287,32 +287,36 @@ export type TopicRowView = {
   accessibilityLabel: string;
 };
 
-export function topicRowView(row: StatsTopicRow, texts: StatisticsTexts, stuckTemplate: string): TopicRowView {
+/** `t` — `m.stats.progress`. */
+export function topicRowView(row: StatsTopicRow, texts: StatisticsTexts, t: { topicStuck: string; topicCurrent: string }): TopicRowView {
   const { openAria } = texts.progress.topics;
   return {
     id: row.topicId,
     title: row.title,
-    stuck: row.stuck > 0 ? format(stuckTemplate, { n: row.stuck }) : null,
+    stuck: row.stuck > 0 ? format(t.topicStuck, { n: row.stuck }) : null,
     current: row.current > 0 ? String(row.current) : '—',
     // Every figure of the site's table is spoken; the eye gets the two the list is opened for.
-    accessibilityLabel: [format(openAria, { topic: row.title }), ...topicFigures(row, texts).map(({ label, value }) => `${label}: ${value}`)].join('. '),
+    accessibilityLabel: [format(openAria, { topic: row.title }), ...topicFigures(row, texts, t.topicCurrent).map(({ label, value }) => `${label}: ${value}`)].join('. '),
   };
 }
 
-/** The four figures of a topic, in the order учеников · сейчас · до 3 уровня · застряли. */
-export function topicFigures(row: StatsTopicRow, texts: StatisticsTexts): { key: 'worked' | 'current' | 'mastered' | 'stuck'; label: string; value: number }[] {
+/**
+ * The four figures of a topic, in the order учеников · решают · до 3 уровня · застряли. `current` — `m.stats.progress.topicCurrent`, as over the
+ * list of topics: the site's «Сейчас» was another word for the same three students.
+ */
+export function topicFigures(row: StatsTopicRow, texts: StatisticsTexts, current: string): { key: 'worked' | 'current' | 'mastered' | 'stuck'; label: string; value: number }[] {
   const { columns } = texts.progress.topics;
-  return (['worked', 'current', 'mastered', 'stuck'] as const).map((key) => ({ key, label: columns[key], value: row[key] }));
+  return (['worked', 'current', 'mastered', 'stuck'] as const).map((key) => ({ key, label: key === 'current' ? current : columns[key], value: row[key] }));
 }
 
 /* ── A student's way through the topics ─────────────────────────────────── */
 
-/** The dots of a step: `level` 0 … 3; null — nothing is drawn (solved numbers that carry no level, or no step). */
+/** The level of a step: 1 … 3 is drawn, 0 — nothing solved yet — is only said; null — not even that (solved numbers that carry no level, or no step). */
 export type LevelView = { level: number; label: string } | null;
 
 /**
- * Dots are drawn when the level is known or nothing is solved. Numbers whose label is not a six-digit code carry no level:
- * empty dots beside solved ones would read as «nothing solved».
+ * The level is said when it is known or nothing is solved. Numbers whose label is not a six-digit code carry no level:
+ * «nothing solved» beside solved ones would be untrue.
  */
 export function levelView(step: Pick<StatsTopicStep, 'level' | 'green' | 'yellow'> | undefined, texts: StatisticsTexts): LevelView {
   if (!step || (step.level === null && solvedCount(step) > 0)) return null;
@@ -324,42 +328,43 @@ export type JourneyMode = StatisticsStudentsPage['mode'];
 export type JourneyRowView = {
   id: string;
   name: string;
-  /** One caption; null — none. */
-  caption: string | null;
-  tone: 'attention' | 'muted';
+  /** What stands under the name, in its order; more than one only of a student who is on the topic and stuck in it. */
+  facts: readonly { text: string; tone: 'attention' | 'muted' }[];
   level: LevelView;
   accessibilityLabel: string;
 };
 
 const isUrgent = (reason: RiskReason) => reason.kind === 'overdue' || reason.kind === 'notSolved';
 
-/** A student's row: the caption and the dots depend on what the list is opened for. */
-export function journeyRowView(row: StatsStudentRow, mode: JourneyMode, topicId: string | null, context: StatsTextContext): JourneyRowView {
+/**
+ * A student's row: the caption and the dots depend on what the list is opened for. «Требуют внимания» is opened for the reason and has
+ * no dots: under it nobody could say what they count (разработчик). `working` — `m.stats.progress.rowCurrent`, the word of the figure over
+ * the list of a topic.
+ */
+export function journeyRowView(row: StatsStudentRow, mode: JourneyMode, topicId: string | null, context: StatsTextContext, working: string): JourneyRowView {
   const t = context.texts.progress;
   const current = row.steps.find((step) => step.isCurrent);
   const shown = mode === 'topic' ? row.steps.find((step) => step.topicId === topicId) : current;
   const level = levelView(shown, context.texts);
   const reasons = row.attention.map(riskReasonFromDto);
-  let caption: string | null = null;
-  let tone: JourneyRowView['tone'] = 'muted';
+  const facts: JourneyRowView['facts'][number][] = [];
   if (mode === 'attention') {
     const first = reasons[0];
-    caption = first ? riskChipLabel(first, { now: context.now, locale: context.locale, zone: context.zone, texts: t.chips }) : null;
-    tone = first && isUrgent(first) ? 'attention' : 'muted';
+    if (first) facts.push({ text: riskChipLabel(first, { now: context.now, locale: context.locale, zone: context.zone, texts: t.chips }), tone: isUrgent(first) ? 'attention' : 'muted' });
   } else if (mode === 'topic') {
-    caption = shown?.trouble ? t.row.trouble : shown?.isCurrent ? t.row.currentBadge : null;
-    tone = shown?.trouble ? 'attention' : 'muted';
+    // Both, or «Решают — 3» stood over two students who are on it: the third had «трудно» alone.
+    if (shown?.isCurrent) facts.push({ text: working, tone: 'muted' });
+    if (shown?.trouble) facts.push({ text: t.row.trouble, tone: 'attention' });
   } else {
-    caption = current?.title ?? t.row.noTopics;
+    facts.push({ text: current?.title ?? t.row.noTopics, tone: 'muted' });
   }
   return {
     id: row.id,
     name: row.name,
-    caption,
-    tone,
-    level,
+    facts,
+    level: mode === 'attention' ? null : level,
     // Every reason in full: the row draws only the first one.
-    accessibilityLabel: [row.name, ...(mode === 'attention' ? reasonTexts(row, context) : [caption]), shown && level ? `${shown.title}, ${level.label}` : null]
+    accessibilityLabel: [row.name, ...(mode === 'attention' ? reasonTexts(row, context) : facts.map((fact) => fact.text)), shown && level ? `${shown.title}, ${level.label}` : null]
       .filter(Boolean)
       .join('. '),
   };
@@ -386,40 +391,39 @@ export type StepView = {
   id: string;
   title: string;
   when: string;
-  /** «сейчас» — the topic of the last work. */
-  current: string | null;
-  trouble: boolean;
+  /** «трудно» — the site's word of a topic he is stuck on. That a topic is the one of now is said by its date, «с 18 дек.», and spoken. */
+  trouble: string | null;
   counts: { green: number; yellow: number; red: number; none: number };
+  /** «не решено 1 · из 6», the words under the bar in the student's card. */
+  marks: string;
   level: LevelView;
   accessibilityLabel: string;
 };
 
-/** The way of a student: a step per topic, in the order of the first work. */
-export function journeySteps(row: Pick<StatsStudentRow, 'steps'>, context: StatsTextContext): StepView[] {
+/**
+ * The way of a student: a step per topic, in the order of the first work. The bar is that of his card, of all numbers of the topic: of the
+ * marks alone one red number of six filled it. `marksText` — `markedCounts` of the card.
+ */
+export function journeySteps(
+  row: Pick<StatsStudentRow, 'steps'>,
+  context: StatsTextContext,
+  marksText: (marks: { green: number; yellow: number; red: number; total: number }) => string,
+): StepView[] {
   const t = context.texts.progress;
   return row.steps.map((step) => {
     const level = levelView(step, context.texts);
     const when = stepWhen(step, context);
-    const current = step.isCurrent ? t.row.currentBadge : null;
+    const trouble = step.trouble ? t.row.trouble : null;
+    const marks = marksText({ green: step.green, yellow: step.yellow, red: step.red, total: step.numberCount });
     return {
       id: step.topicId,
       title: step.title,
       when,
-      current,
-      trouble: step.trouble,
-      // The shares of the marks (the site's traffic bar): what is not marked is not on it.
-      counts: { green: step.green, yellow: step.yellow, red: step.red, none: 0 },
+      trouble,
+      counts: { green: step.green, yellow: step.yellow, red: step.red, none: Math.max(0, step.numberCount - step.green - step.yellow - step.red) },
+      marks,
       level,
-      accessibilityLabel: [
-        step.title,
-        current,
-        step.trouble ? t.row.trouble : null,
-        when,
-        `${t.table.solved}: ${step.green}`,
-        `${t.table.partial}: ${step.yellow}`,
-        `${t.table.notSolved}: ${step.red}`,
-        level?.label,
-      ]
+      accessibilityLabel: [step.title, step.isCurrent ? t.row.currentBadge : null, trouble, when, marks, level?.label]
         .filter(Boolean)
         .join('. '),
     };

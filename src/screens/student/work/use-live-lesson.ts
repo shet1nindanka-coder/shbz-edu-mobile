@@ -6,7 +6,6 @@ import type { ActiveLessonDto, GetLessonResponse, LessonItemDto } from '@/api/ty
 import { useRetryWait, type RetryWait } from '@/components/retry-wait';
 import { LESSON_SUBMISSION_MAX_TOTAL_BYTES } from '@/domain/lesson-live';
 import { retryUntilDone } from '@/domain/retry-until-done';
-import { checkErrorText } from '@/domain/solution-check-error-text';
 import { format, useI18n } from '@/i18n';
 import { unsentPhotos } from '@/providers';
 import { useIsOnline } from '@/services/network';
@@ -15,6 +14,7 @@ import type { UnsentPhoto } from '@/services/unsent-photos';
 import { useEventAnnouncement } from '@/ui';
 
 import { serverReason } from './hand-in-failure';
+import { lessonCheckErrorText } from './lesson-check-error';
 import { applySubmission, isCheckRunning, lessonFailure, lessonOutcome, trackLessonOutcomes } from './logic';
 import { useLessonChecks } from './use-lesson-checks';
 import { useLessonOutcomeTexts } from './use-lesson-outcome-texts';
@@ -136,11 +136,11 @@ export function useLiveLesson(lesson: ActiveLessonDto, live: boolean): LiveLesso
       const shown = lessonOutcome(item, outcomeTexts);
       // The words of the card, in its order.
       const outcome = failure
-        ? checkErrorText(failure.errorCode, dict.student.checkErrors)
+        ? lessonCheckErrorText(failure.errorCode, dict, m)
         : [shown?.text, shown?.remark].filter((part) => part?.trim()).join('. ');
       return outcome ? format(m.studentWork.lesson.outcomeA11y, { number: item.number, outcome }) : null;
     },
-    [dict.student.checkErrors, m.studentWork.lesson.outcomeA11y, outcomeTexts],
+    [dict, m, outcomeTexts],
   );
   const runningSeen = useRef<Map<string, string>>(new Map());
   useEffect(() => {

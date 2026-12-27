@@ -7,6 +7,7 @@ import type { CreateHomeworkPlanInput, HomeworkPlanNewModel } from '@/api/types'
 import { LIMITS, META_LIMITS } from '@/api/types/limits';
 import { useDateTimeLabels, useDeadlineSuggestion } from '@/components/date-time';
 import { LessonNumberPicker, countSelectedTopics } from '@/components/lesson-number-picker';
+import { useStudentNumberFacts } from '@/components/student-number-facts';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { attendanceLabelFor } from '@/domain/attendance';
 import { formatInZone } from '@/domain/dates';
@@ -112,7 +113,10 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
   const studentIds = checkedMemberIds(members, uncheckedIds);
   const mode = composeModeOf(chosenMode, form.aiAvailable, form.topics.length);
   const solvedBlocked = dict.planner.homeworkPlans.board.solvedBlocked;
-  const topics = useMemo(() => formPickerTopics(form, solvedBlocked), [form, solvedBlocked]);
+  // What the server does not mark in the form: a lesson that still holds the number without a mark, a homework that is overdue.
+  // Asked as the form opens: chosen by hand, the numbers have it already, and no line comes under a card that is being read.
+  const { settled, noteOf, isOnLesson } = useStudentNumberFacts(only?.id ?? null, true);
+  const topics = useMemo(() => formPickerTopics(form, solvedBlocked, settled ? { noteOf, isOnLesson } : null), [form, solvedBlocked, settled, noteOf, isOnLesson]);
   const free = useMemo(() => new Set(topics.flatMap((topic) => topic.numbers.flatMap((number) => (number.blockedReason ? [] : [number.id])))), [topics]);
   const numberIds = useMemo(() => draft.numberIds.filter((id) => free.has(id)), [draft.numberIds, free]);
   const pickedTopics = useMemo(() => countSelectedTopics(topics, numberIds), [topics, numberIds]);

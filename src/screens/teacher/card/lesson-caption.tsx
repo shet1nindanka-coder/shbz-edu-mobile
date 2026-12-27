@@ -1,9 +1,7 @@
 import { factsOf } from '@/domain/keep-together';
-import { FactLine, type FactLineProps } from '@/ui';
+import { FactLine, Text } from '@/ui';
 
 import type { LessonCardTexts } from './lessons-logic';
-
-const COLOR = { live: 'greenText', attention: 'redText', muted: 'textMuted' } as const satisfies Record<LessonCardTexts['tone'], FactLineProps['color']>;
 
 export type LessonCaptionProps = {
   texts: LessonCardTexts;
@@ -12,9 +10,19 @@ export type LessonCaptionProps = {
 };
 
 /**
- * The one caption under the name of a student's lesson: a green «Идёт», a red «время не назначено», else muted (98 §3.5). «60 мин ·
- * 5 учеников» breaks between its two facts.
+ * The one caption under the name of a student's lesson: a green «Идёт», else muted (98 §3.5); «время не назначено» and «посещаемость не
+ * отмечена» are red, the date beside them is not: nothing is wrong with it (Игорь). «60 мин · 5 учеников» breaks between its two facts.
  */
 export function LessonCaption({ texts, spoken }: LessonCaptionProps) {
-  return <FactLine facts={factsOf(texts.caption)} variant={texts.tone === 'live' ? 'smallStrong' : 'small'} color={COLOR[texts.tone]} accessibilityLabel={spoken} />;
+  const isLive = texts.tone === 'live';
+  const facts = factsOf(texts.caption).map((fact) =>
+    fact === texts.alert ? (
+      <Text key="alert" variant="small" color="redText">
+        {fact}
+      </Text>
+    ) : (
+      fact
+    ),
+  );
+  return <FactLine facts={facts} variant={isLive ? 'smallStrong' : 'small'} color={isLive ? 'greenText' : 'textMuted'} accessibilityLabel={spoken} />;
 }

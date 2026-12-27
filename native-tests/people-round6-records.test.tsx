@@ -29,9 +29,10 @@ const lineOf = (app: AppHandle) => {
 describe('«Проверит учитель» of a number that is «не решено»', () => {
   it('has gone when the teacher marked it before the page was ever opened — in the homework and on the page of the number', async () => {
     const app = await visit({ as: 'ilya@example.com', url: HOMEWORK, arrange: red(25 * MINUTE) });
-    expect(plain(visibleText(app))).toContain('не решено');
+    // His mark in words, in place of the label «не решено» beside the number (round 7).
+    expect(plain(visibleText(app))).toContain('Учитель посмотрел: перерешай');
     expect(plain(visibleText(app))).not.toContain('Проверит учитель');
-    expect(lineOf(app) ?? '').not.toContain('211');
+    expect(lineOf(app)).toContain('Перерешать: 211');
     await app.rntl.act(async () => app.router.push('/student/numbers/211' as never));
     await app.settle();
     expect(app.path()).toContain('/student/numbers/211');

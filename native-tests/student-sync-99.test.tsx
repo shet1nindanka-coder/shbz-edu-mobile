@@ -18,8 +18,11 @@ describe('what «с ошибками» means', () => {
       const app = await visit({ as: ILYA, url: '/student/numbers/121', hints });
       expect(textAt(app, 'number-card-status')).toBe('с ошибками');
       expect(textAt(app, 'number-card-mistakes')).toBe(MEANING);
-      expect(visibleText(app)).toContain(WHO_MARKS);
+      // It stands in a homework nothing has been handed in for: its mark is not of a photo of that one (Кирилл, round 7).
+      expect(textAt(app, 'number-card-hint')).toBe('Отметка — с прошлой работы');
     }
+    const app = await visit({ as: ILYA, url: '/student/numbers/112', hints: false });
+    expect(textAt(app, 'number-card-hint')).toContain(WHO_MARKS);
   });
 
   it('is not said at a red, a green and an unmarked number', async () => {

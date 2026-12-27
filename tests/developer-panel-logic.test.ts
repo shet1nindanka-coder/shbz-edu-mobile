@@ -10,7 +10,9 @@ import type { AiBudgetUsage, DeveloperPanelStats } from "@/api/types";
 import { PANEL_ACTIONS } from "@/api/types";
 import { SCHOOL_ZONE, fixedOffsetZone } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
+import { getMobileDictionary } from "@/i18n/mobile";
 import { createTestMock } from "@/mock/testing";
+import { aiFailureText } from "@/screens/developer/panel/ai-failure";
 import {
   PANEL_ACTION_ROWS,
   aiCostRow,
@@ -19,6 +21,7 @@ import {
   canSubmitBroadcast,
   filterRecipients,
   loginShownIds,
+  modelLines,
   pickedStudents,
   retentionQuestionTexts,
   statSections,
@@ -81,7 +84,7 @@ test("budgetRows: the four counters with their own state, in the server's order;
 });
 
 const NOW = Date.parse("2026-11-24T14:00:00.000Z");
-const SHORT = { files: "Файлы", numberForms: getDictionary("ru").topics.widgets.numberForms };
+const SHORT = { ...getMobileDictionary("ru").developer.status, numberForms: getDictionary("ru").topics.widgets.numberForms };
 
 test("statSections: «Сейчас» and «Платформа» in the site's order with its notes", () => {
   const sections = statSections(stats(), ru, "ru", MOSCOW, NOW, SHORT);
@@ -97,7 +100,7 @@ test("statSections: «Сейчас» and «Платформа» in the site's or
   // Notes that only explain a figure are explanations (shown with hints on); notes with data stay hints.
   assert.deepEqual(
     [...sections.now, ...sections.platform].filter((tile) => tile.explanation).map((tile) => tile.key),
-    ["queue", "aiQueue"],
+    ["queue", "aiQueue", "liveLessons"],
   );
   assert.deepEqual(
     [...sections.now, ...sections.platform].filter((tile) => tile.hint).map((tile) => tile.key),
@@ -106,8 +109,8 @@ test("statSections: «Сейчас» and «Платформа» in the site's or
   assert.equal(byKey.queue?.explanation, ru.status.queueHint);
   assert.equal(byKey.staleChecks?.explanation, undefined);
   assert.equal(byKey.staleChecks?.attention, false);
-  // «Занятий идёт» has nothing to add; a gauge keeps its zero.
-  assert.deepEqual([byKey.liveLessons?.value, byKey.liveLessons?.hint, byKey.liveLessons?.explanation], ["0", undefined, undefined]);
+  // How many are open for work, not how many go by the timetable: the statistics count those, and the two figures argued (round 7).
+  assert.deepEqual([byKey.liveLessons?.label, byKey.liveLessons?.value, byKey.liveLessons?.explanation], ["Занятий открыто", "0", "вход с 5 мин до начала и 20 мин после конца"]);
   assert.equal(byKey.topics?.hint, "49 номеров");
   // A short label keeps the figures of its row on one line; the full name is spoken.
   assert.deepEqual([byKey.files?.label, byKey.files?.spoken], ["Файлы", ru.status.files]);
@@ -289,4 +292,21 @@ test("against the mock: a blank title and an empty selection are refused by the 
   );
   const sections = statSections(panel.stats, ru, "ru", MOSCOW, NOW, SHORT);
   assert.equal(sections.now.length + sections.platform.length, 9);
+});
+
+test("modelLines: a model with its figure on a line of its own; any other answer as it came", () => {
+  assert.equal(modelLines("Модели отвечают, мс: gpt-6.1-sol — 640, gpt-6-luna — 410."), "Модели отвечают, мс:\ngpt-6.1-sol — 640\ngpt-6-luna — 410.");
+  assert.equal(modelLines("Проверено: сайт открывается, 640 мс."), "Проверено: сайт открывается, 640 мс.");
+});
+
+test("aiFailureText: what a failed call of the AI means, the provider's text for the rest (test people, round 7)", () => {
+  const t = getMobileDictionary("ru").developer.ai;
+  assert.equal(aiFailureText("insufficient quota", t), "Кончилась квота у поставщика ИИ: пополните счёт");
+  assert.equal(aiFailureText("Error code: 429 - insufficient_quota", t), t.quota, "not the limit of the rate");
+  assert.equal(aiFailureText("You exceeded your current quota, please check your plan", t), t.quota);
+  assert.equal(aiFailureText("Provider responded with статус 429: rate limit exceeded", t), t.rateLimit);
+  assert.equal(aiFailureText("Request timed out", t), t.timeout);
+  assert.equal(aiFailureText("503 Service Unavailable", t), t.down);
+  assert.equal(aiFailureText("Invalid JSON in the answer", t), null);
+  assert.equal(aiFailureText(null, t), null);
 });

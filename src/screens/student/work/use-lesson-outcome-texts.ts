@@ -18,6 +18,7 @@ export function useLessonOutcomeTexts(): LessonOutcomeTexts {
       correct: verdicts.CORRECT,
       teacher: verdicts.UNCERTAIN,
       unclear: own.unclear,
+      skippedToday: own.skippedToday,
     };
   }, [dict, m]);
 }

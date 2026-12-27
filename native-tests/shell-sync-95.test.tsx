@@ -135,7 +135,7 @@ describe('number search', () => {
     app.mock.controls.set('forceNextError', { method: 'shell.suggestNumbers', error: 'network', times: 1 });
     await typeTestId(app, 'number-search-input', '118');
     expect(visibleText(app)).toContain('Нет связи с сервером');
-    expect(visibleText(app)).not.toContain('Номеров, которые начинаются на');
+    expect(visibleText(app)).not.toContain('№ 118 нет');
     expect(app.path()).toBe('/number-search');
     // «Найти» asks again (99 §7.1).
     await app.rntl.fireEvent(byTestId(app, 'number-search-input') as never, 'submitEditing', { nativeEvent: { text: '118' } });

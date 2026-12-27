@@ -43,19 +43,21 @@ export function todayOrder<T extends LessonOfToday>(lessons: readonly T[], isOwn
   return { ahead, over, folds: over.length >= FOLDED_FROM && ahead.length > 0 };
 }
 
-/** A row of a list of many days: a lesson, or the day that is left out because it is open beside the list. */
-export type DayFoldedRow<T> = { kind: "lesson"; lesson: T } | { kind: "day"; dayKey: string; startsAt: string };
+/**
+ * A row of a list of many days: a lesson, or the day that is left out because it is open beside the list. `count` — so many lessons
+ * of THIS list it stands for: with it the rows are as many as the title of the list says.
+ */
+export type DayFoldedRow<T> = { kind: "lesson"; lesson: T } | { kind: "day"; dayKey: string; startsAt: string; count: number };
 
 /**
  * The lessons with those of the chosen day folded into ONE row at the place of the first of them: left out without a word, they
  * were taken for cancelled. `selectedKey` null — nothing is left out.
  */
 export function withDayFolded<T extends { startsAt: string }>(lessons: readonly T[], selectedKey: string | null, zone: DisplayZone): DayFoldedRow<T>[] {
-  let named = false;
+  const isLeftOut = (lesson: T) => selectedKey !== null && zonedDayKey(lesson.startsAt, zone) === selectedKey;
+  const leftOut = lessons.filter(isLeftOut);
   return lessons.flatMap((lesson): DayFoldedRow<T>[] => {
-    if (selectedKey === null || zonedDayKey(lesson.startsAt, zone) !== selectedKey) return [{ kind: "lesson", lesson }];
-    if (named) return [];
-    named = true;
-    return [{ kind: "day", dayKey: selectedKey, startsAt: lesson.startsAt }];
+    if (selectedKey === null || !isLeftOut(lesson)) return [{ kind: "lesson", lesson }];
+    return lesson === leftOut[0] ? [{ kind: "day", dayKey: selectedKey, startsAt: lesson.startsAt, count: leftOut.length }] : [];
   });
 }

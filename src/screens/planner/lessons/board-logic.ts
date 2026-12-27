@@ -4,6 +4,7 @@
 import type { AttendanceStatus, HomeworkNumberStatus, JoinDecision, LessonBankTopic, LessonBoardItem, LessonBoardModel, LessonBoardParticipant, LessonJoinRequestRow } from '@/api/types';
 import { acceptServerAttendance, type PendingAttendance } from '@/domain/attendance';
 import { pickerTimeMissing, pickerValueInPast } from '@/domain/datetime-picker-value';
+import { isCountedAsSolved } from '@/domain/homework-solved';
 import { buildClassOverview, overviewSegment, type ClassOverview, type ClassOverviewParticipant, type ClassOverviewRow, type ClassOverviewSignal } from '@/domain/lesson-class-overview';
 import { computeSpentMinutes, openLessonWork } from '@/domain/lesson-live';
 import { applyPendingMarks, type PendingMarks } from '@/domain/lesson-pending-marks';
@@ -57,20 +58,35 @@ export function availableNumbers(
 }
 
 /**
- * The topics of «+ Добавить номер» (93-sync-lessons §2.7.7): the bank minus the participant's numbers, no
- * status badges (the bank knows none), no «был на занятии» marks, the «уже в ДЗ до …» footnote from the
- * participant's active homework; a topic with nothing left to add is dropped. Statements are read per topic.
+ * The topics of «+ Добавить номер» (93-sync-lessons §2.7.7): the bank minus the participant's numbers, the «уже в ДЗ до …» footnote
+ * from the participant's active homework; a topic with nothing left to add is dropped. Statements are read per topic. `facts` — what
+ * else is known of him (`useStudentNumberFacts`; not read — a card has no badge): his mark, a lesson that still holds the number, a
+ * homework that is overdue. A lesson may repeat a number that is counted: it is folded after the others and can be picked.
  */
 export function addPickerTopics(
   bank: readonly LessonBankTopic[],
   existingIds: readonly string[],
   inHomeworkUntil: Readonly<Record<string, string>>,
+  facts?: { statusOf: (homeworkNumberId: string) => HomeworkNumberStatus | null | undefined; noteOf: (homeworkNumberId: string) => string | null },
 ): PickerTopic[] {
   const taken = new Set(existingIds);
   return bank.flatMap((topic) => {
     const numbers = topic.numbers
       .filter((number) => !taken.has(number.id))
-      .map((number) => ({ id: number.id, number: number.number, lessonMark: null, inHomeworkUntil: inHomeworkUntil[number.id] ?? null }));
+      .map((number) => {
+        const status = facts?.statusOf(number.id);
+        const counted = isCountedAsSolved(status);
+        return {
+          id: number.id,
+          number: number.number,
+          status,
+          counted,
+          lessonMark: null,
+          // Done there already: until when it was given is no news.
+          inHomeworkUntil: counted ? null : (inHomeworkUntil[number.id] ?? null),
+          note: counted ? null : (facts?.noteOf(number.id) ?? null),
+        };
+      });
     if (numbers.length === 0) return [];
     return [{ id: topic.topicId, title: topic.topicTitle, totalNumbers: numbers.length, conditionsLoaded: false, numbers }];
   });

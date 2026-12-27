@@ -77,10 +77,10 @@ describe("withDayFolded", () => {
   const lesson = (id: string, startsAt: string) => ({ id, startsAt });
   const list = [lesson("a", "2026-12-26T09:00:00.000Z"), lesson("b", "2026-12-29T09:00:00.000Z"), lesson("c", "2026-12-29T12:00:00.000Z"), lesson("d", "2026-12-30T09:00:00.000Z")];
 
-  it("puts one row in the place of the lessons of the chosen day", () => {
+  it("puts one row in the place of the lessons of the chosen day, and says how many they are", () => {
     assert.deepEqual(withDayFolded(list, "2026-12-29", SCHOOL_ZONE), [
       { kind: "lesson", lesson: list[0] },
-      { kind: "day", dayKey: "2026-12-29", startsAt: "2026-12-29T09:00:00.000Z" },
+      { kind: "day", dayKey: "2026-12-29", startsAt: "2026-12-29T09:00:00.000Z", count: 2 },
       { kind: "lesson", lesson: list[3] },
     ]);
   });

@@ -1,11 +1,12 @@
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { errorText, qk } from '@/api';
-import type { NumberSuggestion, StudentNumberDetailResponse } from '@/api/types';
+import { errorText } from '@/api';
+import type { NumberSuggestion } from '@/api/types';
 import { keepEnd } from '@/domain/keep-together';
+import { normalizeHomeworkNumber } from '@/domain/numbers';
 import { useI18n } from '@/i18n';
 import { useAppNavigation, useStillHere } from '@/navigation';
 import { numberFindTarget } from '@/navigation/targets';
@@ -14,8 +15,10 @@ import { useIsOnline } from '@/services/network';
 import { makeStyles, useTheme } from '@/theme';
 import { Enter, Icon, IconButton, MAX_FONT_SCALE, Spinner, SurfaceScope, Text, useAnnounce, useWindowContentTop } from '@/ui';
 
-import { openedNumbers, suggestView } from './number-search/logic';
+import { keepSearch, lastSearch } from './number-search/last-search';
+import { numberToOpen, openedBank, openedNumbers, suggestView } from './number-search/logic';
 import { SuggestionRow } from './number-search/suggestion-row';
+import { useNumberBank } from './number-search/use-number-bank';
 import { useNumberSuggest } from './number-search/use-number-suggest';
 
 /** The window of a wide screen (99 R2), as wide as the site's. */
@@ -26,12 +29,16 @@ const TABLET_TOP = 96;
  * `shell.numberSearch` (99 §7.1; docs/design/glass-over-paper.md §5): the search window over the dimmed page, opened by the round
  * search button of a header. It hangs at the top — the keyboard is below it — and is one large line to type in, without a frame,
  * a ring or an arrow (owner 23.12.2026: the small framed field looked like any other), with up to six numbers under it while one
- * types: the typed digits strong, the rest muted, the topic, the level. «Найти» of the keyboard opens the first found one;
- * numbers only close to the typed one are opened by a tap alone. The number opens on the card of the current role.
+ * types — and up to four that END with the digits —: the typed digits strong, the rest muted, the topic, the level, a student's own
+ * mark. «Найти» of the keyboard opens the typed number or the only one there is; when it is not there the panel says so, and the others are
+ * opened by a tap alone (`number-search/logic`). The number opens on the card of the current role.
+ *
+ * Over the page of the number it has opened itself the search goes on: the field has the digits it was found by, selected, with their
+ * rows, and the next number takes the place of that page — «Назад» leads to where the first search was opened.
  *
  * A failure says its own text in place of the rows — the user must not think that the number was wrong (95-sync-shell §2.9). Without a
  * connection it is not a failure: a student finds the numbers he has opened before, and everybody is told that the rest comes by
- * itself. A student is told what a number looks like until he types.
+ * itself. A student is told what to type until he does.
  */
 export function NumberSearchScreen() {
   const styles = useStyles();
@@ -44,28 +51,40 @@ export function NumberSearchScreen() {
   const online = useIsOnline();
   const user = useCurrentUser();
   const navigation = useAppNavigation();
+  const { bank, marks, opened } = useNumberBank();
   // A search the user closed (×, back) is abandoned: its answer must not open a number over whatever they went to, nor pop
   // an overlay they opened since (`navigateTo` closes the overlay on top).
   const stillHere = useStillHere();
   const left = useRef(false);
+  // The last search, when its number is the page under this window.
+  const [goesOn] = useState(() => {
+    const last = lastSearch(queryClient);
+    return last && navigation.isUnderSheet(last.target) ? last : null;
+  });
 
-  const open = (item: NumberSuggestion) => {
+  const { typed, letters, onChangeText, answer, failure, finding, missed, find } = useNumberSuggest({ start: goesOn?.digits, bank, onFound: open });
+  function open(item: NumberSuggestion) {
     if (left.current || !stillHere()) return;
     const target = numberFindTarget(item, user.role);
-    if (target) left.current = navigation.open(target);
-  };
-  const { typed, letters, onChangeText, answer, failure, finding, find } = useNumberSuggest(open);
+    if (!target) return;
+    left.current = goesOn ? navigation.openInPlace(target) : navigation.open(target);
+    if (left.current) keepSearch(queryClient, { digits: typed, target });
+  }
 
   // Nothing has answered these digits, and nothing can now: the read asks again by itself with the connection.
   const offline = !online && typed !== '' && answer?.query !== typed;
-  const opened = offline && user.role === 'STUDENT' ? openedNumbers(detailsOf(queryClient), typed) : [];
-  const offlineText = !offline ? null : opened.length > 0 ? m.shell.numberSearch.offlineOpened : m.shell.numberSearch.offlineWaits;
-  const view = answer && !failure && !offline ? suggestView(answer, t) : null;
+  const isStudent = user.role === 'STUDENT';
+  const copy = m.shell.numberSearch;
+  const inPhone = offline && isStudent ? openedNumbers(opened, typed) : null;
+  const phoneBank = inPhone ? openedBank(opened) : bank;
+  const phoneRows = inPhone ? suggestView(inPhone, phoneBank, false, t, copy).rows : [];
+  const offlineText = !offline ? null : phoneRows.length > 0 ? copy.offlineOpened : copy.offlineWaits;
+  const view = answer && !failure && !offline ? suggestView(answer, bank, missed, t, copy) : null;
   const failureText = failure && !offline ? errorText(failure.error, dict.connection.serverFailed) : null;
-  const rows = view?.rows ?? opened;
-  // Not a hint: without a homework a beginner knows no number at all. With digits in the field it taught what he had done already.
+  const rows = view?.rows ?? phoneRows;
+  // Not a hint: a beginner knows no number at all. With digits in the field it taught what he had done already.
   // Letters have their own answer, «Только цифры», and one is enough.
-  const formatText = typed !== '' || letters ? null : user.role === 'STUDENT' ? t.studentFormat : null;
+  const formatText = typed !== '' || letters || !isStudent ? null : copy.start;
   // iOS has no live regions.
   useAnnounce([letters ? t.digitsOnly : null, failureText ?? offlineText ?? view?.note].filter(Boolean).join(' '));
 
@@ -90,10 +109,16 @@ export function NumberSearchScreen() {
                 <TextInput
                   value={typed}
                   onChangeText={onChangeText}
-                  onSubmitEditing={() => (opened[0] ? open(opened[0]) : find())}
+                  onSubmitEditing={() => {
+                    const found = inPhone && numberToOpen(inPhone, phoneBank);
+                    if (found) open(found);
+                    else find();
+                  }}
                   // «Найти» that finds nothing leaves the keyboard: the number is corrected right away.
                   submitBehavior="submit"
                   autoFocus
+                  // The digits of the last search: a new one takes their place.
+                  selectTextOnFocus={goesOn !== null}
                   accessibilityLabel={t.aria}
                   placeholder={t.placeholder}
                   placeholderTextColor={theme.colors.placeholder}
@@ -138,7 +163,14 @@ export function NumberSearchScreen() {
                   {rows.length > 0 ? (
                     <View accessibilityRole="list" accessibilityLabel={view?.near ? t.nearAria : t.resultsAria} testID={view?.near ? 'number-search-near' : 'number-search-results'}>
                       {rows.map((item, index) => (
-                        <SuggestionRow key={item.number} item={item} typed={typed} divider={offline || (view !== null && view.more !== null) || index < rows.length - 1} onPress={open} />
+                        <SuggestionRow
+                          key={item.number}
+                          item={item}
+                          typed={typed}
+                          mark={marks.get(normalizeHomeworkNumber(item.number))}
+                          divider={offline || (view !== null && view.more !== null) || index < rows.length - 1}
+                          onPress={open}
+                        />
                       ))}
                     </View>
                   ) : null}
@@ -161,11 +193,6 @@ export function NumberSearchScreen() {
       </KeyboardAvoidingView>
     </View>
   );
-}
-
-/** The pages of numbers the phone keeps. */
-function detailsOf(queryClient: QueryClient): StudentNumberDetailResponse[] {
-  return queryClient.getQueriesData<StudentNumberDetailResponse>({ queryKey: qk('studentStudy', 'getNumberDetail') }).flatMap(([, detail]) => detail ?? []);
 }
 
 const useStyles = makeStyles((t) => ({

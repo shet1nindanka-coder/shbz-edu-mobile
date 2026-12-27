@@ -4,17 +4,23 @@ import { View } from 'react-native';
 
 import { failedActionText, isNotFoundError, qk, useApi } from '@/api';
 import type { StudentPortraitStatus } from '@/api/types';
-import { shortDateTime } from '@/domain/dates';
+import { keepTogether } from '@/domain/keep-together';
+import { pastMomentInWords } from '@/domain/lesson-when';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
-import { Button, Card, Skeleton, Text } from '@/ui';
+import { Button, Card, FactLine, Skeleton, Text } from '@/ui';
+
+import { isPortraitStale } from './about-logic';
 
 export type AboutPortraitProps = {
   studentId: string;
   portrait: StudentPortraitStatus;
   /** The overview says the summary is missing or stale: ask for a new one when the segment opens. */
   needsRefresh: boolean;
+  /** The latest mark or work of the student (`latestChange`). */
+  changedAt: string | null;
+  now: number;
 };
 
 /** The site's `POLL_INTERVAL_MS` / `MAX_POLLS`: a summary is "being written" for three minutes at most. */
@@ -25,14 +31,15 @@ export const PORTRAIT_MAX_POLLS = 70;
  * «Коротко от ИИ» (the site's `StudentPortraitCard`): three short paragraphs the model writes from the facts
  * below. It fills itself: the overview says the summary is missing or stale, the card asks for one ONCE when
  * the segment opens and polls while it is being written. The request goes from here, not from the overview
- * read — opening the list must not start the model. «Обновить» writes it again at once. A failed automatic
+ * read — opening the list must not start the model. «Обновить» writes it again at once: the summary is rewritten once a day at most, and
+ * one that is older than the last mark says so, or its words argue with the figures beside it (Игорь). A failed automatic
  * request stays silent (the facts are there without the summary); a failed «Обновить» says why.
  */
-export function AboutPortrait({ studentId, portrait, needsRefresh }: AboutPortraitProps) {
+export function AboutPortrait({ studentId, portrait, needsRefresh, changedAt, now }: AboutPortraitProps) {
   const styles = useStyles();
   const api = useApi();
   const queryClient = useQueryClient();
-  const { dict, locale, zone } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.students.about.portrait;
 
   const [text, setText] = useState(portrait.portrait);
@@ -114,7 +121,8 @@ export function AboutPortrait({ studentId, portrait, needsRefresh }: AboutPortra
     void send(true);
   };
 
-  const updated = writtenAt && !pending ? shortDateTime(writtenAt, locale, zone) : null;
+  const updated = writtenAt && !pending ? format(t.updated, { date: pastMomentInWords(writtenAt, now, locale, dict.planner.common.days, zone) }) : null;
+  const stale = isPortraitStale(writtenAt, changedAt) ? m.teacher.card.portraitStale : null;
 
   return (
     <Card testID="about-portrait">
@@ -125,9 +133,7 @@ export function AboutPortrait({ studentId, portrait, needsRefresh }: AboutPortra
               {t.title}
             </Text>
             {updated ? (
-              <Text variant="small" color="textMuted" testID="about-portrait-updated">
-                {format(t.updated, { date: updated })}
-              </Text>
+              <FactLine facts={[keepTogether(updated), stale]} accessibilityLabel={[updated, stale].filter(Boolean).join(' · ')} testID="about-portrait-updated" />
             ) : null}
           </View>
           <Button

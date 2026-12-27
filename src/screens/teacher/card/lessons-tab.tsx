@@ -1,8 +1,9 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
+import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { RefreshControl, View, type ScrollViewInstance } from 'react-native';
 
-import { errorText } from '@/api';
+import { errorText, qk, useApi } from '@/api';
 import type { LessonItemResult, TeacherStudentLesson } from '@/api/types';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { useHandout } from '@/components/lessons';
@@ -20,14 +21,17 @@ import { EmptyState, ListRow, LoadingState, Notice, Panel, Panels, Text } from '
 
 import { useOnLeave } from '../students/use-on-leave';
 import { usePanelRow } from '../students/use-panel-row';
+import { aboutLessons } from './about-logic';
 import { CardScreen, type CardChrome } from './card-screen';
 import { LessonAddSheet } from './lesson-add-sheet';
 import { LessonCaption } from './lesson-caption';
 import { LessonCard } from './lesson-card';
 import { LessonComposeCard } from './lesson-compose-card';
 import { LessonDetail } from './lesson-detail';
-import { buildLessonRows, lessonCardTexts, lessonGroup, type LessonItem, type LessonRow } from './lessons-logic';
+import { hasResults, lessonMarks, lessonOutcome } from './lesson-outcome';
+import { buildLessonRows, lessonCardTexts, lessonGroup, lessonsByStart, type LessonItem, type LessonRow } from './lessons-logic';
 import { useLanding } from './use-landing';
+import { useLessonAttendance } from './use-lesson-attendance';
 import { useOtherTeacherLesson, useTeacherSchedule } from './use-other-lesson';
 import { useStudentGone } from './use-student-gone';
 import { useStudentLessons } from './use-student-lessons';
@@ -38,12 +42,14 @@ export type LessonsTabProps = {
   chrome: CardChrome;
   /** The visit of the card (`useCardVisit`): a new one folds the past lessons again and forgets the places. */
   visit: number;
-  /** Call right before the segment opens the file viewer: a return from it continues the visit. */
-  onOpenViewer: () => void;
+  /** Call right before the segment opens the file viewer or a lesson: a return from it continues the visit. */
+  onLeavingForMoment: () => void;
 };
 
 const NO_LESSONS: readonly TeacherStudentLesson[] = [];
 const NO_ROWS: readonly LessonRow[] = [];
+/** Of so many past lessons the attendance is asked for: each is the page of a lesson, and older ones are not what a parent asks about. */
+const ATTENDANCE_ASKED = 10;
 /** What a line of the panel's title holds on an upright iPad. */
 const PANEL_TITLE_LINE = 36;
 const lessonKey = (lesson: TeacherStudentLesson) => lesson.id;
@@ -60,14 +66,17 @@ const lessonKey = (lesson: TeacherStudentLesson) => lesson.id;
  * with another teacher, one line under the lessons ahead says so (`useOtherTeacherLesson`): the list of students names it. The first
  * show waits for it, or it would push «Прошедшие занятия» down under the finger; one that comes later stands last, where it moves nothing.
  * A lesson without a title of its own is named by its day and time, and one caption stands under the name
- * (`lessonCardTexts`, 98 §3.5); the rest is spoken. Menus and questions call it by its full title.
+ * (`lessonCardTexts`, 98 §3.5), of a past one how it ended (`lessonOutcome`); the rest is spoken. Menus and questions call it by its
+ * full title. A lesson opened from here is left for a moment: the fold, the picked lesson and the place are there when he comes back.
  */
-export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer }: LessonsTabProps) {
+export function LessonsTab({ studentId, studentName, chrome, visit, onLeavingForMoment }: LessonsTabProps) {
   const styles = useStyles();
   const listStyle = useListPageStyle();
   const theme = useTheme();
   const navigation = useAppNavigation();
-  const { dict, m, locale, zone } = useI18n();
+  const api = useApi();
+  const i18n = useI18n();
+  const { dict, m, locale, zone } = i18n;
   const t = dict.students.lessons;
   const panelRow = usePanelRow();
   const isDeveloper = useCurrentUser().role === 'DEVELOPER';
@@ -76,7 +85,7 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
   const { list } = controller;
   useStudentGone(studentId, list.error);
   const listFailure = loadFailureOf(list);
-  const handout = useHandout(onOpenViewer);
+  const handout = useHandout(onLeavingForMoment);
   const { dismissErrors } = controller;
   // Read or not, they are about something pressed before the teacher went elsewhere.
   useOnLeave(() => {
@@ -109,7 +118,24 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
   const otherLesson = other.text;
   // The list waits for that line, or it would be put in over «Прошедшие занятия» under the finger.
   const lessons = other.settled ? controller.lessons : undefined;
-  const rows = lessons ? buildLessonRows(groups, pastOpen, otherLesson === null ? null : other.late ? 'last' : 'inPlace') : NO_ROWS;
+  // «Сводка» knows of a lesson that is not here: it is with another teacher. Only what is read already.
+  const overview = useQuery({
+    queryKey: qk('teacherStudents', 'getStudentOverview', studentId),
+    queryFn: () => api.teacherStudents.getStudentOverview(studentId),
+    enabled: false,
+  });
+  const othersPast =
+    !isDeveloper &&
+    aboutLessons(overview.data?.overview.current.lessons ?? [], controller.lessons, { now: controller.now, teacher: true, untitled: '' }).some((lesson) => lesson.withOther);
+  const rows = lessons ? buildLessonRows(groups, pastOpen, otherLesson === null ? null : other.late ? 'last' : 'inPlace', othersPast) : NO_ROWS;
+  // How those under the open fold have ended; of the latest ones without a result the attendance is asked.
+  const attendanceOf = useLessonAttendance(
+    studentId,
+    rows
+      .flatMap((row) => (row.kind === 'lesson' && row.folded && !hasResults(lessonMarks(row.lesson.items)) ? [row.lesson.id] : []))
+      .slice(0, ATTENDANCE_ASKED),
+  );
+  const outcomeOf = (lesson: TeacherStudentLesson) => lessonOutcome(lessonMarks(lesson.items), attendanceOf(lesson.id).attendance, studentName, i18n);
   const studentsOf = (lesson: TeacherStudentLesson) => schedule?.find((entry) => entry.id === lesson.id)?.taken ?? null;
 
   // One that is over stands under the fold, which a tablet may have opened by itself.
@@ -144,7 +170,7 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
     else if (id === pickedId) setClosedId(id);
   };
 
-  const textsOf = (row: Extract<LessonRow, { kind: 'lesson' }>) => lessonCardTexts(row.lesson, row.folded, controller.now, locale, dict, zone, studentsOf(row.lesson));
+  const textsOf = (row: Extract<LessonRow, { kind: 'lesson' }>) => lessonCardTexts(row.lesson, row.folded, controller.now, locale, dict, zone, studentsOf(row.lesson), row.folded ? outcomeOf(row.lesson) : null);
 
   /** What every view of a lesson needs besides the lesson itself. */
   const detailProps = (lesson: TeacherStudentLesson) => ({
@@ -162,8 +188,14 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
     handout,
     onDismissError: () => controller.dismissError(lesson.id),
     // On him: in a class he had to be looked for once more.
-    onOpen: () => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id, studentId }),
-    onOpenItem: (item: LessonItem) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id, studentId, homeworkNumberId: item.homeworkNumberId }),
+    onOpen: () => {
+      onLeavingForMoment();
+      navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id, studentId });
+    },
+    onOpenItem: (item: LessonItem) => {
+      onLeavingForMoment();
+      navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id, studentId, homeworkNumberId: item.homeworkNumberId });
+    },
     onRetry: () => controller.regenerate(lesson),
     onResult: (item: LessonItem, result: LessonItemResult | null) => {
       pick(lesson.id);
@@ -206,6 +238,13 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
       </Text>
     ) : null;
 
+  // Not a hint either: without it the last past lesson of his own looks like the last one of the student.
+  const othersPastLine = (
+    <Text variant="small" color="textMuted" testID="student-lessons-others-past">
+      {m.teacher.lessons.othersPast}
+    </Text>
+  );
+
   // Not a hint: a teacher must not read an empty segment as «this student never had a lesson» (96 R22).
   const placeholder = lessons ? (
     <EmptyState variant="plain" title={isDeveloper ? t.empty : otherLesson ? m.teacher.lessons.noneYet : t.emptyOwn} action={otherLine('center')} testID="student-lessons-empty" />
@@ -239,8 +278,8 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
         renderItem={({ item: row }) =>
           row.kind === 'pastToggle' ? (
             <View style={styles.past}>{pastRow(row)}</View>
-          ) : row.kind === 'other' ? (
-            <View style={styles.other}>{otherLine()}</View>
+          ) : row.kind === 'other' || row.kind === 'othersPast' ? (
+            <View style={styles.other}>{row.kind === 'other' ? otherLine() : othersPastLine}</View>
           ) : (
             // Keyed by the lesson: a recycled cell must not carry another card's open menu.
             <View key={row.lesson.id} style={styles.item}>
@@ -249,7 +288,7 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
           )
         }
         // Everything a card shows besides its lesson: expansion, the clock and the request states.
-        extraData={[expandedIds, controller.now, controller.busy, controller.savingItemIds, controller.errors, waitSeconds, handout.failure, handout.wait.waiting, schedule, otherLesson]}
+        extraData={[expandedIds, controller.now, controller.busy, controller.savingItemIds, controller.errors, waitSeconds, handout.failure, handout.wait.waiting, schedule, otherLesson, rows.map((row) => (row.kind === 'lesson' ? textsOf(row).caption : '')).join('|')]}
         ListHeaderComponent={
           <View style={styles.header}>
             {intro}
@@ -274,7 +313,10 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
     );
   } else {
     const shown = rows.flatMap((row) => (row.kind === 'lesson' ? [row] : []));
-    const selectedRow = shown.find((row) => row.lesson.id === pickedId) ?? shown[0] ?? null;
+    // With nothing ahead and the fold closed by him the panel keeps a past one: it must not be empty.
+    const past = lessonsByStart(groups.get('past') ?? [], true);
+    const underFold = past.find((lesson) => lesson.id === pickedId) ?? past[0];
+    const selectedRow = shown.find((row) => row.lesson.id === pickedId) ?? shown[0] ?? (underFold ? { kind: 'lesson' as const, key: underFold.id, lesson: underFold, folded: true } : null);
     const selected = selectedRow?.lesson ?? null;
     const selectedTexts = selectedRow ? textsOf(selectedRow) : null;
     content = (
@@ -299,8 +341,8 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
               {rows.map((row, index) => {
                 if (row.kind !== 'lesson') {
                   return (
-                    <View key={row.key} style={row.kind === 'other' ? styles.panelOther : styles.panelPast}>
-                      {row.kind === 'other' ? otherLine() : pastRow(row)}
+                    <View key={row.key} style={row.kind === 'pastToggle' ? styles.panelPast : styles.panelOther}>
+                      {row.kind === 'pastToggle' ? pastRow(row) : row.kind === 'other' ? otherLine() : othersPastLine}
                     </View>
                   );
                 }
@@ -350,6 +392,8 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onOpenViewer
 
       <LessonAddSheet
         visible={addLesson !== null}
+        studentId={studentId}
+        studentName={studentName}
         existingIds={addLesson?.items.map((item) => item.homeworkNumberId) ?? []}
         mainCount={addLesson?.items.filter((item) => !item.isExtra).length ?? 0}
         extraCount={addLesson?.items.filter((item) => item.isExtra).length ?? 0}

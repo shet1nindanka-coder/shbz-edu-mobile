@@ -4,7 +4,7 @@
  * `@/domain/check-summary`), and the verdict that stands on the card of its number. No React, no React Native — covered by
  * `tests/student-check-model.test.ts`.
  */
-import type { HomeworkNumberStatus, StudentCheckDto, StudentCheckResultDto } from '@/api/types';
+import type { HomeworkNumberStatus, StudentCheckDto, StudentCheckResultDto, StudentHomeworkGalleryDto } from '@/api/types';
 import { DAY_MS } from '@/domain/moscow-time';
 import { pickFocusNumberId, type FocusNumber } from '@/domain/number-focus';
 
@@ -114,12 +114,13 @@ export function checkSignature(check: Pick<StudentCheckDto, 'id' | 'status'> | n
 
 // ───────────────────────────── the verdict of a number ─────────────────────────────
 
-export type NumberVerdict = 'correct' | 'correctLater' | 'redo' | 'teacher';
+export type NumberVerdict = 'correct' | 'correctLater' | 'redo' | 'teacher' | 'teacherRedo';
 
 /**
  * What the card of a number says of its last check. The mark is newer than the verdict whenever the two disagree — the teacher
  * has corrected it, or a lesson has — and then nothing is said: «перерешай» under a solved number would send the student back
  * for nothing. `looked` — the mark has changed since the check left the number to the teacher (`isLookedAt`): his answer is the mark.
+ * «Не решено» of his is said in words: the card fell silent the moment he had looked, and nothing told what he wanted (Саша, round 7).
  */
 export function numberVerdict(status: HomeworkNumberStatus | null, result: Pick<StudentCheckResultDto, 'verdict'> | undefined, looked = false): NumberVerdict | null {
   if (!result) return null;
@@ -131,13 +132,20 @@ export function numberVerdict(status: HomeworkNumberStatus | null, result: Pick<
     default:
       // As the line over the numbers judges it (`checkSummary`): of a number that was red already the card was silent, and the line
       // said «Проверит учитель: 218».
-      return !looked && (status === null || status === 'RED') ? 'teacher' : null;
+      if (looked) return status === 'RED' ? 'teacherRedo' : null;
+      return status === null || status === 'RED' ? 'teacher' : null;
   }
 }
 
 /** The last verdict of every number of one homework, by number id, kept on the device. */
 export type KeptVerdicts = Readonly<Record<string, KeptVerdict>>;
-export type KeptVerdict = { result: StudentCheckResultDto; at: string };
+export type KeptVerdict = {
+  result: StudentCheckResultDto;
+  at: string;
+  /** What was wrong before it was solved: the answer he had given and the remark about it. */
+  wrong?: WrongBefore;
+};
+export type WrongBefore = { result: StudentCheckResultDto; at: string };
 
 /**
  * The verdict is of a check before the last one: the last photos had nothing about this number (`isMissingIn`), or they are being
@@ -151,7 +159,8 @@ export function isEarlierVerdict(kept: KeptVerdict | undefined, check: Pick<Stud
 
 /**
  * Adds the results of a finished check: the server sends the latest check alone, and handing in № 211 wiped what was said about
- * № 215, still unsolved. The newest per number wins. The same object when there is nothing new.
+ * № 215, still unsolved. The newest per number wins. The same object when there is nothing new. A number that is solved after all
+ * keeps what was wrong (`wrong`): with the new «верно» the only words that explained the mistake were gone (Артём, round 7).
  */
 export function keepVerdicts(kept: KeptVerdicts | undefined, check: StudentCheckDto | null | undefined): KeptVerdicts {
   const known = kept ?? {};
@@ -161,5 +170,27 @@ export function keepVerdicts(kept: KeptVerdicts | undefined, check: StudentCheck
     return !before || Date.parse(before.at) < Date.parse(check.createdAt);
   });
   if (fresh.length === 0) return known;
-  return { ...known, ...Object.fromEntries(fresh.map((result) => [result.homeworkNumberId, { result, at: check.createdAt }])) };
+  return { ...known, ...Object.fromEntries(fresh.map((result) => [result.homeworkNumberId, entryOf(result, check.createdAt, known[result.homeworkNumberId])])) };
+}
+
+/** Wrong once more, the new mistake is the one to read; solved again, or left to the teacher, the last mistake stays known. */
+function entryOf(result: StudentCheckResultDto, at: string, before: KeptVerdict | undefined): KeptVerdict {
+  if (result.verdict === 'INCORRECT' || !before) return { result, at };
+  const wrong = before.result.verdict === 'INCORRECT' ? { result: before.result, at: before.at } : before.wrong;
+  return wrong ? { result, at, wrong } : { result, at };
+}
+
+/** Every check of the homework that has ended was seen by this phone: the server sends the latest one alone, and a tablet may have had the others. */
+export function hasSeenChecks(gallery: Pick<StudentHomeworkGalleryDto, 'checked'>, records: readonly { id: string }[]): boolean {
+  const seen = new Set(records.map((record) => record.id));
+  return gallery.checked.every((batch) => batch.status !== 'DONE' || seen.has(batch.checkId));
+}
+
+/**
+ * The mark of a number the last photos had nothing about is older than the homework: no check of it has judged the number, nobody has marked
+ * it since (`ofOtherWork` — `isMarkOfOtherWork`), and no lesson. Red under «на фото не нашли» it read as the answer to that photo (Даша,
+ * round 7). `spoken` — a lesson has said something of the number; `seenAll` — `hasSeenChecks`.
+ */
+export function isOlderMark(said: { ofOtherWork: boolean; notFound: boolean; kept: KeptVerdict | undefined; spoken: boolean; seenAll: boolean }): boolean {
+  return said.ofOtherWork && said.notFound && said.kept === undefined && !said.spoken && said.seenAll;
 }

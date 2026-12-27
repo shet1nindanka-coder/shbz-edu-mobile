@@ -4,12 +4,18 @@ const ru = {
   hours: {
     // The Excel file was not built or the device has nothing to hand it to.
     exportFailed: "Не удалось выгрузить файл.",
+    // The same file from a sheet of figures: the lessons behind them.
+    lessonsFile: "Список занятий (Excel)",
     // Spoken hint of a teacher's row: what the press opens.
     sheetAria: "Групповые и индивидуальные часы"
   },
   progress: {
     // The one caption of a topic row, only when somebody is stuck.
-    topicStuck: "Застряли: {n}"
+    topicStuck: "Застряли: {n}",
+    // Over the figures of the topics: how many students are at each. The site's «Сейчас» did not say what they count.
+    topicCurrent: "Решают",
+    // … and at each of them in the list of the topic.
+    rowCurrent: "решает"
   },
   journey: {
     openCard: "Карточка ученика"
@@ -31,10 +37,13 @@ const ru = {
 const en: typeof ru = {
   hours: {
     exportFailed: "The file could not be exported.",
+    lessonsFile: "List of lessons (Excel)",
     sheetAria: "Group and one-to-one hours"
   },
   progress: {
-    topicStuck: "Stuck: {n}"
+    topicStuck: "Stuck: {n}",
+    topicCurrent: "Working on it",
+    rowCurrent: "working on it"
   },
   journey: {
     openCard: "Student card"

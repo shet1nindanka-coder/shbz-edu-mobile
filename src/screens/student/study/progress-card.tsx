@@ -20,8 +20,10 @@ export type ProgressCardProps = {
  * the homeworks were taken for one more homework (testers, 23.12.2026) — then one row per topic with a marked number: its
  * title, a thin bar of its statuses (a shape, not words) and «solved/total» on the right, its zero included. [MOBILE] Solved is
  * green and yellow together, as in a homework and on a lesson (the site counts green alone here): one mark moved one figure and
- * not the other. The bar still tells the two apart. The row opens
- * the topic's numbers in a sheet grouped by status (design §1 rule 5; the site unfolds the row in place). There is no legend: the status names are in the accessible names.
+ * not the other. What the fractions count is the one word over their column, «засчитано»: «5/8» under the «решено 1» of the week card was
+ * read as «решено 5» (nine of ten, round 7). The bar still tells the two apart. The row opens
+ * the topic's numbers in a sheet grouped by status (design §1 rule 5; the site unfolds the row in place). There is no legend: the status names are in the accessible names,
+ * what the colours and the grey mean is the hint.
  */
 export function ProgressCard({ topics, onOpenTopic, testID }: ProgressCardProps) {
   const styles = useStyles();
@@ -35,17 +37,31 @@ export function ProgressCard({ topics, onOpenTopic, testID }: ProgressCardProps)
   return (
     <View testID={testID}>
       <ListCard>
-        <ListCardTitle testID={testID ? `${testID}-title` : undefined}>{t.title}</ListCardTitle>
-        <Hint>
-          <Text variant="hint" color="textMuted" style={[styles.hint, flat]}>
-            {topics.length === 0 ? t.empty : t.hint}
-          </Text>
-        </Hint>
+        <ListCardTitle
+          right={
+            topics.length === 0 ? null : (
+              <Text variant="small" color="textMuted" accessibilityElementsHidden importantForAccessibility="no" testID={testID ? `${testID}-column` : undefined}>
+                {copy.progressColumn}
+              </Text>
+            )
+          }
+          testID={testID ? `${testID}-title` : undefined}
+        >
+          {t.title}
+        </ListCardTitle>
+        {topics.length === 0 ? null : (
+          <Hint>
+            <Text variant="hint" color="textMuted" style={[styles.hint, flat]}>
+              {copy.progressHint}
+            </Text>
+          </Hint>
+        )}
         {topics.length === 0 ? (
           <ListRow title={copy.progressEmpty} inset={inset} testID={testID ? `${testID}-empty` : undefined} />
         ) : (
           topics.map((topic, index) => {
             const { counts } = topic;
+            const done = counts.green + counts.yellow;
             const bar = format(t.barAria, { green: counts.green, yellow: counts.yellow, red: counts.red, none: counts.none });
             return (
               <ListRow
@@ -55,7 +71,7 @@ export function ProgressCard({ topics, onOpenTopic, testID }: ProgressCardProps)
                 subtitleNode={<StatusBar counts={progressBarParts(counts)} style={styles.bar} />}
                 right={
                   <Text variant="small" color="textMuted" tabular numberOfLines={1} style={styles.count}>
-                    {format(m.common.numbers.doneOf, { done: counts.green + counts.yellow, total: counts.total })}
+                    {format(m.common.numbers.doneOf, { done, total: counts.total })}
                   </Text>
                 }
                 divider={index < topics.length - 1}
@@ -63,6 +79,7 @@ export function ProgressCard({ topics, onOpenTopic, testID }: ProgressCardProps)
                 onPress={() => onOpenTopic(topic.id)}
                 accessibilityLabel={[
                   format(copy.progressSheetA11y, { topic: topic.title }),
+                  format(copy.progressDone, { done, total: counts.total }),
                   bar,
                 ].join('. ')}
                 testID={testID ? `${testID}-topic-${topic.id}` : undefined}

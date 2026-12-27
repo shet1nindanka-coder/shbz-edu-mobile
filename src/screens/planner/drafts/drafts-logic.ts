@@ -19,18 +19,19 @@ import type {
 import { LIMITS, META_LIMITS } from '@/api/types/limits';
 import type { PickerTopic } from '@/components/lesson-number-picker';
 import { pickerTimeMissing, pickerValueInPast } from '@/domain/datetime-picker-value';
-import { formatDayMonth } from '@/domain/dates';
+import { formatDayMonth, issuedDeadline } from '@/domain/dates';
 import { deadlineCaption, type DeadlineCaption, type DeadlineCaptionCopy } from '@/domain/deadline-caption';
 import { FOLDED_LIST_STEP } from '@/domain/folded-list';
 import { daysUntil } from '@/domain/homework-plan';
 import { isCountedAsSolved } from '@/domain/homework-solved';
-import { keepTogether } from '@/domain/keep-together';
+import { keepNames, keepTogether, keepWhen } from '@/domain/keep-together';
 import { toEpochMs } from '@/domain/moscow-time';
 import { planErrorCodeOf } from '@/domain/plan-error';
+import { shortStudentNames } from '@/domain/teacher-attention';
 import { formatDuration, type DurationTexts } from '@/domain/teacher-hours';
 import { DEVICE_ZONE, parseLocalDateTimeInput, toLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
 import { topicOfSet, topicsMeantIn } from '@/domain/topic-of-set';
-import { format, type Locale } from '@/lib/i18n';
+import { format, plural, type Locale } from '@/lib/i18n';
 import type { HomeworkDraftSeed, HomeworkWish } from '@/services/homework-memory';
 
 // ───────────────────────────── list ─────────────────────────────
@@ -229,19 +230,31 @@ export function draftTotalTime(dailyMinutes: number, deadlineAt: string, now: nu
  * The topics of the form's picker. One student: the grid with his marks, a counted number locked with its reason (a homework
  * takes no such number, 98 O4). Several: the bank without marks — «не отмечено» would be said about nobody.
  */
-export function formPickerTopics(form: Pick<HomeworkPlanNewModel, 'topics' | 'members'>, solvedBlocked: string): PickerTopic[] {
+export function formPickerTopics(
+  form: Pick<HomeworkPlanNewModel, 'topics' | 'members'>,
+  solvedBlocked: string,
+  facts: { noteOf: (homeworkNumberId: string) => string | null; isOnLesson: (homeworkNumberId: string) => boolean } | null = null,
+): PickerTopic[] {
   const solo = form.members.length === 1;
   return form.topics.map((topic) => ({
     ...topic,
-    numbers: topic.numbers.map((number) =>
-      solo ? { ...number, blockedReason: isCountedAsSolved(number.status) ? solvedBlocked : null } : { ...number, status: undefined, lessonMark: null, inHomeworkUntil: null },
-    ),
+    numbers: topic.numbers.map((number) => {
+      if (!solo) return { ...number, status: undefined, lessonMark: null, inHomeworkUntil: null };
+      return {
+        ...number,
+        note: facts?.noteOf(number.id) ?? null,
+        // «Уже был на занятии · на занятии сегодня, ещё без отметки» says one lesson twice. A note about a homework takes nothing away.
+        lessonMark: number.lessonMark === 'past' && facts?.isOnLesson(number.id) ? null : number.lessonMark,
+        blockedReason: isCountedAsSolved(number.status) ? solvedBlocked : null,
+      };
+    }),
   }));
 }
 
 /**
  * The topics of «+ Добавить номер» of a draft: the bank without the numbers of the set, the topics of the draft first,
- * with the student's marks; a counted number is locked with its reason. A topic with nothing to add is dropped.
+ * with the student's marks and with where else a number is already; a counted number is locked with its reason. A topic with nothing
+ * to add is dropped.
  */
 export function draftPickerTopics(
   bank: readonly LessonBankTopic[],
@@ -250,6 +263,8 @@ export function draftPickerTopics(
     existingIds: readonly string[];
     statuses: Readonly<Record<string, HomeworkNumberStatus>>;
     inHomeworkUntil: Readonly<Record<string, string>>;
+    /** Where else the number is already: on a lesson without a mark, in a homework that is overdue (`useStudentNumberFacts`). */
+    noteOf?: (homeworkNumberId: string) => string | null;
   },
   solvedBlocked: string,
 ): PickerTopic[] {
@@ -270,6 +285,7 @@ export function draftPickerTopics(
             status,
             lessonMark: null,
             inHomeworkUntil: input.inHomeworkUntil[number.id] ?? null,
+            note: input.noteOf?.(number.id) ?? null,
             blockedReason: isCountedAsSolved(status) ? solvedBlocked : null,
           };
         });
@@ -509,7 +525,7 @@ export type IssueOutcome = {
   /** How many students got the homework by this request. */
   issuedCount: number;
   /**
-   * `issuedTo` — «ДЗ выдано: {n}.»; `alreadyIssued` — nobody new and nobody failed: every selected student
+   * `issuedTo` — «ДЗ выдано: …» (`issuedText`); `alreadyIssued` — nobody new and nobody failed: every selected student
    * already had it; `null` — only failures, which the red block lists.
    */
   notice: 'issuedTo' | 'alreadyIssued' | null;
@@ -523,4 +539,35 @@ export function issueOutcomeOf(result: Pick<IssueResult, 'issued' | 'failed'>): 
   const failures = result.failed.map((entry) => ({ participantId: entry.participantId, name: entry.name, message: entry.message }));
   const notice = issuedCount > 0 ? 'issuedTo' : failures.length === 0 ? 'alreadyIssued' : null;
   return { issuedCount, notice, failures, assignmentIds: result.issued.map((entry) => entry.assignmentId) };
+}
+
+/** So many students are named in the answer; of more the first ones, and how many others. */
+const ISSUED_NAMED = 3;
+
+/** `m.planner.drafts.issuedOne` / `issuedMany`, and `lessonBoard.finish.andMore`. */
+export type IssuedTexts = { one: readonly string[]; many: string; andMore: string };
+
+/**
+ * The answer to «Выдать»: who has got what, and until when — «ДЗ выдано: Саша Ким, 2 номера, до чт, 31 декабря, 20:00», of several
+ * «ДЗ выдано: Артём, Кирилл, Полина, до …». «1 ученику» made the teacher go and look whether it was the right one. Only those of this
+ * press: whom it could not be given to is told in the list of failures.
+ */
+export function issuedText(
+  issued: readonly { participantId: string; name: string }[],
+  board: { deadlineAt: string; participants: readonly { id: string; items: readonly unknown[] }[] },
+  texts: IssuedTexts,
+  now: number,
+  locale: Locale,
+  zone: DisplayZone = DEVICE_ZONE,
+): string {
+  const when = keepWhen(issuedDeadline(board.deadlineAt, now, locale, zone));
+  const [first] = issued;
+  if (issued.length === 1 && first) {
+    const count = board.participants.find((participant) => participant.id === first.participantId)?.items.length ?? 0;
+    return keepNames(format(plural(locale, count, texts.one.map((form) => form.replace('{n} ', '{n}\u00a0'))), { name: first.name, when }), [first.name]);
+  }
+  const names = shortStudentNames(issued.map((entry) => entry.name));
+  const more = names.length - ISSUED_NAMED;
+  const shown = names.slice(0, ISSUED_NAMED).join(', ');
+  return format(texts.many, { names: more > 0 ? `${shown} ${keepTogether(format(texts.andMore, { n: more }))}` : shown, when });
 }

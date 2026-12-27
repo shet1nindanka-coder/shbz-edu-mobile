@@ -25,8 +25,8 @@ function label(node: HostNode | null): string {
 const todayColumn = (app: Parameters<typeof byTestId>[0]): HostNode | null => byTestId(app, 'streak-week-today')?.parent ?? null;
 
 /**
- * What the eye reads of today in the week card: the bar of an active day is as tall as its share of the
- * week's best day (a percentage); a day with nothing closed is a grey stub of a fixed height.
+ * What the eye reads of today in the week card: the bar of an active day grows to its share of the week's best day, its figure stands on
+ * it; a day with nothing closed is a grey stub of a fixed height, without a figure.
  */
 function todayBar(app: Parameters<typeof byTestId>[0]): 'bar' | 'stub' {
   const column = todayColumn(app);
@@ -34,11 +34,11 @@ function todayBar(app: Parameters<typeof byTestId>[0]): 'bar' | 'stub' {
   // The column is the bar's box, then the weekday letter; the box holds the one bar.
   const box = (column as HostNode).children.find((child): child is HostNode => typeof child !== 'string' && child.type === 'View');
   expect(box).toBeDefined();
-  const heights = all(box as HostNode, (node) => node !== box && flattenStyle(node.props.style).height !== undefined).map(
-    (node) => flattenStyle(node.props.style).height,
-  );
-  expect(heights.length).toBeGreaterThan(0);
-  return heights.some((height) => typeof height === 'string' && height.endsWith('%')) ? 'bar' : 'stub';
+  const shares = all(box as HostNode, (node) => node !== box && Number(flattenStyle(node.props.style).flexGrow) > 0);
+  const figures = all(box as HostNode, (node) => /^streak-day-count-/.test(String(node.props.testID)));
+  expect(figures.length > 0).toBe(shares.length > 0);
+  if (shares.length === 0) expect(all(box as HostNode, (node) => node !== box && Number(flattenStyle(node.props.style).height) > 0)).toHaveLength(1);
+  return shares.length > 0 ? 'bar' : 'stub';
 }
 
 describe('#405 streak block on a later Moscow day', () => {

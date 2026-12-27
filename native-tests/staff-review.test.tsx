@@ -64,7 +64,7 @@ describe('the «⋯» of a student (glass-over-paper §7)', () => {
     const app = await visit({ as: DEV, url: '/developer/students/usr_ilya' });
     await tap(app, '#student-card-menu');
     await app.settle();
-    expect(menuOf(app, 'student-menu-sheet')).toEqual(['Отчёт: 7 дней', 'Отчёт: 30 дней', 'Отчёт: учебный год', 'Сменить пароль', 'Удалить ученика']);
+    expect(menuOf(app, 'student-menu-sheet')).toEqual(['Звонок родителям', 'Отчёт: 7 дней', 'Отчёт: 30 дней', 'Отчёт: учебный год', 'Сменить пароль', 'Удалить ученика']);
     const { lightTheme } = require('@/theme') as typeof import('@/theme'); // eslint-disable-line @typescript-eslint/no-require-imports
     const colours: unknown[] = [];
     walk(node(app, 'student-menu-delete'), (candidate) => {
@@ -83,7 +83,7 @@ describe('the «⋯» of a student (glass-over-paper §7)', () => {
     const more = all(node(app, 'students-summary'), (candidate) => /^student-actions-usr_/.test(String(candidate.props.testID)))[0];
     await tap(app, `#${String(more.props.testID)}`);
     await app.settle();
-    expect(menuOf(app, 'student-actions-sheet')).toEqual(['Выдать ДЗ', 'Сменить пароль']);
+    expect(menuOf(app, 'student-actions-sheet')).toEqual(['Выдать ДЗ', 'Звонок родителям', 'Сменить пароль']);
   });
 });
 

@@ -16,11 +16,11 @@ export type HomeworkStates = ReadonlyMap<string, HomeworkRowWords>;
 export function useHomeworkStates() {
   const api = useApi();
   const news = useHomeworkNews();
-  const wordsOf = useHomeworkRowWords();
   const query = useQuery({
     queryKey: qk('studentWork', 'listHomeworks'),
     queryFn: ({ signal }) => api.studentWork.listHomeworks({ signal }),
   });
+  const wordsOf = useHomeworkRowWords(query.data?.assignments ?? []);
   const states: HomeworkStates = new Map(
     (query.data?.assignments ?? []).flatMap((homework) => {
       const words = wordsOf(homework, news.get(homework.id));

@@ -38,6 +38,7 @@ import {
 import { openedFrom } from './opened-from';
 import { normalizeRootStack, overlaysAboveTree, type RootStackState } from './root-stack';
 import { paramsForSameScreen, topScreenOf, type TopScreen } from './same-screen';
+import { announceSectionOpened } from './section-opened';
 import { tabsForRole } from './tabs';
 import { useCallLinkKeeper } from './use-pending-link';
 import { handOverViewerFiles } from './viewer-handoff';
@@ -253,10 +254,15 @@ function showOnTopScreen(href: AppHref): boolean {
   return true;
 }
 
+/** The page the person looks at, be it of a tab, of the role's stack or an overlay. */
+function screenInFront(): TopScreen | null {
+  const stack = currentRootStack();
+  return topScreenOf(stack?.routes[stack.index]);
+}
+
 /** The page `href` asks for is the one in front, with the same params: there is nowhere to go. */
 function standsOn(href: AppHref): boolean {
-  const stack = currentRootStack();
-  const top = topScreenOf(stack?.routes[stack.index]);
+  const top = screenInFront();
   const change = paramsForSameScreen(top, href);
   return top !== null && change !== null && Object.entries(change).every(([name, value]) => (top.params[name] === undefined ? value === undefined : String(top.params[name]) === value));
 }
@@ -340,6 +346,8 @@ export function navigateTo(link: AppLink, role: UserRole): boolean {
         announceTabAgain();
         break;
       }
+      // What lies over that page is about to go: it hears that it was asked for by name, not uncovered by «Назад».
+      if (!plan.detail) announceSectionOpened(plan.replaceRoot ?? plan.root, screenInFront());
       // The root the tab's stack has now (a segmented tab may start with either segment).
       const landing = tabLanding(plan.root, role);
       // Whether the root that stays at the bottom of the tab is known to carry `landing`'s params: only when
@@ -393,6 +401,7 @@ export function navigateTo(link: AppLink, role: UserRole): boolean {
  */
 export function navigateHome(role: UserRole): void {
   waitingDetail = null;
+  announceSectionOpened(homeHref(role), screenInFront());
   const home = toHref(homeHref(role));
   if (positionOf(currentSegments) === 'tabs') {
     const selected = selectedTab();
@@ -432,6 +441,10 @@ export type AppNavigation = {
   push: (link: AppLink) => boolean;
   /** Replaces the current screen (segment switches, "after create / delete" redirects). */
   replace: (link: AppLink) => boolean;
+  /** The page under the open bell or number search is the one `link` opens. */
+  isUnderSheet: (link: AppLink) => boolean;
+  /** From the bell or the number search: closes it and puts the page of `link` in the place of the one under it, not over it. */
+  openInPlace: (link: AppLink) => boolean;
   /** Back; falls back to the role home when there is nothing to go back to (web reload, deep entry). */
   back: () => void;
   /** Back, or `parent` when a link opened this screen by itself (see `navigateBackTo`). */
@@ -517,6 +530,18 @@ export function useAppNavigation(): AppNavigation {
         }),
       replace: (link) =>
         withHref(link, (href) => {
+          replacing = true;
+          router.replace(href);
+        }),
+      isUnderSheet: (link) => {
+        const href = role === null ? null : hrefFor(link, role);
+        const stack = currentRootStack();
+        // Also true before the navigator has the sheet in its state: nothing is over the tree then.
+        return href !== null && stack !== null && paramsForSameScreen(topScreenOf(stack.routes[stack.index - overlaysAboveTree(stack)]), href) !== null;
+      },
+      openInPlace: (link) =>
+        withHref(link, (href) => {
+          closeSheet();
           replacing = true;
           router.replace(href);
         }),

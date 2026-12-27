@@ -1,5 +1,5 @@
 /**
- * [MOBILE] The one line that says how a check of a homework has ended: «Верно: 204 · Перерешать: 207 · На фото не нашли: 211».
+ * [MOBILE] The one line that says how a check of a homework has ended: «Верно: 204 · Перерешать: 207 · Ещё сдать: 211».
  * The page of the homework and the bell say it with the same words, the first time and a week later: it is made of the check and
  * of the marks as they are NOW, so nothing in it argues with the colours of the tiles, and no unsolved number is passed over in
  * silence. No React; unit-tested in tests/domain-check-summary.test.ts.
@@ -16,11 +16,15 @@ export type CheckSummaryTexts = {
   correct: string;
   /** Right, but the number is yellow: not on the first try. */
   counted: string;
+  /** To be solved again: the check says so, or the teacher where the check had left it to him. */
   redo: string;
   /** Judged wrong, and the statement itself is broken: nothing to solve again. */
   broken: string;
   teacher: string;
+  /** The number that was open when the photos were handed in, alone of many that are left: the check has not seen it. */
   missing: string;
+  /** Every number that is left, when all of them are named: who hands in one of three does not think that his photo is bad. */
+  left?: string;
   /** «ещё {n}» */
   more: string;
 };
@@ -55,7 +59,15 @@ export type CheckedNumber = {
   /** The student has had a note there since: a note writes the same row, so its time says nothing any more. */
   noted?: boolean;
 };
-export type MarkedNumber = { homeworkNumberId: string; number: string; status: HomeworkNumberStatus | null };
+export type MarkedNumber = {
+  homeworkNumberId: string;
+  number: string;
+  status: HomeworkNumberStatus | null;
+  /** The homework has got it since the check (`keepCheckRecord`): no photo could hold it, and what the line names is not all that is left. */
+  later?: boolean;
+  /** Its mark has changed since the device first saw the check: somebody has marked it, also when it is the same again. */
+  marked?: boolean;
+};
 
 const isCounted = (status: HomeworkNumberStatus | null) => status === "GREEN" || status === "YELLOW";
 
@@ -71,10 +83,14 @@ export function waitsForVerdict(result: Pick<CheckedNumber, "verdict" | "markedA
 
 /**
  * A verdict is said only while the mark of its number agrees with it: a teacher, a lesson or a later check may have changed it.
+ * A number the check has left to the teacher and he has marked «не решено» is to be solved again like one the check itself has judged
+ * wrong: with three red tiles the line named two (Саша, round 7).
+ *
  * The numbers the photos had nothing about are the unsolved ones without a verdict: a solved one is not looked for, or «Все номера
- * решены» stood under a yellow «на фото не нашли». More than six of them are not listed (a large homework is handed in by parts,
- * «Осталось 45 из 50» stands beside), but `askedId` always is — the number that was open when the photos were handed in, whose
- * verdict the student waits for.
+ * решены» stood under a yellow «на фото не нашли». Named all of them they are «Ещё сдать: 113, 120». More than six are not listed (a
+ * large homework is handed in by parts, «Осталось 45 из 50» stands beside), but `askedId` always is — the number that was open when
+ * the photos were handed in, whose verdict the student waits for: «На фото не нашли: 120», for it is not all that is left. Nor is it
+ * when the teacher has given another number since the check.
  *
  * Null — nothing to say: the check has read no number at all (`results` is empty, the site has a sentence for it), or every
  * verdict has been overruled since.
@@ -86,7 +102,8 @@ export function checkSummary(
   askedId: string | null = null,
 ): CheckSummary | null {
   if (results.length === 0) return null;
-  const statusOf = new Map(numbers.map((entry) => [entry.homeworkNumberId, entry.status]));
+  const asked = numbers.filter((entry) => !entry.later);
+  const statusOf = new Map(asked.map((entry) => [entry.homeworkNumberId, entry.status]));
   const checked = new Set(results.map((result) => result.homeworkNumberId));
   const withVerdict = (verdict: CheckedNumber["verdict"], agrees: (status: HomeworkNumberStatus | null) => boolean) =>
     results.filter((result) => {
@@ -94,22 +111,29 @@ export function checkSummary(
       return result.verdict === verdict && status !== undefined && agrees(status);
     });
 
-  const notFound = numbers.filter((entry) => !checked.has(entry.homeworkNumberId) && !isCounted(entry.status));
-  const missing = notFound.length > NUMBERS_SHOWN ? notFound.filter((entry) => entry.homeworkNumberId === askedId) : notFound;
+  const notFound = asked.filter((entry) => !checked.has(entry.homeworkNumberId) && !isCounted(entry.status));
+  const listed = notFound.length <= NUMBERS_SHOWN;
+  const missing = listed ? notFound : notFound.filter((entry) => entry.homeworkNumberId === askedId);
+  const allNamed = listed && numbers.every((entry) => !entry.later || isCounted(entry.status));
 
   const waiting = results.filter((result) => {
     const status = statusOf.get(result.homeworkNumberId);
     return status !== undefined && waitsForVerdict(result, status);
   });
   const wrong = withVerdict("INCORRECT", (status) => !isCounted(status));
+  const redo = new Set([
+    ...wrong.filter((result) => !result.broken),
+    ...results.filter((result) => result.verdict === "UNCERTAIN" && statusOf.get(result.homeworkNumberId) === "RED" && !waitsForVerdict(result, "RED")),
+  ].map((result) => result.homeworkNumberId));
   const lines = [
     line("GREEN", withVerdict("CORRECT", (status) => status === "GREEN"), t.correct, t.more),
     line("YELLOW", withVerdict("CORRECT", (status) => status === "YELLOW"), t.counted, t.more),
-    line("RED", wrong.filter((result) => !result.broken), t.redo, t.more),
+    // Of two kinds, so in the order of the homework: as its tiles stand.
+    line("RED", asked.filter((entry) => redo.has(entry.homeworkNumberId)), t.redo, t.more),
     // «Перерешать: 220» stood in red over «Ошибка в условии, не у тебя» on the card of 220 (Илья, round 6).
     line("muted", wrong.filter((result) => result.broken), t.broken, t.more),
     line("waiting", waiting, t.teacher, t.more),
-    line("muted", missing, t.missing, t.more),
+    line("muted", missing, allNamed ? (t.left ?? t.missing) : t.missing, t.more),
   ].filter((entry) => entry !== null);
   if (lines.length === 0) return null;
   return {

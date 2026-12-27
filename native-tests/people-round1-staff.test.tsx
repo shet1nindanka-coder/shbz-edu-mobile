@@ -242,7 +242,7 @@ describe('«ДЗ» of a student', () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     await tap(app, '#review-assignment-toggle-hw_ilya_uncertain');
     await app.settle();
-    expect(textAt(app, 'review-number-open-num_211')).toBe('211ИИ: на проверке');
+    expect(textAt(app, 'review-number-open-num_211')).toBe('211ИИ не уверен');
     expect(textAt(app, 'review-number-status-num_211')).toBe('решенос ошибкамине решено');
     await tap(app, '#review-number-status-num_211-YELLOW');
     await app.settle();

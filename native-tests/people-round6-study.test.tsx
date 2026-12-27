@@ -189,11 +189,14 @@ describe('«Расписание» (Даша, Тимур, Софья, Саша, 
     const lessons = await scheduleOf(app);
     const [first] = idsOf(app, 'schedule-day-panel', /^schedule-lesson-les_[a-z_\d]+$/);
     expect(lessons.find((lesson) => `schedule-lesson-${lesson.id}` === first)?.enrolled).toBe(true);
-    // As many as stand under the title: those of the picked day are in its panel (Артём, Кирилл: «· 5», and four rows).
+    // All there are, whatever day is picked; those of the picked day are in its panel, and the line of that day says how many (round 7).
     const { splitStudentSchedule } = require('@/screens/student/study/schedule-model') as typeof import('@/screens/student/study/schedule-model'); // eslint-disable-line @typescript-eslint/no-require-imports
     const today = idsOf(app, 'schedule-day-panel', /^schedule-lesson-les_[a-z_\d]+$/);
-    const listed = splitStudentSchedule(lessons).open.filter((lesson) => !today.includes(`schedule-lesson-${lesson.id}`));
-    expect(textIn(app, 'schedule-to-sign-up')).toBe(`Можно записаться · ${listed.length}`);
+    const { open } = splitStudentSchedule(lessons);
+    const listed = open.filter((lesson) => !today.includes(`schedule-lesson-${lesson.id}`));
+    expect(textIn(app, 'schedule-to-sign-up')).toBe(`Можно записаться · ${open.length}`);
+    expect(open.length).toBeGreaterThan(listed.length);
+    expect(textIn(app, 'schedule-day-elsewhere-other')).toMatch(new RegExp(`под календарём${open.length - listed.length}$`));
     expect(idsOf(app, 'schedule-list', /^schedule-lesson-les_[a-z_\d]+$/)).toEqual(expect.arrayContaining(listed.map((lesson) => `schedule-lesson-${lesson.id}`)));
     const heard = listen();
     await tap(app, '#schedule-to-sign-up');

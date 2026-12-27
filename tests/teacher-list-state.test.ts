@@ -7,13 +7,16 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { STUDENT_LIST_MAX, STUDENT_LIST_STEP } from "../src/domain/student-list";
+import { SCHOOL_ZONE } from "../src/domain/time-zone";
 import { getDictionary } from "../src/i18n/get-dictionary";
+import { getMobileDictionary } from "../src/i18n/mobile";
 import {
   INITIAL_STUDENT_LIST,
   studentChips,
   studentFoundLabel,
   studentGroups,
   studentListEmpty,
+  studentTriggerCount,
   studentTriggerLabel,
   toStudentListQuery,
   withFirstStar,
@@ -23,6 +26,7 @@ import {
   withStudentChoice,
   withStudentQuery,
 } from "../src/screens/teacher/students/list-state";
+import { askedOf, studentRowTexts } from "../src/screens/teacher/students/asked-fact";
 import { withKeptRows, withNamedFavorites } from "../src/screens/teacher/students/unstarred";
 
 const t = getDictionary("ru").students;
@@ -144,5 +148,53 @@ describe("a star taken off on the favorites", () => {
     assert.equal(withNamedFavorites(INITIAL_STUDENT_LIST, "all"), INITIAL_STUDENT_LIST);
     const all = { ...INITIAL_STUDENT_LIST, scope: "all" as const };
     assert.equal(withNamedFavorites(all, "favorites"), all);
+  });
+});
+
+describe("student list: what a filter was asked for (test people, round 7)", () => {
+  const now = Date.parse("2026-12-27T13:30:00.000Z");
+  const row = (patch: Partial<Parameters<typeof studentRowTexts>[0]> = {}) => ({
+    name: "Захар Морозов",
+    email: "zahar@example.com",
+    nextLessonAt: "2026-12-28T14:00:00.000Z",
+    homeworkDueAt: "2026-12-31T20:59:00.000Z",
+    redCount: 2,
+    lastActiveAt: "2026-11-23T10:00:00.000Z",
+    ...patch,
+  });
+  const read = (student: ReturnType<typeof row>, asked: ReturnType<typeof askedOf>, namesake = false) =>
+    studentRowTexts(student, { asked, namesake, now, locale: "ru", zone: SCHOOL_ZONE }, getDictionary("ru"), getMobileDictionary("ru"));
+
+  it("stands under the name in place of the nearest lesson", () => {
+    assert.equal(read(row(), null).caption, "занятие завтра в 17:00");
+    assert.equal(read(row(), "activity").caption, "занимался 34 дня назад");
+    assert.equal(read(row({ name: "Вера Гришина", lastActiveAt: null }), "activity").caption, "ещё не занималась");
+    assert.equal(read(row(), "homework").caption, "ДЗ до 31 дек.");
+    // Nothing to answer with: as without the filter.
+    assert.equal(read(row({ homeworkDueAt: null }), "homework").caption, "занятие завтра в 17:00");
+  });
+
+  it("follows the login of a namesake, and nothing is lost for the ear", () => {
+    assert.equal(read(row(), null, true).caption, "zahar@example.com");
+    assert.equal(read(row(), "activity", true).caption, "zahar@example.com · занимался 34 дня назад");
+    assert.equal(read(row(), "activity").details, read(row(), null).details);
+    assert.match(read(row({ name: "Вера Гришина", lastActiveAt: null }), "activity").details, /ещё не занималась$/);
+  });
+
+  it("«Нет ДЗ в работе» asks nothing a row could answer", () => {
+    assert.equal(askedOf({ activity: null, hw: "none" }), null);
+    assert.equal(askedOf({ activity: null, hw: "has" }), "homework");
+    assert.equal(askedOf({ activity: "inactive", hw: "has" }), "activity");
+  });
+
+  it("the number found stands on the last filter; the button keeps the size of its tab, a search has none", () => {
+    const state = { ...INITIAL_STUDENT_LIST, scope: "all" as const, activity: "inactive" as const, hw: "has" as const, sort: "new" as const };
+    const chips = studentChips(studentGroups(state, "all", null, t, options), 6);
+    assert.deepEqual(chips.map((chip) => [chip.key, chip.count]), [["activity", undefined], ["hw", 6], ["sort", undefined]]);
+    const counts = { favorites: 4, all: 15 };
+    assert.equal(studentTriggerCount(state, "all", counts), 15);
+    assert.equal(studentTriggerCount(INITIAL_STUDENT_LIST, "favorites", counts), 4);
+    assert.equal(studentTriggerCount({ q: "ан" }, "all", counts), null);
+    assert.equal(studentTriggerCount(state, null, null), null);
   });
 });

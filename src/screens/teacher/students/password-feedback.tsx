@@ -19,16 +19,17 @@ export type PasswordFeedbackProps = {
  * glass-over-paper.md §1a: limits are said when they are broken) — and a screen reader is told it fits.
  */
 export function PasswordFeedback({ password, owner, okText, testID }: PasswordFeedbackProps) {
-  const { dict } = useI18n();
+  const { dict, m } = useI18n();
   const feedback = passwordFeedback(password, owner);
+  const problem = feedback.kind !== 'problem' ? null : feedback.problem === 'fromName' ? m.accounts.passwordFromName : passwordProblemText(feedback.problem, dict.passwordPolicy);
   // The first problem changes while typing; VoiceOver hears it only when it changes (Android: live region).
-  useAnnounce(feedback.kind === 'problem' ? passwordProblemText(feedback.problem, dict.passwordPolicy) : null);
+  useAnnounce(problem);
   // Nothing is mounted for a fitting password, so both platforms get an explicit announcement.
   useStatusAnnouncement(feedback.kind === 'ok' ? okText : null);
-  if (feedback.kind !== 'problem') return null;
+  if (problem === null) return null;
   return (
     <Text variant="captionMedium" color="dangerSolid" accessibilityRole="alert" accessibilityLiveRegion="polite" testID={testID}>
-      {passwordProblemText(feedback.problem, dict.passwordPolicy)}
+      {problem}
     </Text>
   );
 }

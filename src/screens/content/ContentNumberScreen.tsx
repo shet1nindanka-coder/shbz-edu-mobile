@@ -9,14 +9,14 @@ import { MathContent } from '@/components/math';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, type ScreenParams } from '@/navigation';
 import { Hint, useCurrentUser } from '@/providers';
-import { DetailAppBar, NotFoundScreen } from '@/screens/shell';
+import { DetailAppBar, NotFoundScreen, NumberSearchButton } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { Icon, LoadingState, Notice, Panel, Panels, PressableScale, Screen, Segmented, Text } from '@/ui';
 
 import { LatexEditorBlock } from './browse/latex-editor-block';
 import { NumberActionsSheet } from './browse/number-actions-sheet';
-import { clearNumberOrigin, peekNumberOrigin, requestEditorFocus } from './shared/editor-links';
+import { clearNumberOrigin, peekNumberOrigin, requestEditorFocus, requestTopicNumber } from './shared/editor-links';
 import { hasLatex } from './shared/number-fill-status';
 import type { NumberPart } from './shared/number-text';
 import { isTopicLeaving } from './shared/topics-flash';
@@ -103,7 +103,10 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
         accessibilityLabel={m.content.number.openTopic}
         scaleTo={1}
         hitSlop={{ top: theme.space.md, bottom: theme.space.md, left: theme.space.sm, right: theme.space.sm }}
-        onPress={() => navigation.open({ screen: 'content.topic', topicId })}
+        onPress={() => {
+          requestTopicNumber(topicId, data.number.id);
+          navigation.open({ screen: 'content.topic', topicId });
+        }}
         pressedStyle={styles.pressed}
         testID="number-open-topic"
         style={styles.toTopic}
@@ -141,7 +144,13 @@ export function ContentNumberScreen({ topicId, number }: ContentNumberScreenProp
             title={title}
             subtitle={subtitle}
             backTitle={m.common.back}
-            right={hasActions ? <MoreButton variant="glass" name={title} onPress={() => setActionsOpen(true)} testID="number-actions" /> : undefined}
+            // Numbers are looked up one after another: the search is here too, not only on the page behind this one.
+            right={
+              <>
+                <NumberSearchButton />
+                {hasActions ? <MoreButton variant="glass" name={title} onPress={() => setActionsOpen(true)} testID="number-actions" /> : null}
+              </>
+            }
             aside={theme.tablet ? toTopic : parts}
           />
         }

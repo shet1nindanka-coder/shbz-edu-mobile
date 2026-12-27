@@ -9,7 +9,9 @@ export type ResetTeacherPasswordSheetProps = {
   teacher: ResetTeacherTarget | null;
   onClose: () => void;
   /** The password was replaced and every session of the teacher ended. */
-  onDone: (teacher: ResetTeacherTarget) => void;
+  onDone: (teacher: ResetTeacherTarget, password: string) => void;
+  /** After the exit animation: the card with the new password opens only now. */
+  onClosed?: () => void;
   /** `404 teacherNotFound`: the teacher was deleted meanwhile; `message` is localised. */
   onMissing: (message: string) => void;
 };
@@ -19,7 +21,7 @@ export type ResetTeacherPasswordSheetProps = {
  * the same sheet as for a student (`PasswordResetSheet`) with the developer's request and texts. The
  * accounts screen refreshes its own directory from `onDone` / `onMissing`.
  */
-export function ResetTeacherPasswordSheet({ teacher, onClose, onDone, onMissing }: ResetTeacherPasswordSheetProps) {
+export function ResetTeacherPasswordSheet({ teacher, onClose, onDone, onClosed, onMissing }: ResetTeacherPasswordSheetProps) {
   const api = useApi();
   const { dict } = useI18n();
 
@@ -32,6 +34,7 @@ export function ResetTeacherPasswordSheet({ teacher, onClose, onDone, onMissing 
       isGone={(failure) => hasErrorCode(failure, 'teacherNotFound')}
       onClose={onClose}
       onDone={onDone}
+      onClosed={onClosed}
       onMissing={onMissing}
       testIDPrefix="reset-teacher-password"
     />

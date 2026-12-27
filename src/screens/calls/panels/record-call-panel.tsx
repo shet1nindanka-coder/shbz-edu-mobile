@@ -39,7 +39,7 @@ export function RecordCallPanel({ student, form, login, weight, settling }: Reco
   return (
     <Panel
       weight={weight}
-      header={<CallPersonHeader name={studentName} login={login} />}
+      header={<CallPersonHeader studentId={studentId} name={studentName} login={login} />}
       scrollRef={scrollRef}
       testID="call-record-panel"
     >

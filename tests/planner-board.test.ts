@@ -758,7 +758,7 @@ test("showsWhiteboardButton: a timed lesson inside its whiteboard window (30 min
   assert.equal(showsWhiteboardButton({ startsAt: null, durationMinutes: 60 }, START), false);
 });
 
-test("addPickerTopics: the bank minus the set, no statuses or lesson marks, the homework footnote, empty topics dropped", () => {
+test("addPickerTopics: the bank minus the set, the homework footnote, empty topics dropped; without the student's facts no badge", () => {
   const bank = [
     { topicId: "t1", topicTitle: "Дроби", numbers: [{ id: "n1", number: "010101" }, { id: "n2", number: "010102" }] },
     { topicId: "t2", topicTitle: "Проценты", numbers: [{ id: "n3", number: "020101" }] },
@@ -771,12 +771,26 @@ test("addPickerTopics: the bank minus the set, no statuses or lesson marks, the 
       title: "Дроби",
       totalNumbers: 1,
       conditionsLoaded: false,
-      numbers: [{ id: "n2", number: "010102", lessonMark: null, inHomeworkUntil: "2026-12-24T20:59:00.000Z" }],
+      numbers: [{ id: "n2", number: "010102", status: undefined, counted: false, lessonMark: null, inHomeworkUntil: "2026-12-24T20:59:00.000Z", note: null }],
     },
   ]);
-  // The bank knows no student statuses: the cards carry no badge (`status` absent, not null).
-  assert.equal("status" in (topics[0]?.numbers[0] ?? {}), false);
   assert.deepEqual(addPickerTopics(bank, [], {}).map((topic) => topic.numbers.length), [2, 1]);
+});
+
+test("addPickerTopics: what is known of the student — his mark, the lesson and the homework that hold the number; a counted one is folded, not locked", () => {
+  const bank = [{ topicId: "t1", topicTitle: "Дроби", numbers: ["n1", "n2", "n3"].map((id) => ({ id, number: id })) }];
+  const statuses: Record<string, "GREEN" | "RED"> = { n1: "GREEN", n2: "RED" };
+  const facts = { statusOf: (id: string) => statuses[id] ?? null, noteOf: (id: string) => (id === "n2" ? null : "На занятии вчера, ещё без отметки") };
+  const until = "2026-12-24T20:59:00.000Z";
+  const [topic] = addPickerTopics(bank, [], { n1: until, n2: until }, facts);
+  assert.deepEqual(
+    topic?.numbers.map((number) => [number.status, number.counted, number.inHomeworkUntil, number.note, number.blockedReason]),
+    [
+      ["GREEN", true, null, null, undefined],
+      ["RED", false, until, null, undefined],
+      [null, false, null, "На занятии вчера, ещё без отметки", undefined],
+    ],
+  );
 });
 
 test("withNumbers: several picked numbers go to the end of one part, once each, in the order picked", () => {

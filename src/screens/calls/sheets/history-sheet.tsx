@@ -8,6 +8,7 @@ import { BottomSheet } from '@/ui';
 
 import { LoginLine } from '../list/login-line';
 import { CallHistory } from './call-history';
+import { useSummaryLink } from './summary-link';
 
 export type HistorySheetProps = {
   /** The student whose calls are shown (the live overview row); null = the sheet is closed. */
@@ -28,12 +29,16 @@ export function HistorySheet({ student, login, onClose }: HistorySheetProps) {
   const shown = useLatched(student);
   const shownLogin = useLatched(student ? (login ?? '') : null) || null;
 
+  const summary = useSummaryLink(shown ? { id: shown.studentId, name: shown.studentName } : null, onClose);
+
   return (
     <BottomSheet
       visible={student !== null}
       onClose={onClose}
+      onClosed={summary.onClosed}
       closeLabel={m.common.actions.close}
       title={shown?.studentName}
+      titleAction={summary.action}
       testID="call-history-sheet"
     >
       {shown ? (

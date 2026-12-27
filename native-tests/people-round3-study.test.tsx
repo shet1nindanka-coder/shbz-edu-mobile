@@ -157,7 +157,7 @@ describe('the page of a number (Саша, Вера, Даша)', () => {
 
   it('a solved one that no homework has ever had is told so', async () => {
     const app = await visit({ as: 'sasha@example.com', url: '/student/numbers/022001' });
-    expect(textIn(app, 'number-nowhere')).toBe('В твоих ДЗ его не было');
+    expect(textIn(app, 'number-nowhere')).toBe('Отмечен на занятии или учителем, не в ДЗ');
   });
 });
 

@@ -9,7 +9,7 @@ import { useRole } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, EmptyState, FactLine, LoadingState, PressableScale, Text, TextButton, accessibilityLabelOf } from '@/ui';
 
-import { bodyFacts, heldTitle, newsKey, rowTime, studentRowTarget, studentRowText, unreadOfSameLesson } from './notification-row';
+import { bodyFacts, heldTitle, newsKey, rowTime, staffRowText, studentRowTarget, studentRowText, unreadOfSameLesson } from './notification-row';
 import { useBellHomeworks, useBellLessons, useMarkNotificationsRead, useNotifications } from './use-shell-data';
 
 /**
@@ -69,7 +69,7 @@ export function NotificationsScreen() {
   }, [fresh, freshMark]);
 
   const markRead = useMarkNotificationsRead();
-  // A student's rows say which homework they are about; the other roles read the server's words.
+  // A student's rows say which homework they are about; the other roles read the server's words but for the outcome of a check.
   const student = role === 'STUDENT';
   const homeworks = useBellHomeworks(student ? (items ?? []) : []);
 
@@ -124,7 +124,7 @@ export function NotificationsScreen() {
         items.map((item, index) => {
           const unread = item.readAt === null;
           const row = student ? studentRowText(item, { rows: items, ...homeworks, ...lessons, texts, locale, zone }) : null;
-          const { title, body } = row ?? item;
+          const { title, body } = row ?? staffRowText(item, texts, locale);
           const news = unread && row?.over !== true;
           // «Новое: ДЗ 1 …» says it by itself.
           const isNew = unread && !title.startsWith(texts.unread) ? texts.unread : null;

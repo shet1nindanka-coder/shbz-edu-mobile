@@ -14,6 +14,8 @@ export type NumberOrigin = 'topic' | 'editor';
 let opened: (NumberRef & { origin: NumberOrigin }) | null = null;
 /** The number an editor about to be opened should show in its statements-and-answers list. */
 let editorFocus: NumberRef | null = null;
+/** The number the page of a topic about to be opened reads beside its tiles (a tablet), by its id. */
+let topicNumber: { topicId: string; numberId: string } | null = null;
 
 /** A page of the topic calls it right before pushing `content.number`. */
 export function markNumberOpened(topicId: string, number: string, origin: NumberOrigin): void {
@@ -44,4 +46,17 @@ export function peekEditorFocus(topicId: string): string | null {
 
 export function clearEditorFocus(): void {
   editorFocus = null;
+}
+
+/** «Открыть тему» of a number: the page read the first number of the topic instead, with the answer to another problem (Анна). */
+export function requestTopicNumber(topicId: string, numberId: string): void {
+  topicNumber = { topicId, numberId };
+}
+
+export function peekTopicNumber(topicId: string): string | null {
+  return topicNumber?.topicId === topicId ? topicNumber.numberId : null;
+}
+
+export function clearTopicNumber(): void {
+  topicNumber = null;
 }

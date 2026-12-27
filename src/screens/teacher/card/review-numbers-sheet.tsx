@@ -10,7 +10,7 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Icon, NumberTile, PressableScale, STATUS_ICONS, Text, useSheetWide } from '@/ui';
 
-import { freshestVerdicts, nextToMark, numberPhotos, numberWaits, type LostHere, type OpenDoubts } from './review-logic';
+import { freshestVerdicts, nextToMark, numberPhotos, numberWaits, saysMissing, type LostHere, type MarkedHere, type OpenDoubts } from './review-logic';
 import { ReviewNumberCard } from './review-number-card';
 import { ReviewNumberFooter } from './review-number-footer';
 import { viewerPhotos } from './viewer-photos';
@@ -23,6 +23,8 @@ export type ReviewNumbersSheetProps = {
   doubts: OpenDoubts;
   /** «На фото не нашли» (`missingNumbers`). */
   missing: readonly string[];
+  /** The numbers the teacher has marked while the page is open. */
+  marked: MarkedHere;
   /** The number whose details are shown; `null` — the grid of all numbers. */
   numberId: string | null;
   /** The details were opened from the grid: they offer the way back to it. */
@@ -62,6 +64,7 @@ export function ReviewNumbersSheet({
   assignment,
   doubts,
   missing,
+  marked,
   numberId,
   viaAll,
   lessonMode,
@@ -122,7 +125,7 @@ export function ReviewNumbersSheet({
           number={number}
           result={verdicts.get(number.number)}
           doubt={doubt}
-          missing={pending.length === 0 && number.status === null && missing.includes(number.number)}
+          missing={pending.length === 0 && saysMissing(number, missing, marked)}
           photos={photos}
           lessonMode={lessonMode}
           onOpenPhoto={setPhoto}
@@ -179,7 +182,7 @@ export function ReviewNumbersSheet({
                   onPress={() => onShow(entry.id)}
                   accessibilityLabel={format(m.common.numbers.tileA11y, {
                     number: entry.number,
-                    status: entry.waiting ? dict.students.review.verdict.UNCERTAIN.short : statusLabel(entry.status, statuses),
+                    status: entry.waiting ? m.teacher.review.aiUnsure : statusLabel(entry.status, statuses),
                   })}
                   testID={`review-numbers-sheet-${entry.number}`}
                   style={prefix > 0 ? styles.cellShort : null}

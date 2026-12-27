@@ -67,7 +67,7 @@ export function ServerMonitorSheet({ view, period, sheet, onClose }: ServerMonit
       case 'strip':
         return m.developer.server.stripSheetTitle;
       case 'incident':
-        return incidentRows(view, t, locale, zone).find((row) => row.key === shown.key)?.title;
+        return incidentRows(view, t, m.developer.server, locale, zone).find((row) => row.key === shown.key)?.title;
     }
   };
 
@@ -271,7 +271,7 @@ function StripBody({ view, period }: { view: ServerMonitorView; period: MonitorP
   const { dict, locale, zone } = useI18n();
   const t = dict.planner.devPanel.status.server;
   const slots = view.periods[period];
-  const rows = stripSlotRows(period, slots, t, Date.parse(view.now), locale, zone);
+  const rows = stripSlotRows(period, slots, t, dict.planner.common.days, Date.parse(view.now), locale, zone);
   return (
     <View style={styles.body} testID="server-sheet-strip">
       <Hint>
@@ -292,13 +292,14 @@ function StripBody({ view, period }: { view: ServerMonitorView; period: MonitorP
 
 function IncidentBody({ view, incidentKey }: { view: ServerMonitorView; incidentKey: string }) {
   const styles = useStyles();
-  const { dict, locale, zone } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.devPanel.status.server;
-  const row = incidentRows(view, t, locale, zone).find((item) => item.key === incidentKey);
+  const row = incidentRows(view, t, m.developer.server, locale, zone).find((item) => item.key === incidentKey);
   if (!row) return null;
   return (
     <View style={styles.body} testID="server-sheet-incident">
-      <Line color="textStrong">{[row.caption, row.duration].filter(Boolean).join(' · ')}</Line>
+      {row.state ? <Text variant="bodyStrong">{row.state}</Text> : null}
+      <Line color="textStrong">{[row.caption, row.state ? null : row.duration].filter(Boolean).join(' · ')}</Line>
       {row.hint ? <Line>{row.hint}</Line> : null}
     </View>
   );

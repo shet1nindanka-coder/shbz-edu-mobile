@@ -66,7 +66,7 @@ export function ScheduleLeadSheet({ visible, lesson, gone, now, wait, onClose, o
   });
 
   const action = lesson && !gone ? staffRowAction(lesson, 'TEACHER') : null;
-  const facts = lesson ? staffLessonMeta(lesson, 'TEACHER', { ...t, leaderAssigned: m.planner.schedule.leaderAssigned }).full : '';
+  const facts = lesson ? staffLessonMeta(lesson, 'TEACHER', { ...t, leaderAssigned: m.planner.schedule.leaderAssigned, led: m.common.lesson }).full : '';
   const when = capitalized((lesson ? whenOf(lesson) : null) ?? '');
 
   return (

@@ -6,6 +6,7 @@ import type { TeacherHomeworkAssignment } from '@/api/types';
 import { homeworkLabelTopics } from '@/domain/auto-title';
 import { formatDayMonthTime, shortDay } from '@/domain/dates';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
+import { isSentLate } from '@/domain/homework-photos';
 import { homeworkDeadlineState, homeworkDeadlineText, type HomeworkDeadlineTone } from '@/domain/homework-deadline';
 import type { NumberCounts } from '@/domain/number-focus';
 import { guessNameGender } from '@/domain/person-name';
@@ -32,7 +33,8 @@ export type ReviewDeadline = {
  * - `waiting` — «на проверку · 1 номер», in the words of the overview, or «ИИ не проверил · фото 22 дек.»: it waits for the teacher;
  * - `checking` — «ИИ проверяет»: photos are there, and nothing is asked of him yet;
  * - `unmarked` — «без отметки · 1 номер»: he has marked a part of it, or the check has not found a number;
- * - `photos` — «фото сегодня, 16:39» or «фото нет»: whether the student has sent anything.
+ * - `photos` — «фото сегодня, 16:39» or «фото нет»: whether the student has sent anything; of a completed homework «сдано после
+ *   срока», else only what came today.
  */
 export type ReviewAside = { kind: 'lost' | 'waiting' | 'checking' | 'unmarked' | 'photos'; text: string };
 
@@ -51,8 +53,13 @@ export type ReviewSummary = {
   /** The deadline has passed and the homework is not done. */
   attention: boolean;
   completed: boolean;
-  /** What stands beside the figures; null — the homework is done. */
+  /** What stands beside the figures; null — the homework is done, and there is no news of it. */
   aside: ReviewAside | null;
+  /**
+   * «фото сегодня, 16:41», when the aside speaks of something else: «без отметки · 2 номера» pushed the work of today out, and a teacher
+   * who had come for it did not find it (Анна).
+   */
+  arrived: string | null;
   /** «Вопрос к № 310», «Вопросы: № 310, 312»: the numbers the student has asked about, and the first of them (`hasQuestion`). */
   question: { text: string; numberId: string } | null;
   /** «37/50». */
@@ -80,6 +87,30 @@ export function issuedText(
   return format(template, { name: assignment.issuedByName, date });
 }
 
+export type SentHomework = Pick<TeacherHomeworkAssignment, 'photos' | 'photoGallery' | 'checks'>;
+
+/**
+ * When something was handed in: every photo that is attached now by its own time, every checked batch, and every finished check whose photos
+ * the school has removed since — the developer sets for how long they are kept, and «ничего не сдано» was said of a homework that was checked.
+ */
+export function sentMoments({ photos, photoGallery, checks }: SentHomework): string[] {
+  const batches = photoGallery.checked.filter((batch) => batch.photos.length > 0);
+  const kept = new Set(batches.map((batch) => batch.checkId));
+  return [...photos.map((photo) => photo.createdAt), ...batches.map((batch) => batch.sentAt), ...checks.filter((check) => check.status === 'DONE' && !kept.has(check.id)).map((check) => check.createdAt)];
+}
+
+/**
+ * Whether the photos of a homework came after its deadline: `all` of them — «сдано после срока» —, or only the `last` ones,
+ * «досдано после срока»: one page he had forgotten is not the whole work. Null: in time, without a deadline or without photos. A completed
+ * homework said nothing of it, and it is asked by the parents (Анна).
+ */
+export function sentLate(assignment: SentHomework & Pick<TeacherHomeworkAssignment, 'deadlineAt'>): 'all' | 'last' | null {
+  const sent = sentMoments(assignment);
+  const late = sent.filter((at) => isSentLate(at, assignment.deadlineAt));
+  if (late.length === 0) return null;
+  return late.length === sent.length ? 'all' : 'last';
+}
+
 /** More numbers than this do not make a line. */
 const QUESTIONS_NAMED = 3;
 
@@ -91,6 +122,16 @@ function questionOf(assignment: Pick<TeacherHomeworkAssignment, 'numbers'>, view
   const named = asked.slice(0, QUESTIONS_NAMED).map((number) => number.number).join(', ');
   const numbers = asked.length > QUESTIONS_NAMED ? format(t.questionsMore, { numbers: named, n: asked.length - QUESTIONS_NAMED }) : named;
   return { text: format(t.questionsTo, { numbers }), numberId: first.homeworkNumberId };
+}
+
+const isToday = (at: string, now: number, zone: DisplayZone) => zonedDayNumber(now, zone) - zonedDayNumber(at, zone) <= 0;
+
+/** Photos of today lie in some of these homeworks: the fold over the completed ones says so. */
+export function sentToday(assignments: readonly Pick<TeacherHomeworkAssignment, 'photoGallery'>[], now: number, zone: DisplayZone): boolean {
+  return assignments.some((assignment) => {
+    const at = lastPhotoAt(assignment.photoGallery);
+    return at !== null && isToday(at, now, zone);
+  });
 }
 
 /** «сегодня», «вчера», «22 дек.». */
@@ -125,6 +166,9 @@ export function reviewSummary(
   const unmarked = unmarkedCount(assignment);
   const photoAt = lastPhotoAt(assignment.photoGallery);
   const mt = m.teacher.review;
+  const photosAt = photoAt ? format(mt.photosAt, { when: pastMomentInWords(photoAt, now, locale, dict.planner.common.days, zone) }) : null;
+  const today = photoAt !== null && isToday(photoAt, now, zone);
+  const late = completed ? sentLate(assignment) : null;
   let aside: ReviewAside | null = null;
   if (lost > 0) aside = { kind: 'lost', text: format(mt.notSavedCount, { n: lost }) };
   else if (waits.numbers > 0) aside = { kind: 'waiting', text: plural(locale, waits.numbers, mt.toReviewForms) };
@@ -132,7 +176,10 @@ export function reviewSummary(
   else if (waits.photos) aside = { kind: 'waiting', text: format(mt.aiNotChecked, { when: photoDay(waits.photos.at ?? assignment.createdAt, now, locale, dict.planner.common.days, zone) }) };
   // Nothing to mark by — and a number without a mark is no news: the student has not sent it.
   else if (photoAt && assignment.markedCount > 0 && unmarked > 0) aside = { kind: 'unmarked', text: plural(locale, unmarked, mt.unmarkedForms) };
-  else if (!completed) aside = { kind: 'photos', text: photoAt ? format(mt.photosAt, { when: pastMomentInWords(photoAt, now, locale, dict.planner.common.days, zone) }) : mt.noPhotos };
+  else if (!completed) aside = { kind: 'photos', text: photosAt ?? mt.noPhotos };
+  else if (late) aside = { kind: 'photos', text: late === 'all' ? mt.sentLate : mt.sentLateLast };
+  else if (photosAt && today) aside = { kind: 'photos', text: photosAt };
+  const saysDay = aside?.text === photosAt || (aside?.kind === 'waiting' && waits.numbers === 0);
   const caption = deadline ? [format(t.deadlineUntil, { date: deadline.date }), deadline.relative].filter(Boolean).join(' · ') : m.common.deadline.none;
   return {
     title: homeworkAssignmentLabel(assignment, locale),
@@ -143,6 +190,7 @@ export function reviewSummary(
     attention: deadline?.tone === 'overdue',
     completed,
     aside,
+    arrived: today && !saysDay ? photosAt : null,
     question: questionOf(assignment, { marked, read, fresh: isFreshHomework(assignment, now) }, mt),
     done: format(m.common.numbers.doneOf, { done: assignment.solvedCount, total: assignment.totalNumbers }),
     stats: { solved: assignment.solvedCount, total: assignment.totalNumbers, green: assignment.greenCount, yellow: assignment.yellowCount, red: assignment.redCount, unmarked },

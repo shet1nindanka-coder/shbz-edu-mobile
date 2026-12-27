@@ -27,6 +27,7 @@ import {
   Card,
   EmptyState,
   ListCard,
+  LoadingState,
   Notice,
   Panel,
   Panels,
@@ -97,6 +98,7 @@ import { useClassRows } from './use-class-rows';
 import { useLessonBoardActions } from './use-lesson-board-actions';
 import { useLessonClock } from './use-lesson-clock';
 import { useLessonWhen } from './use-lesson-when';
+import { useMarkNow } from './use-mark-now';
 import { useNoteSeen } from './use-seen-solutions';
 import { useSteadyBody } from './use-steady-body';
 import type { LessonBoardController } from './use-lesson-board';
@@ -313,11 +315,24 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
   // Whose numbers are open: in the sheet, also while another window of his stands over it; in the panel; right on the page.
   const workedId = sheetMode ? (openStudent.sheet === 'closed' ? null : openStudent.id) : theme.tablet ? openStudent.id : (participants[0]?.id ?? null);
   const worked = workedId === null ? undefined : byId.get(workedId);
+  const markNowOf = useMarkNow(worked);
   const noteSeen = useNoteSeen(lesson.id, workedId, worked ? currentOf(worked) : null);
 
-  // Tablet: the student looked at last, else the first one who needs the teacher, else the first of the class.
+  // Whom a link asks for. A tablet has him in its panel from the first frame: for half a second the board's own choice stood there, with
+  // four live marks under somebody else's numbers. A phone opens his sheet once the page stands (`follow`).
+  const asked = openStudentId === undefined ? undefined : participants.find((participant) => participant.studentId === openStudentId);
+  const askedNumber = asked?.items.find((item) => item.homeworkNumberId === openNumberId);
+  /** A board kept from before knows nothing of him: until it is read again nobody else is shown in his place. */
+  const awaited = openStudentId !== undefined && asked === undefined && board.isFetching;
+  const [seenLink, setSeenLink] = useState<string | null>(null);
+  const link = theme.tablet && asked ? `${asked.id} ${askedNumber?.homeworkNumberId ?? ''}` : null;
+  const arriving = link !== null && link !== seenLink;
+  if (link !== seenLink) setSeenLink(link);
+
+  // Tablet: whom the link asks for, else the student looked at last, else the first one who needs the teacher, else the first of the class.
   const firstId = (overview.rows.find((row) => needsTeacherNow(rowsById.get(row.id)?.signal ?? null)) ?? overview.rows[0])?.id;
-  const panelParticipant = theme.tablet ? (byId.get(studentInPanel(openStudent, ids, firstId ?? null) ?? '') ?? null) : null;
+  const panelId = awaited ? null : arriving ? asked?.id : studentInPanel(openStudent, ids, firstId ?? null);
+  const panelParticipant = theme.tablet ? (byId.get(panelId ?? '') ?? null) : null;
   // The board's own choices are pinned as soon as they are shown: the next re-read (a check that ended, a
   // result that was marked) must not move the panel to another student, or the card to another number,
   // under the teacher's hands.
@@ -330,7 +345,13 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panelShows]);
   const pinned = panelParticipant ?? (single && !theme.tablet ? (participants[0] ?? null) : null);
-  if (pinned) {
+  /** The number a press on his row opens him on, or null — the board chooses (`numberOnPress`). */
+  const calledOf = (participant: LessonBoardParticipant, left: string | null) =>
+    numberOnPress(participant.items, { left, isLost: (item) => lostMarks.has(item.id), isUnseen }) ?? boardChoice(participant.items);
+  if (arriving && asked) {
+    const called = askedNumber ?? calledOf(asked, null);
+    if (called) pick(asked.id, called.homeworkNumberId);
+  } else if (pinned) {
     const picked = picks[pinned.id];
     const shown = currentOf(pinned)?.homeworkNumberId;
     if (shown !== undefined && shown !== picked?.id && shown !== picked?.otherwise) pick(pinned.id, shown);
@@ -340,7 +361,7 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
     setRevealed(null);
     if (controller.undo && controller.undo.participantId !== participant.id) controller.dismissUndo();
     const left = picks[participant.id] ? (currentOf(participant)?.homeworkNumberId ?? null) : null;
-    const called = numberOnPress(participant.items, { left, isLost: (item) => lostMarks.has(item.id), isUnseen }) ?? boardChoice(participant.items);
+    const called = calledOf(participant, left);
     if (called && called.homeworkNumberId !== left) pick(participant.id, called.homeworkNumberId);
     if (!theme.tablet) cardReveal.ask('opening');
     setOpenStudent(openedByHand(participant.id));
@@ -363,22 +384,27 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
     }
   };
 
-  // The link is followed once, when the page stands in front; then its params go, so that neither «back» nor a new read opens him again.
+  // The link is followed once, when the page stands in front: what needs a window — the sheet of a phone, «Решение и ответ» — opens then.
+  // Its params go after that, so that neither «back» nor a new read opens him again.
   const follow = useRef<() => void>(() => undefined);
   useEffect(() => {
     follow.current = () => {
-      const asked = participants.find((participant) => participant.studentId === openStudentId);
-      const number = asked?.items.find((item) => item.homeworkNumberId === openNumberId);
-      if (asked && number && openId === null) showNumber(asked, number);
-      else if (asked && !single && openId === null) showParticipant(asked);
+      // On a tablet he is in the panel already; whoever has been pressed meanwhile is not taken from under the finger.
+      const gone = theme.tablet && asked !== undefined && (openStudent.id !== asked.id || (askedNumber !== undefined && currentOf(asked) !== askedNumber));
+      if (asked && !gone && openId === null) {
+        if (askedNumber) showNumber(asked, askedNumber);
+        // A press on the row would choose the number anew, now that the first one has been looked at.
+        else if (theme.tablet) workWith(asked.id);
+        else if (!single) showParticipant(asked);
+      }
       navigation.setParams({ studentId: undefined, homeworkNumberId: undefined });
     };
   });
   useEffect(() => {
-    if (openStudentId === undefined || !focused) return;
+    if (openStudentId === undefined || !focused || awaited) return;
     const timer = setTimeout(() => follow.current(), ARRIVED_MS);
     return () => clearTimeout(timer);
-  }, [openStudentId, focused]);
+  }, [openStudentId, focused, awaited]);
 
   /** The bin: the next number stands in the place of the one that leaves, and that one again when it is put back. */
   const removeNumber = (participant: LessonBoardParticipant, item: LessonBoardItem) => {
@@ -462,6 +488,7 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
         // Another number must not carry this one's announcements.
         key={current.id}
         item={current}
+        markNow={participant.id === workedId ? markNowOf(current.homeworkNumberId) : null}
         busy={controller.busy[participant.id] !== undefined || controller.waits.items.waiting}
         spentMinutes={spentByItem(participant, lesson.startsAt)[current.id]}
         now={now}
@@ -672,7 +699,7 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
 
   const sheetResults = sheetMode && sheetParticipant ? resultBarOf(sheetParticipant) : undefined;
   const addParticipant = byId.get(addFor ?? '') ?? null;
-  const addName = useLatched(addParticipant?.studentName ?? null);
+  const addShown = useLatched(addParticipant);
   const addExistingIds = addParticipant ? addParticipant.items.map((item) => item.homeworkNumberId) : NO_IDS;
   // «Ведут: Анна Петрова, вы» — the header's caption on a phone, the class panel's meta on a tablet.
   const leaders = leadersLine(lesson.leaders, viewer.id, dict.planner.lessonDetail);
@@ -866,6 +893,7 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
                   scrollRef={panelScrollRef}
                 >
                   {panelParticipant ? detailOf(panelParticipant) : null}
+                  {awaited ? <LoadingState variant="cards" count={1} accessibilityLabel={m.common.a11y.loading} testID="lesson-participant-loading" /> : null}
                 </Panel>
               </>
             )}
@@ -975,11 +1003,12 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
 
       <ManualAddSheet
         visible={addParticipant !== null}
-        studentName={addName}
+        studentId={addShown?.studentId ?? null}
+        studentName={addShown?.studentName ?? null}
         existingIds={addExistingIds}
         mainCount={addParticipant ? addParticipant.items.filter((item) => !item.isExtra).length : 0}
         extraCount={addParticipant ? addParticipant.items.filter((item) => item.isExtra).length : 0}
-        inHomeworkUntil={addParticipant?.inHomeworkUntil ?? NO_HOMEWORK}
+        inHomeworkUntil={addShown?.inHomeworkUntil ?? NO_HOMEWORK}
         topicOf={(bank) => topicOfSet(bank, addExistingIds, lesson.participants.flatMap((participant) => participant.items.map((item) => item.homeworkNumberId)))}
         waitSeconds={controller.waits.items.seconds}
         onClose={() => setAddFor(null)}

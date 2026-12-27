@@ -40,16 +40,16 @@ describe("password line under the field", () => {
     assert.deepEqual(passwordFeedback(`a1${"x".repeat(255)}`), { kind: "problem", problem: "tooLong" });
   });
 
-  it("refuses a password made from the name when it knows whose password it is (95 §2.10 item 3)", () => {
+  it("refuses a password made from the name when it knows whose password it is (95 §2.10 item 3), and says that it is the name (round 7)", () => {
     const owner = { name: "Мария Смирнова" };
     for (const password of ["Smirnova-472", "smirnova2010", "Мария2010"]) {
-      assert.deepEqual(passwordFeedback(password, owner), { kind: "problem", problem: "common" }, password);
+      assert.deepEqual(passwordFeedback(password, owner), { kind: "problem", problem: "fromName" }, password);
       assert.equal(canSubmitPassword(password, owner), false);
       assert.deepEqual(passwordFeedback(password), { kind: "ok" }, `${password} without an owner`);
     }
     assert.deepEqual(passwordFeedback("Smirnova-beku4725", owner), { kind: "ok" });
     // The login is as well known as the surname, where the form has one.
-    assert.deepEqual(passwordFeedback("Sokol-2026", { ...owner, login: "sokol@example.com" }), { kind: "problem", problem: "common" });
+    assert.deepEqual(passwordFeedback("Sokol-2026", { ...owner, login: "sokol@example.com" }), { kind: "problem", problem: "fromName" });
     assert.deepEqual(passwordFeedback("Sokol-2026", owner), { kind: "ok" });
     // Before the name is typed there is nobody to compare with.
     assert.deepEqual(passwordFeedback("Smirnova-472", { name: "" }), { kind: "ok" });
