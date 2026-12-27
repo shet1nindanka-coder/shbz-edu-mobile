@@ -5,6 +5,7 @@
 //   node tests/people/phone.mjs serve <export> [port]          the app itself, one server for everybody (port 4900)
 //   node tests/people/phone.mjs start <id> [--device iphone|small|ipad|ipad-wide] [--theme light|dark] [--lang ru|en]
 //                                          [--as <login>] [--from <saved file>] [--url http://localhost:4900]
+//                                          without --as the phone is new: it stands on the page of the sign-in
 //   node tests/people/phone.mjs look <id>                      picture of the screen + what can be read and pressed
 //   node tests/people/phone.mjs tap <id> "Выдать ДЗ" [n]       by its words (n — which of several), or by a place: tap <id> 195,702
 //   node tests/people/phone.mjs type <id> "текст"              into the field that was tapped last; clear <id> empties it
@@ -111,8 +112,9 @@ async function daemon() {
   // a phone that starts from a saved school goes on from the moment it was saved at.
   const DAY = 24 * 60 * 60 * 1000;
   const shift = state?.peopleNow ? state.peopleNow - Date.now() : (((13.5 * 60 * 60 * 1000 - (Date.now() % DAY)) % DAY) + DAY) % DAY;
-  const personal = /^shbz\.session|^shbz-(signed-out|query|pending)/;
-  for (const origin of state?.origins ?? []) origin.localStorage = origin.localStorage.filter(({ name }) => !personal.test(name));
+  // Only the tables of the school go over: the language, the hints, a begun form and the rest stay with their owner, so the phone of a
+  // newcomer is really new.
+  for (const origin of state?.origins ?? []) origin.localStorage = origin.localStorage.filter(({ name }) => name.startsWith('shbz-mock'));
 
   try {
     const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
