@@ -100,7 +100,8 @@ describe('the result of a check (Кирилл, Вера, Саша, Мария)',
     if (list) expect(list.assignments.find((entry) => entry.id === 'hw_dasha_first')?.latestCheckStatus).toMatch(/PENDING|CHECKING/);
     await wait(app, 60_000, 'the check has ended');
     const result = resultIn(app);
-    expect(result).toMatch(/^(Верно|Засчитано не с первого раза): \d+ · Ещё сдать: \d+$/);
+    // 113 came back from the check before: it is to be solved again, not handed in for the first time (round 10).
+    expect(result).toMatch(/^(Верно|Засчитано не с первого раза): \d+ · Перерешать: 113$/);
     // Whoever is named has said the same on his card.
     const counted = /Засчитано не с первого раза: (\d+)/.exec(result)?.[1];
     if (counted) {
@@ -131,9 +132,9 @@ describe('the result of a check (Кирилл, Вера, Саша, Мария)',
       return resultIn(app);
     };
     const first = await handIn(1);
-    expect(first).toMatch(/ · Ещё сдать: 113$/);
+    expect(first).toMatch(/ · Перерешать: 113$/);
     await showHomeworkNumber(app, '113');
-    // «Ещё сдать» on top, and what was wrong: «ещё не сдан» over it would be one word too many (round 8).
+    // «Перерешать» on top, and what was wrong: «ещё не сдан» over it would be one word too many (round 8).
     expect(hasTestId(app, 'number-left-113')).toBe(false);
     expect(textIn(app, 'check-result-113')).toMatch(/^Прошлая проверка: перерешай/);
     const before = await rowsOf();
@@ -226,17 +227,17 @@ describe('photos of a homework (Илья, Полина, Кирилл, Мария
 
   it('the batch a running check has taken is not in the fold of the earlier ones yet', async () => {
     const app = await visit({ as: DASHA, url: '/student/homeworks/hw_dasha_first' });
-    const before = /· (\d+)/.exec(textIn(app, 'homework-sent-fold'))?.[1];
+    const before = /\((\d+)\)/.exec(textIn(app, 'homework-sent-fold'))?.[1];
     await tap(app, '#homework-hand-in');
     await pick(app, 1);
     await tap(app, '#homework-check-start');
     await app.advance(1_500);
     expect(textIn(app, 'homework-photos-sent-at')).toMatch(/^Сдано в /);
     // Everything over the fold is handed in as well now (Даша, round 5).
-    expect(textIn(app, 'homework-sent-fold')).toBe(`Сдано раньше · ${before}`);
+    expect(textIn(app, 'homework-sent-fold')).toBe(`Сдано раньше (${before})`);
     await wait(app, 60_000, 'the check has ended');
     // The fold keeps its name: while the homework is open, what goes next is newer (Софья, round 9).
-    expect(textIn(app, 'homework-sent-fold')).toBe(`Сдано раньше · ${Number(before) + 1}`);
+    expect(textIn(app, 'homework-sent-fold')).toBe(`Сдано раньше (${Number(before) + 1})`);
   });
 
   it('a turned photo stays turned without the frame', async () => {
@@ -285,7 +286,7 @@ describe('the list of homeworks (Кирилл, Илья, Даша)', () => {
     await tap(app, `#${String(row?.props.testID)}`);
     expect(textIn(app, 'homework-overview-caption')).toBe('Учитель изменил ДЗ: добавлены № 308, 310; убран № 211');
     // Red and yellow before anything was handed in: one line says where the marks are from.
-    expect(textIn(app, 'homework-hint')).toBe('Отметки — с прошлых работ. Новые поставит автопроверка, учитель может их поправить.');
+    expect(textIn(app, 'homework-hint')).toBe('Отметки — с прошлых работ');
     await tap(app, '#detail-app-bar-back');
     expect(textIn(app, String(row?.props.testID))).not.toContain('изменено');
     await tap(app, `#${String(row?.props.testID)}`);
@@ -369,9 +370,16 @@ describe('a lesson (Полина, Артём, Софья)', () => {
     await tap(app, '#photo-source-library');
     await keepPickedPhotosWhole(app);
     await press(app, named(app, /^Открыть фото 2 из 2/)[0]);
-    await press(app, byTestId(app, 'lesson-preview-viewer-remove') ?? undefined);
+    const remove = async (question: string) => {
+      await press(app, byTestId(app, 'lesson-preview-viewer-remove') ?? undefined);
+      // The same question as in a homework (round 10).
+      expect(textIn(app, 'lesson-preview-delete')).toContain(question);
+      await press(app, pressables(root(app)).find((node) => textOf(node) === 'Убрать' && !isHidden(node)));
+      await wait(app, 1_000, 'the shot has gone');
+    };
+    await remove('Убрать фото 2 из 2?');
     expect(named(app, /^Удалить фото 1 из 1$/)).toHaveLength(1);
-    await press(app, byTestId(app, 'lesson-preview-viewer-remove') ?? undefined);
+    await remove('Убрать это фото?');
     expect(hasTestId(app, 'lesson-preview-viewer')).toBe(false);
     expect(hasTestId(app, 'lesson-preview-send')).toBe(true);
   });

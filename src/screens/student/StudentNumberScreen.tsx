@@ -154,7 +154,7 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
 
   // The status of the page itself: the list of homeworks may be older or newer than it.
   const statusOf = (number: StudentNumberDetailResponse) => (before ? before.status : number.number.status);
-  const markIsSaid = data !== undefined && outcomeSaysMark(statusOf(data), { verdict: check?.verdict ?? null, earlier: check?.earlier, broken: isBroken, lesson: word, reading });
+  const markIsSaid = data !== undefined && outcomeSaysMark(statusOf(data), { verdict: check?.verdict ?? null, broken: isBroken, lesson: word, reading });
   // Nothing is known of it yet, and something may stand there in a moment: two pupils photographed a red number with nothing under it.
   // Of a solved one of a homework nothing would.
   const isRead = !lesson.isLoading && !homeworks.isLoading;

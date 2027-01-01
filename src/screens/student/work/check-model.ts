@@ -82,12 +82,56 @@ export function newestFirst<T extends { createdAt: string }>(photos: readonly T[
 }
 
 /**
- * «Приложено 26 декабря», and not «Сдано»: the photos of that day were attached while the AI was on and he never pressed «Сдать»; they have gone to the
+ * «Фото 26 декабря», and not «Сдано»: the photos of that day were attached while the AI was on and he never pressed «Сдать»; they have gone to the
  * teacher because it was switched off later, `offSince` (Полина, round 9: «фото не сдано» in the list, a minute later «Сдано 26 декабря»). Switched off on
- * the very day, that was most often his «Без нейросети» at the hand-in itself. null — not known, or nobody is against.
+ * the very day, that was most often his «Без нейросети» at the hand-in itself. Only the last switch is known: of photos handed in when it was off before
+ * that the word must be true as well (round 10). null — not known, or nobody is against.
  */
 export function wereLeftUnsent(ofDay: readonly { createdAt: string }[], offSince: string | null, zone: DisplayZone): boolean {
   return offSince !== null && ofDay.every(({ createdAt }) => zonedDayNumber(createdAt, zone) < zonedDayNumber(offSince, zone));
+}
+
+/**
+ * Photos lie here that were handed in after the last check, and not for a check: the teacher has them, whether the AI is allowed again or not. What that
+ * check had said is not about them: «Перерешать: 211, 215» stood over the two photos Саша had just sent with both (round 10). `forTeacher` — what is
+ * attached is his (`sentWithoutAi`, or nobody else checks). A check that has begun since is the newer word, whatever it has left of them.
+ */
+export function handedInSince(waiting: readonly { createdAt: string }[], check: Pick<StudentCheckDto, 'createdAt'> | null, forTeacher: boolean): boolean {
+  return forTeacher && waiting.some((photo) => check === null || Date.parse(photo.createdAt) > Date.parse(check.createdAt));
+}
+
+/**
+ * «Учитель проверил решение» and what is left stand over the page: he has looked at everything there is, or at everything there was and what has come since
+ * is not handed in yet — with the first new photo the list of what to solve again was gone (Артём, round 10). `reviewedTo` — `useReviewedTo`: nothing
+ * newer than that had been seen as the page last said it. A check that has begun since answers in its place.
+ */
+export function isReviewSaid(page: {
+  /** `isReviewedByTeacher`. */
+  reviewed: boolean;
+  reviewedTo: string | null;
+  completed: boolean;
+  running: boolean;
+  check: Pick<StudentCheckDto, 'createdAt'> | null;
+  waiting: readonly { createdAt: string }[];
+  /** What is attached is handed in to him. */
+  forTeacher: boolean;
+}): boolean {
+  if (page.completed || page.running) return false;
+  if (page.reviewed) return true;
+  if (page.reviewedTo === null) return false;
+  const seenTo = Date.parse(page.reviewedTo);
+  if (page.check !== null && Date.parse(page.check.createdAt) > seenTo) return false;
+  return !page.forTeacher || !page.waiting.some((photo) => Date.parse(photo.createdAt) > seenTo);
+}
+
+/**
+ * One who has come for a check — from the bell, or it has just ended here — is told its result in the place of the teacher's word: of twenty-five photos
+ * a check takes ten, and both may be true. But not when the teacher has looked at a photo newer than that check (`reviewedTo`), and not when nothing of
+ * it is left to say: «верно» the teacher has taken back left the page without a word, a bare red mark on the card (the review of round 10).
+ */
+export function checkComesFirst(known: { cameFor: boolean; hasOutcome: boolean; reviewedTo: string | null; check: Pick<StudentCheckDto, 'createdAt'> | null }): boolean {
+  if (!known.cameFor || !known.hasOutcome || known.check === null) return false;
+  return known.reviewedTo === null || Date.parse(known.reviewedTo) <= Date.parse(known.check.createdAt);
 }
 
 /**
@@ -155,12 +199,16 @@ export function saysPreparing(step: HandInStep): boolean {
 
 /**
  * Whether the end of a check has a line over the numbers at all. One that ended because the AI is not allowed any more has none: nothing has failed,
- * the photos are with the teacher (100 R11; it is said once, over the button). Without the AI an earlier check is not what he waits for: its result is told
- * to one who came for it (`cameFor`: from the bell, or it has just ended here), a failure and «ни одного номера» — never.
+ * the photos are with the teacher (100 R11; it is said once, over the button). Over photos handed in since (`handedInSince`), or looked at by the teacher,
+ * an earlier check is not what he waits for: its result is told to one who came for it (`cameFor`: from the bell, or it has just ended here), a failure
+ * and «ни одного номера» — never. Without the AI and with nothing new on the page (`nothingSince`) what the last check has found is still the last word
+ * about the homework; a failure or an empty result of it calls for a check there is not any more.
  */
-export function hasResultLine(check: Pick<StudentCheckDto, 'status' | 'errorCode' | 'results'>, known: { aiChecks: boolean; cameFor: boolean }): boolean {
+export function hasResultLine(check: Pick<StudentCheckDto, 'status' | 'errorCode' | 'results'>, known: { aiChecks: boolean; cameFor: boolean; newer?: boolean; nothingSince?: boolean }): boolean {
   if (isWithoutConsent(check)) return false;
-  return known.aiChecks || (known.cameFor && check.status === 'DONE' && check.results.length > 0);
+  const found = check.status === 'DONE' && check.results.length > 0;
+  if (known.cameFor && found) return true;
+  return !known.newer && (known.aiChecks || (known.nothingSince === true && found));
 }
 
 /** The AI was switched off, or not allowed any more, while the check waited. */

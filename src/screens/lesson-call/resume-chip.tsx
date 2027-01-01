@@ -12,6 +12,8 @@ export type ResumeChipProps = {
   room: number;
   /** «Тебя больше не видно и не слышно» over the button: he has just hung up. Null — the app was closed in the call. */
   said: string | null;
+  /** The way back is a button of the page under it: here are the words alone, and a touch goes through them. */
+  onlySaid: boolean;
   onResume: () => void;
   onDismiss: () => void;
 };
@@ -21,12 +23,23 @@ export type ResumeChipProps = {
  * has just hung up. The red handset closed the call at once and nothing said so, and from the whiteboard the way back was three presses
  * (Даша, Софья, round 8).
  */
-export function ResumeChip({ at, right, room, said, onResume, onDismiss }: ResumeChipProps) {
+export function ResumeChip({ at, right, room, said, onlySaid, onResume, onDismiss }: ResumeChipProps) {
   const theme = useTheme();
   const styles = useStyles();
   const { dict } = useI18n();
   const t = dict.call;
   useStatusAnnouncement(said);
+  if (onlySaid && said !== null) {
+    return (
+      <View style={[styles.place, at, { right, maxWidth: room, pointerEvents: 'none' }]} testID="call-resume-chip">
+        <Glass variant="regular" contentStyle={styles.line}>
+          <Text variant="smallMedium" color="label" testID="call-left-said">
+            {said}
+          </Text>
+        </Glass>
+      </View>
+    );
+  }
   return (
     <View style={[styles.place, at, { right, maxWidth: room }]} testID="call-resume-chip">
       <Glass variant="regular" radius={said ? theme.radii.xl : undefined}>
@@ -54,6 +67,7 @@ export function ResumeChip({ at, right, room, said, onResume, onDismiss }: Resum
 const useStyles = makeStyles((t) => ({
   place: { position: 'absolute' },
   row: { flexDirection: 'row', alignItems: 'center' },
+  line: { minHeight: t.sizes.control.sm, justifyContent: 'center', paddingVertical: t.space.xs, paddingHorizontal: t.space.lg },
   said: { paddingTop: t.space.md, paddingHorizontal: t.space.lg },
   resume: { height: t.sizes.control.md, flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingLeft: t.space.lg, paddingRight: t.space.xs, borderRadius: t.radii.full },
   wide: { flex: 1 },

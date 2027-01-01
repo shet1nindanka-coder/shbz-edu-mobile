@@ -13,6 +13,7 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button, LoadingState, Notice } from '@/ui';
 
+import { FormNotice, type FormNoticeValue } from '../shared/form-notice';
 import { PickedSummary } from '../shared/picked-summary';
 import { QuestionRefusal } from '../shared/question-refusal';
 import { addPickerTopics } from './board-logic';
@@ -53,7 +54,8 @@ const BANK_STALE_MS = 10 * 60 * 1000;
  * («уже в ДЗ до …», «На занятии вчера, ещё без отметки») — with several numbers picked at once, then «В основную» /
  * «В доп.». The whole set is saved (`saveLessonItems`). A part that cannot take the picked numbers is locked and the
  * line above the buttons says how many places it has left; when neither can take one more, nothing else is picked. It waits for the
- * answer: closed at the press, ten picked numbers were gone with the first lost connection.
+ * answer: closed at the press, ten picked numbers were gone with the first lost connection. With nothing picked one button stands in the
+ * place of the two: it names the missing step, and a press says how it is done.
  */
 export function ManualAddSheet({ visible, studentId, studentName, existingIds, mainCount, extraCount, inHomeworkUntil, topicOf, waitSeconds, onClose, onClosed, onAdd }: ManualAddSheetProps) {
   const styles = useStyles();
@@ -102,9 +104,11 @@ export function ManualAddSheet({ visible, studentId, studentName, existingIds, m
   ].flatMap((line) => (line ? [line] : []));
 
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [ask, setAsk] = useState<FormNoticeValue | null>(null);
   /** A change of the choice: what was refused is not what is picked any more. */
   const choose = (next: (current: string[]) => string[]) => {
     setRefusal(null);
+    setAsk(null);
     setPickedIds(next);
   };
 
@@ -140,6 +144,7 @@ export function ManualAddSheet({ visible, studentId, studentName, existingIds, m
       onClosed={() => {
         setPickedIds([]);
         setRefusal(null);
+        setAsk(null);
         onClosed?.();
       }}
       closeLabel={m.common.actions.close}
@@ -147,6 +152,7 @@ export function ManualAddSheet({ visible, studentId, studentName, existingIds, m
       footer={
         <View style={styles.footer}>
           <QuestionRefusal error={refusal} seconds={waitSeconds} testID="lesson-add-refusal" />
+          <FormNotice value={ask} onDismiss={() => setAsk(null)} testID="lesson-add" />
           <PickedSummary
             numbers={pickedNumbersOf(topics ?? [], picked)}
             onRemove={(id) => choose((current) => current.filter((entry) => entry !== id))}
@@ -155,10 +161,21 @@ export function ManualAddSheet({ visible, studentId, studentName, existingIds, m
             onClear={() => choose(() => [])}
             testID="lesson-add"
           />
-          <View style={styles.buttons}>
-            <Button label={t.toMain} loading={saving === 'main'} disabled={blocked || mainBlocked} onPress={() => add(false)} testID="lesson-add-to-main" style={styles.button} />
-            <Button label={t.toExtra} variant="outline" loading={saving === 'extra'} disabled={blocked || extraBlocked} onPress={() => add(true)} testID="lesson-add-to-extra" style={styles.button} />
-          </View>
+          {picked.length === 0 && saving === null ? (
+            <Button
+              label={m.common.actions.pickNumbers}
+              fullWidth
+              // A bank that is not there yet, a full set and a cool-down say so themselves.
+              disabled={topics === null || room.pick <= 0 || waitSeconds > 0}
+              onPress={() => setAsk({ tone: 'ask', text: m.common.actions.tickNumbers })}
+              testID="lesson-add-pick"
+            />
+          ) : (
+            <View style={styles.buttons}>
+              <Button label={t.toMain} loading={saving === 'main'} disabled={blocked || mainBlocked} onPress={() => add(false)} testID="lesson-add-to-main" style={styles.button} />
+              <Button label={t.toExtra} variant="outline" loading={saving === 'extra'} disabled={blocked || extraBlocked} onPress={() => add(true)} testID="lesson-add-to-extra" style={styles.button} />
+            </View>
+          )}
         </View>
       }
       testID="lesson-add-sheet"

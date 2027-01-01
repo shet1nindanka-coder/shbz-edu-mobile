@@ -13,22 +13,25 @@ import { capitalized } from '@/domain/text';
 import { whiteboardWindow } from '@/domain/whiteboard';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
-import { useHintsEnabled, useLessonMove } from '@/providers';
+import { Hint, useHintsEnabled, useLessonMove } from '@/providers';
 import { useServerNow } from '@/services/clock';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, CardPressArea, Divider, EmptyState, Icon, ListRow, PressableScale, Spinner, Text } from '@/ui';
 
-import { countUpcomingOpenLessons, entryWhen, lessonRange, topicsBeyondTitle } from '../study/schedule-model';
+import { countUpcomingOpenLessons, endedEarly, entryWhen, joinFacts, lessonRange } from '../study/schedule-model';
 import { FollowingLesson } from '../study/following-lesson';
 import { ScheduleRequests } from '../study/schedule-requests';
 import { useLessonSheet } from '../study/use-lesson-sheet';
 import { secondsUntil } from './logic';
-import { heldLessonLine, leadersLabel, nextLessonLine, requestRows, theoryOfLesson } from './sync-model';
+import { heldLessonLine, leadersLabel, nextLessonLine, requestRows, theoryOfLesson, topicsToName } from './sync-model';
+import { useFirstHandIn } from './use-first-hand-in';
 
 /** What a phone's line of small text holds of the lesson's name. */
 const SMALL_LINE = 40;
 /** The countdown appears in the last hour before the lesson starts. */
 const COUNTDOWN_WINDOW_SECONDS = 60 * 60;
+/** So long before the start the line about the entry is for everybody: he is here because it is about to begin. */
+const ENTRY_WINDOW_SECONDS = 30 * 60;
 
 export type LessonWaitingProps = {
   upcoming: UpcomingLessonDto | null;
@@ -52,8 +55,8 @@ export type LessonWaitingProps = {
  * zone), «Индивидуальное · Математика» and who leads it, and in the last hour a countdown to its
  * START: under «сегодня, 17:40» a figure is read as the time left until 17:40, and «Обзор» and «Расписание» say the same one. The
  * upper part is pressed as a whole and opens the window of this lesson over the page. What will be here and when — «Завтра в 11:55
- * здесь сами откроются задачи и видеозвонок», five minutes before the start — is a plain line: the page has nothing else, and a
- * newcomer's hints are off. The whiteboard opens half an hour before the lesson, its button stands over the card then, and the line begins
+ * здесь сами откроются задачи и видеозвонок», five minutes before the start — is a plain line for a newcomer, whose hints are off, and for everybody in the
+ * last half an hour; on all the other days of a year it is a hint (Илья, Полина, round 10). The whiteboard opens half an hour before the lesson, its button stands over the card then, and the line begins
  * with that: it had promised everything at once, and the button beside it looked like a mistake (Тимур, round 8). Under a
  * hairline the topics of the lesson that have a theory file, each opens it: what can be done meanwhile. The row is «Теория: …» with the
  * topic, as on the page of a number: a bare «Теория» opened a file here and a list on «Обзор» (Вера, round 7). Last, the lesson after this
@@ -92,6 +95,7 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
   const nowMs = useServerNow(serverOffsetMs, 15_000);
   const moveOf = useLessonMove();
   const hints = useHintsEnabled();
+  const firstHandIn = useFirstHandIn();
 
   // Where he can sign up himself the button says so and leads there: a newcomer read the line and did not know what to do (Тимур).
   const canSignUp = countUpcomingOpenLessons(lessons ?? []) > 0;
@@ -117,8 +121,10 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
               key={request.lessonId}
               title={nameLines(request.name)}
               titleLines={3}
-              subtitle={request.when}
-              accessibilityLabel={`${request.name}. ${request.when}`}
+              // Whose answer it is: half of the lessons are called «Математика» (Вера, round 10).
+              subtitle={joinFacts([request.when, keepNames(request.teacherNames.join(', '), request.teacherNames)])}
+              subtitleLines={2}
+              accessibilityLabel={[request.name, request.when, request.teacherNames.join(', ')].filter(Boolean).join('. ')}
               chevron
               divider={index < requests.length - 1}
               inset={0}
@@ -136,7 +142,7 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
       </Card>
     ) : null;
 
-  const pastCard = past ? <PastBoard lesson={past} onOpenLesson={onOpenLesson} /> : null;
+  const pastCard = past ? <PastBoard lesson={past} nowMs={nowMs} onOpenLesson={onOpenLesson} /> : null;
 
   // Calls may be off for the lesson: then the line does not promise one. Until that is known it does: nearly every lesson has one, and
   // the words must not change while they are read.
@@ -178,8 +184,7 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
   const scheduled = lessons?.find((lesson) => lesson.id === upcoming.lessonId);
   const name = scheduled ? studentLessonName(scheduled, m.student.schedule.individual) : upcoming.nameNearTime;
   const theory = theoryOfLesson(upcoming.topicTitles, library);
-  // Named in the rows already.
-  const topicTitles = topicsBeyondTitle(name, upcoming.topicTitles).filter((title) => !theory.some((topic) => topic.title === title));
+  const topicTitles = topicsToName(name, upcoming.topicTitles, theory);
   const topics =
     topicTitles.length > 0
       ? format(topicTitles.length > 1 ? dict.schedule.nextUp.topicsMany : dict.schedule.nextUp.topicOne, { topics: topicTitles.join(', ') })
@@ -192,7 +197,14 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
   const move = scheduled?.startsAt === upcoming.startsAt ? moveOf(scheduled) : null;
   const moved = move && (move.from === null ? m.common.lessonMove.byTeacher : format(m.common.lessonMove.was, { when: formatLessonWhen(move.from, nowMs, locale, dict.planner.common.days, zone) }));
   const opens = entryWhen(upcoming.startsAt, nowMs, locale, zone, copy.entryWhen);
-  const entry = format(hasCall ? copy.entryCall : copy.entry, { when: keepTogether(opens) });
+  const opensLine = format(hasCall ? copy.entryCall : copy.entry, { when: keepTogether(opens) });
+  const entry = boardIsOpen ? format(copy.entryBoard, { entry: opensLine }) : opensLine;
+  const entrySaid = firstHandIn || boardIsOpen || startsInSeconds <= ENTRY_WINDOW_SECONDS;
+  const entryText = (
+    <Text variant="small" color="textMuted" testID="lesson-entry-line">
+      {keepEnd(keepTimes(entry))}
+    </Text>
+  );
   // The next one of his own goes by this one's place in his schedule; one that is not in it yet has nobody after it.
   const own = lessons?.filter((lesson) => lesson.enrolled) ?? [];
   const following = scheduled ? pickFollowingLesson(own, scheduled, nowMs) : null;
@@ -205,7 +217,8 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
         <CardPressArea
           onPress={() => onOpenLesson(upcoming.lessonId)}
           accessibilityLabel={line}
-          accessibilityParts={[moved, name, leaders, topics]}
+          // With the hints off it is said all the same.
+          accessibilityParts={[moved, name, leaders, topics, entrySaid || hints ? null : entry]}
           style={styles.press}
           testID="lesson-upcoming"
         >
@@ -236,9 +249,7 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
           <Icon name="chevronRight" size={theme.sizes.icon.md} color="textMuted" />
         </CardPressArea>
         {startsInSeconds <= COUNTDOWN_WINDOW_SECONDS ? <StartCountdown startsAtDeviceMs={Date.parse(upcoming.startsAt) - serverOffsetMs} /> : null}
-        <Text variant="small" color="textMuted" testID="lesson-entry-line">
-          {keepEnd(keepTimes(boardIsOpen ? format(copy.entryBoard, { entry }) : entry))}
-        </Text>
+        {entrySaid ? entryText : <Hint>{entryText}</Hint>}
         {theory.length > 0 || following ? (
           <View style={styles.rows}>
             {theory.map(({ id, title, theoryFile }) => (
@@ -267,14 +278,17 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
   );
 }
 
-/** «Индивидуальное · Математика» / «Прошло, 19:00–19:45» and its whiteboard, «Доска · до 20:45». */
-function PastBoard({ lesson, onOpenLesson }: { lesson: ScheduleLessonDto; onOpenLesson: (lessonId: string) => void }) {
+/**
+ * «Индивидуальное · Математика» / «Прошло, 19:00–19:45» and its whiteboard, «Доска · до 20:45». Of a lesson that was finished before its time — that: with the
+ * hour of its end still ahead «Прошло, 16:05–17:35» was not true (Кирилл, round 10).
+ */
+function PastBoard({ lesson, nowMs, onOpenLesson }: { lesson: ScheduleLessonDto; nowMs: number; onOpenLesson: (lessonId: string) => void }) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
   const { m, locale, zone } = useI18n();
   const name = studentLessonName(lesson, m.student.schedule.individual);
-  const said = format(m.studentWork.lesson.boardOf, { range: keepTogether(lessonRange(lesson, locale, zone)) });
+  const said = endedEarly(lesson, nowMs) ? m.studentWork.lesson.boardOfEarly : format(m.studentWork.lesson.boardOf, { range: keepTogether(lessonRange(lesson, locale, zone)) });
   const until = formatInZone(whiteboardWindow(lesson)?.closesAt, 'time', locale, zone) ?? '';
   return (
     <Card style={styles.card} testID="lesson-past">

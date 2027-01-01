@@ -3,7 +3,7 @@ import { View, type ViewInstance } from 'react-native';
 
 import type { LessonListItem, ScheduleLessonDto } from '@/api/types';
 import { DisclosureRow } from '@/components/disclosure-row';
-import { lessonRowView } from '@/components/lesson-row';
+import { keepCount, lessonRowView, pickFailedText } from '@/components/lesson-row';
 import { DayElsewhereRow } from '@/components/schedule-day-elsewhere';
 import { ScheduleDayHead } from '@/components/schedule-day-head';
 import { ScheduleDayJump } from '@/components/schedule-day-jump';
@@ -36,6 +36,7 @@ import {
   staffRowSeats,
   staffRowState,
   type OlderDay,
+  type OwnNumbers,
   type OwnTime,
   type StaffBadgeKey,
   type StaffRole,
@@ -50,6 +51,8 @@ export type StaffLessonRowProps = {
   markOwn?: boolean;
   /** Other lessons of the same teacher that go at the same time (`ownClashes`). */
   clashes?: readonly ScheduleLessonDto[];
+  /** What is missing in it (`useOwnNumbers`). */
+  numbers?: OwnNumbers | null;
   /** Opens the sheet with the lesson's actions; a lesson that offers none (a colleague's that has begun) is no button. */
   onPress: (lesson: ScheduleLessonDto) => void;
   divider?: boolean;
@@ -63,11 +66,12 @@ export type StaffLessonRowProps = {
  * matters now («Идёт сейчас», «Накладка по времени», «Нужен ведущий») on its own line and one caption: the students, else who leads it — a teacher's
  * row without that is always his own, a developer's says both; on the right only the seats of
  * an open lesson, people and «3/10», which without a limit are words of the caption, «Записано: 3». The state is not a label
- * on the right: a label took a third of a phone's row and tore the title's words. A lesson that is over is muted, the word
+ * on the right: a label took a third of a phone's row and tore the title's words. A teacher's own lesson of the coming week without a single
+ * number says so, or what the AI is at, as in «Занятия»: «Вы ведёте» was all that stood at tomorrow's. A lesson that is over is muted, the word
  * «Прошло» is spoken. Everything the row leaves out is spoken. The row opens a sheet — its own lesson's with the one lesson
  * menu, somebody else's with one button; a row does not carry buttons — and is a plain row when there is nothing to do.
  */
-export function StaffLessonRow({ lesson, role, day, markOwn = false, clashes = NO_CLASHES, onPress, divider, inset }: StaffLessonRowProps) {
+export function StaffLessonRow({ lesson, role, day, markOwn = false, clashes = NO_CLASHES, numbers = null, onPress, divider, inset }: StaffLessonRowProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.schedule.card;
@@ -80,9 +84,26 @@ export function StaffLessonRow({ lesson, role, day, markOwn = false, clashes = N
   const over = lesson.status === 'FINISHED';
   const tight = useTightScheduleRow();
   const seats = staffRowSeats(lesson, tight, t);
-  const facts = [...(meta.caption ? factsOf(meta.caption) : []), seats.caption].flatMap((fact) =>
-    fact ? [keepNames(fact, [...lesson.studentNames, ...lesson.otherTeacherNames])] : [],
-  );
+  const missing =
+    numbers === null
+      ? null
+      : numbers.kind === 'failed'
+        ? pickFailedText({ participantsCount: lesson.taken }, numbers.failed, locale, m.common.lesson)
+        : numbers.kind === 'selecting'
+          ? dict.planner.homeworkPlans.list.selecting
+          : m.common.lesson.noNumbers;
+  const facts = [
+    ...[...(meta.caption ? factsOf(meta.caption) : []), seats.caption].flatMap((fact) => (fact ? [keepNames(fact, [...lesson.studentNames, ...lesson.otherTeacherNames])] : [])),
+    ...(missing === null
+      ? []
+      : numbers?.kind === 'failed'
+        ? [
+            <Text key="failed" variant="small" color="redText">
+              {keepCount(missing)}
+            </Text>,
+          ]
+        : [keepTogether(missing)]),
+  ];
   const offers = staffRowAction(lesson, role) !== null;
   const running = state === 'statusActive';
   // «Накладка по времени», beside another state «Вы ведёте · накладка»: one line in every row. What goes on now says more than the clash.
@@ -103,7 +124,7 @@ export function StaffLessonRow({ lesson, role, day, markOwn = false, clashes = N
             })
             .join('; '),
         });
-  const label = [day, time, duration, lesson.title, meta.full, badge ? badgeText(badge) : null, clashText].filter(Boolean).join(', ');
+  const label = [day, time, duration, lesson.title, meta.full, badge ? badgeText(badge) : null, missing, clashText].filter(Boolean).join(', ');
   const row = (
     <ListRow
       title={nameLines(staffRowName(lesson).name, { fits: SCHEDULE_NAME_LINE })}
@@ -166,7 +187,7 @@ function useBadgeText(): (key: StaffBadgeKey) => string {
 function OlderLessonRow({ lesson, now, divider, onPress }: { lesson: LessonListItem; now: number; divider: boolean; onPress: (lesson: LessonListItem) => void }) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
-  const view = lessonRowView(lesson, { now, past: true, locale, t: dict.planner, noNumbers: m.common.lesson.noNumbers, zone });
+  const view = lessonRowView(lesson, { now, past: true, locale, t: dict.planner, noNumbers: m.common.lesson.noNumbers, texts: m.common.lesson, zone });
   // Its first fact is the date, which stands over the rows.
   const facts = factsOf(view.caption).slice(1);
   return (
@@ -203,6 +224,8 @@ export type StaffLessonListProps = {
   onShowDay?: () => void;
   role: StaffRole;
   clashes: Clashes;
+  /** What is missing in a lesson (`useOwnNumbers`). */
+  numbersOf: (lesson: ScheduleLessonDto) => OwnNumbers | null;
   /** «Показать ещё»: the next portion; absent when every lesson is shown. */
   onMore?: () => void;
   /** The portion is on its way; the rows stay in place. */
@@ -222,7 +245,7 @@ export type StaffLessonListProps = {
  * the developer, who has no lessons of his own — needs no title, unless one that nobody leads has come before its time (`staffListParts`). The picked day is one muted row in its place, «Пт, 1 янв. — под
  * календарём»: left out in silence, its lessons were taken for lost. The student's list is drawn the same way.
  */
-export function StaffLessonList({ lessons, foldedKey, onShowDay, role, clashes, onMore, loadingMore = false, moreFailure = null, onRetry, onOpenLesson, now }: StaffLessonListProps) {
+export function StaffLessonList({ lessons, foldedKey, onShowDay, role, clashes, numbersOf, onMore, loadingMore = false, moreFailure = null, onRetry, onOpenLesson, now }: StaffLessonListProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -250,6 +273,7 @@ export function StaffLessonList({ lessons, foldedKey, onShowDay, role, clashes, 
                 role={role}
                 day={dayOf(row.lesson.startsAt)}
                 clashes={clashes.get(row.lesson.id)}
+                numbers={numbersOf(row.lesson)}
                 onPress={onOpenLesson}
                 // The row over the second title keeps its hairline.
                 divider={row !== last}
@@ -301,6 +325,8 @@ export type StaffDayPanelProps = {
   /** Asks for the day again. */
   onRetry: () => void;
   clashes: Clashes;
+  /** What is missing in a lesson (`useOwnNumbers`). */
+  numbersOf: (lesson: ScheduleLessonDto) => OwnNumbers | null;
   /** How much the teacher leads that day, in its week and its month; null — the developer. */
   ownTime?: OwnTime | null;
   /** Where an empty day leads (`jumpDay`); null — nothing is ahead. */
@@ -331,6 +357,7 @@ export function StaffDayPanel({
   older = null,
   role,
   clashes,
+  numbersOf,
   loading = false,
   failure = null,
   onRetry,
@@ -371,6 +398,7 @@ export function StaffDayPanel({
         role={role}
         markOwn={mixed}
         clashes={clashes.get(lesson.id)}
+        numbers={numbersOf(lesson)}
         onPress={onOpenLesson}
         divider={more || index < rows.length - 1}
       />
@@ -386,7 +414,7 @@ export function StaffDayPanel({
         ) : null}
       </ScheduleDayHead>
       {/* Under the head and not in it: beside the arrows each of the sums took two lines of a phone. */}
-      {ownTime ? <OwnTimeLine {...ownTime} /> : null}
+      {ownTime ? <OwnTimeLine {...ownTime} dayKey={dayKey} /> : null}
       {failure ? <PartFailure error={failure.error} onRetry={onRetry} style={[styles.failure, loading ? null : styles.failureOver]} testID="staff-schedule-day-error" /> : null}
       {loading && failure ? null : loading ? (
         <View accessible accessibilityRole="progressbar" accessibilityLabel={t.dayLoading} style={styles.loading} testID="staff-schedule-day-loading">
@@ -441,24 +469,26 @@ export function StaffDayPanel({
 }
 
 /**
- * «Вы ведёте 10 занятий, 7 ч 30 мин · за неделю 14 занятий, 10 ч · за месяц провели 61 (58 ч), впереди 17» (`ownTimeOf`): of a period that
- * is going on what is over and what is left are two figures. Nothing, when there is nothing.
+ * «Вы ведёте 10 занятий, 7 ч 30 мин · за неделю 14 занятий, 10 ч · за январь провели 61 (58 ч), впереди 17» (`ownTimeOf`): of a period that
+ * is going on what is over and what is left are two figures. Nothing, when there is nothing. The month is the one of the picked day.
  */
-function OwnTimeLine({ day, week, month }: OwnTime) {
+function OwnTimeLine({ dayKey, day, week, month }: OwnTime & { dayKey: string }) {
   const styles = useStyles();
   const { dict, m, locale } = useI18n();
   const t = m.planner.schedule;
   const lessonsIn = (n: number) => plural(locale, n, dict.planner.statistics.hours.lessonsForms);
   const timeOf = (minutes: number) => formatDuration(minutes, dict.planner.statistics.hours.duration);
+  // «январь» of the calendar's title, «январь 2027 г.».
+  const [monthName = ''] = (formatDayKey(dayKey, 'monthYear', locale) ?? '').split(' ');
   const parts = [
     { span: day, text: t.ownDay, held: null },
     { span: week, text: t.ownWeek, held: t.ownWeekHeld },
     { span: month, text: t.ownMonth, held: t.ownMonthHeld },
   ].flatMap(({ span, text, held }) => {
     if (!span) return [];
-    if (held === null || !isSpanGoingOn(span)) return [keepTogether(format(text, { lessons: lessonsIn(span.lessons), time: timeOf(span.minutes) }))];
+    if (held === null || !isSpanGoingOn(span)) return [keepTogether(format(text, { lessons: lessonsIn(span.lessons), time: timeOf(span.minutes), month: monthName }))];
     // Longer than a line of a small phone: it may break, but not inside «94 ч 45 мин» or «впереди 14».
-    return [format(held, { held: span.held.lessons, time: keepTogether(timeOf(span.held.minutes)), n: span.lessons - span.held.lessons })];
+    return [format(held, { held: span.held.lessons, time: keepTogether(timeOf(span.held.minutes)), n: span.lessons - span.held.lessons, month: monthName })];
   });
   if (parts.length === 0) return null;
   const facts = parts.map((fact, index) => (index === 0 ? capitalized(fact) : fact));

@@ -4,7 +4,7 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import test from "node:test";
 import assert from "node:assert/strict";
-import { leastScroll } from "@/screens/planner/shared/least-scroll";
+import { answerScroll, leastScroll } from "@/screens/planner/shared/least-scroll";
 import { neighbourOf, shownNumber } from "@/screens/planner/shared/number-pick";
 
 const set = (...ids: string[]) => ids.map((homeworkNumberId) => ({ homeworkNumberId }));
@@ -34,12 +34,20 @@ test("shownNumber: the removed number is open until it is gone, then its neighbo
 test("leastScroll: the statement comes up over the marks by the least distance, «№ …» never leaves at the top", () => {
   const sight = { top: 100, bottom: 400 };
   // Three numbers: all of it is there, nothing moves.
-  assert.equal(leastScroll({ ...sight, cardTop: 180, statementEnd: 390 }), 0);
+  assert.equal(leastScroll({ ...sight, cardTop: 180, shownEnd: 390 }), 0);
   // Nine: the end of the statement is 60 under the marks.
-  assert.equal(leastScroll({ ...sight, cardTop: 300, statementEnd: 460 }), 60);
+  assert.equal(leastScroll({ ...sight, cardTop: 300, shownEnd: 460 }), 60);
   // Higher than the room: as far as the number at the top.
-  assert.equal(leastScroll({ ...sight, cardTop: 300, statementEnd: 900 }), 200);
-  assert.equal(leastScroll({ ...sight, cardTop: 100, statementEnd: 900 }), 0);
+  assert.equal(leastScroll({ ...sight, cardTop: 300, shownEnd: 900 }), 200);
+  assert.equal(leastScroll({ ...sight, cardTop: 100, shownEnd: 900 }), 0);
   // Scrolled past the number: back to it.
-  assert.equal(leastScroll({ ...sight, cardTop: 40, statementEnd: 200 }), -60);
+  assert.equal(leastScroll({ ...sight, cardTop: 40, shownEnd: 200 }), -60);
+});
+
+test("answerScroll: a long list goes up for the answer under it, never so far that the row it is about leaves (Анна, round 10)", () => {
+  const sight = { top: 100, bottom: 700, rowTop: 300, rowBottom: 360 };
+  assert.equal(answerScroll({ ...sight, answerEnd: 640 }), 0, "in sight already");
+  assert.equal(answerScroll({ ...sight, answerEnd: 786 }), 86);
+  assert.equal(answerScroll({ ...sight, answerEnd: 1200 }), 200, "the row stops at the top");
+  assert.equal(answerScroll({ ...sight, rowTop: 20, rowBottom: 80, answerEnd: 786 }), 86, "out of sight, it holds nothing");
 });

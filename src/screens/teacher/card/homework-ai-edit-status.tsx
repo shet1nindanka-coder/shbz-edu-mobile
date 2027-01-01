@@ -32,8 +32,8 @@ function doneText(edit: HomeworkAiEditView, t: EditTexts): string {
 
 /**
  * The state of the last AI edit under the head of a homework (the site's status line): running, done or failed. One notice, with
- * a cross. A refusal names the wish — it may be read half an hour later. When nothing has changed it says why, number by number
- * (`editRefusalReasons`): the site's sentence for every case sends the teacher to «поправьте набор вручную», and an issued
+ * a cross. A refusal names the wish — it may be read half an hour later. When nothing has changed it is a quiet notice, as on a lesson and in a
+ * draft — nothing has gone wrong —, and says why, number by number (`editRefusalReasons`): the site's sentence for every case sends the teacher to «поправьте набор вручную», and an issued
  * homework has no such place. The marks of the bank, which some of the reasons need, are read for this notice alone; it comes
  * with them.
  */
@@ -67,7 +67,7 @@ export function HomeworkAiEditStatus({ studentId, assignment, aiEdit, testID }: 
   if (edit.status === 'done') return <Notice tone="success" title={t.done} text={doneText(edit, t)} {...close} />;
   if (unchanged) {
     const reasons = editRefusalReasons(edit.instruction, assignment, board.data ?? null).map((reason) => reasonText(reason, t.reasons));
-    return <Notice tone="error" title={format(t.refused, { instruction: edit.instruction })} text={reasons.join('\n') || undefined} {...close} />;
+    return <Notice tone="neutral" title={format(t.refused, { instruction: edit.instruction })} text={reasons.join('\n') || undefined} {...close} />;
   }
   const title = format(t.notDone, { instruction: edit.instruction });
   const code = edit.error ?? 'failed';

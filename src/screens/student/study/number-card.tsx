@@ -121,6 +121,9 @@ export function NumberBody({
   const hasCondition = Boolean(number.conditionLatex && number.conditionLatex.trim());
   const isBroken = useMemo(() => findBrokenFormulas(number.conditionLatex ?? '').length > 0, [number.conditionLatex]);
   const hasMark = status !== null && !markIsSaid;
+  // «Спроси учителя» under a broken statement: where something is left to ask about, and somebody hears it — he reads the question of a number he has
+  // given, and on the lesson he is there (Саша, Илья, round 10).
+  const canAsk = (status === null || status === 'RED') && (noteReaches !== false || atLesson);
 
   // A marked number that is set nowhere: where its mark has come from, one line, and at the mark. Under «Отметки ставит автопроверка» a second
   // one, «Отметка — с занятия или от учителя», asked which of the two was true, and stood elsewhere than the same line of another number
@@ -130,9 +133,12 @@ export function NumberBody({
   const originText = nowhere === 'unset' ? null : nowhereText;
   // Who sets the marks: always seen, as over the numbers of a homework (owner 09.12.2026). Of a red number of a homework nothing was handed
   // in for it was no explanation: «по фото», and there was no photo (Кирилл).
+  // A mark older than the homework, by what its checks have said, is told at the mark and not under the statement as well: «Отметки ставит автопроверка»
+  // stood over it, and «Отметка — с прошлой работы» under it (Илья, round 10).
+  const isOld = markOrigin === 'old' || check?.markIsOlder === true;
   const hint = (
     <Text variant="small" color="textMuted" testID={originText ? 'number-nowhere' : 'number-card-hint'}>
-      {originText ?? (markOrigin === 'old' ? m.common.numbers.oldMark : markOrigin === 'unsent' ? copy.oldMarkUnsent : detail.aiMode === 'off' ? t.statusHintTeacher : t.statusHint)}
+      {originText ?? (isOld ? m.common.numbers.oldMark : markOrigin === 'unsent' ? copy.oldMarkUnsent : detail.aiMode === 'off' ? t.statusHintTeacher : t.statusHint)}
     </Text>
   );
 
@@ -159,7 +165,7 @@ export function NumberBody({
       ) : null}
 
       {hasCondition && number.conditionLatex ? (
-        <MathContent value={number.conditionLatex} testID="number-condition" />
+        <MathContent value={number.conditionLatex} brokenNote={canAsk ? true : 'calm'} testID="number-condition" />
       ) : detail.topic.tasksFile && onOpenTasks ? (
         <ListRow
           inset={0}
@@ -184,7 +190,15 @@ export function NumberBody({
           ) : null}
         </View>
       ) : check ? (
-        <NumberCheckLines number={number.number} {...check} verdict={isBroken && check.verdict === 'redo' ? null : check.verdict} wrong={isBroken ? undefined : check.wrong} />
+        <NumberCheckLines
+          number={number.number}
+          {...check}
+          verdict={isBroken && (check.verdict === 'redo' || check.verdict === 'teacherRedo') ? null : check.verdict}
+          // As on its card in the homework: «Ошибка в условии, не у тебя» is all there is to say.
+          missing={isBroken ? null : check.missing}
+          markIsOlder={false}
+          wrong={isBroken ? undefined : check.wrong}
+        />
       ) : checkReading ? (
         <CheckReading />
       ) : null}

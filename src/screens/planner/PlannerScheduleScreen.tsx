@@ -26,6 +26,7 @@ import { StaffDayPanel, StaffLessonList, StaffMonthFailure, StaffNothingAhead } 
 import { ScheduleLeadSheet } from './schedule/schedule-lead-sheet';
 import { staffRowAction, type StaffRole } from './schedule/schedule-logic';
 import { useDayScroll } from './schedule/use-day-scroll';
+import { useOwnNumbers } from './schedule/use-own-numbers';
 import { useStaffSchedule } from './schedule/use-staff-schedule';
 import { menuLessonOfSchedule } from './shared/lesson-menu';
 import { TOLD_NAMED } from './shared/told';
@@ -69,6 +70,7 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
   const { query, now } = calendar;
   useRefetchOnFocus([query]);
   const { refreshing, refresh } = usePullRefresh([query, calendar.older]);
+  const numbersOf = useOwnNumbers(role, calendar.all, now);
   const reveal = useDayPanelReveal({ inPanel: theme.tablet });
   const scroll = useDayScroll(reveal);
 
@@ -188,6 +190,7 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
             onRetry={calendar.retry}
             role={role}
             clashes={calendar.clashes}
+            numbersOf={numbersOf}
             ownTime={calendar.ownTime}
             nearestKey={calendar.nearestKey}
             now={now}
@@ -222,6 +225,7 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
         onShowDay={theme.tablet ? undefined : scroll.toDay}
         role={role}
         clashes={calendar.clashes}
+        numbersOf={numbersOf}
         onMore={calendar.showMore}
         loadingMore={calendar.loadingMore}
         moreFailure={calendar.moreFailure}

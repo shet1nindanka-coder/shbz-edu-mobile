@@ -5,7 +5,7 @@ import type { ScheduleLessonDto, TheoryLibraryResponse } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { keepDots, keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
 import { formatLessonWhen } from '@/domain/lesson-when';
-import { lessonPhase } from '@/domain/schedule-view';
+import { dayOffset, lessonPhase } from '@/domain/schedule-view';
 import { studentLessonName } from '@/domain/student-lesson-name';
 import { capitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
@@ -25,6 +25,7 @@ import {
   cancelBlockedReason,
   clashLine,
   clashingLessons,
+  endedEarly,
   entryWhen,
   hidesFromTab,
   isActionDone,
@@ -56,6 +57,8 @@ export type ScheduleLessonSheetProps = {
   now: number;
   /** When the server gave the schedule: of a board closed since then it knows nothing. */
   readAt?: number;
+  /** He had asked to be let into it, and the teacher has not answered: «Занятие» says so for twenty minutes after its end. Null — that is being read. */
+  unanswered?: boolean | null;
   action: ScheduleActionState;
   /** The sheet lies over the tab «Занятие»: the way in is this page. */
   inLessonTab?: boolean;
@@ -106,7 +109,8 @@ const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
  * the schedule shows that the request had gone through after all. The window can be closed while its request runs: what has worked is
  * in the row, what has not opens the window again. A past lesson of the student's own offers «PDF доски · до 31 декабря» for the week the
  * document is kept (95-sync-student §2.6), or says why there is none; until the board closes, an hour after the end, it opens the board itself,
- * «Доска · до 18:20». One of others says that he was not on its list.
+ * «Доска · до 18:20». One of others says that he was not on its list — or, as «Занятие» does, that his request has got no answer. One that was
+ * finished before its time has no end, and says that it ended earlier (`endedEarly`).
  *
  * The rare action — cancel, withdraw — is the quiet button under the main one: a student can do one thing with a lesson, and
  * a menu of one row is not made (96 R21, 99 §6). «Отменить запись» stands at every own lesson that is not over; where it
@@ -124,6 +128,7 @@ export function ScheduleLessonSheet({
   visible,
   now,
   readAt,
+  unanswered = false,
   action,
   inLessonTab = false,
   library,
@@ -192,6 +197,11 @@ export function ScheduleLessonSheet({
 
   const offers = lesson ? { ...lessonActions(lesson, now), blocked: cancelBlockedReason(lesson) } : null;
   const behind = lesson ? behindOther(lesson, lessons, now) : null;
+  // «Сегодня в 16:05» of a lesson that was finished before its time; one that has begun before midnight has its day.
+  const startedText = ({ startsAt }: ScheduleLessonDto) =>
+    dayOffset(new Date(startsAt), new Date(now), zone) === 0
+      ? format(copy.startedToday, { time: timeOf(startsAt) })
+      : capitalized(formatLessonWhen(startsAt, now, locale, dict.planner.common.days, zone));
   const timeOf = (value: Date | string) => formatInZone(value, 'time', locale, zone) ?? '';
   const boardUntil = lesson && boardOpenUntil(lesson, now);
   const isSettling = useSettling(visible ? (lesson?.id ?? null) : null, offers ? `${offers.goToLesson} ${offers.mutation ?? ''} ${offers.blocked ?? ''}` : '');
@@ -391,24 +401,29 @@ export function ScheduleLessonSheet({
         : place && { place: copy.place, ifLetIn: inLessonTab ? copy.ifLetInHere : copy.ifLetIn }[place];
     const callSeats = callSeatsLine(lesson, locale, t.callSeatsForms);
     const badge = lessonBadge(lesson);
-    const badgeText = badge && (badge === 'statusFinished' ? (lesson.enrolled ? copy.pastOwn : copy.pastOther) : badge === 'statusActive' && !lesson.enrolled ? copy.activeOther : t[badge]);
+    const isEarly = endedEarly(lesson, now);
+    const overForOthers = unanswered === null ? t.statusFinished : unanswered ? copy.pastAsked : isEarly ? copy.pastOtherEarly : copy.pastOther;
+    const over = lesson.enrolled ? (isEarly ? copy.pastOwnEarly : copy.pastOwn) : overForOthers;
+    const badgeText = badge && (badge === 'statusFinished' ? over : badge === 'statusActive' && !lesson.enrolled ? copy.activeOther : t[badge]);
+    // Its hour of the end is still ahead, and it was not true of it.
+    const when = isEarly ? startedText(lesson) : lessonWhen(lesson, now, locale, zone, next);
     return (
       <View style={styles.body}>
         {/* Both hours are in it; how many minutes that is, is only spoken. */}
         <Text
           variant="bodyStrong"
           color="textStrong"
-          accessibilityLabel={accessibilityLabelOf([lessonWhen(lesson, now, locale, zone, next), format(t.duration, { n: lesson.durationMinutes })])}
+          accessibilityLabel={accessibilityLabelOf([when, isEarly ? null : format(t.duration, { n: lesson.durationMinutes })])}
           testID="schedule-sheet-when"
         >
-          {keepTimes(lessonWhen(lesson, now, locale, zone, next))}
+          {keepTimes(when)}
         </Text>
         {moved ? (
           <Text variant="small" color="label" testID="schedule-sheet-moved">
             {keepTimes(moved)}
           </Text>
         ) : null}
-        <FactLine facts={lessonMeta(lesson, { ...t, seatsFree: copy.seatsFree, seatsFreeNone: copy.seatsFreeNone })} testID="schedule-sheet-meta" />
+        <FactLine facts={lessonMeta(lesson, t)} testID="schedule-sheet-meta" />
         {/* A consequence, not a hint: who comes later will find no place in the call. */}
         {callSeats ? (
           <Text variant="small" color="textMuted" testID="schedule-sheet-call-seats">

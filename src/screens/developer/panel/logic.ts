@@ -3,7 +3,7 @@
 // stat blocks, the four counters of AI runs with the cost under them, the service actions and the broadcast form.
 // Dates are shown in the device zone. No React, no RN — covered by tests/developer-panel-logic.test.ts.
 import type { AiBudgetKey, AiBudgetUsage, BroadcastRequest, DeveloperPanelStats, Locale, PanelAction, PhotoRetentionQuestion } from '@/api/types';
-import { shortDateTime } from '@/domain/dates';
+import { pastMomentInWords, type NearDayTexts } from '@/domain/lesson-when';
 import { aiBudgetPercent, formatRubAmount } from '@/domain/developer-stats';
 import { formatFileSize } from '@/domain/files';
 import { namesakeIds, studentSearchMatcher } from '@/domain/student-list';
@@ -93,6 +93,7 @@ export function statSections(
   stats: DeveloperPanelStats,
   t: DevPanelDict,
   locale: Locale,
+  days: NearDayTexts,
   zone: DisplayZone,
   now: number,
   /** Of `m.developer.status`, and `dict.topics.widgets.numberForms`. */
@@ -121,7 +122,7 @@ export function statSections(
       {
         key: 'lastRetention',
         label: s.lastRetention,
-        value: (stats.lastRetentionAt ? shortDateTime(stats.lastRetentionAt, locale, zone, now) : '') || t.retentionNever,
+        value: (stats.lastRetentionAt ? pastMomentInWords(stats.lastRetentionAt, now, locale, days, zone) : '') || t.retentionNever,
         wide: true,
       },
     ],

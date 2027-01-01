@@ -25,6 +25,8 @@ export type HomeworkRowWords = {
   waits: 'alone' | 'beside' | null;
   /** It waits, or nothing of it can be handed in: nothing of it is red, it counts as overdue nowhere and calls to nobody — sent late, too (round 9). */
   settled: boolean;
+  /** A photo of it is not handed in — «фото не сдано», «не все фото сданы»: one press is left, and that is his. */
+  unsent: boolean;
   /** In place of the deadline of one that was sent late: «после срока», muted. «просрочено 9 дней» beside «сдано» asked for what had been done. */
   deadline?: string;
 };
@@ -48,12 +50,17 @@ function useHomeworkWaits(homeworks: readonly Pick<RowHomework, 'id'>[], aiMode:
   };
 }
 
+/** The numbers whose statement has the mistake, by the newest check the phone remembers. */
+function brokenOf(records: readonly CheckRecord[]): ReadonlySet<string> {
+  return new Set(records[0]?.numbers.flatMap((number) => (number.broken ? [number.homeworkNumberId] : [])));
+}
+
 /**
  * Every unsolved number has a mistake in its statement, or is with the teacher, and one at least has the mistake: by the newest check the phone remembers,
  * for the list has no statements (`MarkedNumber.broken`). The page reads the statements themselves, so an old record is put right as it opens.
  */
 function isLeftBroken(homework: Pick<RowHomework, 'numbers' | 'photosCount'>, records: readonly CheckRecord[], withTeacher: ReadonlySet<string>): boolean {
-  const broken = new Set(records[0]?.numbers.flatMap((number) => (number.broken ? [number.homeworkNumberId] : [])));
+  const broken = brokenOf(records);
   const isBroken = homework.numbers.some(({ homeworkNumberId, status }) => status !== 'GREEN' && status !== 'YELLOW' && broken.has(homeworkNumberId));
   return isBroken && homework.photosCount === 0 && isNothingHis(homework.numbers, { broken, withTeacher });
 }
@@ -92,6 +99,7 @@ export function useHomeworkRowWords(
   const words = {
     running: dict.student.check.running,
     unsent: t.unsent,
+    unsentMore: t.unsentMore,
     changed: t.changed,
     waits: uncapitalized(dict.student.deadlineList.handedInBadge),
     broken: t.broken,
@@ -104,6 +112,7 @@ export function useHomeworkRowWords(
   return (homework, news, now) => {
     const known = records.get(homework.id) ?? [];
     const left = leftToTeacher(homework.numbers, known);
+    const broken = brokenOf(known);
     const state = homeworkRowState(homework, news, {
       onPhone: onPhone.has(homework.id),
       aiChecks,
@@ -111,12 +120,13 @@ export function useHomeworkRowWords(
       allLeftToTeacher: left.all,
       nothingHis: isLeftBroken(homework, known, left.ids),
       notRedo: (id) => left.ids.has(id) || (ofLesson(id) === null && isMarkOfOtherWork(known, id, 'RED')),
+      isBroken: (id) => broken.has(id),
       isOverdue: isHomeworkOverdue(homework.deadlineAt, false, now),
     });
     if (state === null) return null;
     const wait = state === 'waits' ? waitOf(homework, left.all, now) : null;
     const waits = wait === null ? null : wait.deadline === 'none' ? 'alone' : 'beside';
     const late = wait?.deadline === 'late' ? { deadline: dict.student.photos.gallery.late } : null;
-    return { text: words[state], running: state === 'running' || waits === 'alone', waits, settled: wait !== null || state === 'broken', ...late };
+    return { text: words[state], running: state === 'running' || waits === 'alone', waits, settled: wait !== null || state === 'broken', unsent: state === 'unsent' || state === 'unsentMore', ...late };
   };
 }

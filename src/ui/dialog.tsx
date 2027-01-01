@@ -40,13 +40,10 @@ export type DialogProps = {
 
 const CONFIRM_VARIANT = { danger: 'dangerSolid', neutral: 'dark', default: 'primary' } as const satisfies Record<NonNullable<DialogProps['tone']>, ButtonVariant>;
 
-/** The second tap of a double tap on the button that opened the dialog lands on its backdrop (the site's `DOUBLE_CLICK_MS`). */
-const DOUBLE_TAP_MS = 400;
-
 /**
  * Confirmation dialog (`ConfirmDialog`). On a phone it is a bottom sheet: title, explanation,
  * then Cancel (outline) and the confirm action. Backdrop, back button and drag cancel it — unless pending;
- * the backdrop only after 400 ms, so a double tap on the opening button does not close it again.
+ * the backdrop, as of every sheet, only after 400 ms, so a double tap on the opening button does not close it again.
  */
 export function Dialog({
   visible,
@@ -72,7 +69,6 @@ export function Dialog({
       onClose={onCancel}
       closeLabel={closeLabel ?? cancelLabel}
       dismissible={!pending}
-      scrimGuardMs={DOUBLE_TAP_MS}
       showClose={false}
       onClosed={onClosed}
       testID={testID}

@@ -77,6 +77,11 @@ export type MarkedNumber = {
   broken?: boolean;
   /** Its mark has changed since the device first saw the check: somebody has marked it, also when it is the same again. */
   marked?: boolean;
+  /**
+   * These photos had nothing about it, and an earlier check of this homework has come back with it unsolved (`keepCheckRecord`): it has been handed in, so
+   * it is to be solved again, not «still to be handed in».
+   */
+  redo?: boolean;
 };
 
 const isCounted = (status: HomeworkNumberStatus | null) => status === "GREEN" || status === "YELLOW";
@@ -93,7 +98,8 @@ export function waitsForVerdict(result: Pick<CheckedNumber, "verdict" | "markedA
 
 /**
  * The numbers the photos had nothing about, as far as the line names them, and whether that is all that is left (`allNamed`): then they are
- * simply not handed in yet. One rule for the line over the numbers and for the card of each of them (`missingKind`). One with a broken statement is not
+ * simply not handed in yet. One that was handed in before and came back is not among them: it is to be solved again («Ещё сдать: 113» stood over the very
+ * number whose card said «Перерешай» — Даша and Саша, round 10). One rule for the line over the numbers and for the card of each of them (`missingKind`). One with a broken statement is not
  * among them: «Ещё сдать: 220» asked for the very number whose card said «Ошибка в условии, не у тебя» (Илья, round 9).
  */
 export function missingNumbers(
@@ -102,7 +108,7 @@ export function missingNumbers(
   askedId: string | null,
 ): { missing: readonly MarkedNumber[]; allNamed: boolean } {
   const checked = new Set(results.map((result) => result.homeworkNumberId));
-  const notFound = numbers.filter((entry) => !entry.later && !entry.broken && !checked.has(entry.homeworkNumberId) && !isCounted(entry.status));
+  const notFound = numbers.filter((entry) => !entry.later && !entry.broken && !entry.redo && !checked.has(entry.homeworkNumberId) && !isCounted(entry.status));
   const listed = notFound.length <= NUMBERS_SHOWN;
   return {
     missing: listed ? notFound : notFound.filter((entry) => entry.homeworkNumberId === askedId),
@@ -113,7 +119,8 @@ export function missingNumbers(
 /**
  * A verdict is said only while the mark of its number agrees with it: a teacher, a lesson or a later check may have changed it.
  * A number the check has left to the teacher and he has marked «не решено» is to be solved again like one the check itself has judged
- * wrong: with three red tiles the line named two (Саша, round 7).
+ * wrong: with three red tiles the line named two (Саша, round 7). So is one that an earlier check of this homework has judged and these photos do not
+ * hold (`MarkedNumber.redo`).
  *
  * The numbers the photos had nothing about are the unsolved ones without a verdict: a solved one is not looked for, or «Все номера
  * решены» stood under a yellow «на фото не нашли». Named all of them they are «Ещё сдать: 113, 120». More than six are not listed (a
@@ -154,8 +161,12 @@ export function checkSummary(
   const broken = asked.filter((entry) => unreadable.has(entry.homeworkNumberId) || (entry.broken && !isCounted(entry.status) && !waits.has(entry.homeworkNumberId)));
   const isBroken = new Set(broken.map((entry) => entry.homeworkNumberId));
   const redo = new Set(
-    [...wrong, ...results.filter((result) => result.verdict === "UNCERTAIN" && statusOf.get(result.homeworkNumberId) === "RED" && !waitsForVerdict(result, "RED"))]
-      .map((result) => result.homeworkNumberId)
+    [
+      ...wrong,
+      ...results.filter((result) => result.verdict === "UNCERTAIN" && statusOf.get(result.homeworkNumberId) === "RED" && !waitsForVerdict(result, "RED")),
+      ...asked.filter((entry) => entry.redo && !isCounted(entry.status)),
+    ]
+      .map((entry) => entry.homeworkNumberId)
       .filter((id) => !isBroken.has(id)),
   );
   const lines = [

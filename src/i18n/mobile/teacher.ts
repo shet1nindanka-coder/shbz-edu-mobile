@@ -14,6 +14,9 @@ const ru = {
     until: "до {time}",
     // «17:40–18:25» of «Дальше сегодня», spoken.
     spanSpoken: "{start}, до {end}",
+    // In place of «Дальше: …» and «Дальше сегодня» when one of them begins before the lesson of the card: an open one nobody has signed up for.
+    alsoToday: "Ещё сегодня: {who} · {when}",
+    alsoTodayTitle: "Ещё сегодня",
     // The button in the title of «Требует внимания», the word of the chips it leaves. Spoken it says how much there is.
     reviewOnly: "На проверку",
     reviewOnlySpoken: "На проверку. Только те, кто ждёт: {students}, {numbers}",
@@ -85,6 +88,9 @@ const ru = {
     sentByYou: "Сообщение родителю подготовили вы {date}, ответа нет",
     reminded: "Сообщение родителю {sent}, напоминание {date}, ответа нет",
     allowedAlone: { male: "Разрешил сам.", female: "Разрешила сама." },
+    undecided: { male: "Про нейросеть ещё не решил.", female: "Про нейросеть ещё не решила." },
+    // In place of his own name in the site's sentence about the school's «no»; the same places for {when} and {why}.
+    offByYou: "Нейросеть выключили вы, {when} {why}",
     // After the school's «no»: turned on again, it works at once.
     parentAllowed: "Родитель нейросеть разрешил.",
     // The fold over the message to a parent who has answered.
@@ -123,6 +129,8 @@ const ru = {
     // Photos that came after the deadline: all of them, or the last ones.
     sentLate: "сдано после срока",
     sentLateLast: "досдано после срока",
+    // … or before it: beside «просрочено» of a homework whose marks are all made.
+    sentInTime: "сдано в срок",
     // … and before all of that: marks of this homework that did not get through.
     notSavedCount: "не сохранилось: {n}",
     // The same beside a number, over its buttons.
@@ -139,8 +147,10 @@ const ru = {
     oldMarks: "Отметки — с прошлых работ по этим номерам",
     // The captions of the photo batches: who has checked them, and that a part of the numbers is still without a mark.
     checkedByAi: "Проверил ИИ · отправлены {date}",
-    // … and the mark of some number there is the teacher's by now.
-    checkedAndCorrected: "Проверил ИИ, исправил учитель · отправлены {date}",
+    // … and the mark of some number there is the teacher's by now: he has decided on one the AI was not sure of, or changed one.
+    checkedAndCorrected: "Проверили ИИ и учитель · отправлены {date}",
+    // The fold over the attached photos of earlier days, under those of the last one.
+    sentEarlier: "Сдано раньше ({n})",
     markedOf: "отмечено {done} из {total}",
     // A number the finished check has not seen: under the number, and in the row of that check.
     notOnPhoto: "на фото не нашли",
@@ -308,6 +318,8 @@ const ru = {
     // The pencil button is lit once a title is typed: its accessible name carries the title.
     titleSheetOf: "Название ДЗ: {title}",
     noNumbers: "Нет номеров",
+    // The button at the bottom when not one number of the topic can be given: it opens the topics.
+    otherTopic: "Выбрать другую тему",
     // The answer to «Выдать», over the emptied form: how much and until when — the teacher checks that he issued the right thing.
     issuedForms: ["ДЗ выдано: {n} номер, до {when}", "ДЗ выдано: {n} номера, до {when}", "ДЗ выдано: {n} номеров, до {when}"],
     // … and what it was called, when he has given it a title.
@@ -386,6 +398,8 @@ const en: typeof ru = {
     liveUntil: "In progress until {time}",
     until: "until {time}",
     spanSpoken: "{start}, until {end}",
+    alsoToday: "Also today: {who} · {when}",
+    alsoTodayTitle: "Also today",
     reviewOnly: "To review",
     reviewOnlySpoken: "To review. Only those who wait: {students}, {numbers}",
     callsOverdue: "overdue:\u00a0{names}",
@@ -427,6 +441,8 @@ const en: typeof ru = {
     sentByYou: "You prepared the message to the parent on {date}, no answer",
     reminded: "Message to the parent {sent}, reminder {date}, no answer",
     allowedAlone: { male: "Allowed by the student.", female: "Allowed by the student." },
+    undecided: { male: "Has not decided about AI yet.", female: "Has not decided about AI yet." },
+    offByYou: "You turned AI off, {when} {why}",
     parentAllowed: "The parent has allowed AI.",
     sendAgain: "Send the link again",
     filter: { legend: "AI", any: "Any", off: "Without AI" }
@@ -448,6 +464,7 @@ const en: typeof ru = {
     noPhotos: "no photos",
     sentLate: "handed in late",
     sentLateLast: "finished late",
+    sentInTime: "handed in on time",
     notSavedCount: "not saved: {n}",
     markNotSaved: "mark not saved",
     markNotRemoved: "mark not removed",
@@ -457,7 +474,8 @@ const en: typeof ru = {
     allPhotos: "All photos of the homework",
     oldMarks: "The marks come from earlier work on these problems",
     checkedByAi: "Checked by the AI · sent {date}",
-    checkedAndCorrected: "Checked by the AI, corrected by the teacher · sent {date}",
+    checkedAndCorrected: "Checked by the AI and the teacher · sent {date}",
+    sentEarlier: "Handed in earlier ({n})",
     markedOf: "{done} of {total} marked",
     notOnPhoto: "not found in the photos",
     notOnPhotoOf: "Not found in the photos: {numbers}",
@@ -577,6 +595,7 @@ const en: typeof ru = {
     titleSheet: "Homework title",
     titleSheetOf: "Homework title: {title}",
     noNumbers: "No problems",
+    otherTopic: "Choose another topic",
     issuedForms: ["Homework assigned: {n} problem, due {when}", "Homework assigned: {n} problems, due {when}"],
     issuedNamedForms: ["“{title}” assigned: {n} problem, due {when}", "“{title}” assigned: {n} problems, due {when}"],
     titleField: "Title",

@@ -54,7 +54,7 @@ describe("kept forms", () => {
     assert.equal(keptForms(next, "teacherStudents", "issue").length, 1);
   });
 
-  it("«Освободить место» leaves it, a sign-out takes it", () => {
+  it("«Освободить память» leaves it, a sign-out takes it", () => {
     const client = new QueryClient();
     client.setQueryData(["teacherStudents", "getStudentOverview", "polina"], {});
     writeKeptForm(client, ISSUE, form);

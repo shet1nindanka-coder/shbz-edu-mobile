@@ -1,7 +1,7 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 
 import { qk } from '@/api';
-import type { LessonListResponse, PlatformScheduleResponse, ScheduleResponse } from '@/api/types';
+import type { LessonListResponse, PlatformScheduleResponse, ScheduleResponse, TeacherStudentLesson } from '@/api/types';
 import { DEVICE_ZONE, zonedDayKey, type DisplayZone } from '@/domain/time-zone';
 import { mergeQueryData, refreshQueries } from '@/services/query';
 
@@ -90,4 +90,6 @@ export function dropLesson(queryClient: QueryClient, lessonId: string, zone: Dis
   each<LessonListResponse>(qk('planner', 'listLessons'), (current) => listWithoutLesson(current, lessonId, zone));
   each<ScheduleResponse>(qk('planner', 'getSchedule'), (current) => ({ ...current, lessons: current.lessons.filter((lesson) => lesson.id !== lessonId) }));
   each<PlatformScheduleResponse>(qk('planner', 'getPlatformSchedule'), (current) => platformWithoutLesson(current, lessonId, zone));
+  // «Занятия» of a student's card: it may be the page he comes back to.
+  each<{ lessons: TeacherStudentLesson[] }>(qk('teacherStudents', 'listStudentLessons'), (current) => ({ ...current, lessons: current.lessons.filter((lesson) => lesson.id !== lessonId) }));
 }

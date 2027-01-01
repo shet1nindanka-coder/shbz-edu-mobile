@@ -456,7 +456,7 @@ describe('the profile (Мария, Саша)', () => {
     expect(byTestId(app, 'settings-new-password')?.props.value).toBe('zebra-orbit-77');
   });
 
-  it('«Освободить место» says before it what goes; a question and a photo that have not been sent stay', async () => {
+  it('«Освободить память» says before it what goes; a question and a photo that have not been sent stay', async () => {
     const app = await visit({ as: 'sasha@example.com', url: '/student/homeworks' });
     const list = app.mock.studentWork.listHomeworks();
     await app.advance(1_500);
@@ -481,7 +481,7 @@ describe('the profile (Мария, Саша)', () => {
     await app.open('/settings');
     expect(await left()).toContain('1 фото решения ещё не отправлено');
     await tap(app, '#settings-clear-cache');
-    expect(textIn(app, 'settings-clear-cache-confirm')).toContain('Фото к ДЗ и записи останутся.');
+    expect(textIn(app, 'settings-clear-cache-confirm')).toContain('Фото к ДЗ и заметки останутся.');
     expect(hasTestId(app, 'settings-cache-cleared')).toBe(false);
     await answer(app, 'Отмена');
     await app.advance(500);
@@ -489,7 +489,7 @@ describe('the profile (Мария, Саша)', () => {
     await tap(app, '#settings-clear-cache');
     await answer(app, 'Освободить');
     await wait(app, 500, 'cleared');
-    expect(textIn(app, 'settings-cache-cleared')).toBe('Готово, место освобождено');
+    expect(textIn(app, 'settings-cache-cleared')).toBe('Готово, память освобождена');
     expect(await left()).toContain('1 фото решения ещё не отправлено');
     await wait(app, 60_000, 'sent');
     const read = app.mock.studentStudy.getNumberDetail(number);

@@ -15,16 +15,37 @@ import type { Locale } from '@/lib/i18n/locale';
  * The topic to open on: the first one the student works on now («Что решает сейчас»), else that of his newest homework —
  * with a number that can still be given — else the first. The first of the bank is «Линейные уравнения» for a student of any
  * class, and his own topic had to be looked for every time.
+ *
+ * `isGiven` (`StudentNumberFacts.isGiven`) — what he has to solve already is nothing to give: the topic whose every number he had opened on two
+ * closed folds (Анна, round 10). With nothing free in his own topic it is the next one of the book that has something, and past the end its beginning.
  */
 export function openingTopicId(
   topics: readonly AssignBoardTopic[],
   current: { topics: readonly { id: string }[]; homeworks: readonly Pick<StudentOverviewDto['current']['homeworks'][number], 'topic'>[] } | null,
+  isGiven?: (homeworkNumberId: string) => boolean,
+): string | null {
+  const usual = topicHeWorksOn(topics, current);
+  if (!isGiven) return usual;
+  const canGive = (topic: AssignBoardTopic) => topic.numbers.some((number) => !isCountedAsSolved(number.status) && !isGiven(number.id));
+  const open = topics.filter(canGive);
+  const own = topicHeWorksOn(open, current, null);
+  if (own !== null || open.length === 0) return own ?? usual;
+  // From the usual one on: of a new student, who works on nothing yet, that is the first of the book, and it may well have something to give.
+  const from = topics.findIndex((topic) => topic.id === usual);
+  return (topics.slice(Math.max(0, from)).find(canGive) ?? open[0])?.id ?? usual;
+}
+
+/** `otherwise` — what to open on when his own topics are not among `topics` with a number that is not counted: the first of them. */
+function topicHeWorksOn(
+  topics: readonly AssignBoardTopic[],
+  current: Parameters<typeof openingTopicId>[1],
+  otherwise: string | null = topics[0]?.id ?? null,
 ): string | null {
   const free = topics.filter((topic) => topic.numbers.some((number) => !isCountedAsSolved(number.status)));
   const now = current?.topics.find((entry) => free.some((topic) => topic.id === entry.id))?.id;
   // The overview knows a homework by the title of its topic; the newest stands first.
   const newest = current?.homeworks[0]?.topic;
-  return now ?? free.find((topic) => topic.title === newest)?.id ?? topics[0]?.id ?? null;
+  return now ?? free.find((topic) => topic.title === newest)?.id ?? otherwise;
 }
 
 /** A number of an older lesson is no news. */

@@ -8,7 +8,7 @@ import { factsOf, keepNames, keepTimes } from "@/domain/keep-together";
 import { LESSON_CALL_MAX_STUDENTS } from "@/domain/lesson-call";
 import { LESSON_OPEN_AFTER_MS, lessonOpensAt } from "@/domain/lesson-status";
 import { resolveSignupState, scheduleListParts, type ScheduleListParts, type SignupState } from "@/domain/open-lesson";
-import { todayOrder, withDayFolded, type DayFoldedRow, type TodayOrder } from "@/domain/schedule-days";
+import { todayOrder, withDayFolded, type DayFoldedRow } from "@/domain/schedule-days";
 import { buildMonthWeeks, countdownParts, dayKeyOf, dayOffset, lessonPhase, pickNextLesson } from "@/domain/schedule-view";
 import { rowTopicFact, type TopicFactTexts } from "@/domain/student-lesson-name";
 import { capitalized } from "@/domain/text";
@@ -232,6 +232,30 @@ export function clashingLessons(lesson: Pick<ScheduleLessonDto, "id" | "startsAt
 }
 
 /**
+ * How many more of his own follow on the day «Потом: …» names, those at its very hour among them: with 17:00 and 18:00 tomorrow after 16:00 the
+ * line named one and was silent about the other (Илья, round 10). `atOnce` — every one of them is at that hour. `next` — the lesson over that line.
+ */
+export function alsoFollowing(
+  lesson: ScheduleLessonDto,
+  nextId: string,
+  lessons: readonly ScheduleLessonDto[],
+  zone: DisplayZone,
+): { count: number; atOnce: boolean } {
+  const day = zonedDayKey(lesson.startsAt, zone);
+  const later = lessons.filter(
+    (other) =>
+      other.enrolled &&
+      other.status !== "FINISHED" &&
+      other.id !== lesson.id &&
+      other.id !== nextId &&
+      zonedDayKey(other.startsAt, zone) === day &&
+      Date.parse(other.startsAt) >= Date.parse(lesson.startsAt),
+  );
+  const clashing = new Set(clashingLessons(lesson, later));
+  return { count: later.length, atOnce: later.every((other) => clashing.has(other)) };
+}
+
+/**
  * Which of two lessons at one hour the page «Занятие» will open, the one that begins first — a key of `m.student.schedule.opens`: «откроется
  * то, что началось раньше» left the student to compare 15:50 with 16:05 himself (Кирилл). This one before his own takes two answers:
  * `thenYours` — his own takes the tab over when this one ends —, and `notYours`: it is over by then and never opens there, which nobody was
@@ -297,32 +321,38 @@ export function namedTopics(lesson: Pick<ScheduleLessonDto, "isOpen" | "enrolled
   return lesson.isOpen && !lesson.enrolled && lesson.status === "FINISHED" ? factsOf(lesson.nameNearTime).slice(1) : [];
 }
 
-/**
- * Today as the student reads it: his own lessons — the one that is on, then the ones ahead — before those of others. By the rule of
- * the staff (`todayOrder`) his 16:40 stood under two running lessons of others, past the edge, and «Сегодня — слева» had sent him there
- * (Даша). What is over is last, as everywhere.
- */
-export function studentToday<T extends Pick<ScheduleLessonDto, "enrolled" | "status" | "startsAt">>(lessons: readonly T[]): TodayOrder<T> {
-  const order = todayOrder(lessons);
-  return { ...order, ahead: [...order.ahead.filter((lesson) => lesson.enrolled), ...order.ahead.filter((lesson) => !lesson.enrolled)] };
-}
+/** A day of the month against today. */
+export type DayTense = "past" | "today" | "ahead";
 
-export type StudentPastDay<T> = {
-  /** His own lessons, by time. */
-  own: T[];
-  /** Those of others, by time. */
+export type StudentDay<T> = {
+  /** Over the homeworks of the day. */
+  first: T[];
+  /** Today, under them: his own lessons that are over, by time. */
+  over: T[];
+  /** The last of the day: those of others that are over, by time. */
   others: T[];
   /** They stand behind one row: seven of them around his one pushed his homework under the dock. One alone is a row itself. */
   folds: boolean;
 };
 
 /**
- * A day that is over as the student reads it: what was his, then — after his homeworks — the lessons of others. There is nothing to sign up
- * for any more, and a past day is opened for one's own (six people, round 9).
+ * A day as the student reads it, and his own always goes before that of others. Today: his lessons — the one that is on, then the ones ahead —,
+ * then those of others; his homeworks; what is over of his own, in sight: behind «Прошедшие занятия (3)» with two of others his lesson of an hour
+ * ago was looked for by four people, and «Сегодня — слева 2» of a tablet pointed to a closed row (round 10); at the end the others' that are over.
+ * By the rule of the staff (`todayOrder`) his 16:40 stood under two running lessons of others, past the edge (Даша).
+ *
+ * A day that is over: what was his, then — after his homeworks — the lessons of others. There is nothing to sign up for any more, and a past day is
+ * opened for one's own (six people, round 9). A day ahead is by time; of two lessons at one hour his own comes first.
  */
-export function studentPastDay<T extends Pick<ScheduleLessonDto, "enrolled">>(lessons: readonly T[]): StudentPastDay<T> {
-  const others = lessons.filter((lesson) => !lesson.enrolled);
-  return { own: lessons.filter((lesson) => lesson.enrolled), others, folds: others.length > 1 };
+export function studentDay<T extends Pick<ScheduleLessonDto, "enrolled" | "status" | "startsAt">>(lessons: readonly T[], tense: DayTense): StudentDay<T> {
+  const ownFirst = (list: readonly T[]) => [...list.filter((lesson) => lesson.enrolled), ...list.filter((lesson) => !lesson.enrolled)];
+  if (tense === "ahead") {
+    const first = [...lessons].sort((left, right) => left.startsAt.localeCompare(right.startsAt) || Number(right.enrolled) - Number(left.enrolled));
+    return { first, over: [], others: [], folds: false };
+  }
+  const order = tense === "today" ? todayOrder(lessons) : { ahead: lessons.filter((lesson) => lesson.enrolled), over: lessons.filter((lesson) => !lesson.enrolled) };
+  const others = order.over.filter((lesson) => !lesson.enrolled);
+  return { first: ownFirst(order.ahead), over: order.over.filter((lesson) => lesson.enrolled), others, folds: others.length > 1 };
 }
 
 // ───────────────────────────── a lesson row ─────────────────────────────
@@ -538,8 +568,10 @@ export type LessonMetaTexts = {
   seatsFree: string;
   /** … nobody has signed up for: «Мест хватит всем». */
   seatsFreeNone: string;
-  /** … whose video call has fewer places than that: «Записано: 2», and the places of the call are a line of their own (`callSeatsShort`). */
+  /** … whose video call has fewer places than that: «Записано: 2, число мест не ограничено», and the places of the call are a line of their own (`callSeatsShort`). */
   seatsUnlimited: string;
+  /** … nobody has signed up for: «Число мест не ограничено». */
+  seatsUnlimitedNone: string;
 };
 
 /** Who leads it: «Ведёт …», «Ведут: …», «Ведущий пока не назначен», or nothing. A lesson that is over does not wait for one. */
@@ -563,11 +595,11 @@ export function lessonMeta(lesson: ScheduleLessonDto, texts: LessonMetaTexts): s
  */
 function seatsLine(
   lesson: Pick<ScheduleLessonDto, "isOpen" | "status" | "capacity" | "taken" | "callSeatsShort">,
-  texts: Pick<LessonMetaTexts, "seats" | "seatsFree" | "seatsFreeNone" | "seatsUnlimited">,
+  texts: Pick<LessonMetaTexts, "seats" | "seatsFree" | "seatsFreeNone" | "seatsUnlimited" | "seatsUnlimitedNone">,
 ): string | null {
   if (!lesson.isOpen || lesson.status === "FINISHED") return null;
   // «Мест хватит всем» over «В видеозвонок помещаются 11» would be two answers to one question.
-  if (lesson.capacity === null && lesson.callSeatsShort) return lesson.taken > 0 ? format(texts.seatsUnlimited, { taken: lesson.taken }) : null;
+  if (lesson.capacity === null && lesson.callSeatsShort) return format(lesson.taken > 0 ? texts.seatsUnlimited : texts.seatsUnlimitedNone, { taken: lesson.taken });
   if (lesson.capacity === null) return format(lesson.taken > 0 ? texts.seatsFree : texts.seatsFreeNone, { taken: lesson.taken });
   return format(texts.seats, { taken: lesson.taken, capacity: lesson.capacity });
 }
@@ -725,6 +757,14 @@ export function lessonEnd(lesson: Pick<ScheduleLessonDto, "startsAt" | "duration
   return new Date(new Date(lesson.startsAt).getTime() + Math.max(0, lesson.durationMinutes) * 60_000);
 }
 
+/**
+ * The teacher has finished the lesson, and its end by the schedule is still ahead: «Сегодня, 16:05–17:35», «прошло» at 16:42 was untrue
+ * (Кирилл, round 10). Only until that end: the server does not say when a lesson was finished, and after it nothing tells it from another one.
+ */
+export function endedEarly(lesson: Pick<ScheduleLessonDto, "status" | "startsAt" | "durationMinutes">, now: number): boolean {
+  return lesson.status === "FINISHED" && now < lessonEnd(lesson).getTime();
+}
+
 // ───────────────────────────── days ─────────────────────────────
 
 /** «Сегодня» / «Завтра» for the two nearest days, else null (the caller names the weekday). */
@@ -746,6 +786,14 @@ export function bucketByDay<T>(items: readonly T[], instantOf: (item: T) => stri
 }
 
 // ───────────────────────────── month grid ─────────────────────────────
+
+/**
+ * What the page keeps at its end so that it is never shorter than it may be scrolled: the tallest card of a month and its day that it has shown, less
+ * the shown one. What stands `under` the card is there anyway; only as far as a screen shows from the top of the card on (`inSight`) it has to last.
+ */
+export function calendarRoom({ tallest, height, under, inSight }: { tallest: number; height: number; under: number; inSight: number }): number {
+  return Math.max(0, Math.min(tallest, inSight - under) - height);
+}
 
 /** A displayed month; `monthIndex` is 0–11, as in `buildMonthWeeks`. */
 export type ScheduleMonth = { year: number; monthIndex: number };
@@ -779,8 +827,13 @@ export type ScheduleDayCell = {
   deadlines: number;
   /** A homework due that day is the student's to do (red diamond; all done → the calm one). */
   incomplete: boolean;
-  /** What is left of that day was sent and waits for the teacher: the green diamond (100 R5), also on a day that is over. */
+  /**
+   * Nothing of that day is his to do, and something of it was sent and waits for the teacher: the green diamond (100 R5), also on a day that is
+   * over. A homework with nothing left but a mistake in its statement waits for nobody: alone, it is the calm one (Илья, round 10).
+   */
   withTeacher: boolean;
+  /** … nothing but that mistake is left of it. */
+  broken: boolean;
   /** The day is over: a lesson of it can be looked at, not signed up for (Вера took them for ones she had missed). */
   past: boolean;
 };
@@ -794,7 +847,8 @@ export function buildScheduleWeeks<T extends { status: string }>(
   lessonsByDay: ReadonlyMap<string, readonly Pick<ScheduleLessonDto, "enrolled">[]>,
   deadlinesByDay: ReadonlyMap<string, readonly T[]>,
   todayKey: string,
-  isWithTeacher: (homework: T) => boolean = () => false,
+  /** What the row of a homework says: nothing of it is his to do, and, of such a one, whether it waits for the teacher (`HomeworkRowWords`). */
+  stateOf: (homework: T) => { settled: boolean; waits: boolean } = () => ({ settled: false, waits: false }),
 ): (ScheduleDayCell | null)[][] {
   return buildMonthWeeks(month.year, month.monthIndex).map((week) =>
     week.map((day) => {
@@ -803,8 +857,8 @@ export function buildScheduleWeeks<T extends { status: string }>(
       const past = key < todayKey;
       const lessons = (lessonsByDay.get(key) ?? []).filter((lesson) => lesson.enrolled || !past);
       const deadlines = deadlinesByDay.get(key) ?? [];
-      const open = deadlines.filter((item) => item.status !== "DONE");
-      const incomplete = open.some((item) => !isWithTeacher(item));
+      const open = deadlines.filter((item) => item.status !== "DONE").map(stateOf);
+      const incomplete = open.some((state) => !state.settled);
       return {
         key,
         day,
@@ -813,7 +867,8 @@ export function buildScheduleWeeks<T extends { status: string }>(
         ownLesson: lessons.some((lesson) => lesson.enrolled),
         deadlines: deadlines.length,
         incomplete,
-        withTeacher: open.length > 0 && !incomplete,
+        withTeacher: !incomplete && open.some((state) => state.waits),
+        broken: open.length > 0 && open.every((state) => state.settled && !state.waits),
         past,
       };
     }),

@@ -271,8 +271,8 @@ describe("links", () => {
     assert.deepEqual(hrefFor({ screen: "student.homeworks" }, "STUDENT"), { pathname: "/student/homeworks" });
     assert.deepEqual(hrefFor({ screen: "student.theory", topicId: "top_1" }, "STUDENT"), { pathname: "/student/theory", params: { topic: "top_1" } });
     assert.deepEqual(hrefFor({ screen: "planner.lessonNew", kind: "open" }, "DEVELOPER"), { pathname: "/developer/lessons/new", params: { kind: "open" } });
-    // An open lesson has no student: the kind switch drops `studentId` (93-sync-lessons §2.5.1).
-    assert.deepEqual(hrefFor({ screen: "planner.lessonNew", studentId: "s", kind: "open" }, "TEACHER"), { pathname: "/teacher/lessons/new", params: { kind: "open" } });
+    // The open form does not read the student: he is there for the way back to «Одному ученику» (round 10).
+    assert.deepEqual(hrefFor({ screen: "planner.lessonNew", studentId: "s", kind: "open" }, "TEACHER"), { pathname: "/teacher/lessons/new", params: { kind: "open", studentId: "s" } });
     assert.deepEqual(hrefFor({ screen: "developer.journal", days: 30, section: "homework,ai", actor: "usr_anna" }, "DEVELOPER"), {
       pathname: "/developer/panel/journal",
       params: { days: "30", section: "homework,ai", actor: "usr_anna" },

@@ -30,10 +30,10 @@ export function useDraftFacts(plan: HomeworkPlanListItem, now: number): DraftFac
 
 /**
  * «Логарифмы · до пятницы»: where the two do not fit one line the deadline goes to the next as a whole, and no dot is left hanging behind
- * a long topic; only the deadline is red once it has passed. Under them, in ink, when the draft was made: in a row of an old one alone, so
- * that it stands out among the fresh ones; `whole` — in the panel next to the list, of every draft.
+ * a long topic; only the deadline is red once it has passed. Under them, in ink, when the draft was made: of an old one alone, so that it
+ * stands out among the fresh ones.
  */
-export function DraftCaption({ facts, whole = false }: { facts: DraftFacts; whole?: boolean }) {
+export function DraftCaption({ facts }: { facts: DraftFacts }) {
   return (
     <View>
       <FactLine
@@ -45,8 +45,8 @@ export function DraftCaption({ facts, whole = false }: { facts: DraftFacts; whol
         ]}
         factLines={2}
       />
-      {facts.made && (whole || facts.made.shown) ? (
-        <Text variant={facts.made.shown ? 'smallStrong' : 'small'} color={facts.made.shown ? 'label' : 'textMuted'} testID="draft-made">
+      {facts.made?.shown ? (
+        <Text variant="smallStrong" color="label" testID="draft-made">
           {facts.made.text}
         </Text>
       ) : null}

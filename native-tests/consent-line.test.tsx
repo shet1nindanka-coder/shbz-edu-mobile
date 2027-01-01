@@ -107,7 +107,7 @@ describe('the two rows of the «⋯»', () => {
     await app.settle();
     expect(hasTestId(app, 'consent-off-dialog')).toBe(false);
     // The line itself says it: over it the banner of the other tabs would say the same twice.
-    expect(text(app, 'consent-line')).toMatch(/^Нейросеть выключила Анна Петрова, .+ Ученице нет 14 лет\./);
+    expect(text(app, 'consent-line')).toMatch(/^Нейросеть выключили вы, .+ Ученице нет 14 лет\./);
     expect(hasTestId(app, 'student-card-notice')).toBe(false);
     // The summary is erased, and there is no card without one.
     expect(hasTestId(app, 'about-portrait')).toBe(false);

@@ -120,7 +120,7 @@ describe('«Новое ДЗ» says what is missing and remembers', () => {
 
   it('after a lesson an empty wish is said to mean its topics', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/homework-plans/new?lessonId=les_g4' });
-    expect(String(byTestId(app, 'draft-new-note')?.props.placeholder)).toBe('Можно не писать: ИИ возьмёт темы этого занятия');
+    expect(String(byTestId(app, 'draft-new-note')?.props.placeholder)).toBe('Например: 6 номеров. Пусто\u00a0— темы этого занятия');
     const student = await visit({ as: ANNA, url: '/teacher/homework-plans/new?studentId=usr_ilya' });
     expect(String(byTestId(student, 'draft-new-note')?.props.placeholder)).toContain('Например');
   });

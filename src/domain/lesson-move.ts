@@ -49,7 +49,13 @@ type BellRow = { type: string; params: Record<string, unknown> | null; createdAt
 const isScheduled = (row: BellRow) => row.type === NOTIFICATION_TYPES.lessonScheduled;
 const isMoved = (row: BellRow) => isScheduled(row) && row.params?.variant === "moved";
 const isCancelled = (row: BellRow) => row.type === NOTIFICATION_TYPES.lessonCancelled;
-const newestFirst = (left: BellRow, right: BellRow) => time(right.createdAt) - time(left.createdAt);
+/**
+ * A lesson that is set and moved in one moment has two rows of one time: «Перенесено» is later than «Назначено», and «Отменено» than both. By the
+ * clock alone the first row knew of no move and said «Сейчас его в расписании нет» of a lesson that stood in it (Кирилл, round 10).
+ */
+const step = (row: BellRow) => (isCancelled(row) ? 2 : isMoved(row) ? 1 : 0);
+const newestFirst = (left: BellRow, right: BellRow) => time(right.createdAt) - time(left.createdAt) || step(right) - step(left);
+const isLater = (entry: BellRow, row: BellRow) => newestFirst(entry, row) < 0;
 const nameOf = (row: BellRow) => ({ title: row.params?.title, autoTitle: row.params?.autoTitle });
 
 /** The same name: the automatic one, which follows the time, or the teacher's own. */
@@ -78,7 +84,7 @@ export function lessonOfNotice<L extends NamedLesson>(row: BellRow, rows: readon
   const found = named(here) ?? named(gone) ?? only(here) ?? (here.length === 0 ? only(gone) : null);
   if (found || here.length > 0 || gone.length > 0) return found;
 
-  const later = rows.filter((entry) => time(entry.createdAt) > time(row.createdAt) && sameName(entry, nameOf(row)));
+  const later = rows.filter((entry) => isLater(entry, row) && sameName(entry, nameOf(row)));
   if (later.some((entry) => isCancelled(entry) && time(entry.params?.startsAt) === at)) return null;
   // Moved before it was to begin: a lesson that had been held by then is not the one that was moved.
   const starts = new Set(later.filter((entry) => isMoved(entry) && time(entry.createdAt) < at).map((entry) => time(entry.params?.startsAt)));
@@ -98,7 +104,7 @@ export function leftLessonOfNotice<L extends NamedLesson>(row: BellRow, rows: re
   const seen = new Set(moves.filter((move) => time(move.to) === at).map((move) => move.lessonId));
   const known = only(there.filter((lesson) => seen.has(lesson.id)));
   if (known) return known;
-  const cancelled = rows.some((entry) => isCancelled(entry) && time(entry.createdAt) > time(row.createdAt) && time(entry.params?.startsAt) === at && sameName(entry, nameOf(row)));
+  const cancelled = rows.some((entry) => isCancelled(entry) && isLater(entry, row) && time(entry.params?.startsAt) === at && sameName(entry, nameOf(row)));
   return cancelled ? null : only(there.filter((lesson) => sameName(row, lesson)));
 }
 
@@ -109,10 +115,9 @@ export function startBefore<L extends NamedLesson>(row: BellRow, rows: readonly 
   const at = time(row.params?.startsAt);
   const seen = moves.filter((move) => move.lessonId === lesson.id && time(move.to) === at).at(-1);
   if (seen) return seen.from;
-  const sent = time(row.createdAt);
   const [before] = rows
     .filter(
-      (entry) => isScheduled(entry) && time(entry.createdAt) < sent && time(entry.params?.startsAt) !== at && lessonOfNotice(entry, rows, lessons, moves)?.id === lesson.id,
+      (entry) => isScheduled(entry) && isLater(row, entry) && time(entry.params?.startsAt) !== at && lessonOfNotice(entry, rows, lessons, moves)?.id === lesson.id,
     )
     .sort(newestFirst);
   return before ? String(before.params?.startsAt) : null;

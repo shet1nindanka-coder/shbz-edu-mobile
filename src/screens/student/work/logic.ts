@@ -63,17 +63,21 @@ export function portionWith(rows: readonly { id: string }[], asked: number, open
 /** Rows a phone shows of a list before one scrolls. */
 const FIRST_ROWS = 3;
 
+/** The overdue homeworks he has something to come for. `waiting` — those with nothing left of his own (`useWaitingHomeworks`). */
+export function overdueHomeworks<T extends { id: string; deadlineAt: string | null }>(active: readonly T[], nowMs: number, waiting: ReadonlySet<string>): T[] {
+  return active.filter((homework) => isHomeworkOverdue(homework.deadlineAt, false, nowMs) && !waiting.has(homework.id));
+}
+
 /**
  * The overdue homeworks stand last (owner 09.12.2026), so on a phone they may lie past the edge: then a red line over the list
- * says how many there are and leads to them. Null — none, or one is among the first rows. `waiting` — the homeworks with nothing left of his
- * own (`useWaitingHomeworks`): there is nothing to come for.
+ * says how many there are and leads to them. Null — none, or one is among the first rows.
  */
 export function hiddenOverdue<T extends { id: string; deadlineAt: string | null }>(active: readonly T[], nowMs: number, waiting: ReadonlySet<string>): [T, ...T[]] | null {
-  const [first, ...rest] = active.filter((homework) => isHomeworkOverdue(homework.deadlineAt, false, nowMs) && !waiting.has(homework.id));
+  const [first, ...rest] = overdueHomeworks(active, nowMs, waiting);
   return first && active.indexOf(first) >= FIRST_ROWS ? [first, ...rest] : null;
 }
 
-export type HomeworkRowState = 'running' | 'unsent' | 'changed' | 'waits' | 'broken' | 'redo' | 'checked' | 'new' | 'stillOpen' | 'stillOpenPart' | null;
+export type HomeworkRowState = 'running' | 'unsent' | 'unsentMore' | 'changed' | 'waits' | 'broken' | 'redo' | 'checked' | 'new' | 'stillOpen' | 'stillOpenPart' | null;
 
 /**
  * What a row of the list says before its deadline, one thing at a time: the check runs; photos were taken and forgotten — «0/2»
@@ -89,7 +93,8 @@ export type HomeworkRowState = 'running' | 'unsent' | 'changed' | 'waits' | 'bro
  *
  * «waits» — «сдано, ждёт проверки» (`homeworkWait`, 100 §3): what was sent in time or without the AI stands before the news of the homework, what the
  * AI itself has left to the teacher — after them. Without the AI attached photos are handed in, never forgotten. Nor are the ones a teacher has marked,
- * AI or not: «фото не сдано» stood over a homework of which the bell had just said «Учитель проверил ДЗ» (100 §3.1).
+ * AI or not: «фото не сдано» stood over a homework of which the bell had just said «Учитель проверил ДЗ» (100 §3.1). And of one the teacher has already
+ * a photo on the phone is one more: «не все фото сданы» (Тимур, round 10).
  * `news` — `useHomeworkNews().get(id)`.
  */
 export function homeworkRowState(
@@ -101,6 +106,8 @@ export function homeworkRowState(
     numbers: readonly { homeworkNumberId: string; status: HomeworkNumberStatus | null }[];
     /** A teacher has marked it with all its photos before him: a red number is his «перерешать». */
     photosReviewed?: boolean;
+    /** Attached without the AI, they are with the teacher whatever is allowed now (`HomeworkSummaryDto.sentWithoutAi`). */
+    sentWithoutAi?: boolean;
   },
   news?: { isNew: boolean; isChanged: boolean; isChecked?: boolean },
   known: {
@@ -119,12 +126,14 @@ export function homeworkRowState(
      * teacher is still to look at it.
      */
     notRedo?: (homeworkNumberId: string) => boolean;
+    /** The statement of the number has the mistake: nobody can solve it again, whoever has marked it red (Илья, round 10). */
+    isBroken?: (homeworkNumberId: string) => boolean;
     isOverdue?: boolean;
   } = {},
 ): HomeworkRowState {
   if (isCheckRunning(homework.latestCheckStatus)) return 'running';
   const completed = isHomeworkCompleted(homework);
-  if (known.onPhone && !completed) return 'unsent';
+  if (known.onPhone && !completed) return homework.photosCount > 0 && !homework.photosReviewed && (known.aiChecks === false || homework.sentWithoutAi) ? 'unsentMore' : 'unsent';
   if (known.isSent && !completed) return 'waits';
   if (homework.photosCount > 0 && known.aiChecks !== false && !homework.photosReviewed && !completed) return 'unsent';
   // Never opened, it is new in whatever set the teacher has left it.
@@ -132,7 +141,7 @@ export function homeworkRowState(
   if (news?.isChanged) return 'changed';
   if (known.allLeftToTeacher && !completed) return 'waits';
   if (known.nothingHis && !completed) return 'broken';
-  const isRed = (number: { status: HomeworkNumberStatus | null }) => number.status === 'RED';
+  const isRed = (number: { homeworkNumberId: string; status: HomeworkNumberStatus | null }) => number.status === 'RED' && !known.isBroken?.(number.homeworkNumberId);
   // The teacher has looked at everything that was sent: his red is of this work.
   if (homework.photosReviewed && homework.numbers.some(isRed)) return 'redo';
   // A check that broke off has checked nothing.
@@ -303,6 +312,8 @@ export type LessonOutcomeTexts = {
   partial: string;
   /** «Перерешай» */
   redo: string;
+  /** «Учитель не засчитал. Спроси его»: there is nothing to hand in again. */
+  returned: string;
   /** «Не успел» */
   skipped: string;
   /** «Верно» of a check whose result the lesson has not taken yet. */
@@ -329,9 +340,10 @@ function saysOnlyCorrect(comment: string): boolean {
 /**
  * What has come of a number of the lesson — one line on its card, and at most one remark. The result (the teacher's, or the one
  * the check has set) is the last word: a remark that contradicts it is not said — «Верно.» stood under «С ошибками» and under
- * «Перерешай». Null — nothing has come of it yet: not handed in, being checked, or the check broke off (`lessonFailure`).
+ * «Перерешай». A number a check has found right is closed for the site, whatever the teacher says of it after that (`isLessonItemClosed`): marked «не решил»
+ * it takes no photo any more, and «Перерешай» without a button was a dead end in the middle of the lesson (round 10). Null — nothing has come of it yet: not handed in, being checked, or the check broke off (`lessonFailure`).
  */
-export function lessonOutcome(item: Pick<LessonItemDto, 'result' | 'submission'>, t: LessonOutcomeTexts): LessonOutcome | null {
+export function lessonOutcome(item: Pick<LessonItemDto, 'result' | 'submission'> & Partial<Pick<LessonItemDto, 'closed'>>, t: LessonOutcomeTexts): LessonOutcome | null {
   const { result } = item;
   const submission = item.submission?.status === 'DONE' ? item.submission : null;
   const verdict = submission?.verdict ?? null;
@@ -342,6 +354,7 @@ export function lessonOutcome(item: Pick<LessonItemDto, 'result' | 'submission'>
     case 'PARTIAL':
       return { tone: 'YELLOW', text: t.partial, remark: verdict === 'UNCERTAIN' ? null : comment };
     case 'NOT_SOLVED':
+      if (item.closed) return { tone: 'RED', text: t.returned, remark: null };
       return { tone: 'RED', text: t.redo, remark: verdict === 'INCORRECT' ? comment : null };
     case 'SKIPPED':
       return { tone: 'muted', text: t.skipped, remark: verdict === 'UNCERTAIN' ? null : comment };
@@ -378,12 +391,12 @@ export function waitsForTeacher(item: Pick<LessonItemDto, 'result' | 'submission
 }
 
 /**
- * Nothing is left for him in the lesson: every number he sees is closed or waits for the teacher. Then its end is no alarm — in yellow
- * «Доделать и сдать решения можно до 20:05» stood over a lesson where all had been handed in (Тимур, round 8). `notSent` — solutions that
- * have not arrived.
+ * Nothing is left for him to hand in: every number he sees is closed or waits for the teacher. Then the end of the lesson is no alarm — in yellow
+ * «Доделать и сдать решения можно до 20:05» stood over a lesson where all had been handed in (Тимур, round 8), and over one whose only red number takes
+ * no photo any more (`lessonOutcome`, `returned`). `notSent` — solutions that have not arrived.
  */
 export function isAllHandedIn(items: readonly Pick<LessonItemDto, 'result' | 'submission' | 'closed'>[], notSent: number): boolean {
-  return notSent === 0 && items.every((item) => (item.closed && item.result !== 'NOT_SOLVED') || waitsForTeacher(item));
+  return notSent === 0 && items.every((item) => item.closed || waitsForTeacher(item));
 }
 
 /**
@@ -614,12 +627,15 @@ export function trackLessonOutcomes(
 /**
  * A submission was accepted: the item shows it and cannot be submitted again for now. One accepted without an AI check
  * is finished already — what follows from it (`canSubmit`, `passed`, the lock of the extra part) is the server's to say
- * (`getLiveLessonState`).
+ * (`getLiveLessonState`). «Не решил» is of the solution before it: the server takes it off with one that no check will answer, and until that was
+ * read again «Перерешай» stood in red for three seconds over a photo that had just gone (Софья, round 10).
  */
 export function applySubmission(lesson: GetLessonResponse, submission: LessonSubmissionDto): GetLessonResponse {
   if (!lesson.active) return lesson;
   const items = lesson.active.items.map((item) =>
-    item.id === submission.itemId ? { ...item, submission, canSubmit: false } : item,
+    item.id === submission.itemId
+      ? { ...item, submission, canSubmit: false, result: submission.checkSkipped && item.result === 'NOT_SOLVED' ? null : item.result }
+      : item,
   );
   return { ...lesson, active: { ...lesson.active, items } };
 }

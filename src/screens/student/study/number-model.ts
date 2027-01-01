@@ -71,19 +71,25 @@ export function numberPlace(
 }
 
 /**
- * The line under the statement says what came of a yellow number, «верно, но не с первого раза», «Засчитано…»: its page said that three times,
- * in three words (Полина, Артём, Мария, round 7). Then the mark, its word and its explanation are left out, and the page begins with the
- * statement. The same of a red one under «перерешай», as on its card in the homework (Даша); of a check before the last one, or of a number
- * whose statement has the mistake, the mark stays. `reading` — that line is still on its way: the page would jump twice.
+ * The line under the statement says what came of the number, «верно, но не с первого раза», «Засчитано…»: the page of a yellow one said that three
+ * times, in three words (Полина, Артём, Мария, round 7). Then the mark, its word and its explanation are left out, and the page begins with the
+ * statement, as on its card in the homework. The same of a green one, and of a red one under «перерешай» — also of a check before the last one: «не
+ * решено» over «Прошлая проверка: перерешай» was the answer to a photo that had just been handed in —, and while a solution of the lesson waits: the
+ * old red stood over it (Софья, Илья, round 10). Of a number whose statement has the mistake nobody says «перерешай», and its mark stays. `reading` —
+ * that line is still on its way: the page would jump twice.
  */
 export function outcomeSaysMark(
   status: HomeworkNumberStatus | null,
-  said: { verdict: NumberVerdict | null; earlier?: boolean; broken?: boolean; lesson: LessonOutcome | null; reading: boolean },
+  said: { verdict: NumberVerdict | null; broken?: boolean; lesson: LessonOutcome | null; reading: boolean },
 ): boolean {
-  if (status === "YELLOW") return said.lesson ? said.lesson.tone === "YELLOW" : said.verdict === "correctLater" || said.reading;
-  if (status !== "RED" || said.broken) return false;
-  if (said.lesson) return said.lesson.tone === "RED";
-  return ((said.verdict === "redo" || said.verdict === "teacherRedo") && !said.earlier) || said.reading;
+  if (status === null) return false;
+  const { verdict, lesson } = said;
+  if (status === "RED") {
+    if (lesson) return lesson.tone === "waiting" || (lesson.tone === "RED" && !said.broken);
+    if (said.broken) return false;
+  } else if (lesson) return lesson.tone === status;
+  const says = { GREEN: verdict === "correct", YELLOW: verdict === "correctLater", RED: verdict === "redo" || verdict === "teacherRedo" }[status];
+  return says || said.reading;
 }
 
 /** So long a lesson that is over is worth a word on the page of its number. */
@@ -98,7 +104,7 @@ export type LessonWordTexts = {
   failure: (errorCode: SolutionCheckErrorCode | null) => string;
   /** «Сдано на занятии {when}» — its check was still on when the lesson was last seen. */
   handedIn: string;
-  /** «Сдано на занятии {when}, отметку поставит учитель»: accepted without a check. */
+  /** «Сдано на занятии {when}, отметку поставит учитель»: accepted without a check. A bare «Проверит учитель» did not say that it has gone, nor when. */
   waits: string;
   /** «Сдано на занятии {when}, решение не разобрали: проверит учитель»: the check has run and could not read it (Софья, round 7). */
   unclear: string;
@@ -113,20 +119,19 @@ export type LessonWordTexts = {
  * too (Полина: nothing at all of a photo that was being checked). When it is over (`record`) — that the solution was handed in and who marks it, or that it is to
  * be solved again: five minutes after «1 у учителя» the page said «в твоих ДЗ его нет» (Софья). A mark ends it, and so does a week;
  * that a teacher has confirmed «не решено» since cannot be told. `checkedAt` — when what a homework says of the number was handed in:
- * the newer one speaks. `inHomework` — a homework asks: «Проверит учитель» there has to say that it was the lesson. Null — nothing to say.
+ * the newer one speaks. Null — nothing to say.
  */
 export function lessonWord(
   said: {
     status: HomeworkNumberStatus | null;
-    item: Pick<LessonItemDto, "result" | "submission"> | null;
+    item: (Pick<LessonItemDto, "result" | "submission"> & Partial<Pick<LessonItemDto, "closed">>) | null;
     record: LessonRecordOf<RecordedSubmission & NonNullable<LessonItemDto["submission"]>> | null;
     checkedAt: string | null;
-    inHomework?: boolean;
     now: number;
   },
   t: LessonWordTexts,
 ): LessonOutcome | null {
-  const { status, item, record, checkedAt, inHomework = false, now } = said;
+  const { status, item, record, checkedAt, now } = said;
   const isOlder = (at: string | undefined) => checkedAt !== null && at !== undefined && Date.parse(at) < Date.parse(checkedAt);
   if (item) {
     if (isOlder(item.submission?.submittedAt)) return null;
@@ -135,8 +140,9 @@ export function lessonWord(
     // Red, as on «Занятие»: in grey it read as an explanation, and nobody handed the photo in again (Полина).
     if (failed) return { tone: "failed", text: t.failure(failed.errorCode), remark: null };
     const outcome = lessonOutcome(item, t.outcome);
-    if (outcome?.tone === "RED") return { ...outcome, text: t.redo };
-    return outcome?.tone === "waiting" && inHomework && item.submission ? withTeacher(item.submission, t) : outcome;
+    // Of a closed one the words of its card stay, «Учитель не засчитал. Спроси его»: it takes no photo any more.
+    if (outcome?.tone === "RED") return item.closed ? outcome : { ...outcome, text: t.redo };
+    return outcome?.tone === "waiting" && item.submission ? withTeacher(item.submission, t) : outcome;
   }
   if (!record || status === "GREEN" || status === "YELLOW" || isOlder(record.submittedAt)) return null;
   if (now - Date.parse(record.submittedAt) >= LESSON_TOLD_MS) return null;

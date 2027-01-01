@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
+import { ScrollView, View, type ScrollViewInstance } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { STRIP_HOLDS_ALL, centredOffset, countByStatus, keepStrip, leftCount, shortNumber, tilePrefixLength, type FocusNumber } from '@/domain/number-focus';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Icon, NumberTile, PressableScale, StatusBar, Text, widthForText } from '@/ui';
+import { Icon, NumberTile, PressableScale, StatusBar, Text } from '@/ui';
 
 import { AllNumbersSheet } from './all-numbers-sheet';
 import { statusBreakdown } from './status-labels';
-import { FOUR_TILES_WIDTH, FittedGrid, TileGrid } from './tile-grid';
+import { FittedGrid, TileGrid, useRoomForFour } from './tile-grid';
 import { useNumberTile } from './use-number-tile';
 import { WaitingGlyph } from './waiting-glyph';
 
@@ -74,12 +74,9 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, waiti
   const { rowRef, measureRow, measureContent, measureTile } = useCentredTile(selectedId);
   const prefix = grid ? tilePrefixLength(numbers) : 0;
   const tileOf = useNumberTile(waitingIds);
-  const window = useWindowDimensions();
-  // The card of a phone is as wide as the page; until it is measured its width is known from the window.
-  const [measured, setMeasured] = useState<number | null>(null);
-  const room = measured ?? window.width - 2 * (theme.space.gutter + theme.space.card);
+  const { fits, onLayout } = useRoomForFour();
   // Four whole numbers stuck out six points past the bar, and the last one was cut for the sake of a row that scrolls.
-  const four = !grid && numbers.length === 4 && room >= widthForText(FOUR_TILES_WIDTH, window.fontScale);
+  const four = !grid && numbers.length === 4 && fits;
   const tile = (entry: FocusNumber) => (
     <NumberTile
       key={entry.id}
@@ -94,7 +91,7 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, waiti
   const legendAt = numbers.some((entry) => waitingIds?.has(entry.id)) ? waitingSaid : null;
 
   return (
-    <View style={styles.block} onLayout={(event) => setMeasured(Math.round(event.nativeEvent.layout.width))} testID={testID}>
+    <View style={styles.block} onLayout={onLayout} testID={testID}>
       <View style={styles.head}>
         <Text variant="bodyBold" accessibilityRole="header" style={styles.left} testID={testID ? `${testID}-left` : undefined}>
           {/* «Решено» is the word of the green mark: over a yellow tile nothing else on the page called it so. */}

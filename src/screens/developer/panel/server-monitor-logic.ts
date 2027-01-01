@@ -394,22 +394,22 @@ export function sourceLines(check: Pick<LatestCheck, 'sources'>, t: ServerDict):
  * The one caption of the «Доступность снаружи» row: the nodes when the site was not reachable everywhere
  * (the fact the row is opened for), else when it was checked. Nothing while there is no check.
  */
-export function availabilityCaption(check: LatestCheck | null, t: ServerDict, now: number, locale: Locale, zone: DisplayZone): string | null {
+export function availabilityCaption(check: LatestCheck | null, t: ServerDict, now: number, locale: Locale, days: NearDayTexts, zone: DisplayZone): string | null {
   if (!check) return null;
   const nodes = availabilityNodesText(check, t);
   if ((check.status === 'DEGRADED' || check.status === 'DOWN') && nodes) return nodes;
-  return format(t.availabilityAt, { time: shortDateTime(check.at, locale, zone, now) });
+  return format(t.availabilityAt, { time: pastMomentInWords(check.at, now, locale, days, zone) });
 }
 
 /** The one caption of the «Telegram» row: the failure while failing, else the last delivery. */
-export function telegramCaption(telegram: ServerMonitorView['telegram'], t: ServerDict, now: number, locale: Locale, zone: DisplayZone): string | null {
+export function telegramCaption(telegram: ServerMonitorView['telegram'], t: ServerDict, now: number, locale: Locale, days: NearDayTexts, zone: DisplayZone): string | null {
   const state = telegramStateOf(telegram);
   if (state === 'failing' && telegram.lastFailure) {
-    return format(t.telegramLastFail, { time: shortDateTime(telegram.lastFailure.at, locale, zone, now), error: telegram.lastFailure.error });
+    return format(t.telegramLastFail, { time: pastMomentInWords(telegram.lastFailure.at, now, locale, days, zone), error: telegram.lastFailure.error });
   }
   if (telegram.lastSuccess) {
     const line = format(t.telegramLastOk, {
-      time: keepTogether(shortDateTime(telegram.lastSuccess.at, locale, zone, now)),
+      time: keepTogether(pastMomentInWords(telegram.lastSuccess.at, now, locale, days, zone)),
       route: t.telegramRoutes[telegram.lastSuccess.route],
     });
     // «напрямую» alone on the second line of a narrow phone reads as a mistake: one word stays with the time.
@@ -431,7 +431,7 @@ export type IncidentRow = {
   key: string;
   kind: ServerIncidentDto['kind'];
   title: string;
-  /** When: «21 дек., 03:10 — 03:50», «с 21 дек., 03:10 · продолжается», «21 дек., 14:05». */
+  /** When: «вчера, 16:40 — 17:10», «началось сегодня, 03:10 · продолжается», «21 дек., 14:05». */
   caption: string;
   /** The length on the right; null for a point event (restart, reboot). */
   duration: string | null;
@@ -456,10 +456,11 @@ export function incidentRows(
   t: ServerDict,
   m: MobileDictionary['developer']['server'],
   locale: Locale,
+  days: NearDayTexts,
   zone: DisplayZone,
 ): IncidentRow[] {
   const now = Date.parse(view.now);
-  const at = (iso: string) => shortDateTime(iso, locale, zone, now);
+  const at = (iso: string) => pastMomentInWords(iso, now, locale, days, zone);
   const i = t.incidents;
   return view.incidents.map((incident) => {
     const point = isMoment(incident);
@@ -471,8 +472,10 @@ export function incidentRows(
       caption = from;
       when = caption;
     } else if (incident.to === null) {
-      caption = `${format(withoutPart(i.since, 'duration'), { from })} · ${i.ongoing}`;
-      when = `${format(i.since, { from, duration: length ?? '' })} · ${i.ongoing}`;
+      // «с {from}» of the site takes a date, and here stands «сегодня».
+      const since = format(m.since, { from });
+      caption = `${since} · ${i.ongoing}`;
+      when = `${since} · ${length} · ${i.ongoing}`;
     } else {
       // The date is not said twice: an incident of half an hour ends on the day it began.
       const sameDay = zonedDayKey(incident.from, zone) === zonedDayKey(incident.to, zone);
@@ -506,8 +509,8 @@ export function incidentRows(
   });
 }
 
-/** The «Сервер» caption's aside: «снимок 21 дек., 14:15 · shbz-mock». */
-export function sampledAtText(latest: Pick<Latest, 'at' | 'hostname'> | null, t: ServerDict, now: number, locale: Locale, zone: DisplayZone): string | null {
+/** The «Сервер» caption's aside: «снимок сегодня, 14:15 · shbz-mock». */
+export function sampledAtText(latest: Pick<Latest, 'at' | 'hostname'> | null, t: ServerDict, now: number, locale: Locale, days: NearDayTexts, zone: DisplayZone): string | null {
   if (!latest) return null;
-  return format(t.sampledAt, { time: shortDateTime(latest.at, locale, zone, now), host: latest.hostname });
+  return format(t.sampledAt, { time: pastMomentInWords(latest.at, now, locale, days, zone), host: latest.hostname });
 }

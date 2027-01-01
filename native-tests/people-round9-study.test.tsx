@@ -316,8 +316,8 @@ describe('the bell (Игорь, Мария, Даша)', () => {
   };
   const rows = (app: AppHandle) => idsOf(app, 'notifications-sheet', /^notification-r\d+$/).map((id) => id.replace('notification-', ''));
 
-  it('what has not been read stands first; a row that opens nothing is read where it stands, and the sheet stays', async () => {
-    const app = await visit({ as: 'dasha@example.com', url: '/notifications', arrange: bell([{ id: 'r1', minutes: 5, read: true }, { id: 'r2', minutes: 60, read: true }, { id: 'r3', minutes: 3 * 24 * 60, read: false }]) });
+  it('of the days before, what has not been read stands first; a row that opens nothing is read where it stands, and the sheet stays', async () => {
+    const app = await visit({ as: 'dasha@example.com', url: '/notifications', arrange: bell([{ id: 'r1', minutes: 25 * 60, read: true }, { id: 'r2', minutes: 26 * 60, read: true }, { id: 'r3', minutes: 3 * 24 * 60, read: false }]) });
     expect(rows(app)).toEqual(['r3', 'r1', 'r2']);
     expect(byTestId(app, 'notification-r3')?.props.accessibilityRole).toBe('text');
     await tap(app, '#notification-r3');

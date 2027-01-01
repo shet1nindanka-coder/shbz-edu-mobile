@@ -1,5 +1,5 @@
 // Binds the whiteboard's sync engine and presence to the screen (93-sync-whiteboard §3.8.5, 95-sync-whiteboard C6, C7): one engine per
-// open board — left with something unsent it waits in `@/services/board-outbox` and is taken again —, the `board.subscribe` stream while the app is in the foreground (background → unsubscribe,
+// open board — left with something unsent it waits in `@/services/board-outbox` and is taken again, after a restart too (`board-kept-outbox`) —, the `board.subscribe` stream while the app is in the foreground (background → unsubscribe,
 // which leaves the presence list; foreground → subscribe again → `connected` → resync), the closing timer at
 // `closesAt` by the server clock, and a fresh read after more than 30 minutes away.
 import { useQueryClient } from '@tanstack/react-query';
@@ -8,10 +8,11 @@ import { AppState } from 'react-native';
 
 import { useApi, type BoardView, type PhotoUpload, type WhiteboardMember } from '@/api';
 import { newWhiteboardItemId, type WhiteboardItem, type WhiteboardState } from '@/domain/whiteboard';
-import { boardParking } from '@/services/board-outbox';
+import { boardDisk, boardParking } from '@/services/board-outbox';
 import { readLocalFileBytes } from '@/services/files';
 
 import { BoardEngine, type BoardEngineSnapshot } from './board-engine';
+import { boardPlace, keepOutbox } from './board-kept-outbox';
 import { closingDelay, shouldRefetchAfterAway } from './board-logic';
 import { BoardPresence } from './board-presence';
 import { BoardViewStore } from './board-view';
@@ -50,7 +51,7 @@ export function useBoardSync(input: {
   const queryClient = useQueryClient();
 
   const [parts] = useState(() => {
-    const place = `${userId} ${lessonId}`;
+    const place = boardPlace(userId, lessonId);
     const era = boardParking.era();
     // Left a moment ago without a connection: the same board goes on, with what has not been sent yet.
     const parked = boardParking.find(place);
@@ -86,6 +87,7 @@ export function useBoardSync(input: {
   useEffect(() => {
     boardParking.take(place);
     engine.start();
+    keepOutbox(engine, place, { disk: boardDisk, isHis: () => boardParking.era() === era });
     presence.start();
     return () => {
       // What has not reached the server goes on without the page (94 R6); a board with nothing on its way just stops.

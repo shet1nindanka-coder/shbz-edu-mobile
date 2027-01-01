@@ -28,11 +28,12 @@ describe('the drafts of a student over «Проверка» and «Выдать»
     await tap(app, '#student-drafts-toggle');
     expect(idsOf(app, /^student-draft-hp_/)).toEqual(['student-draft-hp_solo', 'student-draft-hp_ready', 'student-draft-hp_past']);
     const ready = byTestId(app, 'student-draft-hp_ready')!;
-    // Three rows with one sentence in a column (test people, round 4): it is spoken, and written on the draft's own page.
-    expect(textOf(ready)).toMatch(/Черновик\d$/);
-    // The deadline and the unit of the figure are for the ear.
+    // Three rows with one sentence in a column (test people, round 4): it is spoken, and written on the draft's own page. The fold over them has the
+    // word; what tells one from another is the deadline (round 10).
+    expect(textOf(ready).replace(/\u00a0/g, ' ')).toMatch(/^Логарифмы к пятнице(до|завтра|сегодня) .+4 номера$/);
+    expect(textOf(ready)).not.toContain('Черновик');
+    expect(textOf(byTestId(app, 'student-draft-hp_past')!).replace(/\u00a0/g, ' ')).toMatch(/просрочено \d+ д/);
     expect(String(ready.props.accessibilityLabel)).toMatch(/^Логарифмы к пятнице\. Черновик, ученик его не видит\. 4 номера\. срок /);
-    expect(textOf(ready)).not.toContain('срок');
     await tap(app, '#student-draft-hp_ready');
     await app.settle();
     // (`path()` carries the params of the pages under it, too.)
@@ -95,9 +96,9 @@ describe('«Выдать ДЗ»: a number that already counts as done (98 O4)', 
     const solved = byTestId(app, 'assign-number-204')!;
     expect(solved.props.accessibilityState).toMatchObject({ disabled: true });
     expect(String(solved.props.accessibilityLabel)).toContain('Уже засчитан ученику');
-    // One he is solving already is folded too, and may be chosen (round 9).
-    await tap(app, '#assign-given-toggle');
-    await app.settle();
+    // One he is solving already has a fold of its own, and may be chosen (round 9). Nothing else of this topic is left: it is open (round 10).
+    expect(textOf(byTestId(app, 'assign-none-free')!)).toBe('Свободных номеров в теме нет');
+    expect(byTestId(app, 'assign-given-toggle')!.props.accessibilityState).toMatchObject({ expanded: true });
     await tap(app, '#assign-number-211');
     expect(byTestId(app, 'assign-number-211')!.props.accessibilityState).toMatchObject({ disabled: false, selected: true });
     // With a number and without a deadline the button names what is missing.

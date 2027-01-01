@@ -14,11 +14,14 @@ import {
   checkSignature,
   endedCheckId,
   handInStep,
+  handedInSince,
   hasResultLine,
   isEarlierVerdict,
   isLastUnseen,
   isNothingHis,
   isReviewedByTeacher,
+  isReviewSaid,
+  checkComesFirst,
   isWithoutConsent,
   leftToTeacher,
   missingKind,
@@ -222,6 +225,63 @@ describe("the line when a check has ended (its words: domain-check-summary)", ()
     const found = check("c", "DONE", 36, [result("211", "INCORRECT")]);
     assert.equal(hasResultLine(found, without), true);
     assert.equal(hasResultLine(found, { ...without, cameFor: false }), false);
+  });
+
+  // Саша, round 10: photos handed in without the AI, the AI on again, and «Перерешать: 211, 215» of the check before stood over them as the answer.
+  it("over photos that were handed in since, or looked at, the last check is not said — but to one who came for it", () => {
+    const found = check("c", "DONE", 36, [result("211", "INCORRECT")]);
+    for (const aiChecks of [true, false]) {
+      assert.equal(hasResultLine(found, { aiChecks, cameFor: false, newer: true }), false);
+      assert.equal(hasResultLine(found, { aiChecks, cameFor: true, newer: true }), true);
+    }
+    assert.equal(hasResultLine(check("c", "FAILED", 36), { aiChecks: true, cameFor: true, newer: true }), false);
+  });
+
+  it("without the AI and with nothing new on the page what it has found still stands, a failure does not", () => {
+    const since = { aiChecks: false, cameFor: false, nothingSince: true };
+    assert.equal(hasResultLine(check("c", "DONE", 36, [result("211", "INCORRECT")]), since), true);
+    assert.equal(hasResultLine(check("c", "DONE", 36), since), false);
+    assert.equal(hasResultLine(check("c", "FAILED", 36), since), false);
+  });
+
+  it("handed in since: what is with the teacher and came after the last check", () => {
+    const photo = (hour: number) => ({ createdAt: new Date(Date.UTC(2026, 11, 26, hour)).toISOString() });
+    const last = { createdAt: photo(12).createdAt };
+    assert.equal(handedInSince([photo(13)], last, true), true);
+    assert.equal(handedInSince([photo(13)], null, true), true);
+    // Attached with the AI on they wait for him to start the check.
+    assert.equal(handedInSince([photo(13)], last, false), false);
+    // What a check has left of twenty-five, or could not read, is older than it: the check is the last word.
+    assert.equal(handedInSince([photo(11)], last, true), false);
+    assert.equal(handedInSince([], last, true), false);
+  });
+
+  // Артём, round 10: with the first new photo «Перерешать: 509» of the teacher was gone.
+  it("the teacher's word stands over a new photo until it is handed in, a newer check has begun, or all is done", () => {
+    const at = (hour: number) => new Date(Date.UTC(2026, 11, 26, hour)).toISOString();
+    const page = { reviewed: false, reviewedTo: at(12), completed: false, running: false, check: null, waiting: [{ createdAt: at(11) }], forTeacher: true };
+    assert.equal(isReviewSaid({ ...page, reviewed: true, reviewedTo: null }), true);
+    // The new one is on the phone alone, or attached for a check he has not started.
+    assert.equal(isReviewSaid(page), true);
+    assert.equal(isReviewSaid({ ...page, forTeacher: false, waiting: [{ createdAt: at(11) }, { createdAt: at(13) }] }), true);
+    assert.equal(isReviewSaid({ ...page, waiting: [{ createdAt: at(11) }, { createdAt: at(13) }] }), false);
+    assert.equal(isReviewSaid({ ...page, check: { createdAt: at(13) } }), false);
+    assert.equal(isReviewSaid({ ...page, check: { createdAt: at(10) } }), true);
+    assert.equal(isReviewSaid({ ...page, running: true }), false);
+    assert.equal(isReviewSaid({ ...page, reviewed: true, completed: true }), false);
+    assert.equal(isReviewSaid({ ...page, reviewedTo: null }), false);
+  });
+
+  // The review of round 10: «верно» the teacher has taken back left nothing on the page but a bare red mark.
+  it("one who came for a check is told it, unless the teacher has looked at a newer photo or nothing of it is left to say", () => {
+    const at = (hour: number) => new Date(Date.UTC(2026, 11, 26, hour)).toISOString();
+    const came = { cameFor: true, hasOutcome: true, reviewedTo: at(12), check: { createdAt: at(12) } };
+    // Ten of twenty-five were checked, and the teacher has looked at the rest: which came first nobody knows.
+    assert.equal(checkComesFirst(came), true);
+    assert.equal(checkComesFirst({ ...came, reviewedTo: at(13) }), false);
+    assert.equal(checkComesFirst({ ...came, hasOutcome: false }), false);
+    assert.equal(checkComesFirst({ ...came, cameFor: false }), false);
+    assert.equal(checkComesFirst({ ...came, check: null }), false);
   });
 
   const visit = { closedHere: false, closedBefore: false, news: false, cameFor: false, failedWaiting: false, completed: false };

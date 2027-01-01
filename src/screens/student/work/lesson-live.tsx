@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 
@@ -9,6 +9,7 @@ import { PhotoSourceSheet } from '@/components/files';
 import { formatInZone } from '@/domain/dates';
 import { keepEnd, keepTogether } from '@/domain/keep-together';
 import { format, plural, useI18n } from '@/i18n';
+import { useAppNavigation } from '@/navigation';
 import { unsentPhotos, useUnsentOfLesson } from '@/providers';
 import { useServerNow } from '@/services/clock';
 import { isOnline } from '@/services/network';
@@ -16,6 +17,7 @@ import type { UnsentPhoto } from '@/services/unsent-photos';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, Icon, Notice, Panel, Panels, PressableScale, Screen, Text, TextButton, floatingWindow, useDockInset, useEventAnnouncement, useFloatingInset } from '@/ui';
 
+import { boardAnswerStands, keepBoardAnswer, useBoardAnswer } from './board-answer';
 import { isTyping } from './is-typing';
 import { KeptRoom } from './kept-room';
 import { LessonItemCard } from './lesson-item-card';
@@ -97,20 +99,41 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
   const hasNotArrived = (itemId: string) => state.uploadingItemId !== itemId && shotsOf(itemId).some((shot) => shot.tried);
   const unsentIds: ReadonlySet<string> = new Set(items.filter((item) => item.canSubmit && hasNotArrived(item.id)).map((item) => item.id));
 
+  const draft = shotsOf(target?.id);
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  const source = usePhotoSource({
+    limit: maxPhotos - draft.length,
+    place: target ? { kind: 'lesson', id: target.id, lessonId: lesson.lessonId } : null,
+    subject: target ? format(m.studentWork.photos.cropNumber, { n: target.number }) : undefined,
+    onTaken: () => {
+      if (target) state.forgetFailure(target.id);
+      setPreviewOpen(true);
+    },
+  });
+  const { clearProblem, openSheet } = source;
+  /** He has the camera, the crop or «Решение № …» of this number open: its shots are in his hands, not forgotten. */
+  const isAtWork = (itemId: string) => target?.id === itemId && (previewOpen || source.sheetOpen || source.preparing || onPhone.get(itemId)?.photos.some((shot) => shot.status === 'cropping') === true);
+  // Taken and never handed in: after a restart nothing but the card of that number knew of them (Мария, round 10).
+  const keptIds: ReadonlySet<string> = new Set(
+    items.filter((item) => item.canSubmit && !unsentIds.has(item.id) && state.uploadingItemId !== item.id && shotsOf(item.id).length > 0 && !isAtWork(item.id)).map((item) => item.id),
+  );
+
   const overtime = nowMs >= Date.parse(lesson.endsAt);
-  const isFinished = overtime && isAllHandedIn(items, unsentIds.size);
+  const isFinished = overtime && isAllHandedIn(items, unsentIds.size + keptIds.size);
   const phaseLine =
     nowMs < Date.parse(lesson.startsAt)
       ? format(lesson.items.length > 0 ? m.studentWork.lesson.opensEarly : m.studentWork.lesson.starts, { time: formatInZone(lesson.startsAt, 'time', locale, zone) ?? '' })
       : overtime
         ? isFinished
-          ? // Nothing to hand in: the site's «…но сдать номера ещё можно до …» called to it.
-            m.studentWork.lesson.over
+          ? // Nothing to hand in: the site's «…но сдать номера ещё можно до …» called to it. In the words of «Обзор»: the teacher has not finished it.
+            dict.schedule.nextUp.kickerOvertime
           : format(t.overtime, { time: formatInZone(lesson.closesAt, 'time', locale, zone) ?? '' })
         : null;
 
   // The number whose card is shown; null = let the screen choose: the one whose solution has not arrived — after a restart the page opened
-  // on another, and he pressed them all to find it (Полина) —, else the first that waits for the student. `own` — he has pressed its tile.
+  // on another, and he pressed them all to find it (Полина) —, else one with a photo that was not handed in, else the first that waits for the
+  // student. `own` — he has pressed its tile.
   const [picked, setPicked] = useState<{ id: string; own: boolean } | null>(null);
   // «Сдать» on the whiteboard, over this tab: the student comes back for the outcome of that number. While the tab is in
   // front nothing but his own tap brings another card.
@@ -123,8 +146,8 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
   const askedItem = asked === undefined || asked === followedAsk ? undefined : items.find((item) => item.number === asked);
   if (askedItem || (asked === undefined && followedAsk !== undefined)) setFollowedAsk(asked);
   const chosen = askedItem?.id ?? (fresh && !live ? handIn.itemId : null);
-  const [firstUnsent] = unsentIds;
-  const currentId = pickLessonItemId(items, chosen ?? (picked?.own ? picked.id : (firstUnsent ?? picked?.id ?? null)));
+  const [firstOnPhone] = [...unsentIds, ...keptIds];
+  const currentId = pickLessonItemId(items, chosen ?? (picked?.own ? picked.id : (firstOnPhone ?? picked?.id ?? null)));
   // The number the screen chose itself is kept too: once it is handed in (or marked by the teacher) another one waits for
   // the student, and the card would leave before it has shown the check and its outcome.
   if (currentId !== null && (picked?.id !== currentId || (chosen !== null && !picked.own))) setPicked({ id: currentId, own: chosen !== null || picked?.own === true });
@@ -147,20 +170,6 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
 
   /** A repeat of the same shots can help (`canSendAgain`). */
   const goesAgain = (item: LessonItemDto) => hasNotArrived(item.id) && state.failures[item.id]?.again !== false;
-  const draft = shotsOf(target?.id);
-  const [previewOpen, setPreviewOpen] = useState(false);
-
-  const source = usePhotoSource({
-    limit: maxPhotos - draft.length,
-    place: target ? { kind: 'lesson', id: target.id, lessonId: lesson.lessonId } : null,
-    subject: target ? format(m.studentWork.photos.cropNumber, { n: target.number }) : undefined,
-    onTaken: () => {
-      if (target) state.forgetFailure(target.id);
-      setPreviewOpen(true);
-    },
-  });
-  const { clearProblem, openSheet } = source;
-
   // When the extra part opens: said for a moment in place of the line over the numbers, or until the next press.
   const [lockLine, setLockLine] = useState(false);
   useEffect(() => {
@@ -169,6 +178,21 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
     return () => clearTimeout(timer);
   }, [lockLine]);
   const announce = useEventAnnouncement(live);
+
+  // «Сдать» on the whiteboard, and he was here before the lesson answered: that nothing is handed in is said here, and the board asks again.
+  const navigation = useAppNavigation();
+  const queryClient = useQueryClient();
+  const keptAnswer = useBoardAnswer(lesson.lessonId);
+  const boardAnswer = boardAnswerStands(keptAnswer, handIn?.atMs ?? null) ? keptAnswer : null;
+  const boardTitle = boardAnswer?.items ? m.studentWork.lesson.boardChoice : m.studentWork.lesson.boardFailed;
+  useEffect(() => {
+    if (keptAnswer && !boardAnswer) keepBoardAnswer(queryClient, lesson.lessonId, null);
+  }, [boardAnswer, keptAnswer, lesson.lessonId, queryClient]);
+  useEffect(() => {
+    if (!live || !boardAnswer || boardAnswer.spoken) return;
+    keepBoardAnswer(queryClient, lesson.lessonId, { ...boardAnswer, spoken: true });
+    announce([boardTitle, boardAnswer.reason].filter(Boolean).join('. '));
+  }, [announce, boardAnswer, boardTitle, lesson.lessonId, live, queryClient]);
   const select = (itemId: string) => {
     setLockLine(false);
     setPicked({ id: itemId, own: true });
@@ -287,6 +311,18 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
 
   const notices = (
     <>
+      {boardAnswer ? (
+        <Notice
+          tone="warning"
+          title={boardAnswer.reason ? boardTitle : undefined}
+          text={boardAnswer.reason ?? boardTitle}
+          announcement={null}
+          action={<TextButton label={m.studentWork.lesson.toBoard} onPress={() => navigation.open({ screen: 'board.main', lessonId: lesson.lessonId })} testID="lesson-board-answer-open" />}
+          onDismiss={() => keepBoardAnswer(queryClient, lesson.lessonId, null)}
+          dismissLabel={m.common.actions.close}
+          testID="lesson-board-answer"
+        />
+      ) : null}
       <LessonRequests lessons={lessons} currentId={lesson.lessonId} nowMs={nowMs} />
       {phaseLine ? (
         <Text variant="smallStrong" color={isFinished ? 'label' : overtime ? 'yellowText' : 'greenText'} accessibilityLiveRegion="polite" testID="lesson-phase-line">
@@ -374,6 +410,7 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
       progress={progress}
       withTeacher={items.filter(waitsForTeacher).length}
       notSent={unsentIds.size}
+      kept={keptIds.size}
       // On a tablet the lock stands in the other panel, a screen away: it answers beside itself.
       note={!theme.tablet && locked && lockLine ? lockWords : null}
     />
@@ -408,7 +445,7 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
                 }
                 testID="lesson-items"
               >
-                <LessonPlan items={items} currentId={currentId} sendingId={state.uploadingItemId} unsentIds={unsentIds} onSelect={select} />
+                <LessonPlan items={items} currentId={currentId} sendingId={state.uploadingItemId} unsentIds={unsentIds} keptIds={keptIds} onSelect={select} />
                 {locked ? (
                   <View style={styles.lockRow}>
                     {locked}
@@ -431,7 +468,7 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
           ) : (
             // The tiles are the progress: «Засчитано 1 из 3» is said to a screen reader, not printed above them.
             <View ref={numbersRef} collapsable={false}>
-              <LessonPhoneNumbers items={items} currentId={currentId} sendingId={state.uploadingItemId} unsentIds={unsentIds} onSelect={select} accessibilityLabel={closed} trailing={locked} visible={live} />
+              <LessonPhoneNumbers items={items} currentId={currentId} sendingId={state.uploadingItemId} unsentIds={unsentIds} keptIds={keptIds} onSelect={select} accessibilityLabel={closed} trailing={locked} visible={live} />
             </View>
           )}
           {/* A shorter card must not shorten a page that has gone up for the window of a call: the tiles would jump under the finger. */}

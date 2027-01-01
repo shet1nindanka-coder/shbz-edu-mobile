@@ -25,7 +25,7 @@ export type ConsentRowProps = {
 
 /**
  * One student of «Согласия родителей» (100 §6.4 R18): the name with «с нейросетью» / «без нейросети» in its line — grey both, green is «решено» —,
- * and under it the whole state, up to three lines: it is what the page is opened for. At the right «пора», when a parent has been waited for long
+ * and under it the whole state, up to three lines, rarely four: it is what the page is opened for. At the right «пора», when a parent has been waited for long
  * enough to be reminded.
  * No button of its own: the row opens the message.
  */
@@ -51,7 +51,8 @@ export function ConsentRow({ row, now, selected, panel, divider, onPress, rowRef
                 {row.login}
               </Text>
             ) : null}
-            <Text variant="small" color="textMuted" numberOfLines={3}>
+            {/* Three lines; of one who has not decided and whose parent was reminded beside «пора» of a small phone a fourth, or «ответа нет» was cut. */}
+            <Text variant="small" color="textMuted" numberOfLines={4}>
               {line}
             </Text>
           </View>

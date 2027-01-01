@@ -1,6 +1,6 @@
 // The state of the board next to its title — on a phone at the head of «⋯» (93-sync-whiteboard §3.8.3, 95-sync-whiteboard
 // C6): the dot of the connection and its word; once the board has closed — a grey dot and «Доска закрыта». [MOBILE] Until when it is
-// open and what stays after it — «Открыта до 18:10, потом PDF в расписании» — is a line of its own in the menu, and «Открыта до
+// open and what stays after it — «Открыта до 18:10, потом PDF в расписании» — is a line of its own in the menu, on a wide tablet too, and «Открыта до
 // 18:10» beside the word in the title island: «Хранится до 18:20» said neither. Without the internet the island has only the time: the
 // strip right over it says «Нет интернета», and «Нет связи» with a red dot was the same once more.
 import { View } from 'react-native';

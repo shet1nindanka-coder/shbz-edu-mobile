@@ -10,14 +10,14 @@ import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-
 import { useLostPicks } from '@/components/lost-picks';
 import { lessonRowName } from '@/domain/auto-title';
 import { describeAttentionItem } from '@/domain/teacher-attention';
-import { factsOf, keepTogether } from '@/domain/keep-together';
+import { keepNames, keepTogether } from '@/domain/keep-together';
 import { correctedNow } from '@/domain/server-clock';
-import { pickNextLesson } from '@/domain/teacher-home';
 import { zonedDayKey } from '@/domain/time-zone';
 import { format, plural, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
 import { Hint } from '@/providers';
 import { askCall } from '@/screens/calls/open-call';
+import { DeletedLessonToast } from '@/screens/planner/shared/deleted-lesson';
 import { ShellAppBar } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
@@ -43,14 +43,29 @@ import {
   useWideTablet,
 } from '@/ui';
 
+import { handWaiting, waitingPlace } from './card/waiting-homework';
 import { joinFacts, keepFact } from './facts-line';
 import { FilterChip } from './home/filter-chip';
 import { InviteCard } from './home/invite-card';
 import { LaterLessons, LiveLessons } from './home/later-lessons';
-import { alsoLive, attentionShown, attentionTarget, attentionTexts, attentionView, callsDetails, callsShown, laterLessonsView, lessonEndClock, lessonHeadLines, lessonWho, waitingForReview } from './home/overview-model';
+import {
+  aheadFacts,
+  alsoLive,
+  attentionShown,
+  attentionTarget,
+  attentionTexts,
+  attentionView,
+  callsDetails,
+  callsShown,
+  laterLessonsView,
+  lessonEndClock,
+  lessonHeadLines,
+  lessonWho,
+  pickOverviewLesson,
+  waitingForReview,
+} from './home/overview-model';
 import { PairRows } from './home/pair-rows';
 import { PulseCard } from './home/pulse-card';
-import { useOnLeave } from './students/use-on-leave';
 
 /**
  * `teacher.home` — «Обзор» (the site's `/teacher`; docs/design/glass-over-paper.md §7, 99 §7.2): what is next and who needs the
@@ -58,12 +73,12 @@ import { useOnLeave } from './students/use-on-leave';
  * never stand side by side, the longer one outweighs the other); the page scrolls. On an iPad that lies on its side the rows of every card
  * go in pairs inside it (`PairRows`).
  *
- * 1. The nearest lesson with «Перейти к занятию» — it says itself what it is, by its name and «сегодня, 17:00» or a green «Идёт
- *    до 17:20» with whom (98 §3.7) — under a hairline the other lessons that are on right now (`LiveLessons`) and what comes
+ * 1. The nearest lesson with «Перейти к занятию» — it says itself what it is, by its name and «сегодня, 17:00 · Даша Белова» or a green «Идёт
+ *    до 17:20» with whom (98 §3.7; `aheadFacts`) — under a hairline the other lessons that are on right now (`LiveLessons`) and what comes
  *    after it (`LaterLessons`). With nothing ahead it is the invitation to compose one (`InviteCard`).
  * 2. «Требует внимания» — the site's queue (an overdue homework, numbers to check, red numbers, and one row for the parent
  *    calls that are due), each row with its one chip — what waits for the teacher before what the student owes — and a line of details. «На
- *    проверку» in its title leaves the first kind alone.
+ *    проверку» in its title leaves the first kind alone, until it is pressed again or nobody waits.
  * 3. «Ученики» — the pulse of the focus students (the favorites and the students of the lessons of the coming week; an idle one
  *    shows the nearest lesson of THIS teacher or a homework due date): eight, on a tablet in two columns inside the card. «Показать
  *    ещё 1» unfolds the rest in place, «Список учеников» leads to the section.
@@ -112,7 +127,7 @@ export function TeacherHomeScreen() {
   const now = correctedNow(lessons.data?.serverNow, lessons.dataUpdatedAt, deviceNow);
 
   const summary = portion.page;
-  const pick = lessons.data ? pickNextLesson(lessons.data.lessons, now) : null;
+  const pick = lessons.data ? pickOverviewLesson(lessons.data.lessons, now, zone) : null;
   const nextLesson = pick?.lesson ?? null;
   const lost = useLostPicks(nextLesson && nextLesson.pendingCount > 0 ? [nextLesson] : []);
   const later = pick ? laterLessonsView(pick, { now, locale, days: dict.planner.common.days, spanSpoken: mt.spanSpoken, zone }) : null;
@@ -120,10 +135,11 @@ export function TeacherHomeScreen() {
   const openBoard = (lesson: { id: string }) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id });
   const compose = () => navigation.open({ screen: 'planner.lessonNew' });
 
-  // Only his own part of the queue; while there is another part. It goes when he leaves the page.
+  // Only his own part of the queue; while there is another part. It stays pressed while he goes from one student to the next (round 10: every one of
+  // them was a leave, and in the place of the next one stood another); with nobody left to check the whole queue is back.
   const [reviewOnly, setReviewOnly] = useState(false);
-  useOnLeave(() => setReviewOnly(false));
   const waiting = waitingForReview(summary?.attention ?? []);
+  if (reviewOnly && summary && waiting.ids.size === 0) setReviewOnly(false);
   const canFilter = waiting.ids.size > 0 && waiting.ids.size < (summary?.attention.length ?? 0);
   const attention = (summary?.attention ?? []).filter((item) => !canFilter || !reviewOnly || (item.kind === 'student' && waiting.ids.has(item.id)));
 
@@ -190,7 +206,10 @@ export function TeacherHomeScreen() {
         onPress={() => {
           // The page behind the dock keeps the student picked there last: whoever is due comes first.
           if (item.kind === 'calls') askCall({ kind: 'urgent' });
-          navigation.open(attentionTarget(item));
+          const target = attentionTarget(item);
+          // «На проверку»: «ДЗ» opens on what waits.
+          if (item.kind === 'student' && item.review > 0 && target.screen === 'teacher.student.review') handWaiting(item.id, waitingPlace(item));
+          navigation.open(target);
         }}
         inset={wide ? 0 : undefined}
         divider={divider}
@@ -216,18 +235,15 @@ export function TeacherHomeScreen() {
     </View>
   );
 
-  const next = nextLesson ? lessonRowView(nextLesson, { now, lost: lost.countOf(nextLesson.id), locale, t: dict.planner, noNumbers: m.common.lesson.noNumbers, zone }) : null;
+  const next = nextLesson ? lessonRowView(nextLesson, { now, lost: lost.countOf(nextLesson.id), locale, t: dict.planner, noNumbers: m.common.lesson.noNumbers, texts: m.common.lesson, zone }) : null;
   const live = pick?.live === true;
-  // A running lesson: until when, and with whom — unless its name is that student already.
-  const liveCaption = pick?.live
-    ? {
-        until: format(mt.liveUntil, { time: lessonEndClock(pick.lesson, locale, zone) }),
-        audience: lessonAudience({ ...pick.lesson, soloStudentName: lessonRowName(pick.lesson, pick.lesson.soloStudentName).student }, (count) =>
-          plural(locale, count, dict.planner.common.studentForms),
-        ),
-      }
+  // With whom it is — unless its name is that student already.
+  const audience = nextLesson
+    ? lessonAudience({ ...nextLesson, soloStudentName: lessonRowName(nextLesson, nextLesson.soloStudentName).student }, (count) => plural(locale, count, dict.planner.common.studentForms))
     : null;
-  const liveSpoken = liveCaption ? [liveCaption.until, liveCaption.audience].filter(Boolean).join(', ') : null;
+  // A running lesson says until when, one that is ahead — when it begins.
+  const until = pick?.live ? format(mt.liveUntil, { time: lessonEndClock(pick.lesson, locale, zone) }) : null;
+  const headFacts = until !== null ? [until, audience].filter((fact) => fact !== null) : next ? aheadFacts(next.caption, audience) : [];
   const others = lessons.data
     ? alsoLive(lessons.data.lessons, pick, now).map((lesson) => ({
         id: lesson.id,
@@ -241,7 +257,7 @@ export function TeacherHomeScreen() {
       <Card style={styles.lesson} accessibilityLabel={live ? t.next.labelLive : t.next.label} testID="teacher-home-lesson">
         <View style={styles.lessonMain}>
           {/* One element for a screen reader: «Следующее занятие» is said, on the screen «завтра, 17:00» says it (98 §3.5). */}
-          <View style={styles.lessonHead} accessible accessibilityLabel={[live ? t.next.labelLive : t.next.label, nextLesson.title, liveCaption?.until, ...next.spoken].filter(Boolean).join('. ')}>
+          <View style={styles.lessonHead} accessible accessibilityLabel={[live ? t.next.labelLive : t.next.label, nextLesson.title, until, ...next.spoken].filter(Boolean).join('. ')}>
             <IconTile icon={navIcons.teacher.lessons} />
             <View style={styles.lessonTexts}>
               <Text variant={theme.tablet ? 'sectionTitle' : 'bodyBold'} numberOfLines={3}>
@@ -249,14 +265,14 @@ export function TeacherHomeScreen() {
               </Text>
               <FactLine
                 facts={
-                  liveCaption
+                  until !== null
                     ? [
                         <Text key="until" variant="smallStrong" color="greenText">
-                          {keepTogether(liveCaption.until)}
+                          {keepTogether(until)}
                         </Text>,
-                        liveCaption.audience && keepTogether(liveCaption.audience),
+                        audience && keepNames(audience, [audience]),
                       ]
-                    : factsOf(next.caption)
+                    : headFacts
                 }
                 testID="teacher-home-lesson-when"
               />
@@ -264,7 +280,7 @@ export function TeacherHomeScreen() {
           </View>
           <Button
             label={mt.openBoard}
-            accessibilityLabel={format(mt.openBoardOf, { title: nextLesson.title, when: liveSpoken ?? next.caption.replace(/\u00a0/g, ' ') })}
+            accessibilityLabel={format(mt.openBoardOf, { title: nextLesson.title, when: headFacts.join(', ').replace(/\u00a0/g, ' ') })}
             size={theme.tablet ? 'md' : 'lg'}
             rightIcon={theme.tablet ? 'forward' : undefined}
             onPress={() => openBoard(nextLesson)}
@@ -367,15 +383,19 @@ export function TeacherHomeScreen() {
   }
 
   return (
-    <Screen
-      testID="teacher-home-screen"
-      header={<ShellAppBar title={m.shell.tabs.overview} />}
-      maxWidth="full"
-      onRefresh={refresh}
-      refreshing={refreshing}
-    >
-      {body}
-    </Screen>
+    <>
+      <Screen
+        testID="teacher-home-screen"
+        header={<ShellAppBar title={m.shell.tabs.overview} />}
+        maxWidth="full"
+        onRefresh={refresh}
+        refreshing={refreshing}
+      >
+        {body}
+      </Screen>
+      {/* A lesson opened from here and deleted brings him back here. */}
+      <DeletedLessonToast />
+    </>
   );
 }
 

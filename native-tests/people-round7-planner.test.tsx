@@ -164,7 +164,8 @@ describe('«Добавить номер» says what the student has the number i
     await tap(app, 'radio:Выбрать вручную');
     await app.settle();
     await pickTopic(app, 'draft-new-numbers', 'Линейные уравнения');
-    await tap(app, '#draft-new-numbers-given-toggle');
+    // Nothing else of the topic is left: what he has already stands open (round 10).
+    expect(hasTestId(app, 'draft-new-numbers-none-free')).toBe(true);
     expect(labelOf(app, 'draft-new-numbers-number-120')).toContain('Уже в ДЗ до 14 нояб., просрочено');
   });
 
@@ -224,7 +225,7 @@ describe('«Расписание»', () => {
   it('says how much the teacher leads on the picked day, in its week and in its month; why less than the rows — as a hint', async () => {
     const app = await visit({ as: IGOR, url: '/teacher/schedule' });
     const said = labelOf(app, 'staff-schedule-day-hours');
-    expect(said).toMatch(/^Вы ведёте \d+ занятий, \d+ ч( \d+ мин)?, за неделю провели \d+ \(\d+ ч( \d+ мин)?\), впереди \d+, за месяц провели \d+ \(\d+ ч( \d+ мин)?\), впереди \d+$/);
+    expect(said).toMatch(/^Вы ведёте \d+ занятий, \d+ ч( \d+ мин)?, за неделю провели \d+ \(\d+ ч( \d+ мин)?\), впереди \d+, за ноябрь провели \d+ \(\d+ ч( \d+ мин)?\), впереди \d+$/);
     expect(textAt(app, 'staff-schedule-day-hours-hint')).toBe('Занятия в одно время считаются один раз');
 
     const quiet = await visit({ as: IGOR, url: '/teacher/schedule', hints: false });

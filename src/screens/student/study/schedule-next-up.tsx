@@ -108,6 +108,8 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
     const when = whenOf(lesson);
     const open = phase !== 'upcoming';
     const countdown = open ? null : countdownText(start.getTime() - now, { ...t, inHoursOnly: dict.planner.lessonBoard.live.inHours });
+    // Its time is out, and he may still finish what he has begun: nothing is on any more, and nothing of it is green (Софья, round 10).
+    const isOver = phase === 'overtime';
     const kicker = phase === 'live' ? t.kickerLive : phase === 'entry' ? t.kickerEntry : phase === 'overtime' ? t.kickerOvertime : null;
     // The phase notes carry a time; the note of a lesson that is still ahead only explains (the Hint).
     const note =
@@ -137,8 +139,8 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
           <View style={styles.lessonTexts}>
             {kicker ? (
               <View style={styles.kickerRow}>
-                <View style={styles.liveDot} />
-                <Text variant="captionStrong" color="greenText" testID="schedule-next-lesson-kicker">
+                {isOver ? null : <View style={styles.liveDot} testID="schedule-next-lesson-dot" />}
+                <Text variant="captionStrong" color={isOver ? 'textMuted' : 'greenText'} testID="schedule-next-lesson-kicker">
                   {kicker}
                 </Text>
               </View>
@@ -233,7 +235,7 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
     // One of them is shown: how many more there are, of that day or overdue. «Просрочено 3 дня · всего просрочено: 2» had two figures in a
     // row and no word what the second one counts (Кирилл).
     const also = alsoPending(asking, item, overdue, now, zone);
-    const more = also === 0 ? null : format(copy.deadlineMore, { n: also });
+    const more = also === 0 ? null : format(overdue ? copy.deadlineMoreOverdue : copy.deadlineMore, { n: also });
     const running = state?.running === true;
     const progress = format(t.deadlineProgress, { solved: item.solvedNumbers, total: item.totalNumbers });
 
@@ -258,7 +260,8 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
                       {state.text}
                     </Text>
                   ),
-                  running ? null : keepTimes(dueText),
+                  // «Проверяется…» stands in place of the deadline — but not where the next words count by it: «в этот день» of no day.
+                  running && more === null ? null : keepTimes(dueText),
                   more,
                 ]}
                 testID="schedule-next-deadline-due"

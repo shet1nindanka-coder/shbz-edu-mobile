@@ -21,6 +21,9 @@ import { freeArea, sideArea } from './window-logic';
  * while the call page is in front (`stageLessonId`), a floating window otherwise, nothing without a call — then only the
  * offer to come back: into a call the app was closed in, and for a few seconds into one he has just hung up. Dark in both themes: it is a
  * picture, not paper.
+ *
+ * On «Занятие» of this very lesson «Видеозвонок» stands in the header, right under the chip: there only the words are left of it, and the finger goes
+ * through to the button (Софья, round 10).
  */
 export function CallHost() {
   const { call, resumable, left, stageLessonId } = useLessonCall();
@@ -75,7 +78,7 @@ function Resume({ field }: { field: { width: number; height: number } }) {
   const { resumable, left, open, forget } = useLessonCall();
   const offered = left ?? resumable;
   const { dock, footers, keyboardTop, onBoard } = useCallSurroundings();
-  // The button of this very lesson says the same words on the screen under it.
+  // The button of this very lesson stands on the screen under it, and after a restart it says the same words.
   const shownOnLesson = useSyncExternalStore(subscribeRejoinShown, rejoinShownOf, rejoinShownOf);
   if (!offered || (!left && shownOnLesson === offered.lessonId)) return null;
   const { lessonId, title, role } = offered;
@@ -91,6 +94,7 @@ function Resume({ field }: { field: { width: number; height: number } }) {
       right={insets.right + theme.space.gutter}
       room={area.right - area.left}
       said={left ? (role === 'student' ? m.lessonCall.leftStudent : m.lessonCall.left) : null}
+      onlySaid={shownOnLesson === lessonId}
       onResume={() => {
         open({ lessonId, title, role }, { joinNow: true });
         // Back to where it was: over the whiteboard it was a window, and it is one again.

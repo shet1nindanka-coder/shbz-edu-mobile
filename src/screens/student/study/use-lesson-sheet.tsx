@@ -53,6 +53,14 @@ function LessonSheet({ lessonId, visible, inLessonTab, onOpen, onClose }: Lesson
   const found = lessons.find((lesson) => lesson.id === lessonId) ?? null;
   const [kept, setKept] = useState(found);
   if (found !== null && found !== kept) setKept(found);
+  const lesson = found ?? kept;
+  // One answer with «Занятие»: the last request, for twenty minutes after the end of its lesson. Later nobody knows that he had asked.
+  const isOverForOthers = lesson !== null && lesson.status === 'FINISHED' && !lesson.enrolled;
+  const live = useQuery({
+    queryKey: qk('studentWork', 'getLiveLesson'),
+    queryFn: ({ signal }) => api.studentWork.getLiveLesson({ signal }),
+    enabled: isOverForOthers,
+  });
   const gone = visible && data !== undefined && found === null;
   useEffect(() => {
     if (gone) onClose();
@@ -60,11 +68,12 @@ function LessonSheet({ lessonId, visible, inLessonTab, onOpen, onClose }: Lesson
 
   return (
     <ScheduleLessonSheet
-      lesson={found ?? kept}
+      lesson={lesson}
       lessons={lessons}
       visible={visible && found !== null}
       now={now}
       readAt={data && Date.parse(data.serverNow)}
+      unanswered={isOverForOthers && (live.isLoading ? null : live.data?.pendingJoinRequest?.lessonId === lesson.id)}
       action={action}
       inLessonTab={inLessonTab}
       library={library.data?.topics}

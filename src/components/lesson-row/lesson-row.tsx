@@ -17,12 +17,12 @@ export type LessonRowBaseProps = {
   title: string;
   /**
    * When; «время не назначено»; an open lesson nobody has signed up for says so after its time, a marked one — with whom it is, one of
-   * today — that it has no numbers yet.
+   * the coming week — that it, or some of its students, have no numbers yet.
    */
   caption: string;
   /** The first fact of the caption asks for an action («время не назначено»): the attention colour, and of that fact alone. */
   attention?: boolean;
-  /** «ошибка подбора: 3»: a red chip under the caption — a triangle with a bare figure said nothing. */
+  /** «ИИ не подобрал номера · 3 ученика»: a red chip under the caption — a triangle with a bare figure said nothing. */
   errors?: string | null;
   /** One element on the right: «Идёт», the spinner of the AI. */
   mark: LessonRowMark;
@@ -70,7 +70,7 @@ export function LessonRowBase({ title, caption, attention = false, errors, mark,
               color={attention && !mixed ? 'redText' : 'textMuted'}
               factLines={2}
             />
-            {errors ? <Chip tone="red" label={errors} /> : null}
+            {errors ? <Chip tone="red" label={errors} lines={2} /> : null}
           </View>
         ) : undefined
       }
@@ -100,6 +100,8 @@ export type LessonRowProps = {
   past?: boolean;
   /** So many of its picks were lost (`useLostPicks`): an error, not a spinner. */
   lost?: number;
+  /** So many of its students have no numbers yet (`useMissingNumbers`): «у 1 нет номеров». */
+  missing?: number;
   /** The lesson the panel next to the list shows (tablet). */
   selected?: boolean;
   inset?: number;
@@ -114,11 +116,11 @@ export type LessonRowProps = {
  * the full title. The whole row is pressed; the lesson's actions live on its board. The developer sees the lessons of every teacher:
  * his rows end with who leads them.
  */
-export function LessonRow({ lesson, now, past, lost, selected, inset, divider, onPress, testID }: LessonRowProps) {
+export function LessonRow({ lesson, now, past, lost, missing, selected, inset, divider, onPress, testID }: LessonRowProps) {
   const { dict, m, locale, zone } = useI18n();
   const developer = useRole() === 'DEVELOPER';
   const texts = m.common.lesson;
-  const view = lessonRowView(lesson, { now, past, lost, locale, t: dict.planner, noNumbers: texts.noNumbers, leaders: developer ? texts : undefined, zone });
+  const view = lessonRowView(lesson, { now, past, lost, missing, locale, t: dict.planner, noNumbers: texts.noNumbers, texts, leaders: developer ? texts : undefined, zone });
   return (
     <LessonRowBase
       title={view.title}

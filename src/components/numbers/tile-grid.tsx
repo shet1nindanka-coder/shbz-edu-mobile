@@ -1,13 +1,14 @@
 import { Children, useState, type ReactNode } from 'react';
-import { View, type LayoutChangeEvent } from 'react-native';
+import { View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 
 import { makeStyles, useTheme } from '@/theme';
-import { DenseTiles } from '@/ui';
+import { DenseTiles, widthForText } from '@/ui';
 
 export type TileGridProps = {
   /**
    * Three by default: a six-digit number with its mark fits a third of a phone sheet. Two for a narrower panel; four where the grid
-   * is at least `widthForText(FOUR_TILES_WIDTH, fontScale)` wide, or the numbers are shorter.
+   * is at least `widthForText(FOUR_TILES_WIDTH, fontScale)` wide, or the numbers are shorter. Exactly four tiles of a grid of three are one
+   * row of four where there is the room: «204 207 211» and «215» alone under them was the same set as one even row in the homework.
    */
   columns?: 2 | 3 | 4;
   /** Three in a grid narrower than `THREE_TILES_WIDTH`: no air inside the tiles, or a six-digit number beside its mark is cut («✓ 010…»). */
@@ -21,19 +22,37 @@ export const FOUR_TILES_WIDTH = 318;
 export const THREE_TILES_WIDTH = 286;
 
 /**
+ * Whether four whole numbers fit into a row of the box that gets `onLayout`. The card of a phone is as wide as the page, so until the box is measured
+ * its width is known from the window and nothing jumps there. `hangs` — by so much the box is wider than what it holds.
+ */
+export function useRoomForFour(hangs = 0): { fits: boolean; onLayout: (event: LayoutChangeEvent) => void } {
+  const theme = useTheme();
+  const window = useWindowDimensions();
+  const [measured, setMeasured] = useState<number | null>(null);
+  const room = measured === null ? window.width - 2 * (theme.space.gutter + theme.space.card) : measured - hangs;
+  return { fits: room >= widthForText(FOUR_TILES_WIDTH, window.fontScale), onLayout: (event) => setMeasured(Math.round(event.nativeEvent.layout.width)) };
+}
+
+/**
  * The number tiles of one set. A full row ends exactly on the edge on which the statement and the buttons under it end, at
  * any width of the sheet or the panel; a tile of the last row is as wide as the others.
  */
-export function TileGrid({ columns = 3, dense = columns === 4, children }: TileGridProps) {
+export function TileGrid({ columns: asked = 3, dense = asked === 4, children }: TileGridProps) {
   const styles = useStyles();
-  const grid = (
-    <View style={styles.grid}>
-      {Children.map(children, (tile) => (
-        <View style={[styles.cell, columns === 2 ? styles.half : columns === 4 ? styles.quarter : styles.third]}>{tile}</View>
-      ))}
-    </View>
+  const theme = useTheme();
+  // Its rows hang over the edge by half a gap on each side.
+  const { fits, onLayout } = useRoomForFour(theme.space.xs);
+  const four = asked === 3 && fits && Children.toArray(children).length === 4;
+  const columns = four ? 4 : asked;
+  return (
+    <DenseTiles dense={dense || four}>
+      <View style={styles.grid} onLayout={onLayout}>
+        {Children.map(children, (tile) => (
+          <View style={[styles.cell, columns === 2 ? styles.half : columns === 4 ? styles.quarter : styles.third]}>{tile}</View>
+        ))}
+      </View>
+    </DenseTiles>
   );
-  return dense ? <DenseTiles>{grid}</DenseTiles> : grid;
 }
 
 /** How many cells of at least `least` stand in a row `width` wide, and how wide each of them is then. Pure. */

@@ -6,6 +6,7 @@ import { qk, useApi } from '@/api';
 import type { LessonBoardModel, LessonListItem } from '@/api/types';
 import { lessonChips } from '@/components/lesson-row';
 import { loadFailureOf } from '@/components/load-failure';
+import { capitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { useLostMarks } from '@/services/lost-marks';
 import { makeStyles } from '@/theme';
@@ -14,6 +15,7 @@ import { LoadingState, MetricPill, Text } from '@/ui';
 import { SetPreview } from '../shared/set-preview';
 import { useSettled } from '../shared/use-settled';
 import { awaitsMark, boardTileStatus, isSolvedBefore, splitParts } from './board-logic';
+import { nobodyLine } from './nobody-line';
 import { ParticipantRow } from './participant-row';
 import { useClassRows } from './use-class-rows';
 
@@ -60,7 +62,7 @@ export function LessonPreview({ lesson, lost, now, onOpen }: LessonPreviewProps)
   if (nobody) {
     return (
       <Text variant="small" color="textMuted" style={styles.inset}>
-        {lesson.status === 'FINISHED' ? dict.planner.lessonsList.nobodyCame : dict.planner.lessonsList.nobodyEnrolled}
+        {lesson.status === 'FINISHED' ? nobodyLine(lesson, { dict, m }) : capitalized(dict.planner.lessonsList.nobodyEnrolled)}
       </Text>
     );
   }
@@ -91,7 +93,7 @@ function LessonClass({ lesson, now, onOpen }: { lesson: LessonBoardModel; now: n
   if (lesson.participants.length === 0) {
     return (
       <Text variant="small" color="textMuted" style={styles.inset}>
-        {dict.schedule.board.noParticipants}
+        {nobodyLine(lesson, { dict, m })}
       </Text>
     );
   }

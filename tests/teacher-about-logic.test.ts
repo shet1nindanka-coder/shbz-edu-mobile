@@ -48,15 +48,14 @@ describe("«Сводка» of one who has nothing now (test people, round 9)", (
     assert.match(plain(newcomerState("2026-03-25T15:00:00.000Z", "Дмитрий Попов", NOW, "en", SCHOOL_ZONE, en))!, /^last time — .*25/);
   });
 
-  it("the note is asked to be written without names, before how it is saved", () => {
-    for (const { dict, m } of [ru, en]) {
-      for (const site of [dict.students.about.notes.visibility, dict.students.about.notes.visibilityNoAi]) {
-        const line = noteRules(site, m.teacher.card.noteNoNames);
-        assert.ok(line.includes(m.teacher.card.noteNoNames));
-        assert.equal(line.replace(`${m.teacher.card.noteNoNames} `, ""), site, "the site's words are whole");
-        assert.equal(line.endsWith(m.teacher.card.noteNoNames), false);
-      }
-    }
+  it("the note says who reads it and that it is written without names; how it is saved stands at the field (round 10)", () => {
+    const lines = [ru, en].flatMap(({ dict, m }) => [dict.students.about.notes.visibility, dict.students.about.notes.visibilityNoAi].map((site) => noteRules(site, m.teacher.card.noteNoNames)));
+    assert.deepEqual(lines, [
+      "Видят учителя и ИИ, ученик — нет. Пишите без имён.",
+      "Видят учителя, ученик — нет. Пишите без имён.",
+      "Teachers and the AI can see this, the student cannot. Leave names out.",
+      "Teachers can see this, the student cannot. Leave names out.",
+    ]);
   });
 });
 
@@ -133,8 +132,18 @@ describe("«Последние занятия»", () => {
     assert.deepEqual(aboutLessonResult(rows[1]!, "UNKNOWN", "Егор Лебедев", ru), { text: "посещаемость не отмечена", toMark: true });
     // Three rows, however many there are.
     assert.equal(read([seen("2026-12-26T14:00:00.000Z"), seen("2026-12-25T14:00:00.000Z"), seen("2026-12-24T14:00:00.000Z")], [own("empty", "2026-12-23T14:00:00.000Z")]).length, 3);
-    // One without numbers that the overview has is there because he was: it is not asked.
-    assert.equal(read([seen("2026-12-22T14:00:00.000Z", marks({ total: 0, skipped: 0 }))], [own("empty", "2026-12-22T14:00:00.000Z")])[0]?.asks, false);
+  });
+
+  it("says of an own lesson without numbers what «Занятия» does: «опоздал, без номеров» (round 10)", () => {
+    const empty = seen("2026-12-22T14:00:00.000Z", marks({ total: 0, skipped: 0 }));
+    const [mine] = read([empty], [own("empty", "2026-12-22T14:00:00.000Z")]);
+    assert.equal(mine?.asks, true);
+    assert.equal(aboutLessonResult(mine!, "LATE", "Егор Лебедев", ru).text, "опоздал, без номеров");
+    assert.equal(aboutLessonResult(mine!, "ABSENT", "Егор Лебедев", ru).text, "не был");
+    // Not known — what the overview knows; of a colleague's lesson nothing can be asked.
+    assert.equal(aboutLessonResult(mine!, undefined, "Егор Лебедев", ru).text, "без номеров");
+    const [other] = read([empty], []);
+    assert.deepEqual([other?.asks, aboutLessonResult(other!, undefined, "Егор Лебедев", ru).text], [false, "без номеров"]);
   });
 
   it("says when, with whom and what else, never a topic its name has said already", () => {

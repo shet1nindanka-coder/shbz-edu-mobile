@@ -3,12 +3,15 @@
  * to which side it goes when it is let go, and what of it is remembered. Pure: `tests/call-window.test.ts`.
  */
 import { clampFloating } from "@/domain/lesson-call-view";
+import type { BoardBar } from "@/services/call";
 
 import { WINDOW_BAR, WINDOW_HEADER, WINDOW_STRIP, type Rect, type Size } from "./layout";
 
 type Insets = { top: number; right: number; bottom: number; left: number };
 
 const EDGE = 8;
+/** A round button of the folded window. Here, over the worklets: what one of them names has to be there when it is made. */
+const CAPSULE_BUTTON = 44;
 
 export type WindowSide = "left" | "right";
 /** Where the window was put; null until it has been moved — then it keeps to the bottom corner of its side (`firstPlace`). */
@@ -82,9 +85,10 @@ export function opensCollapsed(input: { chosen: boolean | null; onBoard: boolean
 export type FooterBlock = { left: number; right: number; top: number };
 /**
  * The edges the window may touch, the gap included. `bottom` — down to the dock; the buttons pinned over it are `blocks`: of two panels
- * of a tablet each may have its own, and the window goes down to the dock where there is none (`floorAt`).
+ * of a tablet each may have its own, and the window goes down to the dock where there is none (`floorAt`). `lid` — the same at the top of a
+ * whiteboard (`roofAt`).
  */
-export type FreeArea = { left: number; top: number; right: number; bottom: number; blocks: readonly FooterBlock[] };
+export type FreeArea = { left: number; top: number; right: number; bottom: number; blocks: readonly FooterBlock[]; lid?: BoardBar };
 
 /** One row of the round buttons at the top of the whiteboard. */
 const BOARD_ISLAND = 52;
@@ -105,10 +109,12 @@ export function freeArea(input: {
   keyboardTop: number | null;
   /** The whiteboard: what is left between its islands. */
   onBoard?: boolean;
+  /** The bar or the line at its top: the window stands under it for as long as it is there. */
+  boardBar?: BoardBar | null;
   /** The buttons pinned under the page in front, over the dock, with their edges (`usePinnedFooters`). */
   footers?: readonly { height: number; left: number; right: number }[];
 }): FreeArea {
-  const { screen, insets, dock, keyboardTop, onBoard = false, footers = [] } = input;
+  const { screen, insets, dock, keyboardTop, onBoard = false, boardBar = null, footers = [] } = input;
   const over = (footer: number) =>
     Math.min(
       screen.height - insets.bottom - (footer + EDGE),
@@ -122,6 +128,7 @@ export function freeArea(input: {
     right: screen.width - insets.right - EDGE,
     bottom: Math.min(onBoard ? screen.height - insets.bottom - boardGap(screen.width) : over(0), keyboardTop === null ? Infinity : keyboardTop - EDGE),
     blocks: onBoard ? [] : footers.map(({ height, left, right }) => ({ left, right, top: over(height) })),
+    ...(boardBar ? { lid: { ...boardBar, bottom: boardBar.bottom + EDGE } } : null),
   };
 }
 
@@ -135,6 +142,18 @@ export function floorAt(area: FreeArea, x: number, width: number): number {
   return floor;
 }
 
+/**
+ * How high a window may stand that begins at `x`: under the islands of a whiteboard, or under the bar it would lie on — a strip at the top lay on «Сдать» and
+ * «Отмена» (Полина, round 10). Under a long statement there is no room left: then a strip stands at its lowest place, over the tools.
+ */
+// After `floorAt`: a worklet is made where it stands, with what it calls — before it the whole app did not start.
+export function roofAt(area: FreeArea, x: number, width: number): number {
+  "worklet";
+  const { lid, top } = area;
+  if (!lid || x >= lid.right || x + width <= lid.left) return top;
+  return Math.max(top, Math.min(lid.bottom, floorAt(area, x, width) - CAPSULE_BUTTON));
+}
+
 /** The left edge of a window that stands at a side. */
 export function sideX(area: FreeArea, side: WindowSide, width: number): number {
   "worklet";
@@ -143,7 +162,9 @@ export function sideX(area: FreeArea, side: WindowSide, width: number): number {
 
 /** The free area as it is for a window at that side. */
 export function sideArea(area: FreeArea, side: WindowSide, width: number): FreeArea {
-  return { ...area, bottom: floorAt(area, sideX(area, side, width), width), blocks: [] };
+  const x = sideX(area, side, width);
+  const { left, right } = area;
+  return { left, right, top: roofAt(area, x, width), bottom: floorAt(area, x, width), blocks: [] };
 }
 
 /**
@@ -216,7 +237,6 @@ export function windowSize(input: { width: number; strip: boolean; screen: Size;
 
 /** The name and the round buttons of the folded window; none of them ever moves. */
 export const CAPSULE_NAME = 88;
-const CAPSULE_BUTTON = 44;
 /** The dot, its gaps and the name, then the microphone, the camera (only when it was on) and the arrow. */
 export function capsuleSize(camera: boolean): Size {
   return { width: 16 + 8 + 8 + CAPSULE_NAME + 8 + CAPSULE_BUTTON * (camera ? 3 : 2), height: CAPSULE_BUTTON };
@@ -240,7 +260,7 @@ export function placeOf(input: { side: WindowSide; top: number; height: number; 
 /** Under a finger the window goes no further than the free area; the floor is that of the place it is over. */
 export function clampTop(y: number, height: number, area: FreeArea, x: number, width: number): number {
   "worklet";
-  return Math.max(area.top, Math.min(floorAt(area, x, width) - height, y));
+  return Math.max(roofAt(area, x, width), Math.min(floorAt(area, x, width) - height, y));
 }
 
 export function clampLeft(x: number, width: number, area: FreeArea): number {

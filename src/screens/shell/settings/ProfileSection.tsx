@@ -71,7 +71,8 @@ export function ProfileSection() {
     if (inFlight.current || lock.locked) return;
     const normalized = normalizeUserName(name);
     if (normalized === null) {
-      setResult({ saved: false, error: t.notices.infoInvalid });
+      // The field holds no more letters than a name may have: it is empty.
+      setResult({ saved: false, error: m.shell.settings.nameEmpty });
       return;
     }
     if (normalized === user.name) {

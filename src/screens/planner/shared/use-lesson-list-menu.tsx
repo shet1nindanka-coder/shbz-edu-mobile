@@ -9,6 +9,7 @@ import { useI18n } from '@/i18n';
 import { useForegroundTimeout } from '@/services/clock';
 import { untilReadAgain } from '@/services/query';
 
+import { useDeletedLesson, useNoteDeletedLesson } from './deleted-lesson';
 import { dropLesson, invalidateAroundLesson } from './invalidate';
 import type { LessonMenuLesson } from './lesson-menu';
 import { isFinalRefusal } from './refusal';
@@ -21,7 +22,8 @@ export type LessonListMenu = LessonMenu & {
   /** The cool-downs, above the list: the row stays locked after a refusal, and its reason with it. */
   notices: ReactElement;
   /**
-   * What did not come of a menu action, on a card over the dock: a handout that did not open, a lesson that was not his to delete any more.
+   * What came of a menu action, on a card over the dock: the lesson that has been deleted, here or on its own page, a handout that did not
+   * open, a lesson that was not his to delete any more.
    * A sibling of the `Screen`, so the page stays where the finger is: it used to go up to a banner that pushed everything down.
    */
   floating: ReactElement;
@@ -45,6 +47,8 @@ export function useLessonListMenu({ now, testID, leads }: { now: number; testID:
   /** Of a question that has closed for good; the others say it themselves. */
   const [told, setTold] = useState<string | null>(null);
   useForegroundTimeout(told !== null, TOLD_MS, () => setTold(null));
+  const noteDeleted = useNoteDeletedLesson(now);
+  const deleted = useDeletedLesson();
 
   const gone = (lesson: LessonMenuLesson) => {
     queryClient.removeQueries({ queryKey: qk('planner', 'getLessonBoard', lesson.id) });
@@ -78,6 +82,7 @@ export function useLessonListMenu({ now, testID, leads }: { now: number; testID:
     mutationFn: (lesson: LessonMenuLesson) => api.planner.deleteLesson(lesson.id),
     onMutate: () => setTold(null),
     onSuccess: (_result, lesson) => {
+      noteDeleted(lesson);
       dropLesson(queryClient, lesson.id, zone);
       gone(lesson);
     },
@@ -111,6 +116,8 @@ export function useLessonListMenu({ now, testID, leads }: { now: number; testID:
     floating:
       told !== null ? (
         <UndoToast text={told} tone="error" onDismiss={() => setTold(null)} testID={`${testID}-notice`} />
+      ) : deleted !== null ? (
+        <UndoToast key={deleted} text={deleted} testID="lesson-deleted" />
       ) : (
         <HandoutToast handout={handout} testID={`${testID}-handout-error`} />
       ),

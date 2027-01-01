@@ -22,6 +22,7 @@ import {
   olderDayOf,
   olderLessons,
   ownClashes,
+  ownNumbers,
   ownOlderLessons,
   ownSpan,
   ownTimeOf,
@@ -502,4 +503,25 @@ test("olderLessons: of more than 300 the days before the oldest one are out of s
   assert.deepEqual([...older.byDay.keys()], ["2026-07-02"]);
   assert.deepEqual(olderDayOf(older, "2026-06-29"), { kind: "beyond", from: "2026-06-30" });
   assert.deepEqual(olderDayOf(older, "2026-06-30"), { kind: "own", lessons: [] });
+});
+
+test("ownNumbers: what is missing in his own lesson ahead is what «Занятия» say of it (Анна, round 10)", () => {
+  const manage = { canDelete: true, leave: null, primaryName: null, hasNumbers: false };
+  const own = lesson({ id: "own", canOpenBoard: true, taken: 1, manage });
+  const listed = (patch: Partial<LessonListItem>) => ({ id: "own", startsAt: own.startsAt, status: "PLANNED", participantsCount: 1, failedCount: 0, pendingCount: 0, readyCount: 0, manage, ...patch }) as LessonListItem;
+  const at = { now: NOW, zone: MSK };
+  assert.deepEqual(ownNumbers(own, listed({}), 0, at), { kind: "empty" });
+  assert.deepEqual(ownNumbers(own, listed({ pendingCount: 1 }), 0, at), { kind: "selecting" });
+  assert.deepEqual(ownNumbers(own, listed({ failedCount: 1 }), 0, at), { kind: "failed", failed: 1 });
+  // A pick that was lost has failed.
+  assert.deepEqual(ownNumbers(own, listed({ pendingCount: 1 }), 1, at), { kind: "failed", failed: 1 });
+  // One set of three has failed, the others are there.
+  assert.deepEqual(ownNumbers({ ...own, taken: 3, manage: { ...manage, hasNumbers: true } }, listed({ participantsCount: 3, failedCount: 1, readyCount: 2, manage: { ...manage, hasNumbers: true } }), 0, at), { kind: "failed", failed: 1 });
+  // Not in that list: the plain words; not read yet: none.
+  assert.deepEqual(ownNumbers(own, undefined, 0, at), { kind: "empty" });
+  assert.equal(ownNumbers(own, null, 0, at), null);
+  // It has numbers, it has begun, it is not his.
+  assert.equal(ownNumbers({ ...own, manage: { ...manage, hasNumbers: true } }, listed({ manage: { ...manage, hasNumbers: true } }), 0, at), null);
+  assert.equal(ownNumbers({ ...own, startsAt: "2026-12-08T08:30:00.000Z" }, listed({ failedCount: 1 }), 0, at), null);
+  assert.equal(ownNumbers({ ...own, canOpenBoard: false, manage: null }, undefined, 0, at), null);
 });

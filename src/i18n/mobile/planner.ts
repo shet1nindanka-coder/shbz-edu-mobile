@@ -73,6 +73,8 @@ const ru = {
     // has to be done for the sign-up. The second stands under those who have signed up already
     openNobody: "Пока никто не записался. Ученики записываются сами из своего расписания.",
     selfSignUp: "Записываются и отписываются сами, у себя в «Расписании»",
+    // a lesson that is over, had no sign-up and had nobody: its student was taken out of the school
+    nobodyWas: "На занятии не было учеников",
     // of a lesson that is over, in place of the site's «решили {count}» and «решено {count}»: the figure is green and yellow together,
     // and «решено» is the word of the green mark alone
     countedTotal: "засчитано {count}",
@@ -85,6 +87,20 @@ const ru = {
         "Ждут отметки: {n} — {names}. Без неё запишется «{result}».",
         "Ждут отметки: {n} — {names}. Без неё запишется «{result}»."
       ],
+      // … of those the finish does not close: nobody but the teacher has judged them
+      awaitingStaysForms: [
+        "Ждёт отметки: {n} — {names}. Отметку можно поставить и после занятия.",
+        "Ждут отметки: {n} — {names}. Отметку можно поставить и после занятия.",
+        "Ждут отметки: {n} — {names}. Отметку можно поставить и после занятия."
+      ],
+      // … and of some of both: «Без отметки 1 запишется «не решила», 2 останутся вам»
+      awaitingBothForms: [
+        "Ждёт отметки: {n} — {names}. Без отметки {closes}, {stays}.",
+        "Ждут отметки: {n} — {names}. Без отметки {closes}, {stays}.",
+        "Ждут отметки: {n} — {names}. Без отметки {closes}, {stays}."
+      ],
+      closesForms: ["{n}\u00a0запишется «{result}»", "{n}\u00a0запишутся «{result}»", "{n}\u00a0запишутся «{result}»"],
+      staysForms: ["{n}\u00a0останется вам", "{n}\u00a0останутся вам", "{n}\u00a0останутся вам"],
       allMarked: "Все сданные работы отмечены.",
       leftForms: [
         "{n} несданный номер получит «{result}».",
@@ -122,6 +138,8 @@ const ru = {
     editFailed: "ИИ не изменил набор",
     // `planErrors.editNoChanges` when the app knows what was asked: the teacher sees his own words and how to say it better
     editNoChanges: "По просьбе «{wish}» ничего не изменилось. Назовите номера, например: «убери {numbers}».",
+    // … after a restart it does not know, and the site's «По этой просьбе менять нечего» pointed at nothing
+    editNoChangesOld: "Последняя просьба к ИИ ничего не изменила. Номера можно убрать и добавить вручную.",
     // `planErrors.noCandidates` and `homeworkNoCandidates` are silent about the numbers that lie in another draft
     noCandidates: "Свободных номеров по этой просьбе нет: они решены, выданы, были на занятии или лежат в другом черновике."
   },
@@ -181,7 +199,9 @@ const ru = {
     many: "Ученики: {names}.",
     sets: "Набор номеров удалится.",
     setsKeep: "Набор номеров удалится, отметки останутся.",
-    final: "Вернуть нельзя."
+    final: "Вернуть нельзя.",
+    // the answer, on the page the teacher comes back to
+    done: "Занятие удалено: {who}, {when}"
   },
   lessonMenu: {
     // the row right above «Удалить занятие»: the site's bare «Отказаться» (`schedule.card.release`) did not say from what
@@ -201,14 +221,18 @@ const ru = {
     // `dict.planner.homeworkPlans.new.forStudent` as long as the search field of a phone: the site's text («… ученика», “Who
     // the homework is for — student name or login”) is cut in the middle of a word there and stays the spoken one
     forStudent: "Кому ДЗ — имя или логин",
-    // the placeholder of the wish in «По итогам занятия», where an empty field is an answer too
-    lessonNote: "Можно не писать: ИИ возьмёт темы этого занятия",
+    // the placeholder of the wish in «По итогам занятия», where an empty field is an answer too; in the form of `common.aiWish`. That a
+    // number of problems can be asked for nobody had guessed
+    lessonNote: "Например: 6 номеров. Пусто\u00a0— темы этого занятия",
+    // over that field, of a student the AI may not read about: the site's line («Напишите тему и уровень») asked for what an empty field gives
+    lessonByNote: "Сведения об этом ученике нейросеть не получает. О самом ученике не пишите.",
+    lessonByNoteFor: "Без сведений об ученике нейросеть подберёт для: {names}. О самих учениках не пишите.",
     // ✕ of «Продолжить: …» over the students (`lessonNew.continueOf`)
     discard: "Убрать начатое ДЗ"
   },
   drafts: {
     openDraft: "Открыть черновик «{title}»",
-    // when a draft was made: under the caption of one that has waited for two weeks, and always on its page
+    // when a draft was made: under the caption of one that has waited for two weeks, and on its page; of a fresh one it is only spoken
     made: "собран {date}",
     // nothing here at all: what this place is for, and where to look for a homework that was issued from the card of a student
     emptyWhere: "Здесь ДЗ, которые вы ещё не выдали. Выданные\u00a0— у\u00a0ученика, в\u00a0«ДЗ»",
@@ -251,11 +275,12 @@ const ru = {
     // under the date of the picked day, one line of three facts, all about that day: itself (from two own lessons on), its week, its month
     ownDay: "Вы ведёте {lessons}, {time}",
     ownWeek: "за неделю {lessons}, {time}",
-    ownMonth: "за месяц {lessons}, {time}",
+    // … the month by its name: «за неделю провели 5» over «за месяц провели 3» read as a mistake on the 2nd of January
+    ownMonth: "за {month} {lessons}, {time}",
     // … of a week and a month that are going on: how many lessons are over and how many are left. The line of the day has said «Вы» and
     // «занятий», and a word more would give each of the two a second line of a small phone
     ownWeekHeld: "за неделю провели\u00a0{held} ({time}), впереди\u00a0{n}",
-    ownMonthHeld: "за месяц провели\u00a0{held} ({time}), впереди\u00a0{n}",
+    ownMonthHeld: "за {month} провели\u00a0{held} ({time}), впереди\u00a0{n}",
     // why the sum is less than the rows: a hint
     ownTogether: "Занятия в одно время считаются один раз",
     // a day more than 45 days ago, whose lessons come from «Занятия»: under them, and in place of «В этот день занятий нет»
@@ -308,10 +333,18 @@ const en: typeof ru = {
     },
     openNobody: "Nobody has signed up yet. Students sign up themselves from their schedule.",
     selfSignUp: "They sign up and cancel by themselves, in their “Schedule”",
+    nobodyWas: "There were no students",
     countedTotal: "{count} counted",
     extraNumbers: "extra",
     finish: {
       awaitingForms: ["Waiting for a mark: {n} — {names}. Without it “{result}” is recorded.", "Waiting for a mark: {n} — {names}. Without it “{result}” is recorded."],
+      awaitingStaysForms: [
+        "Waiting for your mark: {n} — {names}. You can mark it after the lesson.",
+        "Waiting for your mark: {n} — {names}. You can mark them after the lesson."
+      ],
+      awaitingBothForms: ["Waiting for your mark: {n} — {names}. Without it {closes}, {stays}.", "Waiting for your mark: {n} — {names}. Without it {closes}, {stays}."],
+      closesForms: ["{n}\u00a0will be “{result}”", "{n}\u00a0will be “{result}”"],
+      staysForms: ["{n}\u00a0stays for you", "{n}\u00a0stay for you"],
       allMarked: "All handed-in work is marked.",
       leftForms: ["{n} not handed in: “{result}” is recorded.", "{n} not handed in: “{result}” is recorded."],
       neverJoined: "Never joined: {names} — “{result}” is recorded.",
@@ -339,6 +372,7 @@ const en: typeof ru = {
     pickFailed: "The AI selected no problems",
     editFailed: "The AI did not change the set",
     editNoChanges: "Nothing changed for “{wish}”. Name the problems, e.g. “remove {numbers}”.",
+    editNoChangesOld: "The last request to the AI changed nothing. Problems can be added and removed by hand.",
     noCandidates: "No free problems for this request: they are solved, issued, used at a lesson or in another draft."
   },
   lessonsList: {
@@ -381,7 +415,8 @@ const en: typeof ru = {
     many: "Students: {names}.",
     sets: "The set of problems will be deleted.",
     setsKeep: "The set will be deleted, the marks stay.",
-    final: "This cannot be undone."
+    final: "This cannot be undone.",
+    done: "Lesson deleted: {who}, {when}"
   },
   lessonMenu: {
     stopLeading: "Stop teaching",
@@ -396,7 +431,9 @@ const en: typeof ru = {
   },
   draftNew: {
     forStudent: "Homework for — name or login",
-    lessonNote: "You can leave it empty: the AI takes this lesson's topics",
+    lessonNote: "E.g. 6 problems. Empty\u00a0— the topics of this lesson",
+    lessonByNote: "AI gets no information about this student. Do not write about them.",
+    lessonByNoteFor: "AI gets no information about: {names}. Do not write about the students.",
     discard: "Discard the started homework"
   },
   drafts: {
@@ -427,9 +464,9 @@ const en: typeof ru = {
     clashShort: "clash",
     ownDay: "You teach {lessons}, {time}",
     ownWeek: "{lessons} in the week, {time}",
-    ownMonth: "{lessons} in the month, {time}",
+    ownMonth: "{lessons} in {month}, {time}",
     ownWeekHeld: "{held}\u00a0held in the week ({time}), {n}\u00a0ahead",
-    ownMonthHeld: "{held}\u00a0held in the month ({time}), {n}\u00a0ahead",
+    ownMonthHeld: "{held}\u00a0held in\u00a0{month} ({time}), {n}\u00a0ahead",
     ownTogether: "Lessons at the same time are counted once",
     pastOwn: "Only your own lessons are shown",
     pastOwnNone: "You had no lessons that day"

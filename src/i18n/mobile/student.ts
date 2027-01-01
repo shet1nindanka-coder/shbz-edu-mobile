@@ -152,6 +152,10 @@ const ru = {
     // An open lesson without a limit of places, in its window.
     seatsFree: "Записано: {taken}, мест хватит всем",
     seatsFreeNone: "Мест хватит всем",
+    // … whose video call holds fewer people, said in a line of its own (`callSeatsShort`): «Мест хватит всем» would argue with it, and the site's bare
+    // «Записано: 2» left it open how many places there are (Вера, round 10).
+    seatsUnlimited: "Записано: {taken}, число мест не ограничено",
+    seatsUnlimitedNone: "Число мест не ограничено",
     // Over «Записаться»: a consequence, said before the press.
     canCancel: "Запись можно отменить до начала",
     // In the place of the button while there are no seats; {action} — the button that comes back.
@@ -175,6 +179,13 @@ const ru = {
     // missed (Вера).
     pastOwn: "Твоё занятие · прошло",
     pastOther: "Прошло · тебя в списке не было",
+    // … that the teacher has finished before its time: «Сегодня, 16:05–17:35» and «прошло» at 16:42 argued with each other (Кирилл). The line
+    // of its time has no end then.
+    pastOwnEarly: "Твоё занятие · закончилось раньше",
+    pastOtherEarly: "Закончилось раньше · тебя в списке не было",
+    startedToday: "Сегодня в {time}",
+    // … of one he had asked to be let into: the words of «Занятие» (`m.studentWork.lesson.pendingOver`), for as long as it says them.
+    pastAsked: "Прошло · учитель не ответил на просьбу",
     // … and of one of others that is on.
     activeOther: "Идёт сейчас · тебя в списке нет",
     // Under the way in: the local reminder of lessons is on; the button that switches it on.
@@ -208,8 +219,9 @@ const ru = {
     askedToo: "В это же время у тебя есть ещё просьба: {title}, {time}",
     // Who leads the next lesson, when there are three of them or more: the first one and how many besides.
     leadersMore: "{name} и\u00a0ещё\u00a0{n}",
-    // «Потом: …» of the overview when a second lesson goes at the same time.
+    // «Потом: …» when more lessons of his own follow on the day it names: all of them at that very hour, or not.
     followingMore: "и ещё {n} в это время",
+    followingMoreDay: "и ещё {n} в этот день",
     requestJoin: "Попроситься на занятие",
     requestDecides: "Учитель решит, пустить ли",
     // Takes the place of that line when «Отозвать просьбу» has worked.
@@ -229,13 +241,17 @@ const ru = {
     // two it is: «Твоё ближайшее — сегодня» led to a deadline while his lesson was tomorrow (Илья).
     jumpLesson: "Твоё занятие — {date}",
     jumpHomework: "Срок ДЗ — {date}",
-    // The nearest homework on top of the page: spoken before its deadline; how many more are due that day or are overdue.
+    // The nearest homework on top of the page: spoken before its deadline; how many more are due on its day, or are overdue as it is: a bare «и
+    // ещё 1 ДЗ» did not say what it counts (Артём, round 10).
     nextDeadline: "Ближайший срок",
-    deadlineMore: "и ещё {n} ДЗ",
+    deadlineMore: "и ещё {n} ДЗ в этот день",
+    deadlineMoreOverdue: "и ещё {n} просрочено",
     // The fold at the end of the page: the month has lessons of others that are over too.
     pastMine: "Мои прошедшие занятия ({n})",
     // The fold of a day that is over: the lessons of others, after what was his.
     pastOthers: "Другие занятия ({n})",
+    // … of today: under what is on and ahead, and under his own that are over.
+    pastOthersToday: "Другие прошедшие занятия ({n})",
     // Spoken of a finished lesson whose PDF is still kept: the glyph of a file at the right of its row.
     hasPdf: "есть PDF доски",
     // The line over the month that leads to the lessons one can sign up for, under the name of that part of the list.
@@ -334,6 +350,8 @@ const en: typeof ru = {
     moved: "moved",
     seatsFree: "{taken} signed up, there is room for everyone",
     seatsFreeNone: "There is room for everyone",
+    seatsUnlimited: "{taken} signed up, no limit on places",
+    seatsUnlimitedNone: "No limit on places",
     canCancel: "You can leave until the lesson starts",
     fullWait: "If a place becomes free, “{action}” appears here",
     cancelSeat: "Another student may take your place.",
@@ -348,6 +366,10 @@ const en: typeof ru = {
     opensAfter: "Opens at {time}, when the previous lesson is over",
     pastOwn: "Your lesson · over",
     pastOther: "Over · you were not signed up",
+    pastOwnEarly: "Your lesson · finished early",
+    pastOtherEarly: "Finished early · you were not signed up",
+    startedToday: "Today at {time}",
+    pastAsked: "Over · your teacher did not answer the request",
     activeOther: "On now · you are not on the list",
     reminderOn: "We will remind you 10 minutes before",
     reminderAsk: "Remind me 10 minutes before lessons",
@@ -368,6 +390,7 @@ const en: typeof ru = {
     askedToo: "At the same time you have also asked to join: {title}, {time}",
     leadersMore: "{name} and\u00a0{n}\u00a0more",
     followingMore: "and {n} more at this time",
+    followingMoreDay: "and {n} more that day",
     requestJoin: "Ask to join the lesson",
     requestDecides: "The teacher decides whether to let you in",
     withdrawn: "Request withdrawn",
@@ -380,9 +403,11 @@ const en: typeof ru = {
     jumpLesson: "Your lesson — {date}",
     jumpHomework: "Homework due — {date}",
     nextDeadline: "Next deadline",
-    deadlineMore: "and {n} more",
+    deadlineMore: "and {n} more due that day",
+    deadlineMoreOverdue: "and {n} more overdue",
     pastMine: "My past lessons ({n})",
     pastOthers: "Other lessons ({n})",
+    pastOthersToday: "Other past lessons ({n})",
     hasPdf: "whiteboard PDF available",
     toSignUp: "{title} · {n}"
   }

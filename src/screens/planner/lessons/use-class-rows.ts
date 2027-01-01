@@ -2,7 +2,7 @@ import type { LessonBoardItem, LessonBoardModel, LessonBoardParticipant } from '
 import { lastPlanRequest } from '@/components/lessons';
 import type { LostMark } from '@/services/lost-marks';
 
-import { planStateOf, type PlanState } from '../shared/plan-state';
+import { planStateOf, standingPlanError, type PlanState } from '../shared/plan-state';
 import { boardSignal, classOverviewOf, splitParts, unseenSolution, type BoardSignal, type ClassRow, type ClassRows } from './board-logic';
 import { useBoardSignals, type ClassRowView } from './use-board-signal';
 import { useSeenSolutions } from './use-seen-solutions';
@@ -39,7 +39,7 @@ export function useClassRows(
     overview.rows.flatMap((row) => {
       const participant = byId.get(row.id);
       if (!participant) return [];
-      const planState = planStateOf(participant, now, lastPlanRequest(participant));
+      const planState = { ...planStateOf(participant, now, lastPlanRequest(participant)), failed: standingPlanError(participant.planError, participant.items.length) !== null };
       const signal = boardSignal(participant, planState, lesson, now, seen);
       const lost = participant.items.flatMap((item) => lostMarks.get(item.id) ?? []);
       const { main, extra } = splitParts(participant.items);

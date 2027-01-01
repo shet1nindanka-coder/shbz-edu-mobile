@@ -63,6 +63,12 @@ describe('the call answers in words (Даша, Софья)', () => {
     expect(textIn(app, 'call-left-said')).toBe('Тебя больше не видно и не слышно');
     // Over the header of a phone: at the bottom it lay on «Сдать фото», and she had left to take that photo (Даша).
     expect(placeOf(app, 'call-resume-chip')).toEqual({ top: expect.any(Number), bottom: undefined });
+    // Here «Видеозвонок» of this lesson stands right under it: the words alone, and the finger goes through them (Софья, round 10).
+    expect(hasTestId(app, 'call-resume')).toBe(false);
+    expect(hasTestId(app, 'lesson-call')).toBe(true);
+    // On any other page the way back is the chip's.
+    await app.rntl.act(async () => app.router.navigate('/student/homeworks'));
+    await app.advance(500);
     await touch(app, 'call-resume', 2_500);
     expect(hasTestId(app, 'call-full')).toBe(true);
     await touch(app, 'call-leave', 1_000);

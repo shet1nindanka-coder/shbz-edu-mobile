@@ -14,8 +14,8 @@ const DenseContext = createContext(false);
  * Tiles that share a width four in a row (`TileGrid`): the air at the sides is what the cell leaves, not a padding, or a six-digit
  * number beside its mark was cut to «0102…».
  */
-export function DenseTiles({ children }: { children: ReactNode }) {
-  return <DenseContext value>{children}</DenseContext>;
+export function DenseTiles({ dense = true, children }: { dense?: boolean; children: ReactNode }) {
+  return <DenseContext value={dense}>{children}</DenseContext>;
 }
 
 /** The ring of a running check, inside the 16-point place of a mark. */

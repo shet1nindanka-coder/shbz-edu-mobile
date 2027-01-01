@@ -28,13 +28,13 @@ function setWindow(width: number, height: number) {
 }
 const onTablet = () => setWindow(1180, 820);
 
-describe('«Согласия родителей  5/9» leads to the page', () => {
+describe('«Согласия родителей / Ответили 5 из 9» leads to the page', () => {
   it('is gone during a search and with a filter; the page counts the same', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students', consents: 'fixtures' });
-    // Called what it opens; the figure beside it is spoken whole (round 9).
+    // Called what it opens (round 9); how many have answered is said in words, and whom it is about is spoken whole (round 10).
     const counted = /Родители ответили: (\d+) из (\d+)/.exec(label(app, 'consent-counter-row'))!;
-    expect(text(app, 'consent-counter-row')).toMatch(new RegExp(`^Согласия родителей.*${counted[1]}/${counted[2]}$`));
-    expect(text(app, 'consent-counter-row')).toContain('Это избранные и ученики занятий на неделе');
+    expect(text(app, 'consent-counter-row')).toMatch(new RegExp(`^Согласия родителейОтветили ${counted[1]} из ${counted[2]}, всего учеников \\d+$`));
+    expect(label(app, 'consent-counter-row')).toContain('Это избранные и ученики занятий на неделе');
     await typeTestId(app, 'students-toolbar-search', 'мар');
     await app.advance(1000);
     await app.settle();
@@ -182,7 +182,7 @@ describe('«Без нейросети» (round 9)', () => {
 
   it('the developer sees the whole school at once, and his counter is the same', async () => {
     const app = await visit({ as: DEV, url: '/developer/accounts', consents: 'fixtures' });
-    const [, answered, total] = /(\d+)\/(\d+)$/.exec(text(app, 'consent-counter-row'))!;
+    const [, answered, total] = /Ответили (\d+) из (\d+)/.exec(text(app, 'consent-counter-row'))!;
     await tap(app, '#consent-counter-row');
     await app.settle();
     expect(plain(visibleText(app))).toContain(`Родители ответили: ${answered} из ${total}`);
@@ -208,7 +208,8 @@ describe('a pick by the wish alone (§6.5), with the hints off', () => {
     expect(said).toMatch(/^Без сведений об ученике/);
     expect(said).toContain('Кирилл Зайцев');
     expect(said).not.toContain('Илья Смирнов');
-    expect(String(byTestId(app, 'draft-new-note')?.props.placeholder)).toContain('ИИ возьмёт темы этого занятия');
+    // An empty wish is an answer here, and the field says so.
+    expect(plain(String(byTestId(app, 'draft-new-note')?.props.placeholder))).toContain('Пусто — темы этого занятия');
   });
 });
 

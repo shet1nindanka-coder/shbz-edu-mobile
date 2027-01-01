@@ -29,6 +29,11 @@ export type SubmissionInfoProps = {
    * press away. `compact` — whole pages under it, in the panel of a class; `page` — larger ones, where one student has a panel to himself.
    */
   photos?: 'thumb' | 'compact' | 'page';
+  /**
+   * One half of it, where the two stand apart (`BoardItemCard` of a number that waits): `line` — the words with the stamps of a phone,
+   * `photos` — the pages of a tablet, nothing on a phone.
+   */
+  part?: 'line' | 'photos';
   /** «Решение и ответ»: what the AI has read next to the reference answer; absent while the check is running. */
   onReview?: () => void;
   /** «№ 215»: every number has photos, so their names carry the number. */
@@ -49,7 +54,7 @@ export type SubmissionInfoProps = {
  * A red number says when the AI has set it («ИИ: Ошибка»): one that had turned red while the teacher was away looked like a slip of her own
  * hand. Only a red one — nobody asks who has set a green one, and a word at every number is noise.
  */
-export function SubmissionInfo({ submission, spentMinutes, now, live, result, unread, onOpenPhoto, photos = 'thumb', onReview, numberLabel, testID }: SubmissionInfoProps) {
+export function SubmissionInfo({ submission, spentMinutes, now, live, result, unread, onOpenPhoto, photos = 'thumb', part, onReview, numberLabel, testID }: SubmissionInfoProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -68,6 +73,17 @@ export function SubmissionInfo({ submission, spentMinutes, now, live, result, un
 
   const { photoFileIds } = submission;
   const large = photos !== 'thumb';
+  const pages =
+    large && part !== 'line' && photoFileIds.length > 0 ? (
+      <PhotoGrid
+        photos={photoFileIds.map((fileId) => ({ key: fileId, fileId, name: numberLabel ?? '' }))}
+        size="reading"
+        compact={photos === 'compact'}
+        onOpen={onOpenPhoto}
+        testID={testID ? `${testID}-photos` : undefined}
+      />
+    ) : null;
+  if (part === 'photos') return pages;
 
   return (
     <View style={large ? styles.stack : styles.block} testID={testID}>
@@ -123,15 +139,7 @@ export function SubmissionInfo({ submission, spentMinutes, now, live, result, un
           />
         ) : null}
       </View>
-      {large && photoFileIds.length > 0 ? (
-        <PhotoGrid
-          photos={photoFileIds.map((fileId) => ({ key: fileId, fileId, name: numberLabel ?? '' }))}
-          size="reading"
-          compact={photos === 'compact'}
-          onOpen={onOpenPhoto}
-          testID={testID ? `${testID}-photos` : undefined}
-        />
-      ) : null}
+      {pages}
     </View>
   );
 }

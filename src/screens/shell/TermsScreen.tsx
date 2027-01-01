@@ -20,8 +20,10 @@ import { LanguageSwitch } from './language-switch';
  * LEGAL TEXT: `dict.legal.gate`, whole and word for word, never a hint. The tick is off at the start and is his own: a link of the text opens the
  * document over the page and does not tick it, and back leads to the tick as it was. On a phone the text scrolls and the tick with its button stay in sight.
  *
- * «Продолжить» is never grey for want of the tick: pressed without it, it sends nothing and says what is missing in the site's own sentence, in a place
- * kept for it, and the box has the ring and the focus until it is ticked. A grey button said nothing (Светлана, round 9).
+ * «Продолжить» is never grey for want of the tick: pressed without it, it sends nothing and says what is missing in the site's own sentence, and the box
+ * has the ring and the focus until it is ticked. A grey button said nothing (Светлана, round 9). The sentence comes where it moves no button from under
+ * the finger: over it on a phone, whose foot stands on the bottom and grows upwards, under it on a tablet. A place kept for it was an empty strip
+ * between the tick and the button (round 10).
  *
  * «Выйти» asks nothing: nothing is typed here, and what has not been sent stays on the phone with its owner.
  */
@@ -70,6 +72,11 @@ export function TermsScreen() {
     setAsked(false);
   };
 
+  const missingLine = missing ? (
+    <Text variant="small" color="textMuted" align="center" testID="terms-missing">
+      {t.missing}
+    </Text>
+  ) : null;
   const answer = (
     <View style={styles.answer}>
       <View style={styles.tickRow}>
@@ -86,18 +93,7 @@ export function TermsScreen() {
         </PressableScale>
       </View>
       {accept.isError ? <Notice tone="error" text={failedActionText(accept.error, t.failed)} testID="terms-error" /> : null}
-      <Text
-        variant="small"
-        color="textMuted"
-        align="center"
-        accessibilityElementsHidden={!missing}
-        importantForAccessibility={missing ? 'auto' : 'no'}
-        aria-hidden={!missing}
-        style={missing ? null : styles.unsaid}
-        testID="terms-missing"
-      >
-        {t.missing}
-      </Text>
+      {theme.tablet ? null : missingLine}
       <Button
         label={accept.isPending ? t.submitting : t.submit}
         size="lg"
@@ -107,6 +103,7 @@ export function TermsScreen() {
         onPress={submit}
         testID="terms-submit"
       />
+      {theme.tablet ? missingLine : null}
     </View>
   );
 
@@ -161,7 +158,5 @@ const useStyles = makeStyles((t) => ({
   answer: { gap: t.space.md },
   tickRow: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md },
   tickText: { flex: 1, minWidth: 0 },
-  // Its place is kept: the button does not go down from under the finger.
-  unsaid: { opacity: 0 },
   leave: { alignSelf: 'center' },
 }));

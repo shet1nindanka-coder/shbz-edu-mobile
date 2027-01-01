@@ -9,9 +9,14 @@ import { doubtCandidates, doubtKey, isDoubtOpen, type OpenDoubts } from './revie
  * The marked numbers that wait for the teacher all the same: the AI could not judge them and no mark has been made since
  * (`doubtCandidates`). By homework id. The answer is in the history of the number, its first page is enough — the newest
  * entries; while it is on its way, and when it did not come, the number does not wait: a chip that goes out by itself is worse
- * than one that comes a moment later. `answered` — the doubts the teacher has answered on this page (`doubtKey`).
+ * than one that comes a moment later. `answered` — the doubts the teacher has answered on this page (`doubtKey`). `read` — every one of
+ * those histories has come, or will not.
  */
-export function useOpenDoubts(studentId: string, assignments: readonly TeacherHomeworkAssignment[], answered: ReadonlySet<string>): ReadonlyMap<string, OpenDoubts> {
+export function useOpenDoubts(
+  studentId: string,
+  assignments: readonly TeacherHomeworkAssignment[],
+  answered: ReadonlySet<string>,
+): { open: ReadonlyMap<string, OpenDoubts>; read: boolean } {
   const api = useApi();
   const candidates = doubtCandidates(assignments);
   const numberIds = [...new Set(candidates.map((candidate) => candidate.homeworkNumberId))];
@@ -28,5 +33,5 @@ export function useOpenDoubts(studentId: string, assignments: readonly TeacherHo
     const ids = open.get(candidate.assignmentId) ?? new Set<string>();
     open.set(candidate.assignmentId, ids.add(candidate.homeworkNumberId));
   }
-  return open;
+  return { open, read: histories.every((history) => !history.isPending) };
 }

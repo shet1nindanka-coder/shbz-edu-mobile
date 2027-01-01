@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import type { JournalFeed, ServerMonitorView } from '@/api/types';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
+import { factsOf, keepTogether } from '@/domain/keep-together';
 import { useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { makeStyles } from '@/theme';
@@ -60,6 +61,7 @@ export function ServerMonitorBlock({ query, ai, folded = false }: ServerMonitorB
   const navigation = useAppNavigation();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.devPanel.status.server;
+  const { days } = dict.planner.common;
   const [period, setPeriod] = useState<MonitorPeriod>('day');
   const [sheet, setSheet] = useState<ServerSheet | null>(null);
   // As the person has left it on this visit; until then it opens by itself when something is wrong there.
@@ -83,16 +85,16 @@ export function ServerMonitorBlock({ query, ai, folded = false }: ServerMonitorB
 
   const now = Date.parse(view.now);
   const window = view.periods[period];
-  const sampled = sampledAtText(view.latest, t, now, locale, zone);
+  const sampled = sampledAtText(view.latest, t, now, locale, days, zone);
   const status = availabilityStatusOf(view.availability);
   const telegram = telegramStateOf(view.telegram);
   const video = videoStateOf(view.video);
   const tiles = view.latest ? metricTiles(view.latest, t, locale) : [];
-  const incidents = incidentRows(view, t, m.developer.server, locale, zone);
-  const availabilityNote = availabilityCaption(view.availability.latest, t, now, locale, zone);
+  const incidents = incidentRows(view, t, m.developer.server, locale, days, zone);
+  const availabilityNote = availabilityCaption(view.availability.latest, t, now, locale, days, zone);
   const sources = view.availability.latest ? sourceLines(view.availability.latest, t) : [];
-  const aiState = aiStateOf(ai, m.developer, { now, locale, days: dict.planner.common.days, zone });
-  const telegramNote = telegramCaption(view.telegram, t, now, locale, zone);
+  const aiState = aiStateOf(ai, m.developer, { now, locale, days, zone });
+  const telegramNote = telegramCaption(view.telegram, t, now, locale, days, zone);
 
   const charts = (
     <View style={styles.charts} testID="server-charts">
@@ -145,9 +147,8 @@ export function ServerMonitorBlock({ query, ai, folded = false }: ServerMonitorB
             {t.title}
           </Text>
           {sampled ? (
-            <Text variant="small" color="textMuted" tabular numberOfLines={1} style={styles.sampled} testID="server-sampled">
-              {sampled}
-            </Text>
+            // «снимок сегодня, 16:30» is longer than the date was: on a narrow phone the name of the machine goes under it rather than lose its end.
+            <FactLine facts={factsOf(sampled).map(keepTogether)} tabular accessibilityLabel={sampled} style={styles.sampled} testID="server-sampled" />
           ) : null}
         </View>
 
@@ -255,7 +256,7 @@ const useStyles = makeStyles((t) => ({
   root: { gap: t.space.block },
   section: { gap: t.space.sm },
   captionRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: t.space.md },
-  sampled: { flexShrink: 1, textAlign: 'right' },
+  sampled: { flexShrink: 1 },
   // On the edge of the rows under it.
   part: { paddingHorizontal: 0 },
   charts: { gap: t.space.md },

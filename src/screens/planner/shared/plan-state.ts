@@ -1,8 +1,9 @@
 // Pure rules of the AI-plan state of a participant, shared by the lesson board and the homework-draft
 // board (docs/spec/05-teacher-lessons-plans.md §4.2, §5.2, §5.3). No React, no RN imports — unit-tested
 // in tests/planner-plan-state.test.ts.
+import { LIMITS } from '@/api/types/limits';
 import type { PlanParticipantLike, PlanState } from '@/components/lost-picks/plan-state';
-import { planRetryHelps } from '@/domain/plan-error';
+import { planErrorCodeOf, planRetryHelps } from '@/domain/plan-error';
 
 // Of the shared `lost-picks`: the lists and the student card ask the same.
 export { planAnchorMs, planStateOf, type PlanParticipantLike, type PlanState } from '@/components/lost-picks/plan-state';
@@ -23,12 +24,23 @@ export function planRetryOffered(state: Pick<PlanState, 'stale'>, planError: str
   return state.stale || (planError !== null && aiAvailable && planRetryHelps(planError));
 }
 
-/** What tells one answer of the AI from another. */
-export type PlanAnswerOf = Pick<PlanParticipantLike, 'id' | 'planError'> & { planRequestedAt: string };
+/**
+ * The plan error that is still true of the set: «В занятии уже максимум номеров» stood over four tiles, because the server keeps the answer
+ * and the teacher had taken numbers out since.
+ */
+export function standingPlanError(planError: string | null, itemsCount: number): string | null {
+  return planError !== null && planErrorCodeOf(planError) === 'setFull' && itemsCount < LIMITS.maxItemsPerPart ? null : planError;
+}
 
-/** This very answer: whose, what, and when it came (the server's `planRequestedAt` moves with every request and every answer). */
+/** What tells one answer of the AI from another. */
+export type PlanAnswerOf = Pick<PlanParticipantLike, 'id' | 'planError'>;
+
+/**
+ * Whose answer and what it says. No time in it: `planRequestedAt` is when the server last wrote the participant, a mark of attendance moves
+ * it, and the closed notice came back. The next request takes the key off the list instead (`withoutClosedAnswers`).
+ */
 export function answerKeyOf(participant: PlanAnswerOf): string {
-  return `${participant.id}|${participant.planError ?? 'lost'}|${participant.planRequestedAt}`;
+  return `${participant.id}|${participant.planError ?? 'lost'}`;
 }
 
 /** More answers than one class can give in an evening; the oldest leave first. */
@@ -36,6 +48,12 @@ const CLOSED_ANSWERS_KEPT = 60;
 
 export function withClosedAnswer(closed: readonly string[], key: string): readonly string[] {
   return closed.includes(key) ? closed : [...closed, key].slice(-CLOSED_ANSWERS_KEPT);
+}
+
+/** A pick of this student was accepted: what comes of it is shown, whatever he has closed before. */
+export function withoutClosedAnswers(closed: readonly string[], participantId: string): readonly string[] {
+  const rest = closed.filter((key) => !key.startsWith(`${participantId}|`));
+  return rest.length === closed.length ? closed : rest;
 }
 
 /** How much of a wish is quoted back: enough to know it again. */

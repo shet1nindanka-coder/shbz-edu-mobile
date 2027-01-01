@@ -89,17 +89,18 @@ export function LaterLessons({ later, onOpen, onMore }: LaterLessonsProps) {
   const wide = useWideTablet();
   const { dict, m } = useI18n();
   const t = dict.teacherHome.next;
-  const { noNumbers } = m.common.lesson;
+  const then = later.before ? m.teacher.home.alsoToday : t.then;
+  const notes = { noNumbers: m.common.lesson.noNumbers, nobody: dict.planner.lessonsList.nobodyEnrolled };
 
   if (later.kind === 'then') {
-    const [lead = '', at = ''] = factsOf(t.then);
+    const [lead = '', at = ''] = factsOf(then);
     // «Открытое занятие · Производная» has a dot of its own.
     const [name = '', ...topic] = factsOf(later.who);
     return (
       <View style={styles.block} testID="teacher-home-later">
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel={[format(t.then, { who: later.who, when: later.whenSpoken }), later.empty ? noNumbers : null].filter(Boolean).join(', ')}
+          accessibilityLabel={[format(then, { who: later.who, when: later.whenSpoken }), later.note && notes[later.note]].filter(Boolean).join(', ')}
           scaleTo={1}
           onPress={() => onOpen(later)}
           testID={`teacher-home-later-${later.id}`}
@@ -120,9 +121,9 @@ export function LaterLessons({ later, onOpen, onMore }: LaterLessonsProps) {
                 </Text>
               )),
               keepWhen(format(at, { when: later.when })),
-              later.empty ? (
-                <Text key="empty" color="textMuted">
-                  {keepTogether(noNumbers)}
+              later.note ? (
+                <Text key="note" color="textMuted">
+                  {keepTogether(notes[later.note])}
                 </Text>
               ) : null,
             ]}
@@ -137,14 +138,14 @@ export function LaterLessons({ later, onOpen, onMore }: LaterLessonsProps) {
     render: () => (
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={[row.timeSpoken, row.who, row.empty ? noNumbers : null].filter(Boolean).join(', ')}
+        accessibilityLabel={[row.timeSpoken, row.who, row.note && notes[row.note]].filter(Boolean).join(', ')}
         scaleTo={1}
         onPress={() => onOpen(row)}
         testID={`teacher-home-later-${row.id}`}
         style={[styles.row, styles.named]}
         pressedStyle={styles.pressed}
       >
-        <TimeAndName time={row.time} who={row.who} note={row.empty ? noNumbers : undefined} />
+        <TimeAndName time={row.time} who={row.who} note={row.note ? notes[row.note] : undefined} />
       </PressableScale>
     ),
   }));
@@ -171,7 +172,7 @@ export function LaterLessons({ later, onOpen, onMore }: LaterLessonsProps) {
   }
   return (
     <View style={[styles.block, styles.today]} testID="teacher-home-later">
-      <SectionCaption style={styles.caption}>{t.laterToday}</SectionCaption>
+      <SectionCaption style={styles.caption}>{later.before ? m.teacher.home.alsoTodayTitle : t.laterToday}</SectionCaption>
       {/* Five lessons are three lines of an iPad on its side: its window is the lowest. */}
       {wide ? <PairRows rows={rows} /> : rows.map((row) => <Fragment key={row.key}>{row.render(false)}</Fragment>)}
     </View>

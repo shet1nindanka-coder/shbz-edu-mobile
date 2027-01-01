@@ -28,7 +28,7 @@ export type HomeworkPhotosBlockProps = {
    * the fold at the end of the card (`HomeworkSentPhotos`).
    */
   withTeacher: readonly { at: string; photos: readonly AttachedPhoto[] }[] | null;
-  /** What stands over the photos of one day: «Сдано {date}», or «Приложено {date}» of those that were never handed in by him. */
+  /** What stands over the photos of one day: «Сдано {date}», or «Фото {date}» of those he may never have handed in (`wereLeftUnsent`). */
   handedInAt: (photos: readonly AttachedPhoto[]) => string;
   /** Nothing is attached and nothing ever was: of a homework that is done that is said. */
   isNone: boolean;
@@ -65,7 +65,7 @@ export type HomeworkPhotosBlockProps = {
  * had come —, and no ✕ on a tile: it can be taken off, but from the open photo, where the question says what it means. Over it, under «Ещё не сдано», what
  * waits for his press.
  *
- * A photo that was to go up and has not stands dimmed with its own ✕ (no question: nothing on the server is deleted), and ONE quiet line
+ * A photo that was to go up and has not stands dimmed with its own ✕, which asks as well (round 10), and ONE quiet line
  * says how many there are. Not red: nothing is broken and nothing is lost, it goes with the next press — «Загрузить» here, or the big
  * button. Red is a refusal of the server, with its reason and «Повторить»; it cannot be dismissed while such photos are there. Without the AI a shot
  * is held for the press (`notUploaded` does not have it): it stands like any other, and nothing is said of it.

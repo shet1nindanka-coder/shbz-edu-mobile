@@ -64,7 +64,7 @@ describe('the months «Расписание» does not hold (Анна)', () => {
     expect(textAt(app, 'lesson-open-les_august')).toMatch(/^\d\d:\d\d60 мин[\s\S]*Софья Орлова$/);
     expect(textAt(app, 'lesson-open-les_august')).not.toContain('августа');
     expect(textAt(app, 'staff-schedule-day-own')).toBe('Показаны только ваши занятия');
-    expect(textAt(app, 'staff-schedule-day-hours')).toBe('За неделю 1 занятие, 1 чза месяц 1 занятие, 1 ч');
+    expect(textAt(app, 'staff-schedule-day-hours')).toBe('За неделю 1 занятие, 1 чза август 1 занятие, 1 ч');
     // «В этот день занятий нет» would be said for the others too.
     await tap(app, '#calendar-day-2026-08-21');
     expect(textAt(app, 'staff-schedule-day-empty')).toBe('Ваших занятий в этот день не было');
@@ -138,7 +138,7 @@ describe('the months «Расписание» does not hold (Анна)', () => {
 describe('«Расписание» of a working month (Игорь, Светлана)', () => {
   it('says what has been held and what is left, and the arrows go through the days over the end of the month', async () => {
     const app = await visit({ as: IGOR, url: '/teacher/schedule?day=2026-11-30' });
-    expect(textAt(app, 'staff-schedule-day-hours')).toMatch(/^За месяц провели \d+ \(.+\), впереди \d+$/);
+    expect(textAt(app, 'staff-schedule-day-hours')).toMatch(/^За ноябрь провели \d+ \(.+\), впереди \d+$/);
     await tap(app, '#staff-schedule-day-next');
     expect(textAt(app, 'staff-schedule-day-title')).toBe('1 декабря');
     expect(textAt(app, 'calendar-month')).toContain('Декабрь 2026');

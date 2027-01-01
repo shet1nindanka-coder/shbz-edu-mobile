@@ -15,7 +15,7 @@ import { emptyFieldOf, keepsPassword, loginCheckOf, loginFailureOf, loginFailure
 import { roleWord } from "@/screens/shell/role-word";
 import { SAME_CRASH_MS, crashedAgain, planRetry, rememberRetry } from "@/screens/shell/route-retry";
 import { passwordFormProblem, withoutFullStop } from "@/screens/shell/settings/password-problem";
-import { fixedOffsetZone } from "@/domain/time-zone";
+import { fixedOffsetZone, zonedDayStart } from "@/domain/time-zone";
 import { common as commonStrings } from "@/i18n/mobile/common";
 import { shell as shellStrings } from "@/i18n/mobile/shell";
 import { student as studentStrings } from "@/i18n/mobile/student";
@@ -253,17 +253,35 @@ describe("rows of the bell (97-sync-student-shell §2.12)", () => {
     const row = (id: string, minutes: number, read = false) => ({ id, createdAt: new Date(Date.parse("2026-12-28T10:00:00.000Z") + minutes * 60_000).toISOString(), readAt: read ? "2026-12-28T12:00:00.000Z" : null });
     const ids = (rows: ReturnType<typeof row>[]) => rows.map((item) => item.id).join(" ");
     const server = [row("e", 50, true), row("d", 40), row("c", 30, true), row("b", 20, true), row("a", 10)];
-    const opened = bellOrder(server, null);
+    // The next day: nothing of it is of today.
+    const today = Date.parse("2026-12-29T00:00:00.000Z");
+    const opened = bellOrder(server, null, today);
     assert.equal(ids(opened), "d a e c b");
     const seen = opened.map(newsKey);
     // Read one by one, or all at once: the rows stay.
-    assert.equal(ids(bellOrder(server.map((item) => ({ ...item, readAt: "2026-12-28T12:00:00.000Z" })), seen)), "d a e c b");
+    assert.equal(ids(bellOrder(server.map((item) => ({ ...item, readAt: "2026-12-28T12:00:00.000Z" })), seen, today)), "d a e c b");
     // Two new ones and a known one raised again: on top, the newest first.
     const raised = { ...row("b", 65), readAt: null };
-    assert.equal(ids(bellOrder([row("g", 70), raised, row("f", 60), ...server.filter((item) => item.id !== "b")], seen)), "g b f d a e c");
+    assert.equal(ids(bellOrder([row("g", 70), raised, row("f", 60), ...server.filter((item) => item.id !== "b")], seen, today)), "g b f d a e c");
     // One that is gone leaves the others where they are.
-    assert.equal(ids(bellOrder(server.filter((item) => item.id !== "a"), seen)), "d e c b");
-    assert.deepEqual(bellOrder([], null), []);
+    assert.equal(ids(bellOrder(server.filter((item) => item.id !== "a"), seen, today)), "d e c b");
+    assert.deepEqual(bellOrder([], null, today), []);
+  });
+
+  // Илья, Кирилл, round 10: «Новое: ДЗ 1 · 6 мин назад», read, lay under unread rows of 31 and 29 December.
+  it("the bell opens with what has come today, read or not; then the unread of the days before, then the rest", () => {
+    const row = (id: string, at: string, read = false) => ({ id, createdAt: at, readAt: read ? "2027-01-01T12:00:00.000Z" : null });
+    const server = [
+      row("now", "2027-01-01T13:10:00.000Z", true),
+      row("noon", "2027-01-01T09:00:00.000Z"),
+      row("midnight", "2026-12-31T21:00:00.000Z", true),
+      row("yesterday", "2026-12-31T20:59:00.000Z", true),
+      row("unread", "2026-12-29T09:00:00.000Z"),
+      row("old", "2026-12-28T09:00:00.000Z", true),
+      row("older", "2026-12-24T09:00:00.000Z"),
+    ];
+    const today = zonedDayStart("2027-01-01", fixedOffsetZone(180)).getTime();
+    assert.deepEqual(bellOrder([...server].reverse(), null, today).map((item) => item.id), ["now", "noon", "midnight", "unread", "older", "yesterday", "old"]);
   });
 
   it("figures do not stay alone at the end or the start of a line", () => {
@@ -443,6 +461,33 @@ describe("rows of a student's bell", () => {
     assert.equal(body(older, known({ at: at(0), summary: "Верно: 121", completed: true })), "Проверено: 1 номер засчитан");
     assert.equal(body(last, known({ at: at(0), summary: null, completed: false })), "Проверено: 1 номер засчитан");
     assert.deepEqual(checkedHomeworkIds(rows), ["hw_2", "hw_1"]);
+  });
+
+  // Полина, round 10: «Засчитано не с первого раза: 010208» of two of ten, and not a word of the other eight.
+  it("the newest result that does not name all that is left says how much is", () => {
+    const result = { correct: 1, incorrect: 0, uncertain: 0, applied: 1 };
+    const older = row("homework-checked", result, "hw_1", null, -20);
+    const last = row("homework-checked", result);
+    const check = (minutes: number, unnamed: boolean, completed = false) => ({ at: at(minutes), summary: "Верно: 010208", completed, unnamed });
+    const body = (item: Row, checks: BellHomework["checks"], rows: Row[] = [last, older], left = { left: 8, total: 10 }) =>
+      studentRowText(item, { rows, homeworks: new Map([["hw_1", { label: "ДЗ 1", named: false, checks, left }]]), homeworksAsOf: NOON + 60_000, ...nothing, texts: textsOf("ru"), locale: "ru", zone }).body;
+    assert.equal(body(last, [check(0, true), check(-20, true)]), "Верно: 010208 · осталось 8 из 10");
+    assert.equal(body(older, [check(0, true), check(-20, true)]), "Верно: 010208");
+    assert.equal(body(last, [check(0, false)]), "Верно: 010208");
+    assert.equal(body(last, [check(0, false, true)], undefined, { left: 0, total: 10 }), "Верно: 010208 · ДЗ выполнено");
+    // The teacher has looked since: his row says it.
+    assert.equal(body(last, [check(0, true)], [row("homework-reviewed", { solved: 3, mistakes: 0, unsolved: 0 }, "hw_1", null, 30), last]), "Верно: 010208");
+  });
+
+  // Илья, round 10: the row names a number and no homework, and it opened the bare list of them.
+  it("«Назначен срок» of one number leads to the page of it", () => {
+    const target = (params: Row["params"]) => {
+      const item: Row = { ...row("homework-assigned", params, null), target: { screen: "student.homeworks" } };
+      return studentRowTarget(item, [item], nothing, zone);
+    };
+    assert.deepEqual(target({ variant: "deadline", numbers: "120" }), { screen: "student.number", number: "120" });
+    assert.deepEqual(target({ variant: "deadline", numbers: "120, 121" }), { screen: "student.homeworks" });
+    assert.deepEqual(target({ variant: "deadline" }), { screen: "student.homeworks" });
   });
 
   it("a new homework is told by its name, the rest stay the server's words", () => {
@@ -796,6 +841,9 @@ describe("rows of a student's bell", () => {
     assert.equal(body(last, { left: 1, total: 2 }, undefined, "en"), "ДЗ 1 · Квадратные функции: с ошибками — 1 · 1 of 2 left");
     for (const silent of [body(last, { left: 0, total: 2 }), body(last, undefined), body(last, { left: 1, total: 2 }, NOON - 1), body(told(-60), { left: 1, total: 2 })])
       assert.equal(silent, "ДЗ 1 · Квадратные функции: с ошибками — 1", "done, not read, read before the teacher had looked, an older row of it");
+    // Саша, round 10: his own new result came after it, and the old row took the figure of now.
+    const since = studentRowText(last, { rows: [row("homework-checked", { correct: 1 }, "hw_1", null, 1), last], homeworks: new Map([["hw_1", { label: "ДЗ 1", named: false, left: { left: 1, total: 2 } }]]), homeworksAsOf: NOON + 3_600_000, ...nothing, texts: textsOf("ru"), locale: "ru", zone });
+    assert.equal(since.body, "ДЗ 1 · Квадратные функции: с ошибками — 1");
   });
 
   // Анна, round 2: she marked the homework, and «Даша прислала решение» still called her to it.

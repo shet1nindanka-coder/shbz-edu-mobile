@@ -11,7 +11,7 @@ import { ListToolbar } from '@/components/list-toolbar';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { UndoToast } from '@/components/undo-toast';
 import { format, useI18n } from '@/i18n';
-import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type ScreenParams } from '@/navigation';
+import { useAppNavigation, useRefetchOnFocus, useScreenFocused, useSectionOpened, type ScreenParams } from '@/navigation';
 import { useHintsEnabled } from '@/providers';
 import { SectionTitleSwitch, ShellAppBar } from '@/screens/shell';
 import {
@@ -124,6 +124,8 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
     setSeenActivity(activity);
     setState(initialAccountList({ activity }));
   }
+  // From another section: the name that was typed here last is done with, as on «Ученики» and «Темы».
+  useSectionOpened('developer.accounts', () => setState((current) => withQuery(current, '')));
   // Stars toggled here, shown at once until the list has been read again (the site's optimistic star).
   const [starred, setStarred] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [notice, setNotice] = useState<PageNotice | null>(null);

@@ -144,7 +144,6 @@ export function useAiSetting(): AiSetting {
           closeLabel={t.turnOffKeep}
           title={t.turnOffTitle}
           dismissible={!turnOff.isPending}
-          scrimGuardMs={DOUBLE_TAP_MS}
           testID="settings-ai-off-confirm"
           footer={
             // One under the other: the words of the second one are a whole line.
@@ -183,9 +182,6 @@ export function useAiSetting(): AiSetting {
 
 /** The day of an answer that has just been given. */
 const ANSWERED_TICK_MS = 60_000;
-
-/** The second tap of a double tap on the button that opened the question (as `Dialog`). */
-const DOUBLE_TAP_MS = 400;
 
 const useStyles = makeStyles((t) => ({
   card: { gap: t.space.md },

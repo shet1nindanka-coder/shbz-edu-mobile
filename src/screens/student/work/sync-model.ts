@@ -60,31 +60,31 @@ export function deadlineTone(attention: boolean, daysLeft: HomeworkDaysLeft | nu
   return daysLeft?.urgent ? 'warning' : 'muted';
 }
 
-export type HomeworkHint = 'overdue' | 'oldMarks' | 'oldMarksTeacher' | 'oldMarksToo' | 'oldMarksUnsent' | 'oldMarksSent' | 'status';
+export type HomeworkHint = 'overdue' | 'oldMarks' | 'oldMarksSent' | 'status';
 
 /**
- * What stands under the numbers (93-sync-student §2.5 items 2, 4): «срок прошёл, но ДЗ ещё можно сдать» while it is overdue and
- * not done; where the marks of a homework nothing has been handed in for come from (`marksOrigin`); else how marks are set. One line, but
- * in an overdue one with old marks: red with nothing handed in, it was explained by nothing (Кирилл and his father, round 7) — the second,
- * short line says that alone (`oldMarksToo`). Seen with the hints off too, as on the site (owner 09.12.2026). `aiChecks` — without the AI every
- * mark is the teacher's (100 §5.6), and the card under it says so: «Решение проверит учитель» over «Отметки ставит учитель» was the same twice (test
- * people, round 9), and so was «эти фото ещё не проверены» under «Сдано, ждёт проверки».
+ * What stands under the numbers (93-sync-student §2.5 items 2, 4): «срок прошёл, но ДЗ ещё можно сдать» while it is overdue and not done; what the marks
+ * are not of (`marksOrigin`); else how marks are set. One line, but in an overdue one with old marks: red with nothing handed in, it was explained by
+ * nothing (Кирилл and his father, round 7). Of the marks there are two short sentences, whoever checks (round 10; there were five, up to three lines under a
+ * fresh homework): «Отметки — с прошлых работ», and with photos on the page «Отметки прежние» — a teacher may have marked by those. Seen with the hints off
+ * too, as on the site (owner 09.12.2026). `aiChecks` — without the AI every mark is the teacher's (100 §5.6), and the card under it says so.
  */
 export function homeworkHints(overdueOpen: boolean, marks: MarksOrigin, aiChecks = true): readonly HomeworkHint[] {
-  const unsent = aiChecks ? 'oldMarksUnsent' : 'oldMarksSent';
-  if (marks === 'unsent') return overdueOpen ? ['overdue', unsent] : [unsent];
-  if (overdueOpen) return marks === 'old' ? ['overdue', 'oldMarksToo'] : ['overdue'];
-  if (marks === 'old') return [aiChecks ? 'oldMarks' : 'oldMarksTeacher'];
-  return aiChecks ? ['status'] : [];
+  const late: readonly HomeworkHint[] = overdueOpen ? ['overdue'] : [];
+  if (marks !== null) return [...late, marks === 'old' ? 'oldMarks' : 'oldMarksSent'];
+  return overdueOpen || !aiChecks ? late : ['status'];
 }
 
 /**
- * The fact under the bar, one at a time: the teacher has changed the homework since the last hand-in — the bell brought the
+ * The fact under the bar, one at a time: under «Сдано, ждёт проверки» a photo lies on the phone that is not handed in, and that is his next step;
+ * the teacher has changed the homework since the last hand-in — the bell brought the
  * student here for that, and its row goes out as he comes; every number was solved before anything was handed in, so there is
  * nothing to do; what was sent waits for the teacher, which the headline says (`homeworkWait`), and of a large homework how much has no mark yet — one
  * sheet of forty is not all of it; some of what is left waits for him; some of the numbers are counted with mistakes. `changedAt` — `useHomeworkChange(…).at`, null after a day.
  */
 export function homeworkFact(state: {
+  /** The teacher has the homework, and one more photo is not with him yet: «не все фото сданы», as in the list. */
+  unsentMore?: boolean;
   changedAt: string | null;
   handedInAt: string | null;
   completed: boolean;
@@ -97,7 +97,8 @@ export function homeworkFact(state: {
   /** Of the numbers that are left (`leftToTeacher`): «Осталось 2 из 3» does not say that one of the two is not his. */
   withTeacher: number;
   mistakes: number;
-}): 'changed' | 'solvedBefore' | 'waits' | 'withTeacher' | 'withMistakes' | null {
+}): 'unsentMore' | 'changed' | 'solvedBefore' | 'waits' | 'withTeacher' | 'withMistakes' | null {
+  if (state.unsentMore) return 'unsentMore';
   if (state.changedAt !== null && (state.handedInAt === null || Date.parse(state.changedAt) > Date.parse(state.handedInAt))) return 'changed';
   if (state.completed && state.untouched && state.attached === 0) return 'solvedBefore';
   if (state.waits) return 'waits';
@@ -111,16 +112,21 @@ export function laterOf(a: string | null | undefined, b: string | null | undefin
   return Date.parse(b) > Date.parse(a) ? b : a;
 }
 
-/** Whose the marks of a homework nothing has been checked in are: `old` — of earlier work; `unsent` — not of the photos on the page. */
+/** Whose the marks of a homework are, when they are not of what lies there: `old` — of earlier work; `unsent` — not of the photos on the page. */
 export type MarksOrigin = 'old' | 'unsent' | null;
 
 /**
  * The marks were there before the homework: a mark belongs to the number, so a homework nothing has been handed in for yet may
- * open red, or even done — and says why. With photos that are attached and were never checked they are not about those photos, and that is
+ * open red, or even done — and says why. With photos that were never checked they are not about those photos, and that is
  * all the app knows: a teacher may have marked by them. `photosReviewed` — he has, with all of them before him.
+ *
+ * `unjudged` — the page has photos nobody has answered yet, attached, on the phone, on their way or being checked: then the marks are of before, whatever
+ * was checked earlier. «Отметки — с прошлых работ» had turned into «Отметки ставит автопроверка» the moment he pressed «Сдать», over the same red tiles.
  */
-export function marksOrigin(homework: Untouched & { photosReviewed?: boolean; numbers: readonly { status: HomeworkNumberStatus | null }[] }): MarksOrigin {
-  if (homework.latestCheckStatus !== null || homework.photosReviewed || homework.numbers.every((number) => number.status === null)) return null;
+export function marksOrigin(homework: Untouched & { photosReviewed?: boolean; numbers: readonly { status: HomeworkNumberStatus | null }[] }, unjudged = false): MarksOrigin {
+  if (homework.numbers.every((number) => number.status === null)) return null;
+  if (unjudged) return 'unsent';
+  if (homework.latestCheckStatus !== null || homework.photosReviewed) return null;
   return isUntouched(homework) ? 'old' : 'unsent';
 }
 
@@ -255,11 +261,13 @@ export type RequestRow = {
   name: string;
   /** «Сегодня, 15:50–17:20» */
   when: string;
+  /** Who is to answer. Of a lesson the schedule does not know yet — nobody. */
+  teacherNames: readonly string[];
   /** The lesson has ended and nobody has answered: for twenty minutes more the teacher may still let him in. */
   over: boolean;
 };
 
-type RequestedLesson = Pick<ScheduleLessonDto, 'id' | 'startsAt' | 'durationMinutes' | 'signup' | 'status' | 'enrolled' | 'nameNearTime'>;
+type RequestedLesson = Pick<ScheduleLessonDto, 'id' | 'startsAt' | 'durationMinutes' | 'signup' | 'status' | 'enrolled' | 'nameNearTime' | 'teacherNames'>;
 
 /** What the schedule says of a lesson whose request has been taken back or answered. */
 const ANSWERED: ReadonlySet<ScheduleLessonDto['signup']> = new Set<ScheduleLessonDto['signup']>(['request', 'declined']);
@@ -301,11 +309,11 @@ export function requestRows(
   const waits = known ? !known.enrolled && !ANSWERED.has(known.signup) : newest !== null;
   const rows = openRequests(lessons ?? [], nowMs);
   if (known && waits && !rows.includes(known)) rows.push(known);
-  const shown = rows.map((lesson) => ({ lessonId: lesson.id, name: lesson.nameNearTime, startsAt: lesson.startsAt, end: endOf(lesson) as number | null }));
-  if (newest && !known) shown.push({ lessonId: newest.lessonId, name: newest.title, startsAt: newest.startsAt, end: null });
+  const shown = rows.map((lesson) => ({ lessonId: lesson.id, name: lesson.nameNearTime, startsAt: lesson.startsAt, end: endOf(lesson) as number | null, teacherNames: lesson.teacherNames }));
+  if (newest && !known) shown.push({ lessonId: newest.lessonId, name: newest.title, startsAt: newest.startsAt, end: null, teacherNames: [] });
   const all = shown
     .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))
-    .map(({ lessonId, name, startsAt, end }) => ({ lessonId, name, when: when(startsAt, end), over: end !== null && end <= nowMs }));
+    .map(({ lessonId, name, startsAt, end, teacherNames }) => ({ lessonId, name, when: when(startsAt, end), teacherNames, over: end !== null && end <= nowMs }));
   const waited = all.filter((row) => !row.over);
   return waited.length > 0 ? waited : all;
 }
@@ -316,6 +324,15 @@ const THEORY_ROWS = 4;
 /** The topics of a lesson that have a theory file, in the lesson's order. */
 export function theoryOfLesson<T extends { title: string }>(titles: readonly string[], library: readonly T[]): T[] {
   return [...new Set(titles)].flatMap((title) => library.find((topic) => topic.title === title) ?? []).slice(0, THEORY_ROWS);
+}
+
+/**
+ * The topics the line of the next lesson names: all of them, or none — when each has its row with the theory under it, or the name says them. Of two topics
+ * the one without a row stood there alone, and «Обзор» named both (Полина, round 10).
+ */
+export function topicsToName(name: string, titles: readonly string[], theory: readonly { title: string }[]): readonly string[] {
+  const beyond = topicsBeyondTitle(name, titles);
+  return beyond.every((title) => theory.some((topic) => topic.title === title)) ? [] : beyond;
 }
 
 /** «ведёт Анна Петрова» / «ведут Анна Петрова, Олег Смирнов»; null without leaders (site `leadersLabel`). */

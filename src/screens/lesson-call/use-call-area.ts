@@ -4,6 +4,7 @@ import { AppState, Keyboard, Platform } from 'react-native';
 
 import { useDockFrame } from '@/navigation';
 import { getAppRuntime, useSession } from '@/providers';
+import { useBoardBar } from '@/services/call';
 import { usePinnedFooters } from '@/ui';
 
 import { CALL_WINDOW_KEY, DEFAULT_WINDOW, callWindowKey, parseWindowPrefs, type WindowPrefs } from './window-logic';
@@ -34,12 +35,15 @@ export function useCallSurroundings() {
   const { lessonId } = useGlobalSearchParams<{ lessonId?: string }>();
   const keyboardTop = useKeyboardTop();
   const footers = usePinnedFooters();
+  const boardBar = useBoardBar();
   const onBoard = segments[0] === 'board' && segments.length === 2;
   return {
     dock: dock.shown ? dock.inset : 0,
     keyboardTop,
     footers,
     onBoard,
+    /** … and the bar of «Сдать» or of a selection there. */
+    boardBar: onBoard ? boardBar : null,
     /** Whose whiteboard is in front. */
     boardOf: onBoard ? (lessonId ?? null) : null,
     onCallPage: segments[0] === 'call',

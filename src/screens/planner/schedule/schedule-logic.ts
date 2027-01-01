@@ -4,7 +4,7 @@
 // row says and offers (95-sync-lessons §2.8). Days and times are DEVICE-zone. No React — unit-tested in tests/planner-schedule.test.ts.
 import type { LessonListItem, LessonListResponse, ScheduleLessonDto } from '@/api/types';
 import { lessonRowName } from '@/domain/auto-title';
-import { lessonLeadersFact, lessonLeadersSpoken, type LessonLeadersTexts } from '@/components/lesson-row/logic';
+import { lessonChips, lessonLeadersFact, lessonLeadersSpoken, waitsForNumbers, type LessonLeadersTexts } from '@/components/lesson-row/logic';
 import { keepTogether } from '@/domain/keep-together';
 import { LESSON_LIST_MAX } from '@/domain/lesson-list';
 import { addDaysToDayKey } from '@/domain/moscow-time';
@@ -465,6 +465,32 @@ export function staffRowSeats(
   }
   const words = lesson.capacity === null && lesson.taken === 0 ? null : staffSeats(lesson, texts);
   return { right: null, caption: words === null ? null : keepTogether(words) };
+}
+
+/** What is missing in a teacher's own lesson ahead: not one number yet, the AI is at it, or it has failed (`failed` — of so many students). */
+export type OwnNumbers = { kind: 'empty' } | { kind: 'selecting' } | { kind: 'failed'; failed: number };
+
+/**
+ * What the row of his own lesson says of its numbers, the same as «Занятия» (`lessonRowView`). The schedule itself knows only whether there are any: of a
+ * set the AI was picking, or had failed to pick, it said «номеров пока нет» — he would have gone to do what was being done, and not have learnt of the
+ * failure (Анна, round 10). `listed` — the lesson in the answer of «Занятия»; undefined — not there, and then the plain words are all there is to say;
+ * null — not read yet: nothing is said. `lost` — of the picks on their way so many will never end (`useLostPicks`).
+ */
+export function ownNumbers(
+  lesson: Pick<ScheduleLessonDto, 'status' | 'startsAt' | 'canOpenBoard' | 'manage' | 'taken'>,
+  listed: LessonListItem | null | undefined,
+  lost: number,
+  { now, zone }: { now: number; zone: DisplayZone },
+): OwnNumbers | null {
+  const { manage, taken } = lesson;
+  if (!lesson.canOpenBoard || manage === null || listed === null || lesson.status === 'FINISHED' || Date.parse(lesson.startsAt) <= now) return null;
+  if (listed) {
+    const { errors, selecting } = lessonChips(listed, lost);
+    if (errors !== null) return { kind: 'failed', failed: errors };
+    if (selecting) return { kind: 'selecting' };
+  }
+  const counts = { manage, participantsCount: taken, failedCount: 0, pendingCount: 0, readyCount: 0 };
+  return waitsForNumbers({ ...lesson, ...counts }, now, 0, zone) ? { kind: 'empty' } : null;
 }
 
 /**

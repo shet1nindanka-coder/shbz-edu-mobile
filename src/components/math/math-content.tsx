@@ -25,9 +25,10 @@ export type MathContentProps = {
   maxCollapsedLines?: number;
   /**
    * The line «Формула записана с ошибкой» under a statement with a formula nobody can read; a student is told that the mistake is not
-   * his. Off in the developer's editor, which names the broken formulas itself.
+   * his. Off in the developer's editor, which names the broken formulas itself. `calm` — where there is nothing to ask the teacher about
+   * (the number is counted, or nobody has set it): a student reads the same without «Спроси учителя»; for the staff it is `true`.
    */
-  brokenNote?: boolean;
+  brokenNote?: boolean | 'calm';
   testID?: string;
 };
 
@@ -92,7 +93,7 @@ export function MathContent({ value, variant = 'card', size = 'normal', maxColla
   const note =
     brokenNote && document.broken ? (
       <Text variant="small" color={student ? 'label' : 'textMuted'} testID={testID ? `${testID}-broken` : undefined}>
-        {student ? m.common.math.brokenFormulaStudent : m.common.math.brokenFormula}
+        {!student ? m.common.math.brokenFormula : brokenNote === 'calm' ? m.common.math.brokenFormulaCalm : m.common.math.brokenFormulaStudent}
       </Text>
     ) : null;
 

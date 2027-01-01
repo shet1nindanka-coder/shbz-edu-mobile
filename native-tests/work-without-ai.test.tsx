@@ -117,7 +117,8 @@ describe('«Сдать на проверку» of one who has not been asked (10
     await answer(app, 'decline');
     expect(checksOf(app, 'hw_kirill_overdue1')).toHaveLength(0);
     // Who checks, and what the link does now: «Нейросеть находит ошибки за минуту…» stood under every homework (round 9).
-    expect(textIn(app, 'homework-by-teacher')).toBe('Решение проверит учительВключить и проверить нейросетью · 1 фото');
+    expect(textIn(app, 'homework-by-teacher')).toBe('Решение проверит учитель');
+    expect(textIn(app, 'homework-ai-turn-on')).toBe('Включить и проверить нейросетью');
     expect(textIn(app, 'homework-hand-in')).toBe('Добавить фото');
     // Sent after its deadline: the word, and that it was late — nothing of it is red, and «можно сдать» would call for it again.
     expect(textIn(app, 'homework-overview-left')).toBe('Сдано, ждёт проверки');
@@ -209,11 +210,14 @@ describe('a homework without the AI (100 §5.6)', () => {
     await handOver(app);
     expect(app.screen.queryAllByLabelText(/^Удалить фото/)).toHaveLength(0);
     await attach(app, 2);
-    // Over it, under «Ещё не сдано», what waits for the press; that one has its ✕, and no question.
+    // Over it, under «Ещё не сдано», what waits for the press; that one has its ✕, and the question that says what it costs (round 10).
     expect(textIn(app, 'homework-photos-not-sent')).toBe('Ещё не сдано');
     expect(textIn(app, 'homework-check-start')).toBe('Сдать на проверку · 1 фото');
     await app.rntl.fireEvent.press(app.screen.getAllByLabelText(/^Удалить фото 1 из 1/)[0]!);
     await app.settle();
+    expect(textIn(app, 'homework-photo-delete')).toContain('Вернуть его не получится');
+    await tap(app, 'button:Убрать');
+    await wait(app, 1_000, 'the question has gone');
     expect([hasTestId(app, 'homework-photo-delete'), hasTestId(app, 'homework-photos-not-sent')]).toEqual([false, false]);
 
     await app.rntl.fireEvent.press(app.screen.getAllByLabelText(/^Открыть фото 1 из 1/)[0]!);
@@ -224,7 +228,7 @@ describe('a homework without the AI (100 §5.6)', () => {
   });
 
   // Даша, Кирилл, round 9: «Включить и проверить нейросетью · 3 фото» right over «Сдать на проверку · 1 фото».
-  it('with a shot under photos the teacher has, there is one way to hand it in; then the link counts all of them', async () => {
+  it('with a shot under photos the teacher has, there is one way to hand it in; then the link is there again', async () => {
     const app = await visit({
       as: KIRILL,
       url: OPEN,
@@ -232,15 +236,15 @@ describe('a homework without the AI (100 §5.6)', () => {
       arrange: ({ mock }) => void mock.backend.consent.record({ studentId: 'usr_kirill', givenBy: 'student', signerName: 'Кирилл Зайцев', aiAllowed: false }),
     });
     await attach(app);
-    expect(textIn(app, 'homework-ai-turn-on')).toBe('Включить и проверить нейросетью · 1 фото');
+    expect(textIn(app, 'homework-ai-turn-on')).toBe('Включить и проверить нейросетью');
     await handOver(app);
     await attach(app, 2);
     expect([hasTestId(app, 'homework-ai-turn-on'), textIn(app, 'homework-check-start')]).toEqual([false, 'Сдать на проверку · 1 фото']);
     await handOver(app);
-    expect(textIn(app, 'homework-ai-turn-on')).toBe('Включить и проверить нейросетью · 2 фото');
+    expect(textIn(app, 'homework-ai-turn-on')).toBe('Включить и проверить нейросетью');
   });
 
-  it('photos that lay there unsent when it was switched off were attached that day, not handed in', async () => {
+  it('photos that lay there unsent when it was switched off are of that day, and nothing is claimed of a hand-in', async () => {
     const off: Parameters<typeof visit>[0]['arrange'] = ({ mock }) => void mock.backend.consent.record({ studentId: 'usr_polina', givenBy: 'student', signerName: 'Полина Морозова', aiAllowed: false });
     const aged: typeof off = (kit) => {
       const { homeworkPhotos } = kit.mock.backend.store;
@@ -248,7 +252,7 @@ describe('a homework without the AI (100 §5.6)', () => {
       off?.(kit);
     };
     const app = await visit({ as: 'polina@example.com', url: '/student/homeworks/hw_polina_limit', consents: 'fixtures', arrange: aged });
-    expect(textIn(app, 'homework-photos-with-teacher-at')).toMatch(/^Приложено \d+ [а-я]+/);
+    expect(textIn(app, 'homework-photos-with-teacher-at')).toMatch(/^Фото \d+ [а-я]+/);
   });
 
   // The review of round 9: with the AI on a shot nobody had sent stood like one the server has.
@@ -303,7 +307,9 @@ describe('a homework without the AI (100 §5.6)', () => {
 
   it('reviewed by the teacher with a red number: his move again', async () => {
     const app = await visit({ as: LEV, url: '/student/homeworks/hw_orphan_checked', consents: 'fixtures' });
-    expect(textIn(app, 'homework-by-teacher')).toBe('Учитель проверил решениеПеререшать: 120');
+    // The first thing on the page; «решение проверит учитель» does not stand under it (round 10).
+    expect(textIn(app, 'homework-reviewed')).toBe('Учитель проверил решениеПеререшать: 120');
+    expect([hasTestId(app, 'homework-by-teacher'), hasTestId(app, 'homework-check-result')]).toEqual([false, false]);
     // The line opens the number, and under its statement stands «Спросить учителя». The page has opened it itself: the press was answered by nothing.
     const parts = () => (byTestId(app, 'number-card-120') as HostNode).children.length;
     const before = parts();
@@ -319,12 +325,16 @@ describe('a homework without the AI (100 §5.6)', () => {
   });
 
   // Даша, round 9: over the same two photos the page said «Сдать на проверку · 2 фото» with the AI on.
-  it('… and the page is the same with the AI on, until a new photo lies there', async () => {
+  it('… and the page is the same with the AI on; his word stands until the new photo is handed in', async () => {
     const app = await visit({ as: LEV, url: '/student/homeworks/hw_orphan_checked', consents: 'all' });
-    expect(textIn(app, 'homework-by-teacher')).toBe('Учитель проверил решениеПеререшать: 120');
+    expect(textIn(app, 'homework-reviewed')).toBe('Учитель проверил решениеПеререшать: 120');
     expect([hasTestId(app, 'homework-check-start'), textIn(app, 'homework-hand-in')]).toEqual([false, 'Сдать фото']);
+    // Артём, round 10: with the first shot what was to be solved again was gone.
     await attach(app);
-    expect([hasTestId(app, 'homework-by-teacher'), textIn(app, 'homework-check-start')]).toEqual([false, 'Сдать на проверку · 3 фото']);
+    expect([textIn(app, 'homework-reviewed'), textIn(app, 'homework-check-start')]).toEqual(['Учитель проверил решениеПеререшать: 120', 'Сдать на проверку · 3 фото']);
+    await tap(app, '#homework-check-start');
+    await app.advance(1_500);
+    expect(hasTestId(app, 'homework-reviewed')).toBe(false);
   });
 
   it('switched off while the page was open: said once and quietly, not «ДЗ не сдано»', async () => {

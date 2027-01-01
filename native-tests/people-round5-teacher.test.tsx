@@ -557,17 +557,18 @@ describe('the student card', () => {
     await slide(app);
     const offered = idsOf(app, /^student-lesson-add-number-/).slice(0, 2);
     for (const id of offered) await tap(app, `#${id}`);
-    expect(textAt(app, 'student-lesson-add-count')).toBe('Выбрано: 2');
+    const picked = offered.map((id) => id.replace('student-lesson-add-number-', '')).join('');
+    expect(textAt(app, 'student-lesson-add-picked')).toBe(picked);
     unheard(app, 'planner.saveLessonItems');
     await tap(app, '#student-lesson-add-main');
     await slide(app);
     expect(textAt(app, 'student-lesson-add-refused')).toBe('Не удалось сохранить набор.');
-    expect(textAt(app, 'student-lesson-add-count')).toBe('Выбрано: 2');
+    expect(textAt(app, 'student-lesson-add-picked')).toBe(picked);
     // The lesson under the window does not say it a second time.
     expect(hasTestId(app, `student-lesson-error-${lesson}`)).toBe(false);
     await tap(app, '#student-lesson-add-main');
     await slide(app);
-    expect(hasTestId(app, 'student-lesson-add-count')).toBe(false);
+    expect(hasTestId(app, 'student-lesson-add-picked')).toBe(false);
   });
 
   it('a question about a number the AI has made green is raised until it is read', async () => {

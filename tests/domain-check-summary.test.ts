@@ -102,6 +102,20 @@ describe("the line when a check has ended", () => {
   });
 
   // Тимур, round 7: one number of three handed in, and «На фото не нашли: 113, 120» read as «the photo is bad».
+  it("one that an earlier check has sent back stands with those to be solved again, and is not asked for as new", () => {
+    const results: CheckedNumber[] = [{ homeworkNumberId: "2", number: "112", verdict: "CORRECT" }, { homeworkNumberId: "4", number: "114", verdict: "INCORRECT" }];
+    const marks: MarkedNumber[] = [
+      { homeworkNumberId: "1", number: "111", status: "RED", redo: true },
+      { homeworkNumberId: "2", number: "112", status: "GREEN" },
+      { homeworkNumberId: "3", number: "113", status: null },
+      { homeworkNumberId: "4", number: "114", status: "RED" },
+    ];
+    const summary = checkSummary(results, marks, studentWork.ru.check);
+    assert.equal(summary?.text.replaceAll("\u00a0", " "), "Верно: 112 · Перерешать: 111, 114 · Ещё сдать: 113");
+    assert.deepEqual(summary?.lines.map(({ opens }) => opens), [undefined, "1", "3"]);
+    assert.deepEqual(missingNumbers(results, marks, null).missing.map(({ number }) => number), ["113"]);
+  });
+
   it("what is left is called so; without that word the line says it as before", () => {
     const numbers = [mark("112", "GREEN"), mark("113", null), mark("120", "RED")];
     assert.deepEqual(line([result("112", "CORRECT")], numbers), ["warning", "Верно: 112 · Ещё сдать: 113, 120"]);

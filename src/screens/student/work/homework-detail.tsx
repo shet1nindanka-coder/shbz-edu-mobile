@@ -29,15 +29,18 @@ import { useServerNow } from '@/services/clock';
 import { isOnline } from '@/services/network';
 import { refreshQueries, usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Card, IconButton, LoadingState, Notice, Text, useDockInset } from '@/ui';
+import { Card, IconButton, LoadingState, Notice, Text, TextButton, useDockInset } from '@/ui';
 
 import {
+  checkComesFirst,
   handInStep,
+  handedInSince,
   hasResultLine,
   hasSeenChecks,
   isEarlierVerdict,
   isLastUnseen,
   isNothingHis,
+  isReviewSaid,
   isReviewedByTeacher,
   isSentInTime,
   isSettling,
@@ -81,6 +84,8 @@ const LONG_TITLE = 28;
 
 /** A formula is drawn after its card: for so long after a press the page may still move to show the whole statement. */
 const STATEMENT_SETTLE_MS = 700;
+/** The field of a question is measured once more so long after it has opened: the keyboard, or the button that stands over it, has its place by then. */
+const NOTE_SETTLE_MS = 350;
 /** So long the first look at a check waits for the marks set since: on a slow line the page is drawn without them. */
 const MARKS_WAIT_MS = 1500;
 /** The page has gone to its top by then, and what lies below its edge is measured where it will stay. */
@@ -131,10 +136,13 @@ const GRID_HOLDS = 20;
  *
  * Who checks (100 §5): while nobody has answered for the AI the press on «Сдать на проверку» asks him first, and what he pressed goes on by itself after
  * either answer. Without the AI — his own word, his parent's, his age, or the switch of the school — an attached photo is handed in: the card of
- * the photos says so, no check of before is told as the answer to it, and the button only adds one more. Handed in, it stays handed in: with the AI
- * allowed later, or his deadline over before he had started the check, the page still says «сдано, ждёт проверки», and the button says what it does then,
- * «Проверить нейросетью» — not «Сдать на проверку» under a homework that is handed in. «Сдано, ждёт проверки» is then the headline of the page, in the
+ * the photos says so, no check of before is told as the answer to it (`handedInSince`), and the button only adds one more. Handed in, it stays handed in:
+ * with the AI allowed later, or his deadline over before he had started the check, the page still says «сдано, ждёт проверки», and the button says what it
+ * does then, «Проверить нейросетью» — not «Сдать на проверку» under a homework that is handed in. «Сдано, ждёт проверки» is then the headline of the page, in the
  * place of «Осталось 2 из 2»: whoever had just handed everything in read that nothing was done (seven pupils of round 9).
+ *
+ * What has come of the homework has one place, the top of the page, and one voice at a time: the last check, or the teacher who has looked since
+ * (`isReviewSaid`) — his word stood in the card of the photos, under the number, and was not found (round 10).
  *
  * The same blocks are a pushed screen on a phone and the right panel of the homework list on a tablet, and a tablet that is split in
  * two or turned goes from one to the other in the middle of the work. So this stands beside the frame (`HomeworkPartsStore`) and
@@ -260,6 +268,11 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
 
   /** He has looked at everything there is, and nothing lies on the phone alone: the rest is the pupil's move, whoever checks. */
   const isReviewed = data !== undefined && isReviewedByTeacher(data.assignment, { attached: photos.waiting, onPhone: photos.unsent.length }, data.serverNow);
+  /** The photos are with the teacher as they are: no AI checks them, or none did when they were sent — one that has come since is not among those. */
+  const forTeacher = !aiChecks || (data?.assignment.sentWithoutAi === true && !photos.waiting.some((photo) => Date.parse(photo.createdAt) > Date.parse(data.serverNow)));
+  /** … and they are newer than the last check: what it had said is not about them. */
+  const isSentSince = handedInSince(photos.waiting, latestCheck, forTeacher);
+  const isAnswered = isReviewed || isSentSince;
   const t = dict.student.check;
   const copy = m.studentWork.check;
   /** The line of a check that has ended; null — every verdict of it has been overruled since. */
@@ -289,6 +302,7 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     settling,
     photos: aiChecks || photos.unsent.length > 0 ? photos.toHandIn : 0,
     others,
+    several: (data?.assignment.numbers.length ?? 0) > 1,
     live,
     outcomeOf: (ended) => outcomeOf(ended)?.text ?? null,
     onGone: leave,
@@ -313,7 +327,7 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   if (looksForDraft) setKnownDraftId(draftedId);
 
   // A failed check whose photos still wait is said on every visit: nothing else on the page tells that they were not checked.
-  const failedWaiting = latestCheck?.status === 'FAILED' && photos.waiting.length > 0 && hasResultLine(latestCheck, { aiChecks: aiChecks && !isReviewed, cameFor: false });
+  const failedWaiting = latestCheck?.status === 'FAILED' && photos.waiting.length > 0 && hasResultLine(latestCheck, { aiChecks, newer: isAnswered, cameFor: false });
   const running = isCheckRunning(latestCheck?.status) || settling;
   const { ended, newsId, cameForId, rereading, close } = useCheckResult({
     assignmentId,
@@ -359,8 +373,10 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
 
   // The line comes before his eyes — not out from under the words he is typing: then the page stays where it is.
   const resultRef = useRef<ViewInstance>(null);
-  // What a teacher has looked at since is his word: the line of the check before it would name the same numbers over it.
-  const isSaid = ended !== null && hasResultLine(ended, { aiChecks: aiChecks && !isReviewed, cameFor: ended.id === cameForId || ended.id === newsId });
+  // What a teacher has looked at since is his word: the line of the check before it would name the same numbers over it. Photos that are with him are
+  // newer than that check as well.
+  const isAskedFor = ended !== null && (ended.id === cameForId || ended.id === newsId);
+  const isSaid = ended !== null && hasResultLine(ended, { aiChecks, newer: isAnswered, cameFor: isAskedFor, nothingSince: photos.toHandIn === 0 });
   const shownNews = isSaid && ended.id === newsId ? newsId : null;
   // The check has ended before his eyes because the AI is not allowed any more: the photos are with the teacher, and that is said once, over the button.
   const [closedRefusal, setClosedRefusal] = useState<string | null>(null);
@@ -436,6 +452,20 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     // Once per change of the window: another number picked meanwhile is brought into sight by its own press.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grid]);
+  // «Спросить учителя» opens the field in its place, right over the pinned button: half of it and «Учитель видит этот вопрос» lay under that (Тимур, round
+  // 10). Once per press; what he types moves nothing.
+  const noteRef = useRef<ViewInstance>(null);
+  const [noteAsked, setNoteAsked] = useState(0);
+  const showNote = () => bringIntoSight(noteRef.current, statementRef.current, covered);
+  const showNoteRef = useRef(showNote);
+  useEffect(() => {
+    showNoteRef.current = showNote;
+  });
+  useEffect(() => {
+    if (noteAsked === 0) return;
+    const timers = [0, NOTE_SETTLE_MS].map((delay) => setTimeout(() => showNoteRef.current(), delay));
+    return () => timers.forEach(clearTimeout);
+  }, [noteAsked]);
   const choose = (id: string) => {
     setPicked({ id, by: 'hand' });
     onNumber?.(id);
@@ -466,12 +496,15 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
 
   const photosTitle = numbers.length > 1 ? m.studentWork.photos.titleAll : m.studentWork.photos.titleOne;
   const sentAt = running ? (latestCheck?.createdAt ?? null) : null;
-  /** The photos are with the teacher as they are: no AI checks them, or none did when they were sent — one that has come since is not among those. */
-  const forTeacher = !aiChecks || (assignment?.sentWithoutAi === true && !photos.waiting.some((photo) => Date.parse(photo.createdAt) > Date.parse(data?.serverNow ?? '')));
   // Of a homework that is done the AI may still look at them, when he wants it to (`optional`).
   const withTeacher = forTeacher || (isReviewed && !completed);
   const newestSent = photos.waiting.length > 0 ? newestFirst(photos.waiting)[0].createdAt : null;
-  const reviewedTo = useReviewedTo(assignmentId, isReviewed ? newestSent : null);
+  const reviewedTo = useReviewedTo(assignmentId, isReviewed ? laterOf(newestSent, latestCheck?.createdAt) : null);
+  const endedOutcome = ended && isSaid ? outcomeOf(ended) : null;
+  /** «Учитель проверил решение» over the page: in the place of the last check, unless he has come for that one (`checkComesFirst`). */
+  const reviewSaid =
+    isReviewSaid({ reviewed: isReviewed, reviewedTo, completed, running, check: latestCheck, waiting: photos.waiting, forTeacher }) &&
+    !checkComesFirst({ cameFor: isAskedFor, hasOutcome: endedOutcome !== null, reviewedTo, check: ended });
   const photoWindows = useHomeworkPhotoWindows({
     state: photos,
     title: photosTitle,
@@ -541,7 +574,7 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
   useEffect(() => {
     uncheckedRef.current = unchecked;
   });
-  /** «Включить и проверить нейросетью · 2 фото»: he has turned it on for them, and the check of them begins by itself. */
+  /** «Включить и проверить нейросетью»: he has turned it on for them, and the check of them begins by itself. */
   const turnOn = async () => {
     setBegun(true);
     if ((await consent.ask()) !== 'on') return;
@@ -576,10 +609,14 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     const allWithTeacher = teachers?.all === true && attached === 0 && !check.starting;
     /** … or its statement has the mistake: there is nothing to solve, and «Сдать фото» in mint called to hand in the broken one (Илья, round 9). */
     const nothingHis = !running && attached === 0 && !check.starting && isNothingHis(assignment.numbers, { broken, withTeacher: teachers?.ids ?? NO_IDS });
+    /** He has looked at all that is attached: a shot on the phone is then the whole next hand-in. */
+    const attachedReviewed = isReviewedByTeacher(assignment, { attached: photos.waiting, onPhone: 0 }, data.serverNow);
+    /** The teacher has the homework, and one more photo is not with him yet: it says so under «Сдано, ждёт проверки», which stays true (Тимур, round 10). */
+    const isPartSent = !completed && !running && forTeacher && onPhone > 0 && attached > onPhone && !attachedReviewed;
     // «сдано, ждёт проверки», by the rule of every list (`homeworkWait`).
     const wait = homeworkWait(
-      { completed, handedIn: isSentInTime(assignment, photos.waiting, photos.shots), photosCount: attached - onPhone, photosReviewed: isReviewed, sentWithoutAi: assignment.sentWithoutAi, deadlineAt: assignment.deadlineAt },
-      { aiChecks, allLeftToTeacher: teachers?.all === true && (attached === 0 || forTeacher), onPhone: onPhone > 0, running: running || check.starting },
+      { completed, handedIn: isSentInTime(assignment, photos.waiting, photos.shots), photosCount: attached - onPhone, photosReviewed: attachedReviewed, sentWithoutAi: assignment.sentWithoutAi, deadlineAt: assignment.deadlineAt },
+      { aiChecks, allLeftToTeacher: teachers?.all === true && (attached === 0 || forTeacher), onPhone: onPhone > 0 && !isPartSent, running: running || (check.starting && !isPartSent) },
       nowMs,
     );
     // Photos handed in without the AI are of the whole homework: which of its numbers they hold nobody knows.
@@ -587,6 +624,7 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
     // Of what is attached without the AI the newest photo is the hand-in.
     const handedInAt = laterOf(latestCheck?.createdAt, forTeacher ? newestSent : null);
     const fact = homeworkFact({
+      unsentMore: isPartSent && !check.starting,
       changedAt: change?.at ?? null,
       handedInAt,
       completed,
@@ -597,29 +635,32 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
       mistakes,
     });
     const words = m.studentWork.homework;
-    const outcome = ended && isSaid ? outcomeOf(ended) : null;
+    const outcome = reviewSaid ? null : endedOutcome;
+    const leftAfterReview = reviewSaid ? reviewLines(assignment.numbers, copy, { broken, withTeacher: teachers?.ids ?? NO_IDS }) : [];
     const endedAt = ended?.status === 'DONE' ? (ended.checkedAt ?? ended.createdAt) : null;
     const checkedOn = endedAt !== null && zonedDayNumber(endedAt, zone) < zonedDayNumber(nowMs, zone) ? format(copy.checkedOn, { date: formatDayMonth(endedAt, locale, zone, nowMs) }) : undefined;
     const gridShown = grid && numbers.length <= GRID_HOLDS;
     const unmarked = numbers.filter((number) => number.status === null).length;
-    const caption =
-      fact === 'changed'
-        ? change?.text
-          ? format(words.changed, { changes: heldChanges(change.text) })
-          : words.changedDeadline
-        : fact === 'solvedBefore'
-          ? words.solvedBefore
-          : fact === 'waits'
-            ? // One sheet of forty is not all of it. Of a short one the tiles say it.
-              unmarked > 0 && numbers.length > STRIP_HOLDS_ALL
-              ? format(words.unmarkedOf, { n: unmarked, total: numbers.length })
-              : undefined
-            : fact === 'withTeacher'
-              ? format(m.studentWork.lesson.withTeacher, { n: waitingIds?.size ?? 0 })
-              : // The line over it names such numbers in other words: «не с первого раза».
-                fact === 'withMistakes' && !outcome?.counted && mistakesOutOfSight(numbers.length, gridShown)
-                ? format(words.withMistakes, { n: mistakes })
-                : undefined;
+    const captionOf = () => {
+      switch (fact) {
+        case 'unsentMore':
+          return m.studentWork.list.unsentMore;
+        case 'changed':
+          return change?.text ? format(words.changed, { changes: heldChanges(change.text) }) : words.changedDeadline;
+        case 'solvedBefore':
+          return words.solvedBefore;
+        case 'waits':
+          // One sheet of forty is not all of it. Of a short one the tiles say it.
+          return unmarked > 0 && numbers.length > STRIP_HOLDS_ALL ? format(words.unmarkedOf, { n: unmarked, total: numbers.length }) : undefined;
+        case 'withTeacher':
+          return format(m.studentWork.lesson.withTeacher, { n: waitingIds?.size ?? 0 });
+        case 'withMistakes':
+          // The line over it names such numbers in other words: «не с первого раза».
+          return !outcome?.counted && mistakesOutOfSight(numbers.length, gridShown) ? format(words.withMistakes, { n: mistakes }) : undefined;
+        default:
+          return undefined;
+      }
+    };
     // «Сдавать ничего не нужно» of a done one: where its marks are from does not matter any more.
     // Handed in, it is not late any more: «просрочено 3 дня» in red stood over a homework that had just gone (Кирилл). «Проверяется…» is
     // said when it is with them, not before.
@@ -632,24 +673,24 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
         ? format(dict.students.review.issuedOn, { date: formatDayMonth(assignment.createdAt, locale, zone, nowMs) })
         : format(m.common.deadline.date, { date: formatDayMonth(assignment.deadlineAt, locale, zone, nowMs) })
       : (onItsWay ?? (wait === null || wait.deadline === 'muted' ? deadline.text : wait.deadline === 'late' ? dict.student.photos.gallery.late : undefined));
-    const hints = homeworkHints(deadline.attention && !isCalm, completed ? null : marksOrigin(assignment), !forTeacher);
+    const hints = homeworkHints(deadline.attention && !isCalm, completed ? null : marksOrigin(assignment, onItsWay !== null || (attached > 0 && !isReviewed)), !forTeacher);
     const hintWords = {
       overdue: words.overdue,
-      oldMarks: words.oldMarks,
-      oldMarksTeacher: words.oldMarksTeacher,
-      oldMarksToo: m.common.numbers.oldMarks,
-      oldMarksUnsent: words.oldMarksUnsent,
+      oldMarks: m.common.numbers.oldMarks,
       oldMarksSent: words.oldMarksSent,
       status: dict.student.homework.statusHint,
     };
     /** What the teacher has, by days: the last one stands on the card, those before it in the fold at its end. */
     const days = photosByDay(photos.waiting, zone);
     const handedInWord = (ofDay: readonly { createdAt: string }[]) => (wereLeftUnsent(ofDay, offSince, zone) ? m.studentWork.photos.attachedAt : m.studentWork.photos.handedInAt);
-    const missing = !aiChecks || running || latestCheck === null || selectedId === null ? null : missingKind(records.find((record) => record.id === latestCheck.id), selectedId);
+    const missing = isSentSince || running || latestCheck === null || selectedId === null ? null : missingKind(records.find((record) => record.id === latestCheck.id), selectedId);
 
     const step = handInStep({ running, attached, completed, aiChecks, onPhone, reviewed: isReviewed, full: photos.free === 0 });
     const takes = step === 'photo' || step === 'add';
-    const handedIn = step === 'check' && aiChecks && wait !== null;
+    const handedIn = step === 'check' && aiChecks && wait !== null && onPhone === 0;
+    // The AI would take the ones the teacher has looked at as well: beside «Сдать на проверку · 1 фото» the link said «· 3 фото», and she pressed
+    // neither (Даша, Кирилл, round 9). One way at a time: first what lies here goes.
+    const canTurnOn = !aiChecks && !completed && !running && aiOff?.by === 'student' && unchecked.any && !check.starting && (onPhone === 0 || onPhone === attached);
     const uploadsWait = photos.limit.waiting && photos.unsent.length > 0;
     const button = step ? (
       <HomeworkCheckBlock
@@ -689,6 +730,17 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
           <Notice tone="error" text={tasks.error} onDismiss={tasks.dismissError} dismissLabel={m.common.actions.close} testID="homework-pdf-error" />
         ) : null}
 
+        {reviewSaid ? (
+          <CheckResultNotice
+            tone="neutral"
+            text={leftAfterReview.length > 0 ? undefined : t.byTeacherDone}
+            lines={leftAfterReview}
+            when={leftAfterReview.length > 0 ? t.byTeacherDone : undefined}
+            onOpen={show}
+            announcement={null}
+            testID="homework-reviewed"
+          />
+        ) : null}
         {outcome && ended ? (
           <View ref={resultRef} collapsable={false}>
             <CheckResultNotice
@@ -720,7 +772,7 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
                 waitingSaid={fact === 'withTeacher' ? 'caption' : null}
                 aside={aside}
                 asideTone={isCalm ? 'muted' : deadlineTone(deadline.attention, daysLeft)}
-                caption={caption}
+                caption={captionOf()}
                 captionTone={fact === 'withMistakes' || fact === 'withTeacher' || fact === 'waits' ? 'muted' : 'strong'}
                 grid={gridShown}
                 testID="homework-overview"
@@ -750,11 +802,12 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
                 notesEnabled={data.notesEnabled}
                 noteMaxLength={data.limits.noteMaxLength}
                 kept={verdicts[selected.homeworkNumberId]}
-                // Without the AI every verdict is of a check that was: under a photo for the teacher it read as the answer to it.
-                earlier={!aiChecks || isEarlierVerdict(verdicts[selected.homeworkNumberId], latestCheck, check.starting)}
+                // Under photos the teacher has got since, or under what he has said of them, it read as the answer.
+                earlier={isSentSince || reviewSaid || isEarlierVerdict(verdicts[selected.homeworkNumberId], latestCheck, check.starting)}
                 looked={isLookedAt(records, selected.homeworkNumberId, selected.status)}
                 missing={missing && latestCheck ? { kind: missing, at: latestCheck.createdAt } : null}
                 newPhotos={attached > 0 || check.starting}
+                checking={onItsWay !== null || (isSentSince && !isReviewed)}
                 seenAll={hasSeenChecks(assignment.photoGallery, records)}
                 ofOtherWork={isMarkOfOtherWork(records, selected.homeworkNumberId, selected.status)}
                 lessonItem={lessonItem}
@@ -772,7 +825,11 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
                   openNoteOf(selectedId);
                 }}
                 noteOpen={askedOf.has(selected.homeworkNumberId)}
-                onOpenNote={() => openNoteOf(selected?.homeworkNumberId ?? '')}
+                onOpenNote={() => {
+                  openNoteOf(selected?.homeworkNumberId ?? '');
+                  setNoteAsked((n) => n + 1);
+                }}
+                noteRef={noteRef}
                 // Once a photo is there, or a solution is with them, it is no news how it is done: over «10 из 10» it read as if they had not come.
                 notebook={completed || running || check.starting || attached > 0 ? null : firstHandIn ? 'said' : 'hint'}
                 oneByOne={numbers.length > 1}
@@ -782,18 +839,9 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
         >
           <View ref={photosRef} collapsable={false}>
             <Card style={styles.work}>
-              {/* All is marked: «решение проверит учитель» would argue with it. */}
-              {(aiChecks && !isReviewed) || completed || running ? null : (
-                <HomeworkByTeacher
-                  state={isReviewed ? 'reviewed' : attached > onPhone || allWithTeacher ? 'sent' : onPhone > 0 ? 'held' : 'empty'}
-                  off={aiOff}
-                  // The AI would take the ones the teacher has looked at as well: beside «Сдать на проверку · 1 фото» the link said «· 3 фото», and
-                  // she pressed neither (Даша, Кирилл, round 9). One way at a time: first what lies here goes.
-                  turnOnPhotos={aiOff?.by === 'student' && unchecked.any && !check.starting && (onPhone === 0 || onPhone === attached) ? attached : 0}
-                  onTurnOn={() => void turnOn()}
-                  lines={isReviewed ? reviewLines(assignment.numbers, copy, { broken, withTeacher: teachers?.ids ?? NO_IDS }) : []}
-                  onOpen={show}
-                />
+              {/* All is marked, or he has just looked at it: «решение проверит учитель» would argue with that. */}
+              {aiChecks || isReviewed || completed || running ? null : (
+                <HomeworkByTeacher state={attached > onPhone || allWithTeacher ? 'sent' : onPhone > 0 ? 'held' : 'empty'} off={aiOff} />
               )}
               <HomeworkPhotosBlock
                 state={photos}
@@ -811,6 +859,8 @@ export function HomeworkDetail({ assignmentId, grid = false, checked = false, in
                 buttonSays={saysPreparing(step)}
               />
               {step === 'optional' ? button : null}
+              {/* Another way, not the next step: over the photos and in the colour of a link it was read as that (Тимур, Даша, round 10). */}
+              {canTurnOn ? <TextButton label={m.studentWork.homework.turnOn} tone="muted" onPress={() => void turnOn()} style={styles.link} testID="homework-ai-turn-on" /> : null}
               <HomeworkSentPhotos
                 gallery={assignment.photoGallery}
                 attached={new Set(assignment.photos.map((photo) => photo.fileId))}
@@ -905,5 +955,6 @@ const useStyles = makeStyles((t) => ({
   numbers: { gap: t.space.sm },
   hints: { gap: t.space.xxs },
   work: { gap: t.space.md },
+  link: { alignSelf: 'flex-start' },
   actions: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
 }));

@@ -11,7 +11,7 @@ import { newestFirst } from './check-model';
 import { handedInMoment } from './handed-in-moment';
 import type { HomeworkPhotos } from './use-homework-photos';
 
-/** A photo that is not handed in: attached already, or on the phone alone. */
+/** A photo that can be taken off: attached already, or on the phone alone. */
 export type OpenPhoto = { attached: AttachedPhoto } | { unsent: UnsentPhoto };
 
 /** A photo of this visit is the shot that has been standing here since it was taken: the same tile, the same picture. */
@@ -36,7 +36,7 @@ function photoMime(name: string): string {
 export type HomeworkPhotoWindows = {
   /** Opens a photo of the page over it, by the key of its tile. */
   open: (key: string) => void;
-  /** Takes one off by its key: an attached one after a question. */
+  /** Takes one off by its key, after a question. */
   takeOff: (key: string) => void;
   /** Opens a photo of a batch that has been checked. */
   openChecked: (checkId: string, index: number) => void;
@@ -49,6 +49,9 @@ export type HomeworkPhotoWindows = {
 /**
  * What opens over a homework for its photos: camera or gallery, the crop, a photo that waits — with its bin and the question —, a photo
  * of the check that runs, one of a batch that has been checked.
+ *
+ * The question is of every photo, the ones on the phone alone too: without the AI each of them lies there until «Сдать на проверку», nothing brings one back,
+ * and in the viewer the next one comes under the finger with the same bin — two taps had erased two (Софья, Артём, round 10).
  */
 export function useHomeworkPhotoWindows(options: {
   state: HomeworkPhotos;
@@ -75,11 +78,18 @@ export function useHomeworkPhotoWindows(options: {
   const [shown, setShown] = useState<{ group: 'sent' | 'open'; index: number } | null>(null);
   // The last one has been taken off, or a refusal has something to say under the viewer.
   if (shown !== null && ((shown.group === 'open' ? open : sent).length === 0 || state.removeFailure)) setShown(null);
-  const takeOff = (photo: OpenPhoto) => {
-    if ('attached' in photo) return state.askDelete(photo.attached);
+  /** The shot of the phone the question is about, by its key. It goes with its photo: on its way to the server it cannot be taken off. */
+  const [askedKey, setAskedKey] = useState<string | null>(null);
+  const askedShot = askedKey === null ? undefined : open.find((photo) => 'unsent' in photo && photo.unsent.key === askedKey);
+  if (askedKey !== null && !askedShot) setAskedKey(null);
+  const asked: OpenPhoto | null = deleting ? { attached: deleting } : (askedShot ?? null);
+  const takeOff = (photo: OpenPhoto) => ('attached' in photo ? state.askDelete(photo.attached) : setAskedKey(photo.unsent.key));
+  const confirm = () => {
+    if (!asked || 'attached' in asked) return state.confirmDelete();
     // The viewer goes on to the neighbour; without one there is nothing to look at.
     if (open.length === 1) setShown(null);
-    state.removeUnsent(photo.unsent.key);
+    setAskedKey(null);
+    state.removeUnsent(asked.unsent.key);
   };
   /** The photo of a checked batch, by the batch and its place in it; closed, it stays drawn while the window leaves. */
   const [checked, setChecked] = useState<{ checkId: string; index: number; visible: boolean } | null>(null);
@@ -87,19 +97,23 @@ export function useHomeworkPhotoWindows(options: {
 
   // «Убрать фото 2 из 3?»: the place is looked up by id in the current batch, so a batch that changed while the question is open
   // still names the right one.
-  const place = deleting ? open.findIndex((photo) => 'attached' in photo && photo.attached.id === deleting.id) : -1;
+  const place = asked ? open.findIndex((photo) => keyOf(state, photo) === keyOf(state, asked)) : -1;
+  const isSent = withTeacher && asked !== null && 'attached' in asked;
   const question = (
     <Dialog
-      visible={deleting !== null}
+      visible={asked !== null}
       title={open.length > 1 && place >= 0 ? format(copy.removeOf, { index: place + 1, total: open.length }) : copy.removeOne}
       // What he has sent is before the teacher's eyes: «вернуть не получится» alone did not say that the homework is taken back with it (Лев).
-      description={!withTeacher ? copy.removeNote : deleting !== null && options.isLastUnseen(deleting.id) ? copy.removeSentLast : copy.removeSent}
+      description={!isSent ? copy.removeNote : options.isLastUnseen(asked.attached.id) ? copy.removeSentLast : copy.removeSent}
       confirmLabel={copy.remove}
       pendingLabel={copy.removing}
       cancelLabel={dict.topics.widgets.confirm.cancel}
       pending={state.removing}
-      onConfirm={state.confirmDelete}
-      onCancel={() => state.askDelete(null)}
+      onConfirm={confirm}
+      onCancel={() => {
+        setAskedKey(null);
+        state.askDelete(null);
+      }}
       testID="homework-photo-delete"
     />
   );
@@ -119,7 +133,7 @@ export function useHomeworkPhotoWindows(options: {
       if (photo) takeOff(photo);
     },
     openChecked: (checkId, index) => setChecked({ checkId, index, visible: true }),
-    isOpen: source.sheetOpen || source.preparing || shown !== null || deleting !== null || checked?.visible === true,
+    isOpen: source.sheetOpen || source.preparing || shown !== null || asked !== null || checked?.visible === true,
     windows: (
       <>
         <PhotoSourceSheet

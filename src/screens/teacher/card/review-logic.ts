@@ -19,6 +19,7 @@ import { FOLDED_LIST_STEP, nextFoldedShow } from '@/domain/folded-list';
 import { isSentLate } from '@/domain/homework-photos';
 import { isCountedAsSolved } from '@/domain/homework-solved';
 import { groupByStatus, type FocusNumber, type StatusKey } from '@/domain/number-focus';
+import { zonedDayNumber, type DisplayZone } from '@/domain/time-zone';
 import { format, type Dictionary } from '@/lib/i18n';
 
 const NONE: readonly string[] = [];
@@ -157,6 +158,24 @@ export function homeworkWaits(
   };
 }
 
+/**
+ * The homework a row of «Требует внимания» with «на проверку» is about: the first of the current ones with numbers that wait for a mark, else the
+ * first whose photos nobody has looked at. Null — what waits is a number of a lesson: the page opens at its top, where the way to it stands.
+ * `active` — their ids in the order of the page.
+ */
+export function waitingHomework(
+  assignments: readonly (Parameters<typeof homeworkWaits>[0] & Pick<TeacherHomeworkAssignment, 'id'>)[],
+  active: readonly string[],
+  doubts: ReadonlyMap<string, OpenDoubts>,
+  now: number,
+): string | null {
+  const waits = active.flatMap((id) => {
+    const assignment = assignments.find((entry) => entry.id === id);
+    return assignment ? [{ id, ...homeworkWaits(assignment, doubts.get(id) ?? NO_DOUBTS, now) }] : [];
+  });
+  return (waits.find((entry) => entry.numbers > 0) ?? waits.find((entry) => entry.photos?.state === 'waits'))?.id ?? null;
+}
+
 const VERDICT_STATUS: Record<SolutionVerdict, HomeworkNumberStatus | null> = { CORRECT: 'GREEN', INCORRECT: 'RED', UNCERTAIN: null };
 
 /**
@@ -168,28 +187,34 @@ export function numberWord(status: HomeworkNumberStatus | null, verdict: Solutio
   return 'teacher';
 }
 
-/** A mark that argues with the freshest check that judged its number: whose mark it is only the history says. */
+/** A mark the freshest check that judged its number may not have made: whose mark it is only the history says. */
 export type Contested = { checkId: string; homeworkNumberId: string; status: HomeworkNumberStatus; checkedFrom: string };
 
+/** So many histories are read for the captions of one homework: of forty numbers a check has left to the teacher every one may have a mark. */
+const CONTESTED_ASKED = 6;
+
 /**
- * The numbers whose history has to be asked for before «Проверил ИИ, исправил учитель» is said over the photos. A check never lowers a mark
- * and gives a number that was red before a yellow one (`getStatusForAiVerdict`), so «верно» beside yellow is its own word, and «неверно»
- * beside a solved number may be a mark it has only left alone. A number the AI could not judge has had no word to change.
+ * The numbers whose history has to be asked for before «Проверили ИИ и учитель» is said over the photos: those the AI left to the teacher and
+ * that have a mark now — he has decided, and «Проверил ИИ» over his own mark was not true (promised in round 6) — and those whose mark is not the
+ * word of the AI. A check never lowers a mark and gives a number that was red before a yellow one (`getStatusForAiVerdict`), so «верно» beside yellow
+ * may be its own, and «неверно» beside a solved number a mark it has only left alone. The surest go first, for not more than six are asked about.
  */
 export function contestedMarks({ numbers, checks }: Checked): Contested[] {
   const marks = new Map(numbers.map((number) => [number.number, number] as const));
   const judged = new Set<string>();
-  return checks.flatMap((check) => {
+  const found = checks.flatMap((check) => {
     if (check.status !== 'DONE') return [];
     return check.results.flatMap(({ number, verdict }) => {
       if (judged.has(number)) return [];
       judged.add(number);
       const mark = marks.get(number);
       if (!mark || mark.status === null) return [];
-      const argues = verdict === 'CORRECT' ? mark.status === 'RED' : verdict === 'INCORRECT' && mark.status !== 'RED';
-      return argues ? [{ checkId: check.id, homeworkNumberId: mark.homeworkNumberId, status: mark.status, checkedFrom: check.createdAt }] : [];
+      if (VERDICT_STATUS[verdict] === mark.status) return [];
+      const isSure = verdict === 'UNCERTAIN' || (verdict === 'CORRECT') === (mark.status === 'RED');
+      return [{ isSure, contested: { checkId: check.id, homeworkNumberId: mark.homeworkNumberId, status: mark.status, checkedFrom: check.createdAt } }];
     });
   });
+  return [...found.filter((mark) => mark.isSure), ...found.filter((mark) => !mark.isSure)].slice(0, CONTESTED_ASKED).map((mark) => mark.contested);
 }
 
 /** The mark that stands was written by a teacher, in the homework or on a lesson, after the check had begun. `history` — the newest first. */
@@ -651,19 +676,60 @@ export function orderRange(orders: readonly number[]): string {
   return orders.length > 2 && last - first === orders.length - 1 ? `${first}–${last}` : orders.join(', ');
 }
 
-/** Every photo of a homework in the order the gallery shows them: attached now, then the checked batches (newest first). */
+/** Photos that came closer to each other than this were handed in together: the pages of one solution. */
+const HAND_IN_GAP_MS = 15 * 60_000;
+
+/**
+ * The attached photos by the hand-ins they came with, the newest first and the pages of each in their order; null — of one the time is not known.
+ * As they came, the sheet the student has just sent was the last of twenty-six (round 10).
+ */
+function attachedHandIns({ photos, photoGallery: { pending } }: Pick<TeacherHomeworkAssignment, 'photos' | 'photoGallery'>): { at: number; photos: HomeworkPhotoRef[] }[] | null {
+  const moments = new Map(photos.map((photo) => [photo.fileId, Date.parse(photo.createdAt)] as const));
+  const handIns: { at: number; photos: HomeworkPhotoRef[] }[] = [];
+  const dated = pending.map((photo) => ({ photo, at: moments.get(photo.fileId) ?? Number.NaN }));
+  if (dated.some(({ at }) => Number.isNaN(at))) return null;
+  for (const { photo, at } of dated.sort((left, right) => left.at - right.at)) {
+    const last = handIns.at(-1);
+    if (last && at - last.at <= HAND_IN_GAP_MS) {
+      last.photos.push(photo);
+      last.at = at;
+    } else handIns.push({ at, photos: [photo] });
+  }
+  return handIns.reverse();
+}
+
+/** The gallery of a homework with the newest hand-in first: the order of the page, of the viewer and of the window of a number. */
+export function orderedGallery(assignment: Pick<TeacherHomeworkAssignment, 'photos' | 'photoGallery'>): HomeworkPhotoGallery {
+  const handIns = attachedHandIns(assignment);
+  return handIns === null ? assignment.photoGallery : { ...assignment.photoGallery, pending: handIns.flatMap((handIn) => handIn.photos) };
+}
+
+/**
+ * How many of the attached photos, at the end of `orderedGallery`, came before the day of the newest one: they stand folded under «Сдано раньше
+ * (25)», and what has to be looked at now stands alone. None while the teacher has marked after all of them.
+ */
+export function sentEarlierCount(assignment: Pick<TeacherHomeworkAssignment, 'photos' | 'photoGallery'>, zone: DisplayZone): number {
+  const handIns = assignment.photoGallery.reviewedAt === null ? attachedHandIns(assignment) : null;
+  const newest = handIns?.[0];
+  if (!handIns || !newest) return 0;
+  const day = zonedDayNumber(newest.at, zone);
+  return handIns.filter((handIn) => zonedDayNumber(handIn.at, zone) < day).reduce((sum, handIn) => sum + handIn.photos.length, 0);
+}
+
+/** Every photo of a homework in the order the gallery shows them: attached now, then the checked batches (newest first). `gallery` — `orderedGallery`. */
 export function galleryPhotos(gallery: Pick<HomeworkPhotoGallery, 'pending' | 'checked'>): HomeworkPhotoRef[] {
   return [...gallery.pending, ...gallery.checked.flatMap((batch) => batch.photos)];
 }
 
 /**
- * The photos to judge ONE number by: those attached now — it may have been solved again on them — and then those of the check
- * that read it last. No check has found it and nothing is attached — every photo of the homework.
+ * The photos to judge ONE number by: those attached now — it may have been solved again on them —, the newest hand-in first, and then those of the
+ * check that read it last. No check has found it and nothing is attached — every photo of the homework.
  */
-export function numberPhotos(assignment: Pick<TeacherHomeworkAssignment, 'checks'> & { photoGallery: Pick<HomeworkPhotoGallery, 'pending' | 'checked'> }, number: string): HomeworkPhotoRef[] {
+export function numberPhotos(assignment: Pick<TeacherHomeworkAssignment, 'checks' | 'photos' | 'photoGallery'>, number: string): HomeworkPhotoRef[] {
+  const gallery = orderedGallery(assignment);
   const judged = assignment.checks.find((check) => check.status === 'DONE' && check.results.some((result) => result.number === number));
-  const own = [...assignment.photoGallery.pending, ...(judged?.photos ?? []).map(({ fileId, originalName }) => ({ fileId, originalName }))];
-  const photos = own.length > 0 ? own : galleryPhotos(assignment.photoGallery);
+  const own = [...gallery.pending, ...(judged?.photos ?? []).map(({ fileId, originalName }) => ({ fileId, originalName }))];
+  const photos = own.length > 0 ? own : galleryPhotos(gallery);
   return photos.filter((photo, index) => photos.findIndex((other) => other.fileId === photo.fileId) === index);
 }
 
@@ -695,8 +761,10 @@ export function checkMoments(
 type GalleryTexts = Dictionary['student']['photos']['gallery'] & {
   /** «Проверил ИИ · отправлены 26 дек., 13:30»: the site's «Проверены» does not say who has checked. */
   checkedByAi: string;
-  /** «Проверил ИИ, исправил учитель · отправлены 26 дек., 13:30» (`useCorrectedChecks`). */
+  /** «Проверили ИИ и учитель · отправлены 26 дек., 13:30» (`useCorrectedChecks`). */
   checkedAndCorrected: string;
+  /** «Сдано раньше (25)». */
+  sentEarlier: string;
   /** «ИИ проверяет · отправлены 27 дек., 16:37». */
   aiCheckingSent: string;
   /** «ИИ не проверил · фото 22 дек., 13:01». */
@@ -708,8 +776,10 @@ export type PhotoGalleryFacts = {
   marked?: string | null;
   /** Whose turn it is with the attached ones (`attachedPhotos`). */
   attached?: AttachedPhotos | null;
-  /** The batches whose verdict the teacher has changed (`useCorrectedChecks`). */
+  /** The batches the teacher has decided on or changed a number of (`useCorrectedChecks`). */
   corrected?: ReadonlySet<string>;
+  /** How many of the attached ones, at their end, came on an earlier day (`sentEarlierCount`). */
+  earlier?: number;
 };
 
 export type PhotoGalleryGroup = {
@@ -719,6 +789,8 @@ export type PhotoGalleryGroup = {
    * из 2» / «Проверил ИИ · отправлены 3 дек., 18:40 · после срока».
    */
   label: string;
+  /** A closed fold, called by its label. */
+  folded: boolean;
   photos: HomeworkPhotoRef[];
   /** Index of the group's first photo in `galleryPhotos(gallery)` (the viewer's order). */
   start: number;
@@ -726,8 +798,8 @@ export type PhotoGalleryGroup = {
 
 /**
  * The batches of the teacher's gallery (the site's `HomeworkPhotoGallery`, variant teacher): the photos
- * attached now — the AI reads them, nobody does, or a teacher's mark came after the last of them (`reviewedAt`, 99 §7.4) — then every
- * checked batch with when it was sent; a batch sent after the deadline says so (93 §2.8.4, `isSentLate`). `formatDate` renders the
+ * attached now — the AI reads them, nobody does, or a teacher's mark came after the last of them (`reviewedAt`, 99 §7.4) —, those of them that
+ * came on an earlier day under a fold, then every checked batch with when it was sent; a batch sent after the deadline says so (93 §2.8.4, `isSentLate`). `formatDate` renders the
  * moment in the device zone.
  */
 export function photoGalleryGroups(
@@ -735,7 +807,7 @@ export function photoGalleryGroups(
   deadlineAt: string | null,
   t: GalleryTexts,
   formatDate: (iso: string) => string,
-  { marked = null, attached = null, corrected }: PhotoGalleryFacts = {},
+  { marked = null, attached = null, corrected, earlier = 0 }: PhotoGalleryFacts = {},
 ): PhotoGalleryGroup[] {
   const attachedLabel = () => {
     if (gallery.reviewedAt) return [format(t.reviewed, { date: formatDate(gallery.reviewedAt) }), marked].filter(Boolean).join(' · ');
@@ -748,9 +820,11 @@ export function photoGalleryGroups(
     return format(batch.status === 'FAILED' ? t.failed : t.running, { date });
   };
   const groups: Omit<PhotoGalleryGroup, 'start'>[] = [
-    ...(gallery.pending.length > 0 ? [{ key: 'pending', label: attachedLabel(), photos: gallery.pending }] : []),
+    { key: 'pending', label: attachedLabel(), folded: false, photos: gallery.pending.slice(0, gallery.pending.length - earlier) },
+    { key: 'earlier', label: format(t.sentEarlier, { n: earlier }), folded: true, photos: gallery.pending.slice(gallery.pending.length - earlier) },
     ...gallery.checked.map((batch) => ({
       key: batch.checkId,
+      folded: false,
       label: isSentLate(batch.sentAt, deadlineAt) ? `${checkedLabel(batch)} · ${t.late}` : checkedLabel(batch),
       photos: batch.photos,
     })),

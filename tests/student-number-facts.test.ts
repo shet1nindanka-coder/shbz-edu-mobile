@@ -30,6 +30,26 @@ describe("the topic to open on", () => {
     assert.equal(openingTopicId(topics, null), "first");
     assert.equal(openingTopicId([], null), null);
   });
+
+  // Анна, round 10: every linear number lay in a homework of his, and the sheet opened on two closed folds.
+  it("passes over a topic whose every number he has been given: the next one of the book, then from its beginning", () => {
+    const book = [...topics, topic("last", "Интеграл", [null, null])];
+    const given = (...ids: string[]) => (id: string) => ids.includes(id);
+    assert.equal(openingTopicId(book, current(["now"]), given()), "now");
+    assert.equal(openingTopicId(book, current(["now"]), given("now1")), "last");
+    assert.equal(openingTopicId(book, current(["now"]), given("now1", "last0")), "last");
+    assert.equal(openingTopicId(book, current(["now"]), given("now1", "last0", "last1")), "first");
+    // Another topic of his own goes before the next of the book, and so does that of his newest homework.
+    assert.equal(openingTopicId(book, current(["first", "last"]), given("first0")), "last");
+    assert.equal(openingTopicId(book, current(["first"], "Интеграл"), given("first0")), "last");
+    assert.equal(openingTopicId(book, null, given("first0")), "now");
+    // A new student works on nothing yet: the first of the book, and not the one after it.
+    assert.equal(openingTopicId(book, current([]), given()), "first");
+    assert.equal(openingTopicId(book, null, given()), "first");
+    // Nothing is free anywhere: as it was.
+    assert.equal(openingTopicId(book, current(["now"]), () => true), "now");
+    assert.equal(openingTopicId([], null, given()), null);
+  });
 });
 
 describe("where a number stands already", () => {

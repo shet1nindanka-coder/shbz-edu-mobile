@@ -42,7 +42,7 @@ export function AiConsentSheet({ visible, send, onSettle, onClosed }: AiConsentS
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
 
-  // Closed for a moment after it was asked to open: a timer, not the clock of the device, opens it (as `scrimGuardMs`).
+  // Closed for a moment after it was asked to open: a timer, not the clock of the device, opens it (as the backdrop of every sheet).
   const tooEarly = useRef(true);
   useEffect(() => {
     if (!visible) return;
@@ -106,7 +106,6 @@ export function AiConsentSheet({ visible, send, onSettle, onClosed }: AiConsentS
       closeLabel={t.close}
       title={t.title}
       dismissible={pending === null}
-      scrimGuardMs={DOUBLE_TAP_MS}
       holdHeight={error !== null}
       // The whole question is before his eyes on a phone of 375 × 667: at the usual 0.88 its last line was cut in half by the buttons (round 9).
       maxHeightRatio={0.97}

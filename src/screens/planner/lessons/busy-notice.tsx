@@ -8,7 +8,7 @@ import { keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
 import { toLocalDateTimeInput } from '@/domain/time-zone';
 import { format, useI18n } from '@/i18n';
 import { useCurrentUser } from '@/providers';
-import { Notice, TextButton } from '@/ui';
+import { Notice, Text, TextButton } from '@/ui';
 
 import { staffRowName } from '../schedule/schedule-logic';
 import { lessonEndsAt, lessonSlot, nextFreeStart, overlappingLessons, ownLessons, studentBusyAt } from './new-lesson-logic';
@@ -33,6 +33,9 @@ export type BusyNoticeProps = {
 
 /** So many lessons are named; the rest is «и ещё 2». */
 const NAMED = 3;
+/** On both sides of a dash it lets «17:00–18:00» go to the next line in one piece. Not for the ear. */
+const WORD_JOINER = '\u2060';
+const WHOLE_DASH = `${WORD_JOINER}–${WORD_JOINER}`;
 
 /**
  * «В это время у вас: Лев Орлов, 19:20–20:05», several in lines of their own, under the time of a new or a moved lesson and over
@@ -70,7 +73,8 @@ export function BusyNotice({ startsAt, durationMinutes, exceptId, movedFrom = nu
   };
   const named = busy
     .slice(0, NAMED)
-    .map((lesson) => format(t.busyLesson, { title: nameOf(lesson), time: keepTogether(`${clock(lesson.startsAt)}–${clock(lessonEndsAt(lesson))}`) }));
+    // A line may break after a dash: «17:00–» stood alone at the end of one (Анна, round 10).
+    .map((lesson) => format(t.busyLesson, { title: nameOf(lesson), time: keepTogether(`${clock(lesson.startsAt)}${WHOLE_DASH}${clock(lessonEndsAt(lesson))}`) }));
   if (busy.length > NAMED) named.push(format(t.busyMore, { n: busy.length - NAMED }));
   const text = [
     // Several stand in lines of their own: joined, the line broke inside «19:20–20:05».
@@ -79,11 +83,12 @@ export function BusyNotice({ startsAt, durationMinutes, exceptId, movedFrom = nu
   ]
     .filter((line) => line !== null)
     .join('\n');
+  const spoken = text.replaceAll(WORD_JOINER, '');
   return (
     <View ref={reveal?.noticeRef} onLayout={reveal?.onNoticeLayout} collapsable={false}>
       <Notice
         tone="warning"
-        text={text}
+        announcement={spoken}
         action={
           free === null || !onPick ? undefined : (
             <TextButton
@@ -97,7 +102,11 @@ export function BusyNotice({ startsAt, durationMinutes, exceptId, movedFrom = nu
           )
         }
         testID={testID}
-      />
+      >
+        <Text variant="smallMedium" color="yellowText" accessibilityLabel={spoken}>
+          {text}
+        </Text>
+      </Notice>
     </View>
   );
 }

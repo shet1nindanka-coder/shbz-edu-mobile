@@ -216,12 +216,13 @@ describe('«Занятия» of a student', () => {
 });
 
 describe('less words', () => {
-  it('a draft over the homework is «Черновик»; that the student does not see it is said to a screen reader', async () => {
+  it('a draft over the homework has its deadline under the name of the fold; that the student does not see it is said to a screen reader', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     // Three of them are one closed row (round 6).
     await tap(app, '#student-drafts-toggle');
     const [draft] = idsOf(app, /^student-draft-/);
-    expect(textAt(app, draft!)).toMatch(/Черновик/);
+    // «Черновик» under «Черновики ДЗ (3)» was the same word in every row (round 10).
+    expect(textAt(app, draft!)).toMatch(/(до|сегодня|завтра|просрочено|без срока).*\d номер/);
     expect(textAt(app, draft!)).not.toContain('не видит');
     expect(labelOf(app, draft!)).toContain('Черновик, ученик его не видит');
   });

@@ -41,6 +41,8 @@ export type HomeworkNumberCardProps = {
   missing?: { kind: MissingKind; at: string } | null;
   /** New photos wait on the page, or are on their way: what the last ones had is not said over them. */
   newPhotos?: boolean;
+  /** The homework is on its way, being checked, or with the teacher: the mark is not of what has just been handed in, nor is a verdict of before. */
+  checking?: boolean;
   /** Every check of this homework was seen on this phone (`hasSeenChecks`) … */
   seenAll?: boolean;
   /** … and none of them, nor anybody since, has set its mark (`isMarkOfOtherWork`). */
@@ -60,6 +62,8 @@ export type HomeworkNumberCardProps = {
   /** The field of the question stands open: he has pressed its row, or written in it, on this visit. */
   noteOpen: boolean;
   onOpenNote: () => void;
+  /** The field with the line under it: the page brings it into sight when it has been opened by a press. */
+  noteRef?: Ref<ViewInstance>;
   /** «Реши в тетради и сфотографируй»: `said` — always, `hint` — with the hints on. Null — there is nothing to do in this homework. */
   notebook: 'said' | 'hint' | null;
   /** The homework has other numbers: they need not come in one photo. */
@@ -80,14 +84,16 @@ export type HomeworkNumberCardProps = {
  * What a lesson has said of a number stands here as on its own page, whichever of the two is newer, the check or the lesson — «На занятии:
  * перерешай» and why, «Сдано на занятии…» of a solution that waits: a bare red mark here sent the student to look for the reason
  * (Полина), and the homework knew nothing of a number handed in an hour ago (Софья). A number with a mistake in its statement
- * has «Спроси учителя» for all that is to be done: «перерешай» under it blamed him for it (Илья). Where «перерешай» stands in red under the
- * statement, the label «не решено» beside the number is left out: one red number said it four times (Даша).
+ * has «Спроси учителя» for all that is to be done: «перерешай» under it blamed him for it (Илья) — once the number is counted, only whose the mistake is.
+ * What a line under the statement says is not said beside the number, whenever that line is from: one red number said it four times (Даша), and the moment
+ * she handed in a new photo the line became «Прошлая проверка: перерешай» and «не решено» came up in red, as the answer to it (round 10). While the
+ * homework is with them the label is not drawn at all; the tile keeps its sign, and a screen reader hears the status.
  *
  * The question is a row, «Спросить учителя», until it is pressed or there is something in the field: an empty box right under an equation,
  * the only one of the page, was taken for the place of the answer by every newcomer of round 8, whatever its placeholder said. Where the
  * answer goes stands in its place — «Реши в тетради и сфотографируй, можно по одному номеру».
  */
-export function HomeworkNumberCard({ lit = false, number, notesEnabled, noteMaxLength, kept, earlier = false, looked = false, missing = null, newPhotos = false, seenAll = false, ofOtherWork = false, lessonItem = null, statementRef, onStatementLayout, topicTitle, nowMs, onNoteFocus, noteOpen, onOpenNote, notebook, oneByOne }: HomeworkNumberCardProps) {
+export function HomeworkNumberCard({ lit = false, number, notesEnabled, noteMaxLength, kept, earlier = false, looked = false, missing = null, newPhotos = false, checking = false, seenAll = false, ofOtherWork = false, lessonItem = null, statementRef, onStatementLayout, topicTitle, nowMs, onNoteFocus, noteOpen, onOpenNote, noteRef, notebook, oneByOne }: HomeworkNumberCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
@@ -105,7 +111,7 @@ export function HomeworkNumberCard({ lit = false, number, notesEnabled, noteMaxL
   const broken = useMemo(() => findBrokenFormulas(number.conditionLatex ?? '').length > 0, [number.conditionLatex]);
   const unsolved = number.status === null || number.status === 'RED';
   const { homeworkNumberId } = number;
-  const ofLesson = useLessonWord({ id: homeworkNumberId, status: number.status }, { item: lessonItem, checkedAt: missing?.at ?? kept?.at ?? null, inHomework: true, nowMs });
+  const ofLesson = useLessonWord({ id: homeworkNumberId, status: number.status }, { item: lessonItem, checkedAt: missing?.at ?? kept?.at ?? null, nowMs });
   useHearLessonWord(ofLesson, lessonItem);
   const spoken = useHasLessonSpoken(homeworkNumberId, lessonItem);
   // The mark of a solved number says it all: «Принято» of the lesson under «Автопроверка: верно» would be one word too many. And what is of
@@ -116,7 +122,8 @@ export function HomeworkNumberCard({ lit = false, number, notesEnabled, noteMaxL
   const said = broken && (verdict === 'redo' || verdict === 'teacherRedo') ? null : verdict;
   // What the line under the statement says is not said beside the number as well: neither the red word, nor the yellow one — nor its dot
   // alone, which was taken for something not read yet (Мария).
-  const markSaid = said === 'correctLater' || lessonSays?.tone === 'RED' || (!earlier && (said === 'redo' || said === 'teacherRedo'));
+  const saidBelow = (said !== null && said !== 'teacher') || lessonSays?.tone === 'RED' || lessonSays?.tone === 'waiting';
+  const markSaid = saidBelow || (checking && number.status === 'RED');
   // Solved, with the teacher, or with a mistake in its statement — there is nothing to take a photo of.
   const toSolve = notebook !== null && unsolved && !broken && said !== 'teacher' && lessonSays?.tone !== 'waiting';
   const how = toSolve ? (
@@ -193,7 +200,7 @@ export function HomeworkNumberCard({ lit = false, number, notesEnabled, noteMaxL
 
         {number.conditionLatex?.trim() ? (
           // `MathContent` draws the soft panel of a statement itself.
-          <MathContent value={number.conditionLatex} variant={nested ? 'bare' : 'card'} testID={`number-condition-${number.number}`} />
+          <MathContent value={number.conditionLatex} variant={nested ? 'bare' : 'card'} brokenNote={unsolved ? true : 'calm'} testID={`number-condition-${number.number}`} />
         ) : tasksFile ? (
           <PressableScale
             accessibilityRole="link"
@@ -218,6 +225,7 @@ export function HomeworkNumberCard({ lit = false, number, notesEnabled, noteMaxL
           verdict={said}
           result={kept?.result}
           earlier={earlier}
+          checking={checking}
           // «Ошибка в условии, не у тебя. Спроси учителя» is all that is to be said of a broken one.
           missing={newPhotos || broken ? null : (missing?.kind ?? null)}
           markIsOlder={isOlderMark({ ofOtherWork, notFound: missing !== null, kept, spoken, seenAll })}
@@ -242,7 +250,7 @@ export function HomeworkNumberCard({ lit = false, number, notesEnabled, noteMaxL
           }}
         />
       ) : (
-        <View style={styles.note}>
+        <View ref={noteRef} collapsable={false} style={styles.note}>
           <TextArea
             variant="note"
             // The cursor goes where he has pressed. A field that stood open does not take it.

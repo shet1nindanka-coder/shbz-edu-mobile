@@ -13,7 +13,7 @@ import { mergeLocalWrite, mergeQueryData, refreshQueries } from '@/services/quer
 import type { UnsentPhoto } from '@/services/unsent-photos';
 import { useEventAnnouncement } from '@/ui';
 
-import { serverReason } from './hand-in-failure';
+import { handInReason } from './hand-in-failure';
 import { lessonCheckErrorText } from './lesson-check-error';
 import { applySubmission, isCheckRunning, lessonFailure, lessonOutcome, trackLessonOutcomes } from './logic';
 import { useLessonChecks } from './use-lesson-checks';
@@ -40,7 +40,7 @@ export type LiveLessonState = {
 };
 
 export type SubmitFailure = {
-  /** The server's own words; null — no answer has come. */
+  /** Why, in words (`handInReason`); null — no answer has come. */
   reason: string | null;
   /** The same shots may be sent once more (`canSendAgain`). */
   again: boolean;
@@ -130,7 +130,7 @@ export function useLiveLesson(lesson: ActiveLessonDto, live: boolean): LiveLesso
   const announce = useEventAnnouncement(live);
   const outcomeTexts = useLessonOutcomeTexts();
   const describeOutcome = useCallback(
-    (item: Pick<LessonItemDto, 'number' | 'result' | 'submission'>): string | null => {
+    (item: Pick<LessonItemDto, 'number' | 'result' | 'submission' | 'closed'>): string | null => {
       if (!item.submission) return null;
       const failure = lessonFailure(item);
       const shown = lessonOutcome(item, outcomeTexts);
@@ -177,12 +177,12 @@ export function useLiveLesson(lesson: ActiveLessonDto, live: boolean): LiveLesso
       if (isCheckRunning(result.submission.status)) return;
       // Accepted without an AI check — its limit is over, it is off, or he does without it: there is nothing to wait for, so the outcome is spoken now, and what follows from
       // it — «Пересдать», the lock of the extra part — is read from the server once.
-      const outcome = describeOutcome({ number: item.number, result: null, submission: result.submission });
+      const outcome = describeOutcome({ number: item.number, result: null, submission: result.submission, closed: false });
       if (outcome) announce(outcome);
       void poll().catch(() => undefined);
     },
     onError: (failure, { item }) => {
-      setFailures((current) => ({ ...current, [item.id]: { reason: serverReason(failure), again: canSendAgain(failure), submissionId: item.submission?.id ?? null } }));
+      setFailures((current) => ({ ...current, [item.id]: { reason: handInReason(failure, { tooOften: m.studentWork.check.tooOften }), again: canSendAgain(failure), submissionId: item.submission?.id ?? null } }));
       limit.note(failure);
       // Only the answer may have been lost: the lesson says so by a newer hand-in.
       if (isNetworkError(failure)) void refreshQueries(queryClient, { queryKey: qk('studentWork', 'getLiveLesson'), exact: true });

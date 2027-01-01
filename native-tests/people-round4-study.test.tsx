@@ -146,12 +146,12 @@ describe('the month and its day (Полина, Кирилл, Саша, Артё�
     expect(hasTestId(app, 'schedule-day-empty')).toBe(false);
   });
 
-  it('today begins with what is on, his own first; what is over is folded at its end', async () => {
+  it('today begins with what is on, his own first; what is over of others is folded at its end', async () => {
     const app = await visit({ as: 'artem@example.com', url: '/student/deadlines' });
     const order = idsOf(app, 'schedule-day-panel', /^schedule-(lesson-les_[a-z_]+|deadline-hw_[a-z_]+|day-over-toggle)$/);
     expect(order[0]).toBe('schedule-lesson-les_live');
     expect(order.at(-1)).toBe('schedule-day-over-toggle');
-    expect(spoken(app, 'schedule-day-over-toggle')).toMatch(/^Прошедшие занятия \(\d+\)$/);
+    expect(spoken(app, 'schedule-day-over-toggle')).toMatch(/^Другие прошедшие занятия \(\d+\)$/);
     const rows = () => idsOf(app, 'schedule-day-panel', /^schedule-lesson-les_[a-z_]+$/).length;
     const before = rows();
     await tap(app, '#schedule-day-over-toggle');
@@ -297,15 +297,15 @@ describe('a newcomer (Тимур)', () => {
     expect(hasTestId(app, 'home-starter-homework') && hasTestId(app, 'home-starter-theory')).toBe(true);
   });
 
-  it('«Выйти» asks and names the login; «Освободить место» answers in its own place', async () => {
+  it('«Выйти» asks and names the login; «Освободить память» answers in its own place', async () => {
     const app = await visit({ as: 'timur@example.com', url: '/settings' });
     const heard = listen();
     await tap(app, '#settings-clear-cache');
     await confirm(app, 'Освободить');
     await wait(app, 500, 'cleared');
-    expect(textIn(app, 'settings-cache-cleared')).toBe('Готово, место освобождено');
+    expect(textIn(app, 'settings-cache-cleared')).toBe('Готово, память освобождена');
     expect(hasTestId(app, 'settings-clear-cache')).toBe(false);
-    expect(heard()).toContain('Готово, место освобождено');
+    expect(heard()).toContain('Готово, память освобождена');
     await tap(app, '#settings-logout');
     await wait(app, 500, 'the question');
     expect(app.path()).toBe('/settings');
@@ -320,7 +320,7 @@ describe('a newcomer (Тимур)', () => {
     expect(app.path()).toBe('/login');
   });
 
-  it('«Освободить место» takes only what the server can give again', async () => {
+  it('«Освободить память» takes only what the server can give again', async () => {
     const app = await visit({ as: 'timur@example.com', url: '/settings' });
     // What this device alone knows: from when a lesson was moved, which numbers a check has counted.
     const own = [

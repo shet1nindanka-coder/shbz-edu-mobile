@@ -31,8 +31,7 @@ export type CallRowProps = {
 
 /**
  * One student of the parent-calls list (06 §1.4 item 4; docs/design/glass-over-paper.md §1a): the avatar
- * and the name; when a call is due — how long ago the parents were reached and a one-word chip; and the answer to what was
- * done about him today (`callRowCaption`). The
+ * and the name, when the parents were last talked to (`callRowCaption`) and, when a call is due, a one-word chip. The
  * whole row is pressed; the form and the history are behind it, the dates are in the row's spoken name. Two
  * students of one name have their logins before the days. A long name takes the lines it needs, as on «Ученики», rather than lose its end beside the chip.
  */
@@ -74,7 +73,7 @@ export function CallRow({ student, canRecord, highlighted, namesake, unsaved, se
         title={student.studentName}
         titleLines={3}
         subtitle={caption}
-        // «согласия ещё нет» at its end is never cut: it goes to a second line.
+        // Of one fact: they stand under each other where the chip leaves no room beside, and none of them is cut.
         subtitleLines={2}
         left={<Avatar name={student.studentName} tone="neutral" />}
         right={chip ? <Chip tone={chip.tone} label={chip.label} /> : undefined}

@@ -107,7 +107,7 @@ describe('screen readers reach the planner cards and hear their signals (#236)',
       for (const text of textsOf(row)) for (const fact of text.replace(/\u00a0/g, ' ').split(/ · |\n/)) expect(label).toContain(fact);
     }
     // The label that asks for the teacher (plans that failed) is spoken.
-    expect(labelOf(app, 'lesson-open-les_ai_off')).toMatch(/ошибка подбора: \d/);
+    expect(labelOf(app, 'lesson-open-les_ai_off')).toMatch(/ИИ не подобрал номера/);
   });
 
   it('live board: a participant row speaks the signal it draws, the state it does not draw, and the marked count', async () => {
@@ -153,7 +153,7 @@ describe('screen readers reach the planner cards and hear their signals (#236)',
     expect(label('hp_issued')).toMatch(/выдано 1 из 2/);
     expect(label('hp_solo')).toMatch(/^Открыть черновик «ДЗ · Логарифмические уравнения», Илья Смирнов, .*4 номера$/);
     expect(label('hp_generating')).toMatch(/ИИ подбирает…$/);
-    expect(label('hp_errors')).toMatch(/ошибка подбора: 3/);
+    expect(label('hp_errors')).toMatch(/ИИ не подобрал номера · 3 ученика/);
   });
 });
 

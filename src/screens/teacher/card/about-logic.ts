@@ -118,8 +118,8 @@ export function aboutLessons(
       topics: lesson.topics,
       marks,
       withOther: teacher && own !== undefined && !match,
-      // One without numbers is in the overview because he was there.
-      asks: match !== undefined && marks.total > 0 && asksAttendance(marks),
+      // Of one without numbers too: «без номеров» stood here where «Занятия» says «опоздал, без номеров» (round 10).
+      asks: match !== undefined && asksAttendance(marks),
     };
   });
   const added = (teacher ? (own ?? []) : [])
@@ -354,12 +354,13 @@ export function aboutHomeworks(
 const NEWCOMER_HOMEWORKS = 3;
 
 /**
- * Who reads the note, «Пишите без имён», how it is saved: the sentence of the rules of the platform that is about this very field stands at it. It goes
- * before the last sentence of the site's line, whose words are not repeated here. Also of a student without the AI: once allowed, it reads the old note.
+ * Who reads the note and «Пишите без имён»: the sentence of the rules of the platform that is about this very field stands at it, in place of the last
+ * one of the site's line, «Сохраняется само.» — «Сохранено» stands at the field after the first letter, and three sentences under every note were one
+ * too many (round 10). Also of a student without the AI: once allowed, it reads the old note.
  */
 export function noteRules(visibility: string, noNames: string): string {
   const cut = visibility.lastIndexOf('. ');
-  return cut < 0 ? `${visibility} ${noNames}` : `${visibility.slice(0, cut + 1)} ${noNames}${visibility.slice(cut + 1)}`;
+  return `${cut < 0 ? visibility : visibility.slice(0, cut + 1)} ${noNames}`;
 }
 
 /**

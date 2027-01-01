@@ -30,7 +30,7 @@ export function DraftSummary({ plan, now, onOpen }: DraftSummaryProps) {
         <Text variant="sectionTitle" accessibilityRole="header">
           {facts.title}
         </Text>
-        <DraftCaption facts={facts} whole />
+        <DraftCaption facts={facts} />
         {plan.participantsCount === 1 && issuedToAll(plan) ? (
           // Of several every row says it; the tiles of one say nothing of it.
           <Text variant="small" color="textMuted">

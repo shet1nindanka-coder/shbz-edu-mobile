@@ -409,6 +409,7 @@ describe('cool-down stays explained apart from the error notice', () => {
     // The student takes the photo off himself: the notice goes with it, the add tile stays locked and explained.
     const before = (await call(app, () => app.mock.studentWork.getHomework('hw_ilya_open'))).assignment.photos.length;
     await tap(app, `button:Удалить фото ${before + 1} из ${before + 1}, solution-1.jpg`);
+    await tap(app, 'button:Убрать');
     await app.settle();
     expect(byTestId(app, 'homework-photos-unsent')).toBeNull();
     expect(visibleText(app)).toMatch(WAIT_LINE);

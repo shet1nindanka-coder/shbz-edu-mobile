@@ -160,6 +160,8 @@ const ru = {
     // Numbers a homework does not take, folded after the ones that can be picked.
     counted: "Уже засчитаны ({n})",
     allCounted: "Все номера темы уже засчитаны",
+    // Nothing is left to pick, but not all of it is counted: what he has already stands under this line, its fold open.
+    noneFree: "Свободных номеров в теме нет",
     // … and before them those he has at a lesson or at home and has not solved.
     given: "Уже заданы ({n})",
     // Under the select of a topic: its level, one word that names the control, and a field for a number that is known («№»).
@@ -190,8 +192,13 @@ const ru = {
   },
   // The row of a lesson in the lists of the staff (`@/components/lesson-row`).
   lesson: {
-    // Of a lesson of today or tomorrow (`waitsForNumbers`).
+    // Of a lesson of the coming week (`waitsForNumbers`).
     noNumbers: "номеров пока нет",
+    // The same when only some of its students have none (`useMissingNumbers`).
+    missing: "у {n} нет номеров",
+    // As on the page of the lesson (`m.planner.planState.pickFailed`); with several students — how many.
+    pickFailed: "ИИ не подобрал номера",
+    pickFailedFor: ["ИИ не подобрал номера · {n} ученик", "ИИ не подобрал номера · {n} ученика", "ИИ не подобрал номера · {n} учеников"] as string[],
     // For the developer, who sees everybody's. With the verb, or the name reads as one more student.
     ledBy: "ведёт {name}",
     ledByMore: "ведёт {name} и\u00a0ещё\u00a0{n}",
@@ -205,6 +212,8 @@ const ru = {
     brokenFormula: "Формула записана с ошибкой",
     // The student reads it right over the red verdict of his own work.
     brokenFormulaStudent: "Ошибка в условии, не у тебя. Спроси учителя",
+    // Where there is nothing to ask about: the number is counted, or nobody has set it (`brokenNote="calm"`).
+    brokenFormulaCalm: "Ошибка в условии, не у тебя",
     noStatement: "Условия на платформе нет"
   },
   // The one caption of a homework row (`deadlineCaption`). Weekdays are in the genitive («до пятницы»).
@@ -244,6 +253,11 @@ const ru = {
     was: "Перенесено: было {when}",
     // Moved, but the phone did not see the old time.
     byTeacher: "Перенесено учителем"
+  },
+  // «Согласия родителей» over a list of students (`ConsentCounterRow`): how many, before whom it is about; the site's sentence is spoken.
+  consents: {
+    answered: "Ответили {n} из {total}",
+    answeredOfAll: "Ответили {n} из {total}, всего учеников {all}"
   },
   // The screens of the legal documents; their own words come from `@/lib/legal` and `dict.legal` alone.
   legal: {
@@ -384,6 +398,7 @@ const en: typeof ru = {
     prefix: "Numbers start with {prefix}",
     counted: "Already counted ({n})",
     allCounted: "Every problem of the topic is counted",
+    noneFree: "No free problems left in this topic",
     given: "Already given ({n})",
     level: "Level",
     allLevels: "All levels",
@@ -405,6 +420,9 @@ const en: typeof ru = {
   },
   lesson: {
     noNumbers: "no problems yet",
+    missing: "{n} without problems",
+    pickFailed: "The AI selected no problems",
+    pickFailedFor: ["The AI selected no problems · {n} student", "The AI selected no problems · {n} students"],
     ledBy: "led by {name}",
     ledByMore: "led by {name} and\u00a0{n}\u00a0more",
     ledByAll: "led by {names}",
@@ -414,6 +432,7 @@ const en: typeof ru = {
   math: {
     brokenFormula: "The formula is written with an error",
     brokenFormulaStudent: "The mistake is in the problem, not yours. Ask your teacher",
+    brokenFormulaCalm: "The mistake is in the problem, not yours",
     noStatement: "No statement on the platform"
   },
   deadline: {
@@ -443,6 +462,10 @@ const en: typeof ru = {
   lessonMove: {
     was: "Moved: it was {when}",
     byTeacher: "Moved by the teacher"
+  },
+  consents: {
+    answered: "{n} of {total} answered",
+    answeredOfAll: "{n} of {total} answered, {all} students in all"
   },
   legal: {
     sections: "Sections",

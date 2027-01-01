@@ -13,6 +13,7 @@ import { Button, EmptyState, LoadingState, Select, Text, useOnSheet, widthForTex
 
 import {
   countSelectedInTopic,
+  hasNoneFree,
   isNumberLocked,
   numberFootnote,
   pickerRows,
@@ -70,7 +71,7 @@ export type LessonNumberPickerProps = {
   remaining?: number;
   /**
    * Prefix of every test id: `-topic`, `-levels`, `-search`, `-not-found`, `-list`, `-empty`, `-loading`, `-number-{N}`, `-given-toggle`, `-counted-toggle`,
-   * `-all-counted`, `-more-{part}`, `-conditions-error`.
+   * `-all-counted`, `-none-free`, `-more-{part}`, `-conditions-error`.
    */
   testID: string;
 };
@@ -82,7 +83,8 @@ export type LessonNumberPickerProps = {
  * student's status (none for the bank), the statement (a skeleton while it loads), the footnote «Уже был на
  * занятии» / «уже в ДЗ до …». The selection survives a topic change. Statements come with the first topic;
  * the others are read once, when chosen; a failed read is said above the grid with «Повторить», and the cards
- * stay selectable without them. What the student has been given already and what counts as done come last, folded (`pickerRows`). Under the select a
+ * stay selectable without them. What the student has been given already and what counts as done come last, folded (`pickerRows`); where nothing else is left a line says so and
+ * the first fold is open (`hasNoneFree`). Under the select a
  * level and a known number narrow the cards (`TopicTools`). «Inline» draws a topic of a hundred numbers in portions of 30: all its statements at
  * once took seconds (round 9); the list recycles its cards.
  * Used by the lesson composer, the lesson board's «+ Добавить номер» and the student card's «Занятия».
@@ -103,9 +105,11 @@ export function LessonNumberPicker({ topics, initialTopicId, loading = false, se
   // never paints the unpinned topic.
   if (topic !== null && topic.id !== topicId) setTopicId(topic.id);
   const filter = useTopicFilter<PickerNumber>(topics, topic, setTopicId);
-  // Folded anew with every topic, level and number that is looked for; what a search has found is shown, whatever fold it stands in.
+  const narrowed = filter.searching || filter.filter.level !== null;
+  // Folded anew with every topic, level and number that is looked for; what a search has found is shown, whatever fold it stands in, and so is what he
+  // has already when there is nothing else.
   const viewOf = `${topic?.id ?? ''}|${filter.filter.level ?? ''}|${filter.searching ? filter.filter.digits : ''}`;
-  const fresh: OpenView = { of: viewOf, open: { given: filter.searching, counted: filter.searching }, show: FIRST_PORTIONS };
+  const fresh: OpenView = { of: viewOf, open: { given: filter.searching || hasNoneFree(filter.shown), counted: filter.searching }, show: FIRST_PORTIONS };
   const [kept, setKept] = useState<OpenView>(fresh);
   const shown = kept.of === viewOf ? kept : fresh;
   /** Of the inline grid without a level and a number: see `held`. */
@@ -165,6 +169,14 @@ export function LessonNumberPicker({ topics, initialTopicId, loading = false, se
       <TopicConditionsNotice onRetry={() => void statements.refetch()} retrying={statements.isFetching} testID={`${testID}-conditions-error`} />
     ) : null;
 
+  // Of the topic, not of its third level.
+  const noneFree =
+    topic !== null && !narrowed && hasNoneFree(topic.numbers) ? (
+      <Text variant="small" color="textMuted" testID={`${testID}-none-free`}>
+        {m.common.numbers.noneFree}
+      </Text>
+    ) : null;
+
   const card = (number: PickerNumber) =>
     topic ? (
       <NumberSelectCard
@@ -188,7 +200,6 @@ export function LessonNumberPicker({ topics, initialTopicId, loading = false, se
   ) : (
     <EmptyState title={dict.topics.viewNumbers.emptyTitle} testID={`${testID}-empty`} />
   );
-  const narrowed = filter.searching || filter.filter.level !== null;
   const rows = pickerRows(filter.shown, selected, { open: shown.open, show: layout === 'inline' ? shown.show : undefined })
     // «Все номера темы уже засчитаны» is of the topic, not of its third level.
     .filter((row) => row.kind !== 'allCounted' || !narrowed);
@@ -243,6 +254,7 @@ export function LessonNumberPicker({ topics, initialTopicId, loading = false, se
         {header}
         {head}
         {statementsNotice}
+        {noneFree}
         {rows.length === 0 ? empty : rows.map((row) => <View key={row.key}>{line(row)}</View>)}
       </View>
     );
@@ -273,6 +285,7 @@ export function LessonNumberPicker({ topics, initialTopicId, loading = false, se
           {header}
           {head}
           {statementsNotice}
+          {noneFree}
         </View>
       }
       ListEmptyComponent={empty}

@@ -36,7 +36,8 @@ export type PlanEditAnswerProps = {
  * The state of the AI over the numbers of a set that has them, on a lesson and on a homework draft: the spinner while it edits, and
  * what came of an edit that changed nothing. Nothing is broken then — the numbers are where they were — so the answer is a quiet
  * notice with a ✕: in red under a long set it was found by nobody, or read as «the lesson has failed». It stands first, because the
- * sheet comes back scrolled to its top. When the app knows what was asked, it quotes it and says how to ask better.
+ * sheet comes back scrolled to its top. When the app knows what was asked, it quotes it and says how to ask better; after a restart it does
+ * not, and «по этой просьбе» pointed at nothing: then it is the last request.
  */
 export function PlanEditAnswer({ participantId, items, state, planError, selectingLabel, closed, onClose, aiAvailable, retrying, retryDisabled = false, onRetry, more, testID }: PlanEditAnswerProps) {
   const styles = useStyles();
@@ -62,9 +63,11 @@ export function PlanEditAnswer({ participantId, items, state, planError, selecti
     planError === null
       ? // Lost on the way: that nothing has changed is all there is to say.
         undefined
-      : wish && planErrorCodeOf(planError) === 'editNoChanges'
-        ? format(t.editNoChanges, { wish: quotedWish(wish), numbers: exampleNumbers(items) })
-        : errorTextOf(planError);
+      : planErrorCodeOf(planError) !== 'editNoChanges'
+        ? errorTextOf(planError)
+        : wish
+          ? format(t.editNoChanges, { wish: quotedWish(wish), numbers: exampleNumbers(items) })
+          : t.editNoChangesOld;
   const retry = planRetryOffered(state, planError, aiAvailable);
   return (
     <Notice

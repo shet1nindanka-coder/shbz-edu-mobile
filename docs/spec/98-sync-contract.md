@@ -157,7 +157,8 @@ second), the time `bodyBold` tabular, the duration `caption` muted.
 A row is a title, one caption (one fact) and at most one element on the right. «First of» means the first that applies.
 
 CORRECTION (26.12.2026, the first walk of the test people): the red count of errors is no longer an element on the right, neither of a
-lesson nor of a draft — it is a red chip with the site's word («ошибка подбора: 3») under the caption. While «Идёт», the spinner or «Завершено» stands on the right of a lesson,
+lesson nor of a draft — it is a red chip with the site's word («ошибка подбора: 3») under the caption (CORRECTION, round 10: in the words of the lesson's own page,
+«ИИ не подобрал номера · 3 ученика», of an only student «ИИ не подобрал номера»: two names of one thing). While «Идёт», the spinner or «Завершено» stands on the right of a lesson,
 its caption says with whom it is («сегодня, 15:50 · 3 ученика»). «Идёт» follows the timetable, not the five minutes before it.
 
 CORRECTION (test people, round 4). **Every list of today** — «Занятия», the panel of the day of all roles — runs «идёт → впереди → закончилось»
@@ -169,7 +170,11 @@ a lesson is written only when the lesson's name does not say it (`topicIsLessons
 «Ещё тема: Линейные уравнения» (`topicFact`), and a lesson the teacher has moved says «Перенесено учителем» — an open one «Перенесено · Ты в списке» —
 in place of «Назначено учителем», first under the name. The figure of an **overdue homework** is grey in every list: red is the word «просрочено».
 Two own lessons of a teacher at one time: «Накладка по времени», beside another state «Вы ведёте · накладка»; the hours under the date count that
-time once. A pick that was lost is «ошибка подбора» in «Занятия» too, not a spinner (`useLostPicks`).
+time once. A pick that was lost is that chip in «Занятия» too, not a spinner (`useLostPicks`).
+
+CORRECTION (test people, rounds 7, 9 and 10). A lesson of the coming week that is ahead and has students without one number says it at the end of its caption, «вт,
+5 января, 16:00 · номеров пока нет»; one where only some of them have none — «… · у 1 нет номеров» (`useMissingNumbers`: the pages of the eight nearest lessons with
+several students are asked for it).
 
 | Row | Title | Caption | Right | Always spoken |
 |---|---|---|---|---|

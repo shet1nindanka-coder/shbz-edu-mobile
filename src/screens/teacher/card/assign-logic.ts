@@ -2,7 +2,7 @@
 // §3.4). No React, no RN imports — unit-tested in tests/teacher-card.test.ts.
 import type { AssignBoardTopic, IssueHomeworkRequest } from '@/api/types';
 import { LIMITS } from '@/api/types/limits';
-import { pickerRows, type PickerView } from '@/components/lesson-number-picker/logic';
+import { hasNoneFree, pickerRows, type PickerNumber, type PickerView } from '@/components/lesson-number-picker/logic';
 import { isCountedAsSolved } from '@/domain/homework-solved';
 import { DEVICE_ZONE, parseLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
 
@@ -72,6 +72,18 @@ export type AssignRow =
   /** «Уже заданы (7)», «Уже засчитаны (5)»: the folds over what he has been given already and over what cannot be issued. */
   | { kind: 'givenToggle' | 'countedToggle'; key: string; count: number; open: boolean };
 
+const pickerNumbers = (numbers: readonly AssignNumber[], isGiven: (homeworkNumberId: string) => boolean): PickerNumber[] =>
+  numbers.map(({ id, number, status }) => ({ id, number, counted: isCountedAsSolved(status), given: isGiven(id) }));
+
+/**
+ * What a topic has to give: `given` — nothing but what he has been given already («Свободных номеров в теме нет», and that fold is open);
+ * `nothing` — not one card of it can be ticked, every number is counted or there are none: the way on is another topic.
+ */
+export function topicRoom(numbers: readonly AssignNumber[], isGiven: (homeworkNumberId: string) => boolean): 'free' | 'given' | 'nothing' {
+  if (numbers.every((number) => isCountedAsSolved(number.status))) return 'nothing';
+  return hasNoneFree(pickerNumbers(numbers, isGiven)) ? 'given' : 'free';
+}
+
 /**
  * The rows of a topic, in the order of every list a number is chosen from (`pickerRows`): first what there is to give, then — folded — what the
  * student has to solve already, which can be chosen all the same, then what counts as done and only says why it cannot. Mixed with the others
@@ -83,11 +95,7 @@ export function assignRows(
   columns: number,
 ): AssignRow[] {
   const byId = new Map(numbers.map((number) => [number.id, number] as const));
-  const rows = pickerRows(
-    numbers.map(({ id, number, status }) => ({ id, number, counted: isCountedAsSolved(status), given: isGiven(id) })),
-    new Set(selected),
-    { open },
-  );
+  const rows = pickerRows(pickerNumbers(numbers, isGiven), new Set(selected), { open });
   let column = 0;
   return rows.flatMap((row): AssignRow[] => {
     if (row.kind !== 'number') {
@@ -97,6 +105,19 @@ export function assignRows(
     const number = byId.get(row.key);
     return number ? [{ kind: 'number', key: row.key, number, counted: isCountedAsSolved(number.status), column: column++ % columns }] : [];
   });
+}
+
+/** So many rows under the topic are in sight without a move. */
+const IN_SIGHT_ROWS = 1;
+
+/**
+ * Where the page opens when its topic was pressed in «Не решено»: at the first number that is not solved — with the head of «Уже заданы» over it, when it
+ * is the first one there. In a topic of a hundred the numbers he had pressed stood under forty free ones. 0 — at the top.
+ */
+export function unsolvedRowIndex(rows: readonly AssignRow[]): number {
+  const found = rows.findIndex((row) => row.kind === 'number' && row.number.status === 'RED');
+  const index = rows[found - 1]?.kind === 'givenToggle' ? found - 1 : found;
+  return index <= IN_SIGHT_ROWS ? 0 : index;
 }
 
 /** The assign button is live only with at least one number and a deadline. */

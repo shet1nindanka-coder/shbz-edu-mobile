@@ -1,6 +1,7 @@
 // What a row of a lesson in a list of the staff shows (98 §3.5) — one rule for «занятия», the card of the next lesson on the
 // overview and the lessons of a student's summary. No React, no RN imports — unit-tested in tests/lesson-row.test.ts.
-import type { LessonListItem } from '@/api/types';
+import type { LessonBoardParticipant, LessonListItem } from '@/api/types';
+import { planStateOf } from '@/components/lost-picks/plan-state';
 import { lessonRowName } from '@/domain/auto-title';
 import { keepNames, keepTogether, keepWhen } from '@/domain/keep-together';
 import { deriveScheduledLessonStatus } from '@/domain/lesson-status';
@@ -55,15 +56,44 @@ export function lessonRunning(lesson: Pick<LessonListItem, 'status' | 'startsAt'
   return lesson.status !== 'FINISHED' && deriveScheduledLessonStatus(lesson, now) === 'ACTIVE';
 }
 
+/** So many days ahead an empty lesson says so: the week a teacher prepares. */
+const NUMBERS_AHEAD_DAYS = 7;
+
+/** A lesson of the coming week that has not begun yet, by the days of the device. */
+function startsThisWeek({ startsAt, status }: Pick<LessonListItem, 'status' | 'startsAt'>, now: number, zone: DisplayZone): boolean {
+  if (startsAt === null || status === 'FINISHED') return false;
+  return Date.parse(startsAt) > now && zonedDayNumber(startsAt, zone) - zonedDayNumber(now, zone) <= NUMBERS_AHEAD_DAYS;
+}
+
 /**
- * A lesson of today or tomorrow that is still ahead has students and not one number: there is something to do before it begins, and its row
- * read like the one of a ready lesson (Игорь, round 7). Tomorrow is prepared in the evening: two teachers opened five and six lessons to find the
- * empty one (round 9). Of a later day it is no news, and a pick that runs or has failed says it itself.
+ * A lesson of the coming week has students and not one number: there is something to do before it begins, and its row read like the one of a
+ * ready lesson (Игорь, round 7; of tomorrow — round 9; of Tuesday, for the whole week is set at once — Анна, round 10: about it the list kept
+ * silent, and the silence read as «всё готово»). Of a later day it is no news, and a pick that runs or has failed says it itself.
  */
 export function waitsForNumbers(lesson: Pick<LessonListItem, 'status' | 'startsAt'> & LessonCounts, now: number, lost: number, zone: DisplayZone): boolean {
-  const { startsAt, status, participantsCount, manage, failedCount, pendingCount } = lesson;
-  if (startsAt === null || status === 'FINISHED' || participantsCount === 0 || manage.hasNumbers) return false;
-  return Date.parse(startsAt) > now && zonedDayNumber(startsAt, zone) - zonedDayNumber(now, zone) <= 1 && failedCount + pendingCount + lost === 0;
+  const { participantsCount, manage, failedCount, pendingCount } = lesson;
+  if (participantsCount === 0 || manage.hasNumbers) return false;
+  return startsThisWeek(lesson, now, zone) && failedCount + pendingCount + lost === 0;
+}
+
+/**
+ * Whether somebody of a lesson that has numbers may be without them: the list knows only «nobody has any» (`manage.hasNumbers`), so the page
+ * of such a lesson is asked (`useMissingNumbers`). With one student there is nobody else.
+ */
+export function mayMissNumbers(lesson: Pick<LessonListItem, 'status' | 'startsAt'> & LessonCounts, now: number, zone: DisplayZone): boolean {
+  return lesson.participantsCount > 1 && lesson.manage.hasNumbers && startsThisWeek(lesson, now, zone);
+}
+
+/** Who has an empty set and nobody has said so: a pick on its way, failed or lost has a mark of its own, and who will not come needs no numbers. */
+export function withoutNumbers(
+  participants: readonly Pick<LessonBoardParticipant, 'id' | 'items' | 'attendance' | 'planGeneratedAt' | 'planError' | 'createdAt' | 'planRequestedAt'>[],
+  now: number,
+): number {
+  return participants.filter((participant) => {
+    if (participant.items.length > 0 || participant.attendance === 'ABSENT' || participant.attendance === 'EXCUSED') return false;
+    const { pending, stale, failed } = planStateOf(participant, now, participant.planRequestedAt);
+    return !pending && !stale && !failed;
+  }).length;
 }
 
 /** `m.common.lesson`: «ведёт {name}», «ведёт {name} и ещё {n}», «без ведущего», «ведёт разработчик». */
@@ -109,12 +139,12 @@ export type LessonRowView = {
   title: string;
   /**
    * «сегодня, 17:00» · «время не назначено» · «завтра, 16:00 · пока никто не записался» · «сегодня, 18:30 · номеров пока нет» ·
-   * «сегодня, 15:50 · 3 ученика» when a mark stands in the place of the students; for the developer «вчера, 17:00 · ведёт Анна Петрова».
+   * «завтра, 17:00 · у 1 нет номеров» · «сегодня, 15:50 · 3 ученика» when a mark stands in the place of the students; for the developer «вчера, 17:00 · ведёт Анна Петрова».
    */
   caption: string;
   /** The lesson still waits for its time: the caption asks for an action. */
   attention: boolean;
-  /** «ошибка подбора: 3» — under the caption, in the attention colour; null — every set is ready. */
+  /** «ИИ не подобрал номера · 3 ученика» — under the caption, in the attention colour; null — every set is ready. */
   errors: string | null;
   mark: LessonRowMark;
   /** On the right when there is no mark: the student, «3 ученика», «Завершено». */
@@ -123,6 +153,9 @@ export type LessonRowView = {
   spoken: string[];
 };
 
+/** `m.common.lesson`: «у {n} нет номеров», «ИИ не подобрал номера», the same with how many students it is about. */
+export type LessonNumbersTexts = { missing: string; pickFailed: string; pickFailedFor: readonly string[] };
+
 export type LessonRowOptions = {
   /** The server-corrected clock of the list: «сегодня», «завтра». */
   now: number;
@@ -130,16 +163,30 @@ export type LessonRowOptions = {
   past?: boolean;
   /** So many of its picks were lost (`useLostPicks`). */
   lost?: number;
+  /** So many of its students have no numbers, while the others have (`useMissingNumbers`). */
+  missing?: number;
   locale: Locale;
   t: Dictionary['planner'];
-  /** `m.common.lesson.noNumbers`, said of a lesson of today that has students and no numbers. */
+  /** `m.common.lesson.noNumbers`, said of a lesson of the coming week that has students and no numbers. */
   noNumbers: string;
+  /** `m.common.lesson`. Without them nothing is said of `missing`, and a failed pick has the words of the site, «ошибка подбора: 1». */
+  texts?: LessonNumbersTexts;
   /** Who leads it is said at the end of the caption. For the developer: all rows of a teacher are his own. */
   leaders?: LessonLeadersTexts;
   zone?: DisplayZone;
 };
 
-export function lessonRowView(lesson: LessonListItem, { now, past = false, lost = 0, locale, t, noNumbers, leaders, zone = DEVICE_ZONE }: LessonRowOptions): LessonRowView {
+/** The words of the lesson's page (`planState.pickFailed`): with several students — of how many it is true. */
+export function pickFailedText(lesson: Pick<LessonListItem, 'participantsCount'>, failed: number, locale: Locale, texts: LessonNumbersTexts): string {
+  return lesson.participantsCount === 1 ? texts.pickFailed : plural(locale, failed, texts.pickFailedFor);
+}
+
+/** On a narrow row «ИИ не подобрал / номера · 3 ученика»: the dot hangs at no end of a line. */
+export function keepCount(text: string): string {
+  return text.replace(/(\S+) · (.+)$/, (_, word: string, rest: string) => `${word}\u00a0·\u00a0${keepTogether(rest)}`);
+}
+
+export function lessonRowView(lesson: LessonListItem, { now, past = false, lost = 0, missing = 0, locale, t, noNumbers, texts, leaders, zone = DEVICE_ZONE }: LessonRowOptions): LessonRowView {
   const { common, lessonsList, lessonStatus } = t;
   const { name, student } = lessonRowName(lesson, lesson.soloStudentName);
   // Any lesson without a start says «время не назначено» (the site's caption, 93-sync-lessons §2.4); only one that still
@@ -154,21 +201,22 @@ export function lessonRowView(lesson: LessonListItem, { now, past = false, lost 
   const mark = lessonRowMark(lesson, now, past, lost);
   const finished = mark?.kind === 'status' && mark.status === 'FINISHED';
   const failed = lessonChips(lesson, lost).errors;
-  const errors = failed === null ? null : format(common.errorsCount, { n: failed });
+  const errors = failed === null ? null : texts ? pickFailedText(lesson, failed, locale, texts) : format(common.errorsCount, { n: failed });
   // The place on the right is taken: with whom the lesson is goes behind its time. Without it exactly the lesson that runs
   // now lost its student.
   const beside = nobody ? keepTogether(nobody) : mark !== null && audience ? keepNames(audience, [audience]) : null;
   const running = mark?.kind === 'status' && mark.status === 'ACTIVE';
   const empty = waitsForNumbers(lesson, now, lost, zone) ? noNumbers : null;
+  const some = texts && missing > 0 && startsThisWeek(lesson, now, zone) ? format(texts.missing, { n: missing }) : null;
   const led = leaders ? lessonLeadersFact(lesson.leaders, leaders) : null;
   // The name goes to the next line in one piece; «и ещё 1» is held by its own words.
   const ledHeld = led && keepNames(led, lesson.leaders.map((leader) => leader.name));
 
   return {
     title: name,
-    caption: [held, beside, empty && keepTogether(empty), ledHeld].filter(Boolean).join('\u00a0· '),
+    caption: [held, beside, empty && keepTogether(empty), some && keepTogether(some), ledHeld].filter(Boolean).join('\u00a0· '),
     attention,
-    errors,
+    errors: errors && keepCount(errors),
     mark: finished ? null : mark,
     meta: finished ? lessonStatus.FINISHED : mark === null ? audience : null,
     spoken: [
@@ -176,6 +224,7 @@ export function lessonRowView(lesson: LessonListItem, { now, past = false, lost 
       format(common.minutesShort, { n: lesson.durationMinutes }),
       lesson.soloStudentName ?? nobody ?? audience,
       empty,
+      some,
       leaders ? lessonLeadersSpoken(lesson.leaders, leaders) : null,
       attention ? lessonsList.assignTime : null,
       errors,

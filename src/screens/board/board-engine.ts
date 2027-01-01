@@ -254,7 +254,12 @@ export class BoardEngine {
   private resyncing = false;
   private buffered: { items: WhiteboardItem[]; removed: string[] }[] = [];
   private queue: ClientOp[] = [];
+  /** The ops of the request that is on its way: nobody has confirmed them yet. */
+  private batch: readonly ClientOp[] = [];
   private inFlight = false;
+  private queueListener: ((unsent: readonly ClientOp[]) => void) | null = null;
+  /** The outbox of an app that was closed is going out (`takeUp`): once it has, the board is read as the server has it. */
+  private readsAfter = false;
   private flushTimer: unknown = null;
   private retryTimer: unknown = null;
   /** Saves failed in a row: the pause before the next try grows with them. */
@@ -379,6 +384,7 @@ export class BoardEngine {
   setClosed(reason: WhiteboardCloseReason): void {
     if (this.snapshot.closed) return;
     this.update({ closed: true, closeReason: reason });
+    this.tellQueue();
   }
 
   setConnection(connection: BoardConnection): void {
@@ -461,11 +467,67 @@ export class BoardEngine {
     // With a connection it is gone in a moment, and the page is not drawn anew for it.
     if (this.snapshot.connection === 'offline' && !this.snapshot.waiting) this.update({ waiting: true });
     this.scheduleFlush();
+    this.tellQueue();
   }
 
   /** Queued ops (tests and the «unsaved» state). */
   get queued(): readonly ClientOp[] {
     return this.queue;
+  }
+
+  /** Everything the server has not confirmed, the oldest first. Of a board that has closed — nothing: it takes nothing any more. */
+  get unconfirmed(): readonly ClientOp[] {
+    return this.snapshot.closed ? [] : [...this.batch, ...this.queue];
+  }
+
+  /** Hears `unconfirmed` whenever it changes, also once the page has been left (`park`): the disk keeps it for an app that is closed meanwhile. */
+  onQueue(listener: ((unsent: readonly ClientOp[]) => void) | null): void {
+    this.queueListener = listener;
+  }
+
+  private tellQueue(): void {
+    this.queueListener?.(this.unconfirmed);
+  }
+
+  /**
+   * What an app that was closed had left unsent (`boardDisk`): onto the sheet and into the outbox as if it had just been drawn, before anything drawn since.
+   * The ids stay, so what the server had taken all the same is only skipped there. Not asked of the items on the sheet: the page may have been drawn from a
+   * kept answer, and that has the unsent lines as well as the saved ones.
+   */
+  takeUp(ops: readonly ClientOp[]): void {
+    if (this.snapshot.closed || ops.length === 0) return;
+    const createdAt = new Date(this.timers.now()).toISOString();
+    for (const op of ops) {
+      if (op.type === 'create') {
+        for (const item of op.items) {
+          this.pendingCreate.add(item.id);
+          if (!this.items.has(item.id)) this.items.set(item.id, { ...item, authorId: this.userId, createdAt });
+        }
+      } else if (op.type === 'update') {
+        // Moved again while the disk was read: his hand is the newer one.
+        if (this.pendingUpdate.has(op.id)) continue;
+        this.pendingUpdate.set(op.id, op.data);
+        this.setItemData(op.id, op.data, false);
+      } else if (op.type === 'remove') {
+        op.ids.forEach((id) => this.pendingRemove.add(id));
+        this.removeLocal(op.ids);
+      } else if (op.type === 'restore') {
+        op.ids.forEach((id) => this.pendingRemove.delete(id));
+        this.restoreLocal(op.ids);
+      } else if ((op.pageCount ?? 0) > this.snapshot.state.pageCount) {
+        this.setState({ ...this.snapshot.state, pageCount: op.pageCount ?? 0 });
+      }
+    }
+    this.queue = [...ops, ...this.queue];
+    const added = ops.flatMap((op) => (op.type === 'create' ? [op.items.map((item) => item.id)] : []));
+    this.undoStack = [...additionsLeft(added, this.items, this.userId), ...this.undoStack];
+    // An item that was brought back is not on this phone: only the server has it.
+    this.readsAfter = true;
+    this.syncUndo();
+    this.bump();
+    if (this.snapshot.connection === 'offline' && !this.snapshot.waiting) this.update({ waiting: true });
+    this.scheduleFlush();
+    this.tellQueue();
   }
 
   private scheduleFlush(delay = 0): void {
@@ -480,6 +542,7 @@ export class BoardEngine {
   async flush(): Promise<void> {
     if (this.inFlight || this.queue.length === 0 || this.snapshot.closed || this.disposed) return;
     const batch = this.queue.splice(0, batchTake(this.queue));
+    this.batch = batch;
     const ops = mergeOps(batch);
     const created = ops.flatMap((op) => (op.type === 'create' ? op.items.map((item) => item.id) : []));
     const removed = ops.flatMap((op) => (op.type === 'remove' ? op.ids : []));
@@ -515,6 +578,7 @@ export class BoardEngine {
       }
     } finally {
       this.inFlight = false;
+      this.batch = [];
     }
 
     if (retry) {
@@ -545,6 +609,11 @@ export class BoardEngine {
     }
     if (this.queue.length > 0) this.scheduleFlush(0);
     else if (this.snapshot.waiting) this.update({ waiting: false });
+    this.tellQueue();
+    if (this.readsAfter && this.queue.length === 0) {
+      this.readsAfter = false;
+      this.requestSnapshot();
+    }
     this.settle();
   }
 
@@ -1086,6 +1155,11 @@ export class BoardEngine {
 
   private settle(): void {
     if (this.onSent && this.idle) this.onSent();
+  }
+
+  /** Stopped for good, or until the page that has it is there again. */
+  get stopped(): boolean {
+    return this.disposed;
   }
 
   /** Stops every timer; queued ops stay (a remount with `start` sends them). */

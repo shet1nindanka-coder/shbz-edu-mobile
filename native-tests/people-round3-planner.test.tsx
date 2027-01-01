@@ -356,7 +356,7 @@ describe('an edit of the AI that changed nothing', () => {
   it('of a draft: the notice is over the numbers and closes for good, the list keeps the size of the set', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/homework-plans/hp_ready' });
     const id = 'lp_hp_ready_ilya';
-    const size = textAt(app, `draft-participant-toggle-${id}`).match(/\d+$/)?.[0];
+    const size = textAt(app, `draft-participant-toggle-${id}`).match(/\d+ номер\S*$/)?.[0];
     expect(size).toBeDefined();
     await tap(app, `#draft-participant-toggle-${id}`);
     await slide(app);

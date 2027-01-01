@@ -3,8 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { errorText, isNotFoundError, qk, useApi } from '@/api';
 import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
-import { keepTogether } from '@/domain/keep-together';
-import { format, plural, useI18n } from '@/i18n';
+import { useI18n } from '@/i18n';
 import { useAppNavigation, type ScreenParams } from '@/navigation';
 import { DetailAppBar, NotFoundScreen, useBackTitle } from '@/screens/shell';
 import { peekDraftSeed, takeDraftSeed, type HomeworkDraftSeed } from '@/services/homework-memory';
@@ -12,12 +11,11 @@ import { writeKeptForm } from '@/services/kept-forms';
 import { useTheme } from '@/theme';
 import { EmptyState, LoadingState, Notice, Screen } from '@/ui';
 
+import { BegunHomework } from './drafts/begun-homework';
 import { DraftForm } from './drafts/draft-form';
 import { draftFormStart, draftSourceKey, draftSourceOf, type DraftSource } from './drafts/drafts-logic';
+import { useLastMinutes } from './drafts/last-minutes';
 import { TargetChooser } from './lessons/target-chooser';
-import { BegunCard, useBegunForm } from './shared/begun-card';
-import { hasPassed, isBegunHomework, isHomeworkDraft, type HomeworkDraft } from './shared/begun-forms';
-import { useWallClockText } from './shared/use-wall-clock-text';
 
 /** Route params of `planner.draftNew` (docs/spec/98-sync-contract.md §5.1; `ScreenParams` in src/navigation/routes.ts). */
 export type PlannerDraftNewScreenProps = ScreenParams['planner.draftNew'];
@@ -55,7 +53,7 @@ export function PlannerDraftNewScreen({ lessonId, studentId }: PlannerDraftNewSc
         testID="draft-targets"
         onPick={(target) => navigation.setParams({ studentId: target.studentId })}
         // «Такое же ещё ученику» chooses for whom: another homework that was begun is not in question there.
-        begun={seed === null ? <BegunHomework onContinue={(begunId) => navigation.setParams({ studentId: begunId })} /> : undefined}
+        begun={seed === null ? <BegunHomework onContinue={(begunId) => navigation.setParams({ studentId: begunId })} testID="draft-new-begun" /> : undefined}
       />
     );
   }
@@ -79,33 +77,6 @@ function seedIsFor(seed: HomeworkDraftSeed | null, source: DraftSource): boolean
   return seed !== null && (seed.studentId === undefined || seed.studentId === source.studentId);
 }
 
-const BEGUN = 'student-';
-const isBegun = (id: string, value: unknown): value is HomeworkDraft => id.startsWith(BEGUN) && isHomeworkDraft(value) && isBegunHomework(value);
-
-/** The homework that was begun last and not made; one from the results of a lesson waits behind the button of that lesson. */
-function BegunHomework({ onContinue }: { onContinue: (studentId: string) => void }) {
-  const { dict, m, locale } = useI18n();
-  const begun = useBegunForm('homework', isBegun);
-  const whenOf = useWallClockText();
-  if (!begun) return null;
-  const { studentName, deadlineAt, numberIds, teacherNote } = begun.value;
-  const deadline = hasPassed(deadlineAt, new Date()) ? null : whenOf(deadlineAt);
-  const facts = [
-    deadline ? keepTogether(format(dict.students.review.deadlineUntil, { date: deadline })) : null,
-    numberIds.length > 0 ? plural(locale, numberIds.length, dict.planner.homeworkPlans.list.numberForms) : teacherNote.trim(),
-  ];
-  return (
-    <BegunCard
-      studentName={studentName}
-      facts={facts.flatMap((fact) => (fact ? [fact] : []))}
-      onContinue={() => onContinue(begun.id.slice(BEGUN.length))}
-      onDiscard={begun.discard}
-      discardLabel={m.planner.draftNew.discard}
-      testID="draft-new-begun"
-    />
-  );
-}
-
 type DraftNewProps = {
   source: DraftSource;
   sourceKey: string;
@@ -123,6 +94,7 @@ function DraftNew({ source, sourceKey, seed, startsAnew, onStarted, backTitle }:
   const { dict, m } = useI18n();
   const t = dict.planner.homeworkPlans.new;
   const fromLesson = 'lessonId' in source;
+  const lastMinutes = useLastMinutes();
 
   const form = useQuery({
     queryKey: qk('planner', 'getHomeworkPlanNewForm', source),
@@ -191,7 +163,7 @@ function DraftNew({ source, sourceKey, seed, startsAnew, onStarted, backTitle }:
     <DraftForm
       form={data}
       sourceKey={sourceKey}
-      start={draftFormStart(seed, data)}
+      start={draftFormStart(seed, data, undefined, undefined, lastMinutes)}
       header={header}
       top={top}
       onChangeStudent={fromLesson ? undefined : () => navigation.setParams({ studentId: undefined })}

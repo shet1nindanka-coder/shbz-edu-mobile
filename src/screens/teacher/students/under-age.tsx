@@ -3,6 +3,7 @@ import { View } from 'react-native';
 
 import { failedActionText, qk, useApi } from '@/api';
 import { useI18n } from '@/i18n';
+import { useCurrentUser } from '@/providers';
 import { makeStyles } from '@/theme';
 import { Button, Text } from '@/ui';
 
@@ -18,7 +19,8 @@ export function UnderAge({ studentId }: { studentId: string }) {
   const styles = useStyles();
   const api = useApi();
   const queryClient = useQueryClient();
-  const { dict, locale, zone } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
+  const viewer = useCurrentUser().name;
   const t = dict.consent.teacher;
   const off = useMutation({
     mutationFn: () => api.consent.turnStudentAiOff(studentId, 'under-age'),
@@ -30,7 +32,7 @@ export function UnderAge({ studentId }: { studentId: string }) {
   if (off.data) {
     return (
       <Text variant="small" color="label" accessibilityLiveRegion="polite" testID="credentials-ai-off">
-        {schoolOffLine(off.data, { texts: t, locale, zone, now: off.submittedAt })}
+        {schoolOffLine(off.data, { texts: t, own: m.teacher.consents, viewer, locale, zone, now: off.submittedAt })}
       </Text>
     );
   }

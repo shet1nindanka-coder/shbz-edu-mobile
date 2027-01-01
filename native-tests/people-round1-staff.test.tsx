@@ -15,7 +15,7 @@ const POLINA = 'lp_les_live_polina';
 /** Handed in, not checked by the AI: it waits for the teacher. */
 const WAITING = 'li_les_live_polina_010209';
 
-const plain = (text: string): string => text.replace(/\u00a0/g, ' ');
+const plain = (text: string): string => text.replace(/\u00a0/g, ' ').replace(/\u2060/g, '');
 const textAt = (app: AppHandle, id: string): string => plain(textOf(byTestId(app, id)!));
 const stateOf = (node: HostNode | null) => (node?.props.accessibilityState ?? {}) as { checked?: boolean; selected?: boolean; disabled?: boolean };
 const labelOf = (app: AppHandle, id: string): string => plain(String(byTestId(app, id)?.props.accessibilityLabel ?? ''));

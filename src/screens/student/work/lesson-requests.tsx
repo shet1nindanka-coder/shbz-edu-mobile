@@ -27,6 +27,7 @@ export function LessonRequests({ lessons, currentId, nowMs }: LessonRequestsProp
     lessonId: lesson.id,
     name: lesson.nameNearTime,
     when: lessonWhen(lesson, nowMs, locale, zone, dict.schedule.nextUp),
+    teacherNames: lesson.teacherNames,
   }));
   return (
     <>

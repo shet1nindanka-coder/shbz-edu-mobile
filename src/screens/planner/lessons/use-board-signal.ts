@@ -12,6 +12,8 @@ import { isDrawnSignal, type BoardSignal, type ClassRow, type PresenceLine } fro
 
 export type SignalView = {
   text: string;
+  /** «2 сдачи ждут отметки» and «1 новое решение» of one line: it breaks between them, each stays whole (`SignalLine`). */
+  facts?: string[];
   color: TextProps['color'];
   /** «Подойти сейчас»: bold, and «срочно» is spoken before it — a screen reader does not see the red. */
   urgent: boolean;
@@ -98,14 +100,17 @@ export function useBoardSignals() {
           tellsAbsence: !row.present,
         };
       }
-      case 'awaiting':
+      case 'awaiting': {
+        const facts = [plural(locale, signal.count, overview.awaitingForms), ...(signal.unseen ? [plural(locale, signal.unseen, m.planner.lessonBoard.unseenForms)] : [])];
         return {
-          text: plural(locale, signal.count, overview.awaitingForms),
+          text: facts.join(' · '),
+          ...(facts.length > 1 ? { facts } : {}),
           color: signal.urgent ? 'redText' : 'textStrong',
           urgent: signal.urgent,
           drawn,
           tellsAbsence: false,
         };
+      }
       case 'unseen':
         return { ...quiet, text: plural(locale, signal.count, m.planner.lessonBoard.unseenForms), color: 'textStrong' };
       case 'noNumbers':
@@ -148,10 +153,12 @@ export function useBoardSignals() {
       lostMarks.length === 0 ? null : { text: plural(locale, lostMarks.length, forms), color: 'redText', urgent: false, drawn: true, tellsAbsence: false };
     // «Открытое занятие · Логарифмические уравнения» in the header, and the same topic under every name of the class.
     const topics = topicIsLessons(row.topics, lesson.nameNearTime) ? null : formatLessonTopics(row.topics, t.topicMore);
-    // Who was not there, before the topic: in the words of the mark the teacher, or the end of the lesson, has set; without one «входа не
-    // было». «Не был» of who came in after it is out of date (`markedAway` of the class overview).
+    // Who is not there, before the topic: in the words of the mark the teacher, or the end of the lesson, has set — also while the lesson
+    // runs: «не в классе 26 мин» went out with the mark, nothing came in its place, and the press looked lost; without one, once it is over,
+    // «входа не было». «Не был» of who came in after it is out of date (`markedAway` of the class overview).
     const away = row.attendance === 'EXCUSED' || (row.attendance === 'ABSENT' && row.joinedAt === null) ? row.attendance : null;
-    const absentNote = !finished ? null : away ? attendanceLabelFor(dict.planner.attendance.labels[away], row.studentName) : row.present ? null : overview.notOpenedFinished;
+    const awayNote = away && (live || finished) ? attendanceLabelFor(dict.planner.attendance.labels[away], row.studentName) : null;
+    const absentNote = awayNote ?? (finished && !row.present ? overview.notOpenedFinished : null);
     const attendance = finished && row.total === 0 ? attendanceText(row) : null;
     const size = row.total > 0 ? plural(locale, row.total, dict.planner.homeworkPlans.list.numberForms) : null;
     const beside = attendance ? [] : live || finished ? [absentNote, topics] : [topics, size];
@@ -193,7 +200,8 @@ export function useBoardSignals() {
         view?.urgent && view.drawn ? overview.urgent : null,
         view?.text ?? null,
         presence === attendance?.text ? null : presence,
-        attendance?.text ?? [absentNote, ...row.topics].filter(Boolean).join(', '),
+        // The signal of a running lesson may have said the same word already.
+        attendance?.text ?? [absentNote === view?.text ? null : absentNote, ...row.topics].filter(Boolean).join(', '),
         noNumbers,
         figureText,
         (live || finished) && row.total > 0 ? describeSegments(row, (segment) => segmentLabel(segment, namesOf(row.studentName))) : null,

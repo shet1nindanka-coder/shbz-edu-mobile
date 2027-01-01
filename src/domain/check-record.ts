@@ -65,6 +65,9 @@ export type CheckFacts = {
  * the mark its number had when it was first seen (`markedAs`), not the one of the last look — or «не решено» of the teacher, once
  * looked at, became «Проверит учитель» again. A number he had marked «не решено» before the device saw the verdict at all is asked
  * about (`numbersToAsk`), and what its row says is kept (`looked`): Илья read «Проверит учитель» and «не решено» side by side.
+ *
+ * One that came back wrong from an earlier check of this homework, by the check or by the teacher, and is not in the new photos is marked `redo`: it is
+ * not «ещё сдать», he has handed it in (round 10).
  */
 export function keepCheckRecord(kept: readonly CheckRecord[], homework: CheckedHomework | undefined, facts: CheckFacts): readonly CheckRecord[] {
   const check = homework?.latestCheck;
@@ -89,6 +92,8 @@ export function keepCheckRecord(kept: readonly CheckRecord[], homework: CheckedH
     : changedSince
       ? new Set(results.map((result) => result.homeworkNumberId))
       : null;
+  const named = new Set(results.map((result) => result.homeworkNumberId));
+  const earlier = earlierThan(kept, at);
   const seenBefore = new Map(before?.numbers.map((entry) => [entry.homeworkNumberId, entry]));
   const record: CheckRecord = {
     id: check.id,
@@ -98,7 +103,9 @@ export function keepCheckRecord(kept: readonly CheckRecord[], homework: CheckedH
       const seen = seenBefore.get(homeworkNumberId);
       const marked = seen !== undefined && (seen.marked === true || seen.status !== status);
       // Read anew with every look, so a record of an earlier build has it from the next one on.
-      const broken = status !== "GREEN" && status !== "YELLOW" && facts.broken?.has(homeworkNumberId) === true;
+      const unsolved = status !== "GREEN" && status !== "YELLOW";
+      const broken = unsolved && facts.broken?.has(homeworkNumberId) === true;
+      const redo = unsolved && !broken && !named.has(homeworkNumberId) && cameBack(lastResultOf(earlier, homeworkNumberId), status);
       return {
         homeworkNumberId,
         number,
@@ -106,6 +113,7 @@ export function keepCheckRecord(kept: readonly CheckRecord[], homework: CheckedH
         ...(known && !known.has(homeworkNumberId) ? { later: true } : null),
         ...(broken ? { broken } : null),
         ...(marked ? { marked } : null),
+        ...(redo ? { redo } : null),
       };
     }),
     completed: homework.totalNumbers > 0 && homework.solvedCount === homework.totalNumbers,
@@ -148,11 +156,19 @@ export function numbersToAsk(records: readonly CheckRecord[], homework: CheckedH
 
 /** The numbers a check knows nothing of that the newest earlier one that names them has left to the teacher, unmarked since. */
 function stillWaiting(kept: readonly CheckRecord[], numbers: readonly MarkedNumber[], found: ReadonlySet<string>, at: string): CheckedNumber[] {
-  const earlier = kept.filter((record) => Date.parse(record.at) < Date.parse(at));
+  const earlier = earlierThan(kept, at);
   return numbers.flatMap(({ homeworkNumberId, status }) => {
     const result = found.has(homeworkNumberId) ? undefined : lastResultOf(earlier, homeworkNumberId);
     return result && waitsForVerdict(result, status) ? [result] : [];
   });
+}
+
+const earlierThan = (records: readonly CheckRecord[], at: string) => records.filter((record) => Date.parse(record.at) < Date.parse(at));
+
+/** An unsolved number was judged wrong, or the teacher to whom the check had left it has marked it «не решено». */
+function cameBack(result: CheckedNumber | undefined, status: HomeworkNumberStatus | null): boolean {
+  if (!result) return false;
+  return result.verdict === "INCORRECT" || (result.verdict === "UNCERTAIN" && status === "RED" && !waitsForVerdict(result, status));
 }
 
 /** The newest that the checks have said of a number. */
@@ -171,10 +187,13 @@ export function isLookedAt(records: readonly CheckRecord[], homeworkNumberId: st
   return result?.verdict === "UNCERTAIN" && !waitsForVerdict(result, status);
 }
 
-/** «На фото не нашли» about one number: it is not solved, its statement can be read, and the photos of that check could have held it. */
+/**
+ * «На фото не нашли» about one number: it is not solved, its statement can be read, and the photos of that check could have held it. Of one that had come
+ * back before it is said only when they held no number at all.
+ */
 export function isMissingIn(record: CheckRecord | null | undefined, homeworkNumberId: string): boolean {
   const number = record?.numbers.find((entry) => entry.homeworkNumberId === homeworkNumberId);
-  if (!record || !number || number.later || number.broken || number.status === "GREEN" || number.status === "YELLOW") return false;
+  if (!record || !number || number.later || number.broken || (number.redo && record.results.length > 0) || number.status === "GREEN" || number.status === "YELLOW") return false;
   return !record.results.some((result) => result.homeworkNumberId === homeworkNumberId);
 }
 

@@ -5,7 +5,7 @@ import { FileViewerModal, PhotoGrid } from '@/components/files';
 import { format, plural, useI18n } from '@/i18n';
 import type { UnsentPhoto } from '@/services/unsent-photos';
 import { makeStyles } from '@/theme';
-import { BottomSheet, Button } from '@/ui';
+import { BottomSheet, Button, Dialog } from '@/ui';
 
 import { PickProblemNotice, type PickProblem } from './use-photo-source';
 
@@ -39,8 +39,8 @@ export type LessonSubmitSheetProps = {
  * "Mobile translation", §7 Q15): the taken photos, a way to retake or add up to the limit (the add buttons
  * go away at the limit — no line explains it), and one button that hands them in, in the words of the homework: «Отправить» here and
  * «Сдать на проверку» there were taken for two different things (Кирилл, round 7). A press on a photo shows it on the whole screen, over
- * this window: whether the shot is readable cannot be seen on a thumbnail, and one that is not goes into the bin right there —
- * without a question, like its ✕ here: it is on the phone alone. Closed, the window keeps the shots (`@/services/unsent-photos`). On the site
+ * this window: whether the shot is readable cannot be seen on a thumbnail, and one that is not goes into the bin right there — after
+ * the question of the homework, like its ✕ here: nothing brings a shot back, and the next one comes under the finger (Артём, round 10). Closed, the window keeps the shots (`@/services/unsent-photos`). On the site
  * picking files submits at once; with a camera a blurred shot would burn one of the hourly checks.
  */
 export function LessonSubmitSheet({
@@ -65,6 +65,27 @@ export function LessonSubmitSheet({
   const canAdd = photos.length < maxPhotos;
   const title = format(dict.student.lessonView.camera.title, { number });
   const [shown, setShown] = useState<number | null>(null);
+  /** The shot the question is about. */
+  const [askedKey, setAskedKey] = useState<string | null>(null);
+  const place = askedKey === null ? -1 : photos.findIndex((photo) => photo.key === askedKey);
+  const copy = m.studentWork.photos;
+  const question = (
+    <Dialog
+      visible={place >= 0}
+      title={photos.length > 1 && place >= 0 ? format(copy.removeOf, { index: place + 1, total: photos.length }) : copy.removeOne}
+      description={copy.removeNote}
+      confirmLabel={copy.remove}
+      cancelLabel={dict.topics.widgets.confirm.cancel}
+      onConfirm={() => {
+        // The viewer goes on to the neighbour; without one there is nothing to look at.
+        if (photos.length === 1) setShown(null);
+        setAskedKey(null);
+        if (askedKey !== null) onRemove(askedKey);
+      }}
+      onCancel={() => setAskedKey(null)}
+      testID="lesson-preview-delete"
+    />
+  );
 
   return (
     <BottomSheet
@@ -90,7 +111,7 @@ export function LessonSubmitSheet({
         <PhotoGrid
           photos={photos.map(({ key, file }) => ({ key, fileId: key, name: file.name, localUri: file.uri }))}
           onOpen={setShown}
-          onRemove={(photo) => onRemove(photo.key)}
+          onRemove={(photo) => setAskedKey(photo.key)}
           testID="lesson-preview-grid"
         />
         {canAdd ? (
@@ -121,14 +142,13 @@ export function LessonSubmitSheet({
         files={photos.map(({ key, file }) => ({ id: key, originalName: file.name, mimeType: file.mimeType, localUri: file.uri }))}
         initialIndex={shown ?? 0}
         title={title}
-        onRemove={(file) => {
-          // The viewer goes on to the neighbour; without one there is nothing to look at.
-          if (photos.length === 1) setShown(null);
-          onRemove(file.id);
-        }}
+        onRemove={(file) => setAskedKey(file.id)}
+        // Over the photo in question: iOS opens a window only from the one on top.
+        overlay={shown === null ? null : question}
         onClose={() => setShown(null)}
         testID="lesson-preview-viewer"
       />
+      {shown === null ? question : null}
       {overlay}
     </BottomSheet>
   );

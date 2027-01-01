@@ -3,6 +3,7 @@ import { View } from 'react-native';
 
 import { LIMITS, type NotificationItem } from '@/api/types';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
+import { zonedDayKey, zonedDayStart } from '@/domain/time-zone';
 import { useI18n } from '@/i18n';
 import { navigateTo, useAppNavigation, type AppLink } from '@/navigation';
 import { useRole } from '@/providers';
@@ -23,7 +24,7 @@ import { useBellHomeworks, useBellLessons, useMarkNotificationsRead, useNotifica
  * the window of that lesson (`studentRowText`, `studentRowTarget`); the other unread rows about the same lesson are read with it. What
  * has been read is grey: bold beside semibold was told apart only by the dot. So is a homework the teacher has cancelled since.
  *
- * What has not been read stands first, and nothing jumps while the sheet is open (`bellOrder`).
+ * What has come today stands first, then what has not been read of the days before, and nothing jumps while the sheet is open (`bellOrder`).
  *
  * The list is the newest 20 and every older unread row (97-sync-student-shell §2.12), 120 at most: plain rows of the sheet's
  * scroll; its last line says that there may be more. Without a connection a tap still opens the target, which shows what is saved or says that there is no connection; the
@@ -53,7 +54,9 @@ export function NotificationsScreen() {
   const items = notifications.data?.notifications;
   // The rows as they stand: kept by their place from the first frame on.
   const [order, setOrder] = useState<readonly string[] | null>(null);
-  const shown = useMemo(() => bellOrder(items ?? [], order), [items, order]);
+  const lessons = useBellLessons();
+  const todayFrom = zonedDayStart(zonedDayKey(lessons.now, zone), zone).getTime();
+  const shown = useMemo(() => bellOrder(items ?? [], order, todayFrom), [items, order, todayFrom]);
   const keys = shown.map(newsKey);
   if (items && (order === null || keys.join() !== order.join())) setOrder(keys);
   useEffect(() => {
@@ -81,7 +84,6 @@ export function NotificationsScreen() {
   const student = role === 'STUDENT';
   const homeworks = useBellHomeworks(student ? (items ?? []) : []);
 
-  const lessons = useBellLessons();
   const texts = { ...m.shell.notifications, individual: m.student.schedule.individual, leftOf: m.common.numbers.leftOf, topicMore: dict.planner.lessonBoard.topicMore };
 
   const targetOf = (item: NotificationItem): AppLink | null => {

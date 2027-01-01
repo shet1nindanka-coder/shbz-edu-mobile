@@ -9,7 +9,7 @@ export function isServerAnswer(queryKey: readonly unknown[]): boolean {
 }
 
 /**
- * «Освободить место»: every kept answer of the server goes, and is read again when its page is opened. What only this device knows stays —
+ * «Освободить память»: every kept answer of the server goes, and is read again when its page is opened. What only this device knows stays —
  * from when a lesson was moved, which numbers a check has counted, what the teacher has asked of the AI: it lies in the same cache under keys
  * of its own, takes next to no room and can be got from nowhere. «Удалены только копии на этом устройстве» was not true of it (test people,
  * round 4). A sign-out takes everything (`QueryClient.clear`).

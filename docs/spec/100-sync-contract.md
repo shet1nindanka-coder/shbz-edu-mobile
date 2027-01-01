@@ -63,7 +63,7 @@ Markers: ★ new · ✎ changed · ✗ removed · = unchanged · **[MOBILE]** th
 | R14 | Two rows of the «⋯» | Both **always** there (99 §6.1: a menu is set by the place, not by the state): «Выключить нейросеть» / «Включить нейросеть» and «Отменить ответ родителя», grey with their reason (§6.2; CORRECTION of round 9 there: where they stand, and the name of the first over the pupil's own «no») | corrects C §2.7, C Q4 |
 | R15 | The button of the line | Opens the system's share sheet (`send` / `remind`); only where there is none (web) it copies and is called so (`copyLink` / `copyReminder`). The link is marked as sent **after** it was shared or copied, never on a dismissed sheet. CORRECTION (round 9): that is the button of the **window**. The one of the line on «Сводка» is «Сообщение родителю» and opens that window: who only wanted to read the letter had «подготовила» it | C over S |
 | R16 | The message to the parent | Whole and selectable, never cut or folded: a legal text. Its button is pinned, so it is seen without scrolling. CORRECTION (round 9): of a parent who **has answered** the message and its button stand under the fold «Отправить ссылку ещё раз», closed each time; opened, it is whole | C over S §2.7 |
-| R17 | The counter | One row of one card, `counterScope` **visible** as its caption when it applies (O10: «5 из 7» was read as «all»). CORRECTION (round 9): it is called what it opens, «Согласия родителей», with the figure «5/9» on the right; «Родители ответили: 5 из 9» did not say to what, and is its spoken name | S over C §2.8 |
+| R17 | The counter | One row of one card, `counterScope` **visible** as its caption when it applies (O10: «5 из 7» was read as «all»). CORRECTION (round 9): it is called what it opens, «Согласия родителей», with the figure «5/9» on the right; «Родители ответили: 5 из 9» did not say to what, and is its spoken name. CORRECTION (round 10): the caption is «Ответили 5 из 9, всего учеников 15» (`m.common.consents`), no figure on the right; `counterScope` is spoken | S over C §2.8 |
 | R18 | A row of «Согласия родителей» | No button of its own (design §1.2); it opens a panel with the message and the button. The chip stands in the line of the **name**, the caption runs under both: beside it a state of 60 letters would be five lines on a phone. ★ `ListRow.titleRight` | C Q5; adds the kit |
 | R19 | «с нейросетью» / «без нейросети» | Both chips `muted`: green is «решено». `ask` has none | C Q6 |
 | R20 | `AiByNoteOnly` | One place everywhere: right **over** the wish field, page and sheet alike — under it the keyboard covers it, and it says what not to write. Never a hint. Not together with `aiUnavailable` | C over S §2.4 |
@@ -229,7 +229,7 @@ Nothing of it is a `<Hint>`, shortened, or set smaller for the look: on a low ph
 | during a video call | the sheet covers the floating window, as every sheet does; the call goes on, nobody hangs up, and the window is back when it closes. On the page of the call itself nothing is handed in, so it never opens there | the same |
 | the app lock | `BottomSheet` draws the lock cover over it | |
 
-Rules: a press in the first 400 ms does nothing, on a button or beside the sheet (`scrimGuardMs`): the second tap of a double tap must not answer for him. While it is being
+Rules: a press in the first 400 ms does nothing, on a button or beside the sheet (the backdrop of every sheet, since round 10): the second tap of a double tap must not answer for him. While it is being
 sent: a spinner in the pressed button, both locked, `dismissible={false}`. A screen reader starts at the title. No other way to answer exists: no default, no timer, no «запомнить».
 
 ### 5.3 What the press then does
@@ -313,7 +313,7 @@ circle, and its button is never grey: pressed without a reason it says «Выб�
 
 ### 6.3 The counter — «Ученики», «Аккаунты» → pupils
 
-First under the toolbar one `ListCard` with one row (★ `ConsentCounterRow`, `src/components/consent-counter`): `tc.title` with «5/9» on the right, `tc.counter` «Родители ответили: 5 из 9» spoken (CORRECTION, round 9), caption `tc.counterScope` when there are more pupils than are counted (`counts.all`, of the accounts `counts.students`), chevron → `teacher.consents`. Counted: the viewer's favourites and the pupils of his lessons of the week,
+First under the toolbar one `ListCard` with one row (★ `ConsentCounterRow`, `src/components/consent-counter`): `tc.title`, `tc.counter` «Родители ответили: 5 из 9» spoken (CORRECTION, round 9), caption `m.common.consents` «Ответили 5 из 9, всего учеников 15» with `tc.counterScope` spoken (CORRECTION, round 10), the second part when there are more pupils than are counted (`counts.all`, of the accounts `counts.students`), chevron → `teacher.consents`. Counted: the viewer's favourites and the pupils of his lessons of the week,
 without any — everybody (`ctx.q.callsFocusIds`). Not drawn when everybody has answered, during a search, with a filter; an empty «★ Избранные» keeps it (CORRECTION). A tablet: the top of the list panel.
 
 ### 6.4 ★ «Согласия родителей» — `teacher.consents`, `/teacher|developer/students/consents`

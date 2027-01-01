@@ -17,7 +17,7 @@ export type ClearCache = {
 };
 
 /**
- * «Освободить место» of the profile. It asks first, always: that only copies go was read after they had gone (Саша). What was not sent
+ * «Освободить память» of the profile. It asks first, always: that only copies go was read after they had gone (Саша). What was not sent
  * is no copy and stays, and the question says so. Offline the copies are all the app can show, and the question says that. Asked with one connection, it is not
  * reworded by the other.
  */

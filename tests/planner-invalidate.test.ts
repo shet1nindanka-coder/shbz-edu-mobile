@@ -58,7 +58,10 @@ describe("a deleted lesson leaves the lists", () => {
     client.setQueryData(key, list, { updatedAt: 1000 });
     client.setQueryData(["planner", "listLessons", { upcoming: 30, past: 30 }], list, { updatedAt: 2000 });
     client.setQueryData(["planner", "getSchedule"], { serverNow: NOW, lessons: [row("30th", "2026-12-30T13:30:00.000Z")] }, { updatedAt: 3000 });
+    client.setQueryData(["teacherStudents", "listStudentLessons", "a"], { lessons: [{ id: "30th" }, { id: "today" }] });
     dropLesson(client, "30th", MSK);
+    // The card of the student it was opened from (round 10: it stood there for a second more).
+    assert.deepEqual(client.getQueryData(["teacherStudents", "listStudentLessons", "a"]), { lessons: [{ id: "today" }] });
     assert.deepEqual(client.getQueryData<LessonListResponse>(key)?.lessons.map((entry) => entry.id), ["untimed", "today", "past"]);
     assert.equal(client.getQueryData<LessonListResponse>(["planner", "listLessons", { upcoming: 30, past: 30 }])?.lessons.length, 3);
     assert.deepEqual(client.getQueryData<{ lessons: unknown[] }>(["planner", "getSchedule"])?.lessons, []);

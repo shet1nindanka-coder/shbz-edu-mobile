@@ -36,6 +36,8 @@ import { format, plural, type Locale } from '@/lib/i18n';
 import { LOCALES } from '@/lib/i18n/locale';
 import type { HomeworkDraftSeed, HomeworkWish } from '@/services/homework-memory';
 
+import { standingPlanError } from '../shared/plan-state';
+
 // ───────────────────────────── list ─────────────────────────────
 
 /** Portions of the list on the screen; `issued: 0` — the issued drafts are folded and are not read. */
@@ -79,8 +81,8 @@ export function draftRowName(
 const OLD_DRAFT_MS = 14 * 24 * 60 * 60_000;
 
 /**
- * «собран 27 ноября»: among twelve drafts nothing told the ones of last month from those of today (Игорь, round 9). `shown` — the row
- * says it to the eye too; the page and the panel of a tablet always do. Null — issued to everybody: it is no draft any more.
+ * «собран 27 ноября»: among twelve drafts nothing told the ones of last month from those of today (Игорь, round 9). `shown` — the eye has it
+ * too, in the row, on the page and in the panel of a tablet; of a fresh one it is only spoken. Null — issued to everybody: it is no draft any more.
  */
 export function draftMade(
   draft: { createdAt: string; issuedCount: number; participantsCount: number },
@@ -184,13 +186,15 @@ export type DraftFormStart = Pick<DraftFormState, 'deadlineAt' | 'dailyMinutes' 
 /**
  * The beginning handed over by another screen («Такое же ещё ученику», «Подобрать с ИИ» at the student), as the fields of the
  * form. It is about the student it names, or about anybody. A deadline that has passed is not offered; of the numbers only those
- * this student can still be given are left, and with them the form opens on «Выбрать вручную».
+ * this student can still be given are left, and with them the form opens on «Выбрать вручную». `lastMinutes` — of the homework before
+ * (`useLastMinutes`), where the seed has none of its own.
  */
 export function draftFormStart(
   seed: HomeworkDraftSeed | null,
   form: Pick<HomeworkPlanNewModel, 'members' | 'topics'>,
   now: Date = new Date(),
   zone: DisplayZone = DEVICE_ZONE,
+  lastMinutes: number | null = null,
 ): DraftFormStart {
   const solo = form.members.length === 1 ? form.members[0] : undefined;
   const start = seed && (seed.studentId === undefined || seed.studentId === solo?.id) ? seed : {};
@@ -199,7 +203,7 @@ export function draftFormStart(
   const numberIds = (start.numberIds ?? []).filter((id) => free.has(id)).slice(0, LIMITS.maxItemsPerPart);
   return {
     deadlineAt: deadlineReady(deadlineAt, now) ? deadlineAt : '',
-    dailyMinutes: clampDailyMinutes(start.minutes ?? DAILY.default),
+    dailyMinutes: clampDailyMinutes(start.minutes ?? lastMinutes ?? DAILY.default),
     teacherNote: (start.note ?? '').slice(0, META_LIMITS.maxTeacherNoteLength),
     numberIds,
     mode: numberIds.length > 0 ? 'manual' : null,
@@ -358,11 +362,12 @@ export function isIssued(participant: Pick<HomeworkPlanParticipant, 'issuedAssig
 /**
  * The plan error the board speaks of. An issued participant is frozen: its old error is not shown any more. «Срок уже
  * прошёл — поменяйте его» is said by the board's own notice while it is true, and is false as soon as a new deadline is
- * saved: until the next pick such a set is simply not picked yet.
+ * saved: until the next pick such a set is simply not picked yet. A set that was full and has room again is full no more (`standingPlanError`).
  */
-export function shownPlanError(participant: Pick<HomeworkPlanParticipant, 'issuedAssignmentId' | 'planError'>, deadlineAt: string | null): string | null {
-  if (isIssued(participant) || participant.planError === null) return null;
-  return deadlineAt !== null && planErrorCodeOf(participant.planError) === 'homeworkParams' ? null : participant.planError;
+export function shownPlanError(participant: Pick<HomeworkPlanParticipant, 'issuedAssignmentId' | 'planError' | 'items'>, deadlineAt: string | null): string | null {
+  const planError = standingPlanError(participant.planError, participant.items.length);
+  if (isIssued(participant) || planError === null) return null;
+  return deadlineAt !== null && planErrorCodeOf(planError) === 'homeworkParams' ? null : planError;
 }
 
 /** How many other drafts of the student are named under «Свободных номеров по этой просьбе нет». */
@@ -578,6 +583,11 @@ export function issueOutcomeOf(result: Pick<IssueResult, 'issued' | 'failed'>): 
   const failures = result.failed.map((entry) => ({ participantId: entry.participantId, name: entry.name, message: entry.message }));
   const notice = issuedCount > 0 ? 'issuedTo' : failures.length === 0 ? 'alreadyIssued' : null;
   return { issuedCount, notice, failures, assignmentIds: result.issued.map((entry) => entry.assignmentId) };
+}
+
+/** Whether the answer of the board belongs into the sheet of this student: it speaks of him, or of the whole draft. */
+export function noticeIsAbout(notice: { participantIds?: readonly string[] }, participantId: string): boolean {
+  return notice.participantIds === undefined || notice.participantIds.includes(participantId);
 }
 
 /** So many students are named in the answer; of more the first ones, and how many others. */

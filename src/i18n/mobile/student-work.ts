@@ -19,6 +19,8 @@ const ru = {
     // teacher has changed the set of numbers or the deadline.
     // `unsent` is of a photo not handed in, on the server or still on the phone; `checked` — a check has ended, and he has not seen it.
     unsent: "фото не сдано",
+    // … of a homework the teacher has already: the word over it would say that nothing of it is handed in. On its page, too.
+    unsentMore: "не все фото сданы",
     // Not «проверено»: it goes after one look, and the row read as if it had been un-checked (Кирилл, round 9).
     checked: "новый результат",
     // … and has left a red number in it: stays while there is one.
@@ -38,21 +40,14 @@ const ru = {
     // The page title until the homework is read.
     titleLoading: "Домашнее задание",
     refreshFailed: "Не удалось обновить ДЗ. Показываем сохранённые данные.",
-    // A mark belongs to the number, not to the homework: a new homework may be red or even done before it is opened. The line
-    // stands in place of the site's `statusHint` («Отметки ставит автопроверка…»): one line about the marks, not two.
-    oldMarks: "Отметки — с прошлых работ. Новые поставит автопроверка, учитель может их поправить.",
-    // … without the AI: off for everybody, or not allowed for him.
-    oldMarksTeacher: "Отметки — с прошлых работ. Новые поставит учитель.",
-    // … with photos on the page that were never handed in: red tiles over ten of them read as the verdict on them (Полина, round 8). Not
-    // «с прошлых работ» alone: a teacher sees attached photos and may have marked by them.
-    oldMarksUnsent: "Эти фото ещё не проверены. Отметки — с прошлых работ или от учителя",
-    // … without the AI: that the photos wait, the headline says.
+    // A mark belongs to the number, not to the homework: red tiles over photos nobody has answered yet read as the verdict on them (Полина, round 8).
+    // On the page, on their way, being checked or with the teacher — one sentence; until a photo is there, `common.numbers.oldMarks`.
     oldMarksSent: "Отметки прежние",
     // Under «Сдано, ждёт проверки» of a large homework: one sheet may be a part of it.
     unmarkedOf: "без отметки: {n} из {total}",
     // Under the photos nobody has looked at, when he has switched the AI off himself: it starts the check of them at once, which the site's «Включить
-    // проверку нейросетью» does not say.
-    turnOnForms: ["Включить и проверить нейросетью · {n} фото", "Включить и проверить нейросетью · {n} фото", "Включить и проверить нейросетью · {n} фото"],
+    // проверку нейросетью» does not say. No figure: a check takes ten, and how many that is for him nobody knows while it is off.
+    turnOn: "Включить и проверить нейросетью",
     // The site's `overdueStillOpen`; its English says «hand in» where every button here says «submit».
     overdue: "Срок прошёл, но ДЗ ещё можно сдать — учитель увидит, что оно сдано позже.",
     // Under the bar, one of the three: what the teacher has changed («добавлен № 121; убран № 010205»), a homework whose every
@@ -95,15 +90,16 @@ const ru = {
     cropNumber: "Фото к № {n}",
     // The fold of the batches that were checked, in place of the site's «Уже отправлены на проверку · {n}»: it sounded like «still
     // being checked». `handedInAt` — the title of the viewer, open over one batch.
-    handedIn: "Сданные фото · {n}",
+    handedIn: "Сданные фото ({n})",
     // … while the homework is open: what goes next is newer, and the name of the fold does not change with the press that hands it in.
-    handedInBefore: "Сдано раньше · {n}",
+    handedInBefore: "Сдано раньше ({n})",
     handedInAt: "Сдано {date}",
-    // … of photos that were attached while the AI was on, and have gone to the teacher because it was switched off: he had handed nothing in that day.
-    attachedAt: "Приложено {date}",
-    // Over a batch in the fold, in place of the site's «Проверены · отправлены {date}»: the page says «сдано» of the same photos.
-    batchChecked: "Проверены · сданы {date}",
-    batchFailed: "Проверка не удалась · сданы {date}",
+    // … of photos that may have been attached while the AI was on and have gone to the teacher because it was switched off. Not «Приложено»: of a day
+    // before the last switch nobody knows whether he had handed them in, and of ones he had it was not true (Полина, round 10).
+    attachedAt: "Фото {date}",
+    // Over a batch in the fold, in place of the site's «Проверены · отправлены {date}»: the words that stood over the same photos before the check.
+    batchChecked: "Сдано {date} · проверено",
+    batchFailed: "Сдано {date} · проверка не удалась",
     // The server has skipped files that are attached already.
     alreadyThere: "Такое фото уже есть в этом ДЗ",
     alreadyThereForms: ["{n} фото уже есть в этом ДЗ", "{n} фото уже есть в этом ДЗ", "{n} фото уже есть в этом ДЗ"],
@@ -137,6 +133,10 @@ const ru = {
     failed: "ДЗ не сдано, фото на месте",
     // … when the server would not take one of them (a damaged file): it is named over the photos.
     failedRejected: "ДЗ не сдано: подошли не все фото",
+    // … because there were too many hand-ins within the hour, in place of the server's «Слишком много запросов. Подождите…»: of what, and what helps. Until
+    // when stands under the button. The second one — a homework of several numbers: on a lesson one is handed in at a time.
+    tooOften: "Слишком много сдач за час",
+    tooOftenMany: "Сдавай сразу несколько номеров",
     // Under the quiet button of a homework that is done already.
     optional: "По желанию: отметки хуже не станут",
     // Spoken when the hand-in was accepted; `leave` is the line under the button while the check runs, `othersLater` — in its place
@@ -171,6 +171,9 @@ const ru = {
     verdictLeft: "Ещё не сдан",
     // The verdict of a check before the last one: the last photos had nothing about the number, and the old word is not about them.
     verdictRedoEarlier: "Прошлая проверка: перерешай",
+    // … while new photos are being looked at: after that «Автопроверка: верно» is as true as it was.
+    verdictCorrectEarlier: "Прошлая проверка: верно",
+    verdictCorrectLaterEarlier: "Прошлая проверка: верно, но не с первого раза",
     verdictTeacherEarlier: "Прошлое решение проверит учитель",
     // The check had left it to the teacher, and he has marked it «не решено».
     verdictTeacherRedo: "Учитель посмотрел: перерешай",
@@ -199,12 +202,14 @@ const ru = {
     noneHint: "Занятие назначит учитель, оно откроется здесь",
     // Under the requests to join in place of the site's sentence with the title of the lesson: the rows name them.
     pendingNext: "Как только пустят, занятие откроется здесь",
-    // The time of a lesson is out, and there is nothing to finish: over a request nobody has answered (`pendingOver`, in place of «Ждём
-    // ответа учителя»), over a lesson without numbers, and over one where all is handed in.
+    // The time of a lesson is out, and nobody has answered the request to join it (`pendingOver`, in place of «Ждём ответа учителя»). Of a lesson of his own
+    // it is «Время занятия вышло», as on «Обзор» (`dict.schedule.nextUp.kickerOvertime`): the teacher has not finished it yet.
     over: "Занятие закончилось",
     pendingOver: "Учитель не ответил на просьбу",
-    // The caption of the lesson that is over and has its whiteboard still open.
+    // The caption of the lesson that is over and has its whiteboard still open; the second one — the teacher has finished it and its end by the
+    // schedule is still ahead.
     boardOf: "Прошло, {range}",
+    boardOfEarly: "Учитель завершил занятие раньше",
     // Five minutes before the start (the site's «Начинать можно уже сейчас» did not say what); `starts` — the set is still empty.
     opensEarly: "Начнётся в {time}, а решать номера можно уже сейчас",
     starts: "Начнётся в {time}",
@@ -224,6 +229,8 @@ const ru = {
     notSent: "не отправлено: {n}",
     // … and which one, spoken with its tile.
     notSentTile: "не отправлено",
+    // … in their place: shots of so many numbers were taken and never handed in. Spoken with a tile — `list.unsent`.
+    kept: "фото не сдано: {n}",
     // spoken name of the strip of tiles; a tablet prints it as «1/3»
     closedOf: "Засчитано {closed} из {total}",
     // title of the tablet panel that lists every number of the lesson
@@ -249,10 +256,16 @@ const ru = {
     // A solution that was sent and has not arrived: the title over the button, the way to its photos, and the button itself, one press.
     notArrived: "Решение не отправлено",
     openPhotos: "Открыть фото",
+    // A frame of the whiteboard he had pressed «Сдать» for and gone: the lesson asks which number it is of, or has refused it. The way back to the frame.
+    boardChoice: "Решение с доски не сдано: выбери номер",
+    boardFailed: "Решение с доски не сдано",
+    toBoard: "К доске",
     sendAgainForms: ["Отправить ещё раз · {n} фото", "Отправить ещё раз · {n} фото", "Отправить ещё раз · {n} фото"],
     // The outcome of a number where the site's one word leaves a question: `results.PARTIAL` is «С ошибками», and under it
     // stood «Верно.»
     partial: "Засчитано, но не с первого раза или с недочётами",
+    // The check had counted it, and the teacher has not: no photo is taken for it any more, so it is not «Перерешай».
+    returned: "Учитель не засчитал. Спроси его",
     // In place of the site's «Проверит учитель» and «Покажи его учителю»: why, who, and nothing is left for the student to do
     unclear: "Решение не разобрали, проверит учитель",
     // A check that broke off, in place of the site's «…запусти её ещё раз»: nothing is started on a lesson, a photo is handed in
@@ -286,6 +299,7 @@ const en: typeof ru = {
     rowA11y: "{title}. {caption}. Solved {done}",
     refreshFailed: "Could not refresh the list. Showing saved data.",
     unsent: "photo not submitted",
+    unsentMore: "not all photos are submitted",
     checked: "new result",
     redo: "solve again",
     stillOpen: "still open",
@@ -298,12 +312,9 @@ const en: typeof ru = {
   homework: {
     titleLoading: "Homework assignment",
     refreshFailed: "Could not refresh the homework. Showing saved data.",
-    oldMarks: "The marks come from earlier work. New ones come from the AI check; the teacher can adjust them.",
-    oldMarksTeacher: "The marks are from earlier work. Your teacher will set the new ones.",
-    oldMarksUnsent: "These photos have not been checked. The marks come from earlier work or from your teacher",
     oldMarksSent: "These marks are from before",
     unmarkedOf: "not marked: {n} of {total}",
-    turnOnForms: ["Turn on and check with AI · {n} photo", "Turn on and check with AI · {n} photos"],
+    turnOn: "Turn on and check with AI",
     overdue: "The deadline has passed, but you can still submit this homework — your teacher will see it was submitted late.",
     changed: "The teacher changed the homework: {changes}",
     changedDeadline: "The teacher changed the deadline",
@@ -329,12 +340,12 @@ const en: typeof ru = {
     notRemoved: "Photo not removed",
     cropHomework: "Photo: {title}",
     cropNumber: "Photo for No. {n}",
-    handedIn: "Submitted photos · {n}",
-    handedInBefore: "Submitted earlier · {n}",
+    handedIn: "Submitted photos ({n})",
+    handedInBefore: "Submitted earlier ({n})",
     handedInAt: "Submitted {date}",
-    attachedAt: "Attached {date}",
-    batchChecked: "Checked · submitted {date}",
-    batchFailed: "Check failed · submitted {date}",
+    attachedAt: "Photos from {date}",
+    batchChecked: "Submitted {date} · checked",
+    batchFailed: "Submitted {date} · check failed",
     alreadyThere: "This photo is already in the homework",
     alreadyThereForms: ["{n} of the photos is already in the homework", "{n} of the photos are already in the homework"],
     removeOne: "Remove this photo?",
@@ -356,6 +367,8 @@ const en: typeof ru = {
     startAi: "Check with AI",
     failed: "Not submitted, the photos are still here",
     failedRejected: "Not submitted: not every photo was accepted",
+    tooOften: "Too many submissions in an hour",
+    tooOftenMany: "Submit several problems at once",
     optional: "Optional: your marks will not get worse",
     sent: "Submitted",
     leave: "You can leave: we'll send the result to Notifications",
@@ -376,6 +389,8 @@ const en: typeof ru = {
     verdictMissing: "AI check: not found in the photos",
     verdictLeft: "Not submitted yet",
     verdictRedoEarlier: "Previous check: solve again",
+    verdictCorrectEarlier: "Previous check: correct",
+    verdictCorrectLaterEarlier: "Previous check: correct, but not on the first try",
     verdictTeacherEarlier: "The teacher will check the earlier solution",
     verdictTeacherRedo: "Your teacher looked: solve again",
     answer: "Your answer in the photo: {answer}",
@@ -397,6 +412,7 @@ const en: typeof ru = {
     over: "The lesson is over",
     pendingOver: "Your teacher did not answer the request",
     boardOf: "Over, {range}",
+    boardOfEarly: "The teacher finished the lesson early",
     opensEarly: "Starts at {time}; you can already work on the problems",
     starts: "Starts at {time}",
     extraLocked: {
@@ -408,6 +424,7 @@ const en: typeof ru = {
     withTeacher: "{n} with the teacher",
     notSent: "not sent: {n}",
     notSentTile: "not sent",
+    kept: "photo not submitted: {n}",
     closedOf: "{closed} of {total} counted",
     plan: "Lesson plan",
     liveUntil: "In progress until {time}",
@@ -423,8 +440,12 @@ const en: typeof ru = {
     submitKept: "Submit photo · {n}",
     notArrived: "Solution not sent",
     openPhotos: "Open the photos",
+    boardChoice: "The board solution is not submitted: choose the problem",
+    boardFailed: "The board solution is not submitted",
+    toBoard: "To the board",
     sendAgainForms: ["Send again · {n} photo", "Send again · {n} photos"],
     partial: "Accepted, but not on the first try or with flaws",
+    returned: "Not counted by the teacher. Ask them",
     unclear: "The solution was unclear, the teacher will check",
     checkBroke: "The check did not finish. Submit the photo again",
     checkUnavailable: "The check is unavailable now. Submit the photo again in a few minutes",

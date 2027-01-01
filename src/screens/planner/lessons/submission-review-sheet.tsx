@@ -112,7 +112,7 @@ export function SubmissionReviewSheet({ visible, item, studentName, redo, result
 
   const words = submission ? (
     <View style={styles.part}>
-      <Verdict submission={submission} />
+      <Verdict submission={submission} marked={item.result !== null} />
 
       {read ? (
         // Nothing read, nothing written: «Не распознано» of the verdict has said it.
@@ -160,8 +160,11 @@ export function SubmissionReviewSheet({ visible, item, studentName, redo, result
   );
 }
 
-/** «Автопроверка: Не распознано, уверенность 41%» in one line, or why there is no verdict. */
-function Verdict({ submission }: { submission: NonNullable<LessonBoardItem['submission']> }) {
+/**
+ * «Автопроверка: Не распознано, уверенность 41%» in one line, or why there is no verdict — until the number is marked: «не запускалась,
+ * отметьте сами» stood on under the mark.
+ */
+function Verdict({ submission, marked }: { submission: NonNullable<LessonBoardItem['submission']>; marked: boolean }) {
   const styles = useStyles();
   const { dict } = useI18n();
   const t = dict.planner.lessonBoard.review;
@@ -170,7 +173,8 @@ function Verdict({ submission }: { submission: NonNullable<LessonBoardItem['subm
     verdict && submission.confidence !== null && Number.isFinite(submission.confidence)
       ? format(t.confidence, { n: Math.round(Math.min(1, Math.max(0, submission.confidence)) * 100) })
       : null;
-  const word = submission.checkSkipped ? t.skipped : submission.status === 'FAILED' ? t.failed : verdict ? t.verdicts[verdict] : null;
+  const missing = submission.checkSkipped ? t.skipped : submission.status === 'FAILED' ? t.failed : null;
+  const word = missing ? (marked ? null : missing) : verdict ? t.verdicts[verdict] : null;
   if (!word) return null;
   return (
     <View accessible accessibilityLabel={accessibilityLabelOf([t.aiVerdict, word, confidence])} style={styles.verdict} testID="lesson-review-verdict">

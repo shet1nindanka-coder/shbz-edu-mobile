@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
 import type { AssignBoardResponse, HomeworkNumberStatus, TeacherHomeworkAssignment } from "../src/api/types";
 import { getMobileDictionary } from "../src/i18n/mobile";
 import { format } from "../src/lib/i18n";
-import { asksForDeadline, editRefusalReasons, refusalNeedsBoard, toggleRemoval, wishedRemovals } from "../src/screens/teacher/card/ai-edit-logic";
+import { asksForDeadline, editRefusalReasons, refusalNeedsBoard, removableFirst, toggleRemoval, wishedRemovals } from "../src/screens/teacher/card/ai-edit-logic";
 
 const PHRASE = "убери {numbers}";
 
@@ -85,5 +85,13 @@ describe("AI edit: why nothing has changed", () => {
     assert.equal(refusalNeedsBoard("добавь 118", hw), true);
     assert.equal(asksForDeadline("добавь 2 номера по процентам"), false);
     assert.equal(asksForDeadline("поменяй дату: до пятницы"), true);
+  });
+});
+
+describe("«Изменить с ИИ»: the tiles over the field (round 10)", () => {
+  it("those that can be taken out stand first, each part in the order of the homework", () => {
+    const statuses: Record<string, HomeworkNumberStatus | null> = { "101": "GREEN", "102": null, "103": "RED", "104": null };
+    const hw = { numbers: Object.entries(statuses).map(([number, status]) => ({ number, status })), checks: [] } as unknown as TeacherHomeworkAssignment;
+    assert.deepEqual(removableFirst(hw).map(({ number, locked }) => [number.number, locked]), [["102", false], ["104", false], ["101", true], ["103", true]]);
   });
 });

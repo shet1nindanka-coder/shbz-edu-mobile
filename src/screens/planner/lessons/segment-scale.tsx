@@ -6,7 +6,7 @@ import { makeStyles, useTheme } from '@/theme';
 export type SegmentScaleProps = {
   main: readonly ClassOverviewSegment[];
   extra: readonly ClassOverviewSegment[];
-  /** Numbers with a solution nobody has looked at (`unseenSolution`), part by part: outlined over their red. */
+  /** Numbers with a solution nobody has looked at (`unseenSolution`), part by part: outlined over their colour. */
   unseen?: { main: readonly boolean[]; extra: readonly boolean[] };
   /** The row under the scale has the soft fill of the selected one: the empty track would melt into it. */
   selected?: boolean;

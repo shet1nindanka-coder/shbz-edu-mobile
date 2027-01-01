@@ -6,12 +6,13 @@
 import type { CallsAttentionItem, LessonListItem, StudentAttentionItem, StudentPulseRow } from '@/api/types';
 import { lessonRunning, waitsForNumbers } from '@/components/lesson-row/logic';
 import { formatInZone } from '@/domain/dates';
-import { factsOf, keepTimes, keepTogether, nameLines } from '@/domain/keep-together';
+import { factsOf, keepNames, keepTimes, keepTogether, nameLines } from '@/domain/keep-together';
 import { formatLessonWhen, type NearDayTexts } from '@/domain/lesson-when';
 import type { AttentionRowView } from '@/domain/teacher-attention';
-import { laterLessonRows, type NextLessonPick, type TimedLessonOf } from '@/domain/teacher-home';
-import { calendarDaysAgo, describePulseMeta, PULSE_EXPANDED_LIMIT } from '@/domain/teacher-pulse';
-import type { DisplayZone } from '@/domain/time-zone';
+import { describeLastActive } from '@/domain/student-row-details';
+import { laterLessonRows, pickNextLesson, type NextLessonPick, type TimedLessonOf } from '@/domain/teacher-home';
+import { calendarDaysAgo, describePulseMeta, PULSE_EXPANDED_LIMIT, PULSE_IDLE_DAYS } from '@/domain/teacher-pulse';
+import { zonedDayKey, type DisplayZone } from '@/domain/time-zone';
 import type { MobileDictionary } from '@/i18n';
 import type { AppLink } from '@/navigation';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
@@ -52,6 +53,47 @@ export function lessonHeadLines(name: string, tablet: boolean, width: number): s
 }
 
 /**
+ * What stands under the name of the nearest lesson that is still ahead: when, with whom, then the rest of the caption of its row («номеров пока
+ * нет»). The row of a list has the student at its right edge; here three minutes before the lesson «Системы уравнений» had nobody in it
+ * (Анна, round 10). `audience` — `lessonAudience`; null when the name of the lesson is that student already.
+ */
+export function aheadFacts(caption: string, audience: string | null): string[] {
+  const [when, ...rest] = factsOf(caption);
+  const who = audience === null ? null : keepNames(audience, [audience]);
+  // While the AI is picking, the caption of the row has the students itself.
+  return [when, who, ...rest.filter((fact) => fact !== who)].filter((fact): fact is string => Boolean(fact));
+}
+
+const startOf = (lesson: Pick<LessonListItem, 'startsAt'>) => (lesson.startsAt ? Date.parse(lesson.startsAt) : Number.NaN);
+
+/** His open lessons of today that are still ahead and have nobody in them yet, by their start. */
+function openWithNobody(lessons: readonly LessonListItem[], now: number, zone: DisplayZone): TimedLessonOf<LessonListItem>[] {
+  const today = zonedDayKey(now, zone);
+  return lessons
+    .filter(
+      (lesson): lesson is TimedLessonOf<LessonListItem> =>
+        lesson.isOpen && lesson.participantsCount === 0 && lesson.status !== 'FINISHED' && startOf(lesson) > now && zonedDayKey(startOf(lesson), zone) === today,
+    )
+    .sort((left, right) => startOf(left) - startOf(right));
+}
+
+/**
+ * The lesson of the card and what comes after it. SPEC-GAP: `pickNextLesson`, a port of the site, leaves out a lesson without participants —
+ * right for the card, its button would lead to an empty board in place of the real lesson —, but «Ещё сегодня: 2» was counted from the same list,
+ * and the schedule had three: the open lesson of the evening nobody had signed up for was nowhere on the page (Игорь, round 10). So today's
+ * are added to what comes after. With no other lesson ahead there is nothing it could hide, and it is the card.
+ */
+export function pickOverviewLesson(lessons: readonly LessonListItem[], now: number, zone: DisplayZone): NextLessonPick<LessonListItem> | null {
+  const pick = pickNextLesson(lessons, now);
+  const nobody = openWithNobody(lessons, now, zone);
+  if (!pick) {
+    const [first, ...later] = nobody;
+    return first ? { lesson: first, live: false, later } : null;
+  }
+  return nobody.length === 0 ? pick : { ...pick, later: [...pick.later, ...nobody].sort((left, right) => startOf(left) - startOf(right)) };
+}
+
+/**
  * The other lessons that are on right now — by the schedule, and with somebody in them, as the shown one. Two may run at once
  * (an individual one and an open one with a colleague); `pickNextLesson`, a port of the site, shows the first and keeps for later
  * only what is still ahead, so the second one was nowhere on the overview.
@@ -62,7 +104,6 @@ export function alsoLive(
   now: number,
 ): TimedLessonOf<LessonListItem>[] {
   if (!pick?.live) return [];
-  const startOf = (lesson: LessonListItem) => (lesson.startsAt ? Date.parse(lesson.startsAt) : Number.NaN);
   return lessons
     .filter(
       (lesson): lesson is TimedLessonOf<LessonListItem> =>
@@ -77,16 +118,23 @@ export function lessonEndClock(lesson: { startsAt: string; durationMinutes: numb
 }
 
 /**
- * One lesson of the rest of the day: «17:40–18:25  Даша Белова» — till when, or the breaks have to be counted in the head. `empty` — a
- * student is in it and not one number yet: he comes in an hour, and the row read like the one of a ready lesson (Игорь).
+ * What is missing in a lesson ahead: `noNumbers` — a student is in it and not one number yet: he comes in an hour, and the row read like the one
+ * of a ready lesson (Игорь); `nobody` — nobody has signed up for an open one.
  */
-export type LaterLessonRow = { id: string; time: string; timeSpoken: string; who: string; empty: boolean };
+export type LaterNote = 'noNumbers' | 'nobody' | null;
 
-/** What stands under the nearest lesson: «Дальше: Даша Белова · 17:40–18:25», or the rest of today row by row. */
-export type LaterLessons =
-  | { kind: 'then'; id: string; who: string; when: string; whenSpoken: string; empty: boolean }
+/** One lesson of the rest of the day: «17:40–18:25  Даша Белова» — till when, or the breaks have to be counted in the head. */
+export type LaterLessonRow = { id: string; time: string; timeSpoken: string; who: string; note: LaterNote };
+
+/**
+ * What stands under the nearest lesson: «Дальше: Даша Белова · 17:40–18:25», or the rest of today row by row. `before` — one of them begins before that
+ * lesson: an open one nobody has signed up for (`pickOverviewLesson`). «Дальше» of it was not true: he would have planned it for after (round 10).
+ */
+export type LaterLessons = { before: boolean } & (
+  | { kind: 'then'; id: string; who: string; when: string; whenSpoken: string; note: LaterNote }
   /** `hidden` — how many more there are today: «Ещё сегодня: 2» leads to today in the schedule. */
-  | { kind: 'today'; rows: LaterLessonRow[]; hidden: number };
+  | { kind: 'today'; rows: LaterLessonRow[]; hidden: number }
+);
 
 /**
  * The lessons after the shown one (99 §7.2): the rest of today in the zone of the device; nothing more today and a lesson is
@@ -94,7 +142,7 @@ export type LaterLessons =
  * «Ещё сегодня: 1» was as high as the lesson it hid.
  */
 export function laterLessonsView(
-  pick: Pick<NextLessonPick<LessonListItem>, 'later' | 'live'>,
+  pick: Pick<NextLessonPick<LessonListItem>, 'lesson' | 'later' | 'live'>,
   { now, locale, days, spanSpoken, zone }: { now: number; locale: Locale; days: NearDayTexts; spanSpoken: string; zone: DisplayZone },
 ): LaterLessons | null {
   const found = laterLessonRows(pick.later, { live: pick.live, now, zone });
@@ -108,19 +156,23 @@ export function laterLessonsView(
     const end = lessonEndClock(lesson, locale, zone);
     return { shown: `${start}–${end}`, spoken: format(spanSpoken, { start, end }) };
   };
-  // As in the list of lessons: of today's and of tomorrow's. A lost pick has a mark of its own there.
-  const empty = (lesson: LessonListItem) => waitsForNumbers(lesson, now, 0, zone);
+  // As in the list of lessons. A lost pick has a mark of its own there.
+  const noteOf = (lesson: LessonListItem): LaterNote => (lesson.participantsCount === 0 ? 'nobody' : waitsForNumbers(lesson, now, 0, zone) ? 'noNumbers' : null);
   const [first] = rows;
   if (!first) return null;
+  // They go by the start: the first one tells of all.
+  const before = startOf(first) < startOf(pick.lesson);
   if (rows.length === 1) {
-    const then = { kind: 'then', id: first.id, who: lessonWho(first), empty: empty(first) } as const;
-    if (today) return { ...then, when: span(first).shown, whenSpoken: span(first).spoken };
+    const then = { kind: 'then', before, id: first.id, who: lessonWho(first), note: noteOf(first) } as const;
+    // «Ещё сегодня» has said the day; under a lesson of tomorrow bare hours would be tomorrow's.
+    if (today && (before || zonedDayKey(pick.lesson.startsAt, zone) === zonedDayKey(now, zone))) return { ...then, when: span(first).shown, whenSpoken: span(first).spoken };
     const day = formatLessonWhen(first.startsAt, now, locale, days, zone);
     return { ...then, when: day, whenSpoken: day };
   }
   return {
     kind: 'today',
-    rows: rows.map((lesson) => ({ id: lesson.id, time: span(lesson).shown, timeSpoken: span(lesson).spoken, who: lessonWho(lesson), empty: empty(lesson) })),
+    before,
+    rows: rows.map((lesson) => ({ id: lesson.id, time: span(lesson).shown, timeSpoken: span(lesson).spoken, who: lessonWho(lesson), note: noteOf(lesson) })),
     hidden,
   };
 }
@@ -263,7 +315,11 @@ export function pulseRowView(
       rowTexts ? { rowTexts, now: new Date(now) } : undefined,
     );
   const atWork = row.solved7 > 0;
-  const meta = describe(atWork ? null : lessonAt);
+  // Nothing but the day of his last work is said: in the words of the rows of «Ученики» and «Аккаунты», where the same day was «занимался 4 дня
+  // назад» while this page had «активность 4 дня назад» (round 10).
+  const idle = !atWork && lessonAt === null && daysAgo !== null && !(daysAgo > PULSE_IDLE_DAYS && row.nextLessonAt);
+  const last = rowTexts && idle && row.lastActiveAt ? describeLastActive(row.lastActiveAt, row.name, now, locale, zone, rowTexts) : null;
+  const meta = last !== null ? { text: last, sr: last } : describe(atWork ? null : lessonAt);
   return {
     id: row.id,
     name: row.name,

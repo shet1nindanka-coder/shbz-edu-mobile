@@ -222,6 +222,17 @@ export function pickerRows(numbers: readonly PickerNumber[], selected: ReadonlyS
   ];
 }
 
+/**
+ * Nothing of a topic is left to pick and something of it he has already: the sheet was two grey folds and silence, and a teacher looked for the
+ * numbers in the wrong topic (Анна, round 10). Asked of the numbers as they are — not of what is picked, or the line would come and go under the
+ * finger. Where everything is counted «Все номера темы уже засчитаны» says it.
+ */
+export function hasNoneFree(numbers: readonly PickerNumber[]): boolean {
+  return pickerRows(numbers, NOTHING_PICKED, ALL_FOLDED)[0]?.kind === 'givenToggle';
+}
+const NOTHING_PICKED: ReadonlySet<string> = new Set();
+const ALL_FOLDED: PickerView = { open: { given: false, counted: false } };
+
 /** Toggles an id; the selection keeps the order of the presses (the lesson's order of numbers). */
 export function togglePickedId(current: readonly string[], id: string): string[] {
   return current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id];

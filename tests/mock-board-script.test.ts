@@ -76,6 +76,29 @@ describe("the scripted participant: who", () => {
     dev.unsubscribe();
   });
 
+  // Игорь, rounds 3 and 10: Захар was marked «отсутствует» and drew on the board, while three others sat in the class.
+  it("a leader sees somebody who has come, else somebody nobody has marked as absent, never one who is", async () => {
+    const drawnBy = async (rows: readonly { joinedAt: string | null; attendance: "UNKNOWN" | "PRESENT" | "LATE" | "ABSENT" | "EXCUSED" }[]) => {
+      const mock = boardMock({ script: true });
+      const participants = mock.ctx.q.participants(LIVE);
+      participants.forEach((participant, index) => mock.store.participants.update(participant.id, rows[index] ?? { joinedAt: null, attendance: "ABSENT" }));
+      await as(mock, LOGIN.anna);
+      const anna = record(mock, LIVE, "c_anna");
+      await flush();
+      const fake = anna.of("presence").at(-1)?.members[1]?.userId;
+      anna.unsubscribe();
+      const index = participants.findIndex((participant) => participant.studentId === fake);
+      return fake === undefined ? null : index === -1 ? "another" : index;
+    };
+    const joinedAt = new Date().toISOString();
+    assert.equal(await drawnBy([{ joinedAt: null, attendance: "ABSENT" }, { joinedAt: null, attendance: "UNKNOWN" }, { joinedAt, attendance: "UNKNOWN" }]), 2);
+    assert.equal(await drawnBy([{ joinedAt: null, attendance: "EXCUSED" }, { joinedAt: null, attendance: "UNKNOWN" }]), 1);
+    // He had come and was marked as absent after all.
+    assert.equal(await drawnBy([{ joinedAt, attendance: "ABSENT" }, { joinedAt: null, attendance: "LATE" }]), 1);
+    const nobody = await drawnBy([]);
+    assert.ok(nobody === null || nobody === "another");
+  });
+
   it("one fake per lesson, however many viewers", async () => {
     const mock = boardMock({ script: true });
     await as(mock, LOGIN.anna);
@@ -231,7 +254,8 @@ describe("the scripted participant: what it does", () => {
     const mock = boardMock({ script: true });
     const participant = mock.ctx.q.participantOf(LIVE, ID.artem);
     assert.ok(participant);
-    mock.store.participants.update(participant.id, { joinedAt: null, attendance: "UNKNOWN" });
+    // Nobody has come yet: one who has would be on the board in his place.
+    for (const row of mock.ctx.q.participants(LIVE)) mock.store.participants.update(row.id, { joinedAt: null, attendance: "UNKNOWN" });
     await as(mock, LOGIN.anna);
     const anna = record(mock, LIVE, "c_anna");
     await run(mock, 60_000);

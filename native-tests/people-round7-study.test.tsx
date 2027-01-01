@@ -205,7 +205,9 @@ describe('the page of a number (Полина, Артём, Мария, Кирил
     await change(['studentStudy', 'getNumberDetail', '010213'], (data: { number: object }) => ({ ...data, number: { ...data.number, status: 'GREEN' } }));
     expect(said()).toEqual([null, 'Проверяется…']);
     await item({ result: 'SOLVED', submission: { ...submission, status: 'DONE', verdict: 'CORRECT' } });
-    expect(said()).toEqual(['решено', 'Принято']);
+    // Said once (round 10): the mark of a green one goes as the other two do.
+    expect(said()).toEqual([null, 'Принято']);
+    expect(spoken(app, 'number-card')).toBe('№ 010213, решено');
   });
 });
 

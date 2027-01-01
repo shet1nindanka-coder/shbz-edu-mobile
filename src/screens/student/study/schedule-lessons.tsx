@@ -49,8 +49,6 @@ export function ScheduleLessonRow({ lesson, onPress, day, ownSaid, moved = false
   const copy = m.student.schedule;
   const t = {
     ...useLessonCardTexts(),
-    seatsFree: copy.seatsFree,
-    seatsFreeNone: copy.seatsFreeNone,
     topicMore: dict.planner.lessonBoard.topicMore,
     moved: copy.moved,
     movedByTeacher: m.common.lessonMove.byTeacher,
@@ -307,8 +305,8 @@ export type DayFoldProps = {
 };
 
 /**
- * The one fold of a day, at its end: «Прошедшие занятия (2)» of today, others' among them (`todayOrder`); «Другие занятия (7)» of a day that
- * is over (`studentPastDay`). Another day picked and this one again — folded again.
+ * The one fold of a day, at its end, the lessons of others that are over (`studentDay`): «Другие прошедшие занятия (2)» of today, «Другие занятия (7)»
+ * of a past day. Another day picked and this one again — folded again.
  */
 export function DayFold({ label, lessons, open, onToggle, onOpenLesson, onUnfold, testID }: DayFoldProps) {
   const styles = useStyles();

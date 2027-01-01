@@ -49,6 +49,21 @@ describe("the free area", () => {
     assert.deepEqual(area({ dock: 0, onBoard: true }), { left: 8, top: 47 + 8 + 52 + 8 + 44 + 8, right: 382, bottom: 844 - 34 - 168, blocks: [] });
     assert.equal(area({ screen: TABLET, dock: 0, onBoard: true }).top, 47 + 8 + 52 + 8);
   });
+  // Полина, round 10: a strip at the top lay on «Отмена» of a framed solution, and the finger switched the microphone off.
+  it("on the whiteboard it begins under the bar that asks there, and the strip comes back to its place afterwards", () => {
+    const board = (bottom: number | null, screen = PHONE) => area({ screen, dock: 0, onBoard: true, boardBar: bottom === null ? null : { left: screen.width / 2 - 105, right: screen.width / 2 + 105, bottom } });
+    const at = (bottom: number | null, screen = PHONE, gap = 167) => windowRect({ place: { side: "right", edge: "top", gap }, size: capsuleSize(false), area: board(bottom, screen), screen }).y;
+    assert.deepEqual([at(null), at(300)], [167, 308]);
+    // A line that ends over its place moves nothing.
+    assert.equal(at(150), 167);
+    // A statement down to the tools: the strip stands at its lowest place, and never on them; an open window has no room there.
+    assert.equal(at(700) + 44, board(700).bottom);
+    assert.deepEqual([windowFits(sideArea(board(700), "right", 200)), windowFits(sideArea(board(null), "right", 200))], [false, true]);
+    // On a tablet it stands aside, and the bar in the middle is in nobody's way; under a finger it goes over there, and keeps off.
+    const wide = { width: 1180, height: 820 };
+    assert.equal(at(200, wide, 120), 120);
+    assert.equal(clampTop(120, 44, board(200, wide), 500, 200), 208);
+  });
   it("stops above the button pinned under the page", () => {
     const floor = (patch: Parameters<typeof area>[0]) => sideArea(area(patch), "right", 200).bottom;
     assert.equal(floor({ footers: footers(76) }), 844 - 114 - 76 - 8);

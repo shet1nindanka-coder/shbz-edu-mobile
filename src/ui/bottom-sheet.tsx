@@ -77,12 +77,6 @@ export type BottomSheetProps = {
   place?: 'center' | 'bottom' | 'topRight';
   /** `false` blocks every way of closing (a request is pending). Default `true`. */
   dismissible?: boolean;
-  /**
-   * For this long after the sheet was asked to open a press on the backdrop does nothing: the second tap of a
-   * double tap on the button that opened it lands there and would close it at once. Default 0; `Dialog` passes
-   * 400 (the site's `DOUBLE_CLICK_MS`). Every other way of closing works from the first frame.
-   */
-  scrimGuardMs?: number;
   /** Wrap the content in a ScrollView (default). Pass `false` when the content owns a list. */
   scroll?: boolean;
   /**
@@ -124,6 +118,11 @@ export type BottomSheetProps = {
   children?: ReactNode;
 };
 
+/**
+ * For this long after a sheet was asked to open a press on its backdrop does nothing (the site's `DOUBLE_CLICK_MS`): the second tap of a double tap on the
+ * row that opened it lands there, and the window flashed and was gone (Мария, round 10). ✕, back, Esc and the drag work from the first frame.
+ */
+const DOUBLE_TAP_MS = 400;
 const CLOSE_DISTANCE = 96;
 const CLOSE_VELOCITY = 900;
 
@@ -153,7 +152,6 @@ export function BottomSheet({
   size = 'card',
   place = 'center',
   dismissible = true,
-  scrimGuardMs = 0,
   scroll = true,
   scrollKey,
   scrollRef,
@@ -230,18 +228,17 @@ export function BottomSheet({
   // Closed while the sheet is (a ref: nothing on screen depends on it); a timer, not the device clock, opens it.
   const scrimClosed = useRef(true);
   useEffect(() => {
-    if (!visible || scrimGuardMs <= 0) return;
+    if (!visible) return;
     const timer = setTimeout(() => {
       scrimClosed.current = false;
-    }, scrimGuardMs);
+    }, DOUBLE_TAP_MS);
     return () => {
       clearTimeout(timer);
       scrimClosed.current = true;
     };
-  }, [visible, scrimGuardMs]);
+  }, [visible]);
   const pressScrim = () => {
-    if (scrimGuardMs > 0 && scrimClosed.current) return;
-    requestClose();
+    if (!scrimClosed.current) requestClose();
   };
 
   const pan = usePanGesture({

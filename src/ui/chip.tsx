@@ -17,6 +17,8 @@ export type ChipProps = {
   /** `sm` = 28 high, radius 8 (default); `row` = 44 high, radius 12 — sits in a row next to buttons. */
   size?: 'sm' | 'row';
   icon?: IconName;
+  /** 2 — a sentence that may take a second line on a narrow row; a chip is one line by itself, cut with «…». */
+  lines?: 1 | 2;
   /** After the label: `chevronDown` of a chip that opens a choice. The press is the owner's. */
   rightIcon?: IconName;
   accessibilityLabel?: string;
@@ -41,8 +43,8 @@ export function chipColors(tone: ChipTone, t: Theme): { bg: string; text: string
   }
 }
 
-/** Borderless chip (`.chip`): 28 high, radius 8, 12 / 600, soft fill + status text; never wraps — a label longer than the row is cut with «…». */
-export function Chip({ label, tone = 'muted', size = 'sm', icon, rightIcon, accessibilityLabel, testID, style }: ChipProps) {
+/** Borderless chip (`.chip`): 28 high, radius 8, 12 / 600, soft fill + status text; never wraps by itself (`lines`) — a label longer than the row is cut with «…». */
+export function Chip({ label, tone = 'muted', size = 'sm', lines = 1, icon, rightIcon, accessibilityLabel, testID, style }: ChipProps) {
   const theme = useTheme();
   const styles = useStyles();
   const colors = chipColors(tone, theme);
@@ -52,12 +54,12 @@ export function Chip({ label, tone = 'muted', size = 'sm', icon, rightIcon, acce
       accessible
       accessibilityLabel={accessibilityLabel ?? label}
       testID={testID}
-      style={[styles.base, row ? styles.row : styles.sm, { backgroundColor: colors.bg }, style]}
+      style={[styles.base, row ? styles.row : styles.sm, lines > 1 && styles.wraps, { backgroundColor: colors.bg }, style]}
     >
       {icon ? <Icon name={icon} size={16} tint={tone === 'streak' ? theme.colors.streakFlame : colors.text} /> : null}
       <Text
         variant={row ? 'smallStrong' : 'chip'}
-        numberOfLines={1}
+        numberOfLines={lines}
         style={[styles.label, { color: colors.text }]}
       >
         {label}
@@ -73,5 +75,6 @@ const useStyles = makeStyles((t) => ({
   base: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: t.space.xxs, maxWidth: '100%', flexShrink: 1 },
   label: { flexShrink: 1, minWidth: 0 },
   sm: { minHeight: t.sizes.chip, paddingHorizontal: t.space.sm, borderRadius: t.radii.sm, justifyContent: 'center' },
+  wraps: { paddingVertical: t.space.xxs },
   row: { height: t.sizes.button, paddingHorizontal: t.space.lg, gap: t.space.sm, borderRadius: t.radii.md, justifyContent: 'center' },
 }));

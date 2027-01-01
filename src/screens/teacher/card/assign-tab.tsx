@@ -59,6 +59,8 @@ import {
   pickTopic,
   selectedByTopic,
   toggleSelection,
+  topicRoom,
+  unsolvedRowIndex,
   unfinishedHomeworkNumbers,
   unmarkedLessonNumbers,
   unsolvedCount,
@@ -84,7 +86,8 @@ type BarNotice = { tone: 'success' | 'error' | 'neutral'; text: string; assignme
 
 const NO_NUMBERS: readonly AssignNumber[] = [];
 const NO_TOPICS: readonly AssignBoardTopic[] = [];
-const FOLDED = { given: false, counted: false };
+/** The folds he has not touched: they go by the topic (`topicRoom`). */
+const UNTOUCHED: { given?: boolean; counted?: boolean } = {};
 const KEEPS_NOTHING = { disabled: true } as const;
 /** The numbers are laid out anew before the list is moved to the one that stood on top. */
 const LAID_OUT_MS = 60;
@@ -105,9 +108,11 @@ const LAID_OUT_MS = 60;
  * he has been given already. Under the topic one level or a typed number narrows the cards (`TopicTools`), and what is chosen stands by name over the
  * deadline (`PickedNumbers`): of a hundred and four cards the third level began twenty screens down (round 9).
  *
- * The page opens on the topic the student works on (`openingTopicId`), or on the one pressed in «Не решено» of «Сводка». The button at the
+ * The page opens on the topic the student works on, or on the next one that has something to give (`openingTopicId`), or on the one pressed in «Не
+ * решено» of «Сводка»: there, and where nothing else is left, «Уже заданы» is open — the numbers pressed on «Сводка» were under a closed fold (Анна,
+ * round 10), and the list stands at them. The button at the
  * bottom always names the next step and is never grey without a word: with nothing chosen it is «Выбрать номера» and brings the topic and
- * the first numbers into sight, as in a new lesson; with numbers and no deadline it is «Поставить срок» and opens the date sheet, whose
+ * the first numbers into sight, as in a new lesson, and where not one card of the topic can be ticked «Выбрать другую тему», which opens the topics; with numbers and no deadline it is «Поставить срок» and opens the date sheet, whose
  * first line is the deadline of the last homework given; what is set here goes with «Подобрать ИИ» into «Новое ДЗ».
  *
  * What is chosen waits for this student until it is issued — behind another segment, another page, a closed app (`AssignForm`).
@@ -156,6 +161,9 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const { selected, title } = form.value;
   // The topic on the screen; it goes with the form once something is chosen.
   const [topicId, setTopicId] = useState<string | null>(() => peekAssignTopic(studentId) ?? form.value.topicId);
+  // … and the one that was pressed in «Не решено», until he goes to another.
+  const [unsolvedTopicId, setUnsolvedTopicId] = useState<string | null>(() => peekAssignTopic(studentId));
+  const [topicsOpen, setTopicsOpen] = useState(false);
   const change = (patch: Partial<Omit<typeof form.value, 'topicId'>>) => form.change({ topicId, ...patch });
   const [openedAt] = useState(() => Date.now());
   const deadline = liveDeadline(form.value.deadline, openedAt, zone);
@@ -165,7 +173,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   if (theme.tablet && titleOpen) setTitleOpen(false);
   const [draftsOpen, setDraftsOpen] = useState(false);
   const [notice, setNotice] = useState<BarNotice | null>(null);
-  const [foldsOpen, setFoldsOpen] = useState(FOLDED);
+  const [foldsOpen, setFoldsOpen] = useState(UNTOUCHED);
   // «ДЗ выдано» goes when the teacher leaves the card: he has read it. One that came while he was away waits for him.
   const focused = useScreenFocused();
   const [wasFocused, setWasFocused] = useState(focused);
@@ -185,8 +193,9 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   }, [changeForm, studentId]);
 
   // The drafts stand over the numbers: the page waits for their first answer, or it would jump down under the finger.
-  // It waits for the overview too: the topic must not change once it is shown. Not read — the first topic, as on the site.
-  const settled = (drafts.data !== undefined || loadFailureOf(drafts) !== null) && (topicId !== null || overview.data !== undefined || loadFailureOf(overview) !== null);
+  // So it does for what the topic is chosen by — it must not change once it is shown — and for what he has been given: without it every number is
+  // free for a moment. Not read — the first topic, as on the site.
+  const settled = [drafts, lessons, homeworks, ...(topicId === null ? [overview] : [])].every((read) => read.data !== undefined || loadFailureOf(read) !== null);
   const data = settled ? board.data : undefined;
   const enabled = data?.deadlinesEnabled ?? false;
   const topics = data?.topics;
@@ -195,7 +204,9 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   // teacher and drop the numbers they picked. `pickTopic` falls back to the first one only when the pinned
   // topic has left the list — and that fallback is pinned in its turn, so a later reordering refetch does not
   // switch the topic again (#413).
-  const shownTopic = topics ? pickTopic(topics, topicId ?? openingTopicId(topics, overview.data?.overview.current ?? null)) : null;
+  const givenUntil = new Map(topics?.flatMap((entry) => entry.numbers.map((number) => [number.id, number.inHomeworkUntil] as const)));
+  const isGiven = (id: string) => unfinished.has(id) || heldByLessons.has(id) || (givenUntil.get(id) ?? null) !== null;
+  const shownTopic = topics ? pickTopic(topics, topicId ?? openingTopicId(topics, overview.data?.overview.current ?? null, isGiven)) : null;
   if (shownTopic && shownTopic.id !== topicId) setTopicId(shownTopic.id);
   const topic = enabled ? shownTopic : null;
 
@@ -211,28 +222,36 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   });
   const { refreshing, refresh } = usePullRefresh([board, needsConditions && conditions, drafts]);
   const numbers = topic ? withConditions(topic, conditions.data) : NO_NUMBERS;
-  const givenUntil = new Map(numbers.map((number) => [number.id, number.inHomeworkUntil] as const));
   /** The topic on the screen, chosen by hand or led to by a typed number. */
   const showTopic = (next: string) => {
     setTopicId(next);
+    setUnsolvedTopicId(null);
     if (form.kept) form.change({ topicId: next });
-    setFoldsOpen(FOLDED);
+    setFoldsOpen(UNTOUCHED);
   };
   const picked = liveSelection(topics, selected);
   const filter = useTopicFilter<AssignNumber>(topics ?? NO_TOPICS, topic && { id: topic.id, numbers }, (next) => showTopic(next));
   const narrowed = filter.searching || filter.filter.level !== null;
+  // Of the topic, not of its third level.
+  const room = topic && !narrowed ? topicRoom(numbers, isGiven) : 'free';
+  const givenOpen = (topic !== null && topic.id === unsolvedTopicId) || topicRoom(filter.shown, isGiven) === 'given';
   const rows = assignRows(
     filter.shown,
     {
-      isGiven: (id) => unfinished.has(id) || heldByLessons.has(id) || (givenUntil.get(id) ?? null) !== null,
+      isGiven,
       selected: picked,
       // What a typed number has found is shown, whatever fold it stands in.
-      open: filter.searching ? { given: true, counted: true } : foldsOpen,
+      open: filter.searching ? { given: true, counted: true } : { given: foldsOpen.given ?? givenOpen, counted: foldsOpen.counted ?? false },
     },
     columns,
   )
     // «Все номера темы уже засчитаны» is of the topic, not of its third level.
     .filter((row) => row.kind !== 'allCounted' || !narrowed);
+  // Opened from «Не решено», the list is mounted at the numbers that were pressed there: it waits for its rows. Of this very list: a turned tablet has
+  // another one, which opens where this stood.
+  const [landing, setLanding] = useState<{ row: number; columns: number } | null>(unsolvedTopicId === null ? { row: 0, columns } : null);
+  if (landing === null && data) setLanding({ row: unsolvedRowIndex(rows), columns });
+  const landsAt = landing && landing.columns === columns && landing.row < rows.length ? landing.row : 0;
   // A number that is gone or has been solved meanwhile leaves the form too: the tab counts by it («Выдать · 2»).
   const liveKey = topics ? picked.join(' ') : null;
   const keptKey = selected.join(' ');
@@ -388,6 +407,8 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
                 })}
                 value={topic.id}
                 onChange={changeTopic}
+                open={topicsOpen}
+                onOpenChange={setTopicsOpen}
                 placeholder={t.topic}
                 search={{ placeholder: m.common.actions.findTopic, clearLabel: dict.students.scope.reset, nothing: m.common.nothingFound }}
                 closeLabel={m.common.actions.close}
@@ -400,6 +421,11 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
           {topic.numbers.length > 0 || filter.missing ? <TopicTools numbers={topic.numbers} {...filter.tools} testID="assign" /> : null}
           {needsConditions && conditions.isError ? (
             <TopicConditionsNotice onRetry={() => void conditions.refetch()} retrying={conditions.isFetching} testID="assign-conditions-error" />
+          ) : null}
+          {room === 'given' ? (
+            <Text variant="small" color="textMuted" testID="assign-none-free">
+              {m.common.numbers.noneFree}
+            </Text>
           ) : null}
         </>
       ) : null}
@@ -441,9 +467,13 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
 
   // The step that is left: numbers without a deadline ask for it, a grey «Выдать» did not say what was missing.
   const asksDeadline = picked.length > 0 && !canAssign(picked.length, deadline);
+  // «Отметьте номера галочкой» stood over a page without a number to tick.
+  const asksTopic = picked.length === 0 && room === 'nothing' && (topics?.length ?? 0) > 1;
   const nextStep =
     picked.length === 0
-      ? m.common.actions.pickNumbers
+      ? asksTopic
+        ? m.teacher.assign.otherTopic
+        : m.common.actions.pickNumbers
       : asksDeadline
         ? m.common.deadline.set
         : // «Выдать · 3»: the count of selected numbers lives in the button it unlocks.
@@ -538,7 +568,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
           size={theme.tablet ? 'md' : 'lg'}
           loading={issue.isPending}
           disabled={picked.length > 0 && wait.waiting}
-          onPress={picked.length === 0 ? askNumbers : asksDeadline ? () => setDeadlineOpen(true) : submit}
+          onPress={asksTopic ? () => setTopicsOpen(true) : picked.length === 0 ? askNumbers : asksDeadline ? () => setDeadlineOpen(true) : submit}
           testID="assign-submit"
           style={theme.tablet ? styles.submitWide : null}
         />
@@ -551,13 +581,14 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   return (
     <CardScreen chrome={chrome} footer={footer}>
       <FlashList
-        key={`assign-${columns}`}
+        key={`assign-${columns}-${landing === null ? 'waits' : 'ready'}`}
         ref={listRef}
         // Another level, a typed number and its ✕ change the cards, and the page stays where it is: by default the list keeps the first visible card in
         // place, and the field left the screen with a topic of a hundred (Анна, round 9).
         maintainVisibleContentPosition={KEEPS_NOTHING}
         onViewableItemsChanged={noteTopRow}
         data={rows}
+        initialScrollIndex={landsAt > 0 ? landsAt : undefined}
         keyExtractor={(row) => row.key}
         getItemType={(row) => row.kind}
         // A tablet has the room for two columns of statements; a line between the two parts takes the whole width.

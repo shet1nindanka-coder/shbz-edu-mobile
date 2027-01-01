@@ -10,6 +10,7 @@ import type { PendingMark, PendingMarks } from '@/domain/lesson-pending-marks';
 import { serverClockOffset } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 
+import { useNoteDeletedLesson } from '../shared/deleted-lesson';
 import { noteEditWish } from '../shared/edit-answer';
 import { dropLesson, invalidateAroundLesson, refreshAroundLesson } from '../shared/invalidate';
 import { isFinalRefusal } from '../shared/refusal';
@@ -550,18 +551,23 @@ export function useLessonBoard(lessonId: string) {
     },
   });
 
+  const noteDeleted = useNoteDeletedLesson(now);
   /** The lesson is not this teacher's any more: he is taken to where it stood. Only from the board itself: who has left it stays where he is. */
   const gone = useCallback(
     (by: 'leave' | 'remove') => {
       // The cached board is left alone: dropping it now would make this still-mounted screen read the
       // deleted lesson once more and flash "not found" during the transition. The page it leads to never shows it, though.
-      if (by === 'remove') dropLesson(queryClient, lessonId, zone);
+      if (by === 'remove') {
+        if (data) noteDeleted({ nameNearTime: data.nameNearTime, startsAt: data.startsAt, studentNames: data.participants.map((participant) => participant.studentName), taken: data.participants.length });
+        dropLesson(queryClient, lessonId, zone);
+      }
       invalidateAround();
       if (!stillHere()) return;
-      if (by === 'remove') navigation.open({ screen: 'planner.lessons' });
+      // Where «‹» leads: the schedule or the student's card the lesson was opened from, and what has gone is said there.
+      if (by === 'remove') navigation.backTo({ screen: 'planner.lessons' });
       else navigation.replace({ screen: 'planner.schedule' });
     },
-    [queryClient, lessonId, zone, invalidateAround, stillHere, navigation],
+    [queryClient, lessonId, zone, data, noteDeleted, invalidateAround, stillHere, navigation],
   );
 
   // «Отказаться вести» before the start (99 R9: whoever leads an open lesson, the primary leader too): this teacher no longer

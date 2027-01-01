@@ -105,7 +105,14 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
       scroll
     >
       <View style={styles.body}>
-        {layout.keptUntil ? null : <BoardStatus connection={props.connection} closed={props.closed} until={props.until} />}
+        {/* The island of a wide tablet has the state and the hour; what comes after that hour is said here, on every device (round 3, and again round 10). */}
+        {!layout.keptUntil ? (
+          <BoardStatus connection={props.connection} closed={props.closed} until={props.until} />
+        ) : props.until && !props.closed ? (
+          <Text variant="caption" testID="board-menu-until">
+            {props.until.full}
+          </Text>
+        ) : null}
 
         {onNumbers ? (
           <View>

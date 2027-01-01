@@ -12,6 +12,7 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button, LoadingState, Notice } from '@/ui';
 
+import { FormNotice, type FormNoticeValue } from '../shared/form-notice';
 import { PickedSummary } from '../shared/picked-summary';
 import { QuestionRefusal } from '../shared/question-refusal';
 import { draftPickerTopics, draftRoom, setNumberIds } from './drafts-logic';
@@ -43,7 +44,8 @@ const BANK_STALE_MS = 10 * 60 * 1000;
  * «+ Добавить номер» of a homework draft (97-sync-staff §2.7): the one number picker of the platform over the bank minus the
  * numbers of the set, several at once, with the student's marks. A counted number is dimmed and says why: the homework
  * would be refused with it. One that stands on a lesson without a mark yet, or in a homework that is overdue, says so and can be picked:
- * a number was given home on the very day it had been handed in on a lesson. It waits for the answer, as the sheet of a lesson does.
+ * a number was given home on the very day it had been handed in on a lesson. It waits for the answer, as the sheet of a lesson does. With
+ * nothing picked the button names the missing step, and a press says how it is done.
  */
 export function DraftAddSheet({ visible, participant: asked, topicIds, topicOf, waitSeconds, onClose, onClosed, onAdd }: DraftAddSheetProps) {
   const styles = useStyles();
@@ -86,9 +88,11 @@ export function DraftAddSheet({ visible, participant: asked, topicIds, topicOf, 
   const room = draftRoom(participant?.items.length ?? 0);
 
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [ask, setAsk] = useState<FormNoticeValue | null>(null);
   /** A change of the choice: what was refused is not what is picked any more. */
   const choose = (next: (current: string[]) => string[]) => {
     setRefusal(null);
+    setAsk(null);
     setPickedIds(next);
   };
 
@@ -122,6 +126,7 @@ export function DraftAddSheet({ visible, participant: asked, topicIds, topicOf, 
       onClosed={() => {
         setPickedIds([]);
         setRefusal(null);
+        setAsk(null);
         onClosed?.();
       }}
       closeLabel={m.common.actions.close}
@@ -130,6 +135,7 @@ export function DraftAddSheet({ visible, participant: asked, topicIds, topicOf, 
       footer={
         <View style={styles.footer}>
           <QuestionRefusal error={refusal} seconds={waitSeconds} testID="draft-add-refusal" />
+          <FormNotice value={ask} onDismiss={() => setAsk(null)} testID="draft-add" />
           <PickedSummary
             numbers={pickedNumbersOf(topics ?? [], picked)}
             onRemove={(id) => choose((current) => current.filter((entry) => entry !== id))}
@@ -138,7 +144,18 @@ export function DraftAddSheet({ visible, participant: asked, topicIds, topicOf, 
             onClear={() => choose(() => [])}
             testID="draft-add"
           />
-          <Button label={dict.planner.common.add} leftIcon="plus" fullWidth loading={saving} disabled={picked.length === 0 || waitSeconds > 0} onPress={add} testID="draft-add-submit" />
+          {picked.length === 0 && !saving ? (
+            <Button
+              label={m.common.actions.pickNumbers}
+              fullWidth
+              // A bank that is not there yet, a full set and a cool-down say so themselves.
+              disabled={topics === null || room <= 0 || waitSeconds > 0}
+              onPress={() => setAsk({ tone: 'ask', text: m.common.actions.tickNumbers })}
+              testID="draft-add-pick"
+            />
+          ) : (
+            <Button label={dict.planner.common.add} leftIcon="plus" fullWidth loading={saving} disabled={picked.length === 0 || waitSeconds > 0} onPress={add} testID="draft-add-submit" />
+          )}
         </View>
       }
       testID="draft-add-sheet"

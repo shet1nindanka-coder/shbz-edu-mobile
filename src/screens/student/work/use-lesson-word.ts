@@ -23,11 +23,9 @@ export function useLessonWord(
   number: { id: string; status: HomeworkNumberStatus | null } | null | undefined,
   said: {
     /** The number on the lesson that is on (`numberPlace`). */
-    item: Pick<LessonItemDto, 'result' | 'submission'> | null;
+    item: Pick<LessonItemDto, 'result' | 'submission' | 'closed'> | null;
     /** When what a homework says of the number was handed in: the newer one speaks. */
     checkedAt: string | null;
-    /** A homework asks: its words name the lesson. */
-    inHomework?: boolean;
     /** Server-corrected now. */
     nowMs: number;
   },
@@ -36,10 +34,10 @@ export function useLessonWord(
   const outcome = useLessonOutcomeTexts();
   const record = useLessonRecord(number?.id ?? '');
   if (!number) return null;
-  const { item, checkedAt, inHomework, nowMs } = said;
+  const { item, checkedAt, nowMs } = said;
   const t = m.student.number;
   const word = lessonWord(
-    { status: number.status, item, record, checkedAt, inHomework, now: nowMs },
+    { status: number.status, item, record, checkedAt, now: nowMs },
     {
       outcome,
       checking: dict.student.lessonView.checking,

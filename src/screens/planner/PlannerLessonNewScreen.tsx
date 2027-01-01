@@ -35,10 +35,9 @@ export function PlannerLessonNewScreen({ studentId, kind: kindParam }: PlannerLe
   const kind = lessonKindOf(kindParam);
   const backTitle = useBackTitle();
 
+  // The chosen student goes along: the open form does not ask for him, and back at «Одному ученику» he is still chosen.
   const switchKind = (next: LessonKind) =>
-    navigation.replace(
-      next === 'open' ? { screen: 'planner.lessonNew', kind: 'open' } : studentId ? { screen: 'planner.lessonNew', studentId } : { screen: 'planner.lessonNew' },
-    );
+    navigation.replace({ screen: 'planner.lessonNew', ...(next === 'open' ? { kind: 'open' as const } : {}), ...(studentId ? { studentId } : {}) });
 
   // «Новое занятие» is opened from «Занятия», «Обзор» and the student's card, and back returns to whichever it was
   // (93-sync-lessons §3.7: the opening section): the link names it.

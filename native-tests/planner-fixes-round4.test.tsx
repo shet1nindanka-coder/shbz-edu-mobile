@@ -260,12 +260,14 @@ describe('calls: the row that opens the history (#339)', () => {
     if (!row) return;
     const label = String(row.props.accessibilityLabel);
     expect(label.startsWith(`Записать звонок: ${student.studentName}`)).toBe(true);
-    // A row is its name; one whose call is due adds how long ago the parents were reached and a one-word
+    // A row is its name and how long ago the parents were reached; one whose call is due adds a one-word
     // chip («пора» / «просрочено») — the row speaks the site's label of that state («Пора позвонить» /
-    // «Просрочено») and its whole line of dates, so the words differ only by the case.
+    // «Просрочено») and its whole line of dates, so the words differ only by the case, by the space that keeps
+    // «3 дня назад» on one line and by the site's «Пытались дозвониться» for an unanswered try (round 10: it stands behind the days).
+    const spoken = (text: string) => text.replace(/\u00a0/g, ' ').toLowerCase().replace(/^не дозвонились/, 'пытались дозвониться');
     const shown = shownOn(row);
     expect(shown[0]).toBe(student.studentName);
-    for (const text of shown) expect(label.toLowerCase()).toContain(text.toLowerCase());
+    for (const text of shown) expect(spoken(label)).toContain(spoken(text));
     const dueStudent = overview.students.find((each) => each.reminder.state !== 'ok');
     expect(dueStudent).toBeDefined();
     if (!dueStudent) return;
@@ -274,11 +276,13 @@ describe('calls: the row that opens the history (#339)', () => {
     if (!dueRow) return;
     const dueLabel = String(dueRow.props.accessibilityLabel);
     const dueShown = shownOn(dueRow);
-    // The name, the caption and the chip.
-    expect(dueShown).toHaveLength(3);
+    // The name, the days since the talk, an unanswered try since, and the chip.
+    const tried = dueStudent.lastReachedAt !== null && dueStudent.attemptAfterLastReached;
+    expect(dueShown).toHaveLength(tried ? 4 : 3);
     expect(dueShown[0]).toBe(dueStudent.studentName);
-    expect(dueShown[2]).toBe(dueStudent.reminder.state === 'overdue' ? 'просрочено' : 'пора');
-    for (const text of dueShown) expect(dueLabel.toLowerCase()).toContain(text.toLowerCase());
+    expect(/^не дозвонились/.test(dueShown[2])).toBe(tried);
+    expect(dueShown.at(-1)).toBe(dueStudent.reminder.state === 'overdue' ? 'просрочено' : 'пора');
+    for (const text of dueShown) expect(spoken(dueLabel)).toContain(spoken(text));
     expect(dueLabel).toContain(dueStudent.reminder.state === 'overdue' ? 'Просрочено' : 'Пора позвонить');
 
     await tap(app, `#call-record-${student.studentId}`);

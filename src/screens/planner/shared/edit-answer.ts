@@ -7,17 +7,22 @@ import { useCallback } from 'react';
 import type { ParticipantPlanRequest } from '@/api/types';
 import { PERSIST_MAX_AGE_MS } from '@/services/query';
 
-import { answerKeyOf, withClosedAnswer, type PlanAnswerOf } from './plan-state';
+import { answerKeyOf, withClosedAnswer, withoutClosedAnswers, type PlanAnswerOf } from './plan-state';
 
 const NONE: readonly string[] = [];
 
 // Not `qk(…)`: there are no such methods. The shape of a key is what lets its entry onto the disk: the words of a teacher stay in
 // memory, that a notice is closed goes there.
 const wishKey = (participantId: string) => ['planner.editWish', { participantId }] as const;
-const closedKey = (planId: string) => ['planner', 'closedPlanAnswers', planId] as const;
+const closedKeys = ['planner', 'closedPlanAnswers'] as const;
+const closedKey = (planId: string) => [...closedKeys, planId] as const;
 
-/** Called when a pick is accepted: only an edit has words to be quoted, any other pick leaves nothing to quote. */
+/**
+ * Called when a pick is accepted: its answer is a new one, and is shown though the last was closed. Only an edit has words to be quoted,
+ * any other pick leaves nothing to quote.
+ */
 export function noteEditWish(queryClient: QueryClient, participantId: string, params: ParticipantPlanRequest | undefined): void {
+  queryClient.setQueriesData<readonly string[]>({ queryKey: closedKeys }, (closed) => closed && withoutClosedAnswers(closed, participantId));
   // «Повторить» sends no words: the student's last request runs once more.
   if (!params) return;
   if ('edit' in params) queryClient.setQueryData(wishKey(participantId), params.teacherNote);

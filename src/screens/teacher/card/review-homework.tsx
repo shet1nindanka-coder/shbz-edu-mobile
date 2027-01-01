@@ -50,7 +50,7 @@ export type ReviewHomeworkProps = {
   onOpenNumber: (homeworkNumberId: string) => void;
   /** «Все номера»: every number of the homework, grouped by status, in the sheet. */
   onOpenAll: () => void;
-  /** A photo of the gallery was pressed: `index` in `galleryPhotos(photoGallery)`. */
+  /** A photo of the gallery was pressed: `index` in `galleryPhotos(orderedGallery(assignment))`. */
   onOpenPhoto: (index: number) => void;
   onOpenCheckPhoto: (check: TeacherHomeworkCheck, index: number) => void;
 };
@@ -64,8 +64,8 @@ const TILES_SHOWN = 9;
  * The review of one homework (docs/spec/04-teacher-students.md S4; layout: the `PT-student` / `T-student`
  * mockups; texts: docs/design/glass-over-paper.md §1a), rendered by the phone card and the tablet panel. Its numbers are on the
  * screen at once: a row with the three marks for each one that is still to be solved, once there is a photo to mark by
- * (`rowNumberIds`), and a tile for each of the others — those that are not handed in yet under a caption of their own, then the solved ones;
- * pressed, both open the number. Under them every solution photo —
+ * (`rowNumberIds`), and a tile for each of the others — the solved ones, then those that are not handed in yet under a caption of their own: after it
+ * the solved ones read as not handed in too (round 10); pressed, both open the number. Under them every solution photo —
  * attached now and the batches already checked (`photoGallery`; after a check the photos leave `assignment.photos`, error of
  * 02.12.2026) — and the check history. A verdict is taken from the freshest check that judged the number: one check covers
  * only its batch of photos.
@@ -158,14 +158,14 @@ export function ReviewHomework({
         </View>
       ) : null}
 
+      {tiled.length > 0 ? <Tiles numbers={tiled} onOpenNumber={onOpenNumber} onOpenAll={onOpenAll} allTestID={`review-all-numbers-${assignment.id}`} /> : null}
+
       {notSent.length > 0 ? (
         <View style={styles.tiles}>
           <SectionCaption testID={`review-not-sent-${assignment.id}`}>{format(statuses.groupCount, { label: capitalized(m.teacher.review.notSentYet), n: notSent.length })}</SectionCaption>
           <Tiles numbers={notSent} word={m.teacher.review.notSentYet} onOpenNumber={onOpenNumber} onOpenAll={onOpenAll} allTestID={`review-all-not-sent-${assignment.id}`} />
         </View>
       ) : null}
-
-      {tiled.length > 0 ? <Tiles numbers={tiled} onOpenNumber={onOpenNumber} onOpenAll={onOpenAll} allTestID={`review-all-numbers-${assignment.id}`} /> : null}
 
       <ReviewPhotoGallery
         studentId={studentId}

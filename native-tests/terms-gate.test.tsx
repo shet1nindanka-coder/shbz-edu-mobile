@@ -26,7 +26,7 @@ const back = async (app: AppHandle) => {
 };
 const fail = (app: AppHandle, error: 'network' | 'serviceUnavailable') =>
   app.mock.controls.set('forceNextError', { method: 'shell.acceptTerms', error, times: 1 });
-const upright: NonNullable<LaunchOptions['arrange']> = () => {
+const upright = () => {
   const { Dimensions } = require('react-native') as typeof import('react-native');
   const window = { width: 820, height: 1180, scale: 2, fontScale: 1 };
   Dimensions.set({ window, screen: window });
@@ -67,19 +67,25 @@ describe('the rules of the platform', () => {
     jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation((text) => void told.push(text));
     const focused = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation(() => undefined);
     const sent = jest.spyOn(app.runtime.api.shell, 'acceptTerms');
-    // Its place is kept: in the tree, and neither seen nor read.
-    const hint = () => all(root(app), (node) => node.props.testID === 'terms-missing')[0]?.props;
+    // No place is kept for it: that was an empty strip between the tick and the button (round 10). On a phone it stands over the button, whose foot
+    // grows upwards.
+    const order = (handle: AppHandle) => all(root(handle), (node) => /^terms-(tick|missing|submit)$/.test(String(node.props.testID))).map((node) => node.props.testID);
     const ring = () => flattenStyle(byTestId(app, 'terms-tick')?.props.style as never).outlineWidth;
-    expect([hint()?.accessibilityElementsHidden, ring()]).toEqual([true, undefined]);
+    expect([order(app), ring()]).toEqual([['terms-tick', 'terms-submit'], undefined]);
     await tap(app, '#terms-submit');
     expect(textAt(app, 'terms-missing')).toBe(t.missing);
-    expect([hint()?.accessibilityElementsHidden, ring(), told, focused.mock.calls.map(([, event]) => event)]).toEqual([false, 2, [t.missing], ['focus']]);
+    expect([order(app), ring(), told, focused.mock.calls.map(([, event]) => event)]).toEqual([['terms-tick', 'terms-missing', 'terms-submit'], 2, [t.missing], ['focus']]);
     expect(app.path()).toBe('/consent');
     await tap(app, '#terms-tick');
-    expect([hint()?.accessibilityElementsHidden, ring()]).toEqual([true, undefined]);
+    expect([order(app), ring()]).toEqual([['terms-tick', 'terms-submit'], undefined]);
     expect(sent).not.toHaveBeenCalled();
     await tap(app, '#terms-submit');
     expect([sent.mock.calls.length, app.path()]).toEqual([1, '/teacher']);
+
+    // On a tablet the answer stands in the flow of the page: over the button the line would push it down.
+    const tablet = await visit({ as: SVETLANA, expectPath: '/consent', device: upright });
+    await tap(tablet, '#terms-submit');
+    expect(order(tablet)).toEqual(['terms-tick', 'terms-submit', 'terms-missing']);
   });
 
   it('accepted — his overview, and never again', async () => {

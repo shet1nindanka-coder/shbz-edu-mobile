@@ -4,8 +4,8 @@ import type { LessonListItem } from '@/api/types';
 import { MoreButton } from '@/components/action-sheet';
 import { lessonRunning } from '@/components/lesson-row';
 import { lessonRowName } from '@/domain/auto-title';
-import { factsOf, keepNames, titleFacts } from '@/domain/keep-together';
-import { useI18n } from '@/i18n';
+import { factsOf, keepNames, keepTogether, titleFacts } from '@/domain/keep-together';
+import { format, useI18n } from '@/i18n';
 import { useCurrentUser } from '@/providers';
 import { makeStyles } from '@/theme';
 import { Button, Chip, FactLine } from '@/ui';
@@ -15,6 +15,8 @@ import { useLessonWhen } from './use-lesson-when';
 
 export type LessonDetailProps = {
   lesson: LessonListItem;
+  /** So many of its students have no numbers yet (`useMissingNumbers`), as its row says. */
+  missing?: number;
   /** The list's server-corrected clock: «сегодня», «завтра». */
   now: number;
   onOpen: () => void;
@@ -27,9 +29,9 @@ export type LessonDetailProps = {
  * «⋯» beside it. At the foot of the panel the button was half a screen away from the lesson it opens. Under the head — the class itself
  * (`LessonPreview`).
  */
-export function LessonDetail({ lesson, now, onOpen, onMenu }: LessonDetailProps) {
+export function LessonDetail({ lesson, missing = 0, now, onOpen, onMenu }: LessonDetailProps) {
   const styles = useStyles();
-  const { dict } = useI18n();
+  const { dict, m } = useI18n();
   const common = dict.planner.common;
   const whenOf = useLessonWhen(now);
   const viewer = useCurrentUser();
@@ -43,6 +45,7 @@ export function LessonDetail({ lesson, now, onOpen, onMenu }: LessonDetailProps)
     student,
     // A lesson without a start never shows its creation instant as if it were the start.
     ...factsOf(whenOf(lesson) ?? common.noTimeShort),
+    missing > 0 ? keepTogether(format(m.common.lesson.missing, { n: missing })) : null,
     leaders ? keepNames(leaders, leaderNames) : null,
   ].flatMap((fact) => (fact ? [fact] : []));
 

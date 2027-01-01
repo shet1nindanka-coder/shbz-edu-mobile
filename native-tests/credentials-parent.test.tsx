@@ -94,7 +94,7 @@ describe('a new student', () => {
     expect(hasTestId(app, 'credentials-turn-off-error')).toBe(true);
     await tap(app, '#credentials-turn-off');
     await app.settle();
-    expect(textAt(app, 'credentials-ai-off')).toMatch(/^Нейросеть выключила Анна Петрова, сегодня\. Ученику нет 14 лет\.$/);
+    expect(textAt(app, 'credentials-ai-off')).toBe('Нейросеть выключили вы, сегодня. Ученику нет 14 лет.');
     expect(hasTestId(app, 'credentials-turn-off')).toBe(false);
 
     await tap(app, '#credentials-done');
@@ -163,7 +163,7 @@ describe('the developer', () => {
 
   it('sees how many parents have answered over the students alone, not in a search and not with a filter', async () => {
     const app = await visit({ as: DEV, url: '/developer/accounts', consents: 'fixtures' });
-    expect(textAt(app, 'consent-counter-row')).toMatch(/^Согласия родителей\d+\/\d+$/);
+    expect(textAt(app, 'consent-counter-row')).toMatch(/^Согласия родителейОтветили \d+ из \d+/);
     await fill(app, '#accounts-toolbar-search', 'а');
     await slide(app);
     expect(hasTestId(app, 'consent-counter-row')).toBe(false);

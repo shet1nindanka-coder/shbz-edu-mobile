@@ -1,17 +1,21 @@
 // Pure rules of the student «Обзор» (site `app/(dashboard)/student/page.tsx`, 93-sync-student S1). No React.
 import type { ActiveLessonDto, GetHomeworksResponse, StudentProgressCountsDto, StudentProgressTopicDto } from "@/api/types";
-import { isHomeworkOverdue } from "@/domain/statuses";
 import { progressBarShares } from "@/domain/student-progress";
 
-import { lessonParts, splitHomeworks, visibleLessonItems } from "../work/logic";
+import { lessonParts, overdueHomeworks, splitHomeworks, visibleLessonItems } from "../work/logic";
 
 /** The site's `UpcomingDeadlinesCard limit={4}`. */
 const UPCOMING_LIMIT = 4;
+/** … and at most so many after them that have a photo nobody has handed in. */
+const UNSENT_LIMIT = 2;
 
 /**
  * The homework rows of the overview: the first four of «Активные», in the same order — what is to be handed in next first, the
- * overdue ones after it, those that are with the teacher last: four old overdue ones used to push tomorrow's off the home screen. `more` — the row «Все ДЗ» under a list
- * that does not hold every unfinished one, with how many of them ALL are overdue; null when every one fits. One that is wholly with the
+ * overdue ones after it, those that are with the teacher last: four old overdue ones used to push tomorrow's off the home screen. After them come
+ * those further down with a photo that was taken and not handed in (`unsent` — `HomeworkRowWords.unsent`): in the fifth homework it was forgotten
+ * without a word (Артём, round 10). `more` — the row «Все ДЗ» under a list
+ * that does not hold every unfinished one; null when every one fits. Its `overdue` — how many of them ALL are overdue, while one of those
+ * is not among the rows: «Просрочено: 2» leads to them. One that is wholly with the
  * teacher (`useWaitingHomeworks`) is not counted: he has nothing to do in it. `asks` — something is left to hand in at all: «Сдай ДЗ на
  * проверку» under the week is said while there is.
  */
@@ -19,12 +23,16 @@ export function upcomingHomeworks<T extends Parameters<typeof splitHomeworks>[0]
   assignments: readonly T[],
   now: number,
   waiting: ReadonlySet<string>,
+  unsent: ReadonlySet<string> = new Set(),
   limit: number = UPCOMING_LIMIT,
 ): { upcoming: T[]; more: { overdue: number } | null; asks: boolean } {
   const { active } = splitHomeworks(assignments, now, waiting);
+  const forgotten = active.slice(limit).filter((homework) => unsent.has(homework.id));
+  const upcoming = [...active.slice(0, limit), ...forgotten.slice(0, UNSENT_LIMIT)];
+  const overdue = overdueHomeworks(active, now, waiting);
   return {
-    upcoming: active.slice(0, limit),
-    more: active.length > limit ? { overdue: active.filter((homework) => isHomeworkOverdue(homework.deadlineAt, false, now) && !waiting.has(homework.id)).length } : null,
+    upcoming,
+    more: active.length > upcoming.length ? { overdue: overdue.every((homework) => upcoming.includes(homework)) ? 0 : overdue.length } : null,
     asks: active.some((homework) => !waiting.has(homework.id)),
   };
 }

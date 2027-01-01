@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { keepLessonMoves, lessonOfNotice, movedFrom, type LessonMove } from "@/domain/lesson-move";
+import { keepLessonMoves, lessonOfNotice, movedFrom, rowsOfLesson, startBefore, type LessonMove } from "@/domain/lesson-move";
 
 const NOW = Date.parse("2026-12-25T10:00:00.000Z");
 const LATE = "2026-12-26T18:50:00.000Z"; // 21:50 in Moscow
@@ -107,6 +107,23 @@ describe("the lesson of a row of the bell", () => {
     const cancelled = row(LATE, "2026-12-25T08:00:00.000Z", {}, "lesson-cancelled");
     assert.equal(lessonOfNotice(set, [cancelled, ...rows], [a], []), null);
     assert.equal(lessonOfNotice(cancelled, [cancelled, ...rows], [lesson("c", LATE)], []), null);
+  });
+
+  // Кирилл, round 10: Анна set the lesson and put its time right in the same minute, and the first row said that there was no such lesson.
+  it("of two rows of one moment the one about the move is the later, in whatever order they stand", () => {
+    const moment = set.createdAt;
+    const at = { ...moved, createdAt: moment };
+    for (const both of [[set, at], [at, set]]) {
+      assert.equal(lessonOfNotice(set, both, [a], [])?.id, "a");
+      assert.equal(lessonOfNotice(at, both, [a], [])?.id, "a");
+      assert.equal(startBefore(at, both, [a], []), LATE);
+      assert.equal(startBefore(set, both, [a], []), null);
+      assert.equal(rowsOfLesson(set, both, [a], []).length, 2);
+    }
+    // Set and cancelled at once: it is gone.
+    const cancelled = row(LATE, moment, {}, "lesson-cancelled");
+    assert.equal(lessonOfNotice(set, [set, cancelled, moved], [a], []), null);
+    assert.deepEqual(rowsOfLesson(set, [set, cancelled], [], []), [cancelled, set]);
   });
 
   it("says from where a lesson ahead was moved, until it begins", () => {

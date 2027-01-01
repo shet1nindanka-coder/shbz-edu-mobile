@@ -19,14 +19,14 @@ type ReminderRow = { category: ReminderCategory; label: string; when: string };
 export type AppSectionProps = {
   /** What is kept on the device has been removed on this visit (`useClearCache`). */
   cacheCleared: boolean;
-  /** «Освободить место» was pressed: the page asks first. */
+  /** «Освободить память» was pressed: the page asks first. */
   onClearCache: () => void;
 };
 
 /**
  * The app-only blocks of the profile screen — what exists only in the mobile app: the biometric lock,
  * local reminders with their permission state, and the data kept on the device. Each is a card of its own; the reminders have
- * their title inside it. «Освободить место» is a row like the ones above it: a card for one small button pushed «Выйти» to the edge of
+ * their title inside it. «Освободить память» is a row like the ones above it: a card for one small button pushed «Выйти» to the edge of
  * an iPad's panel (Полина).
  */
 export function AppSection({ cacheCleared, onClearCache }: AppSectionProps) {

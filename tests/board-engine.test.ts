@@ -11,6 +11,7 @@ import { describe, it } from "node:test";
 import type { PhotoUpload } from "../src/api/types";
 import type { ImageData, StrokeData, WhiteboardState } from "../src/domain/whiteboard";
 import { BoardEngine, type BoardEngineApi, type BoardToast } from "../src/screens/board/board-engine";
+import { keepOutbox } from "../src/screens/board/board-kept-outbox";
 import { IMAGE_BUSY_PAUSE_MS, LIVE_STALE_MS, LONG_TIMEOUT_MS, SAVE_TIMEOUT_MS, SNAPSHOT_TIMEOUT_MS, type ClientOp } from "../src/screens/board/board-logic";
 import { createBoardParking } from "../src/services/board-outbox/board-parking";
 import { BOARD_STATE, FakeBoardApi, ManualClock, apiError, openView, settle, strokeItem } from "./board-support";
@@ -693,5 +694,160 @@ describe("a board left before its lines have arrived (round 5)", () => {
     await clock.advance(60_000);
     assert.equal(api.applied.length, 1);
     assert.equal(parking.find("artem les_live"), null);
+  });
+});
+
+// Мария, round 10: a line drawn without a connection, the app closed — and the pill had promised to send it.
+describe("the outbox of an app that was closed", () => {
+  const line = (id: string, page = 0) => ({ type: "create" as const, items: [{ id, page, kind: "STROKE" as const, data: PEN }] });
+
+  it("is told at every change, the request on its way included, and once the board has closed it is empty", async () => {
+    const { clock, api, engine } = setup();
+    const told: number[] = [];
+    engine.onQueue((left) => told.push(left.length));
+    api.manual = true;
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    engine.create("STROKE", 0, PEN);
+    assert.deepEqual([told, engine.queued.length, engine.unconfirmed.length], [[1, 2], 1, 2]);
+    api.answer();
+    await clock.advance(0);
+    assert.deepEqual(told, [1, 2, 1]);
+    engine.setClosed("expired");
+    assert.deepEqual([told.at(-1), engine.unconfirmed.length], [0, 0]);
+  });
+
+  it("goes onto the sheet and out before what is drawn now; «Отменить» takes its lines off one by one", async () => {
+    const { clock, api, engine } = setup();
+    const now = engine.create("STROKE", 0, PEN);
+    engine.takeUp([line("a"), line("b"), { type: "remove", ids: ["old"] }]);
+    assert.deepEqual([engine.items.has("a"), engine.items.has("b"), engine.items.has("old")], [true, true, false]);
+    assert.equal(engine.items.get("a")?.authorId, "me");
+    api.board = openView([strokeItem("a"), strokeItem("b"), strokeItem(now.id)]);
+    await clock.advance(0);
+    assert.deepEqual(createdIds(api.applied[0]), ["a", "b", now.id]);
+    engine.undo();
+    engine.undo();
+    assert.deepEqual([engine.items.has(now.id), engine.items.has("b"), engine.items.has("a")], [false, false, true]);
+  });
+
+  // The page is drawn from a kept answer first, and that has the unsent line as well as the saved ones.
+  it("a line that is on the sheet already is sent all the same: the same id is not written twice", async () => {
+    const { clock, api, engine } = setup();
+    engine.addLocal({ ...strokeItem("a"), data: PEN });
+    engine.takeUp([line("a")]);
+    await clock.advance(0);
+    assert.deepEqual(createdIds(api.applied[0]), ["a"]);
+    assert.equal(engine.getSnapshot().undo, 1);
+  });
+
+  it("waits with the pill while there is no connection, survives a read of the board, and then the board is read once more", async () => {
+    const { clock, api, engine } = setup();
+    engine.setConnection("offline");
+    api.failWith = apiError("network", 0);
+    engine.takeUp([line("a")]);
+    assert.equal(engine.getSnapshot().waiting, true);
+    await clock.advance(0);
+    engine.requestSnapshot();
+    await clock.advance(0);
+    assert.equal(engine.items.has("a"), true);
+    const read = api.boardReads;
+    await clock.advance(2000);
+    assert.deepEqual([engine.getSnapshot().waiting, engine.queued.length, api.boardReads], [false, 0, read + 1]);
+  });
+
+  it("does not take back what was moved while the disk was read, and does nothing to a board that has closed", async () => {
+    const { clock, api, engine } = setup();
+    const moved = { ...PEN, points: [50, 50, 60, 60] };
+    engine.setItemData("old", moved);
+    engine.enqueue({ type: "update", id: "old", data: moved });
+    engine.takeUp([{ type: "update", id: "old", data: PEN }]);
+    assert.deepEqual(engine.items.get("old")?.data, moved);
+    await clock.advance(0);
+    assert.deepEqual(api.applied[0].at(-1), { type: "update", id: "old", data: moved });
+    engine.setClosed("expired");
+    engine.takeUp([line("a")]);
+    assert.equal(engine.items.has("a"), false);
+  });
+});
+
+describe("the outbox on the disk", () => {
+  const line = (id: string) => ({ type: "create" as const, items: [{ id, page: 0, kind: "STROKE" as const, data: PEN }] });
+  function disk(left: ClientOp[] = []) {
+    const kept: { ops: readonly ClientOp[]; reads: number } = { ops: left, reads: 0 };
+    return {
+      kept,
+      read: async () => {
+        kept.reads += 1;
+        return [...kept.ops];
+      },
+      save: (_place: string, ops: readonly ClientOp[]) => {
+        kept.ops = ops;
+      },
+      forget: () => {
+        kept.ops = [];
+      },
+    };
+  }
+
+  it("a line that could not go lies there; the next start sends it, and then nothing is left", async () => {
+    const first = setup();
+    const paper = disk();
+    keepOutbox(first.engine, "me les", { disk: paper, isHis: () => true });
+    await settle();
+    first.api.failWith = apiError("network", 0);
+    first.engine.create("STROKE", 0, PEN);
+    await first.clock.advance(0);
+    assert.deepEqual(createdIds([...paper.kept.ops]), ["id1"]);
+    // The app is closed here. Its next start:
+    const second = setup();
+    keepOutbox(second.engine, "me les", { disk: paper, isHis: () => true });
+    await settle();
+    assert.equal(second.engine.items.has("id1"), true);
+    await second.clock.advance(0);
+    assert.deepEqual([createdIds(second.api.applied[0]), paper.kept.ops], [["id1"], []]);
+  });
+
+  it("a line drawn before the disk was read does not take the place of what lies there", async () => {
+    const { clock, api, engine } = setup();
+    const paper = disk([line("left")]);
+    keepOutbox(engine, "me les", { disk: paper, isHis: () => true });
+    engine.create("STROKE", 0, PEN);
+    assert.deepEqual(createdIds([...paper.kept.ops]), ["left"]);
+    await settle();
+    await clock.advance(0);
+    assert.deepEqual(api.applied.flatMap(createdIds), ["left", "id1"]);
+  });
+
+  it("the disk is read once for an engine; after a sign-out nothing is written and nothing is taken", async () => {
+    const { engine } = setup();
+    const paper = disk([line("left")]);
+    let isHis = true;
+    keepOutbox(engine, "me les", { disk: paper, isHis: () => isHis });
+    keepOutbox(engine, "me les", { disk: paper, isHis: () => isHis });
+    await settle();
+    assert.equal(paper.kept.reads, 1);
+    isHis = false;
+    engine.create("STROKE", 0, PEN);
+    assert.deepEqual(createdIds([...paper.kept.ops]), ["left"]);
+    const other = setup();
+    keepOutbox(other.engine, "me les", { disk: paper, isHis: () => false });
+    await settle();
+    assert.equal(other.engine.items.has("left"), false);
+  });
+
+  it("the board has closed by then: nothing is drawn, and the disk is emptied; a page left before that leaves it alone", async () => {
+    const { engine } = setup();
+    const paper = disk([line("left")]);
+    engine.setClosed("expired");
+    keepOutbox(engine, "me les", { disk: paper, isHis: () => true });
+    await settle();
+    assert.deepEqual([engine.items.has("left"), paper.kept.ops.length], [false, 0]);
+    const gone = setup();
+    const left = disk([line("left")]);
+    keepOutbox(gone.engine, "me les", { disk: left, isHis: () => true });
+    gone.engine.dispose();
+    await settle();
+    assert.deepEqual(createdIds([...left.kept.ops]), ["left"]);
   });
 });

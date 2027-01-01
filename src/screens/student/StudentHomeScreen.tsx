@@ -17,7 +17,7 @@ import { ShellAppBar, useHomeworkNews, useStreakToday, useStudentStreak } from '
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, EmptyState, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, Text, TextButton } from '@/ui';
+import { Button, EmptyState, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, TextButton } from '@/ui';
 
 import { HOME_TAB, shownTopics, upcomingHomeworks } from './study/home-model';
 import { IgniteCard } from './study/ignite-card';
@@ -32,7 +32,8 @@ import { useLessonSheet } from './study/use-lesson-sheet';
 import { useTopicSheet } from './study/use-topic-sheet';
 import { WeekCard } from './study/week-card';
 import { HomeworkCard } from './work/homework-card';
-import { useWaitingHomeworks } from './work/use-homework-row-state';
+import { askForOverdue } from './work/overdue-ask';
+import { useHomeworkRowWords, useWaitingHomeworks } from './work/use-homework-row-state';
 
 /** The clock of the next-up card (site `TICK_MS`): «Перейти к занятию» appears without a refetch. */
 const TICK_MS = 20_000;
@@ -44,8 +45,8 @@ const NO_TOPICS: readonly StudentProgressTopicDto[] = [];
  * From the top: the lessons he has asked to be let into, while the teacher has not answered; the next lesson (the one after it
  * within a week under a hairline) — a press on either opens the lesson's window over this page; then either «С чего
  * начать» for a newcomer — no homework, no marks, no streak — or the nearest homeworks, the very rows of «дз» (`HomeworkCard`:
- * «фото не отправлено · до вторника», «Проверяется…», «1/3»; what is to be handed in next stands first, the overdue ones last),
- * «Все ДЗ» with the number of overdue ones when not every homework fits, the week and «Мой прогресс» by topic, on a phone six of them first
+ * «фото не сдано · до вторника», «Проверяется…», «1/3»; what is to be handed in next stands first, the overdue ones last), then
+ * «Просрочено: 2», which leads to those, and «Все ДЗ» when not every homework fits, the week and «Мой прогресс» by topic, on a phone six of them first
  * (`shownTopics`; `IgniteCard` until there is a mark). Nothing stands
  * above a card (98 §3.7): the lesson and the homeworks explain themselves, the week and the progress have their titles inside.
  *
@@ -108,7 +109,9 @@ export function StudentHomeScreen() {
   const assignments = homeworks.data?.assignments ?? [];
   const aiMode = homeworks.data?.aiMode ?? 'on';
   const waiting = useWaitingHomeworks(assignments, aiMode, now);
-  const { upcoming, more, asks } = upcomingHomeworks(assignments, now, waiting);
+  const wordsOf = useHomeworkRowWords(assignments, aiMode);
+  const unsent = new Set(assignments.flatMap((homework) => (wordsOf(homework, news.get(homework.id), now)?.unsent ? [homework.id] : [])));
+  const { upcoming, more, asks } = upcomingHomeworks(assignments, now, waiting, unsent);
   const flame = flameTexts(
     dict.student.weekly,
     { keepAlive: m.student.home.keepAliveAtLesson, igniteToday: m.student.home.igniteAtLesson },
@@ -138,13 +141,14 @@ export function StudentHomeScreen() {
   const settled = Boolean(homeworks.data) && !progress.isPending && !streak.isPending && !(assignments.length === 0 && schedule.isPending);
 
   const openLesson = () => navigation.open({ screen: 'student.lesson' });
+  const openHomeworks = () => navigation.open({ screen: 'student.homeworks' });
   const openHomework = (homework: HomeworkSummaryDto) => navigation.open({ screen: 'student.homework', assignmentId: homework.id });
 
   const showLesson = (lesson: ScheduleLessonDto) => lessonSheet.open(lesson.id);
   const nextUp = (
     <>
       <ScheduleRequests
-        requests={waitingRequests(lessons).map((lesson) => ({ lessonId: lesson.id, name: lesson.nameNearTime, when: lessonWhen(lesson, now, locale, zone, dict.schedule.nextUp) }))}
+        requests={waitingRequests(lessons).map((lesson) => ({ lessonId: lesson.id, name: lesson.nameNearTime, when: lessonWhen(lesson, now, locale, zone, dict.schedule.nextUp), teacherNames: lesson.teacherNames }))}
         onOpenLesson={lessonSheet.open}
         testID="home-requests"
         rowTestID="home-request"
@@ -185,7 +189,7 @@ export function StudentHomeScreen() {
         divider={false}
         // It stands where the homework was, and was pressed for it (Вера, round 8).
         chevron
-        onPress={() => navigation.open({ screen: 'student.homeworks' })}
+        onPress={openHomeworks}
         testID="home-upcoming-empty"
       />
     ) : (
@@ -203,24 +207,25 @@ export function StudentHomeScreen() {
         />
       ))
     );
-  const overdueText = more && more.overdue > 0 ? format(dict.student.upcoming.overdueCount, { n: more.overdue }) : null;
   const allHomeworks = (inset?: number) =>
     more ? (
-      <ListRow
-        title={dict.student.upcoming.all}
-        right={
-          overdueText ? (
-            <Text variant="small" color="redText" numberOfLines={1}>
-              {overdueText}
-            </Text>
-          ) : undefined
-        }
-        divider={false}
-        inset={inset}
-        onPress={() => navigation.open({ screen: 'student.homeworks' })}
-        accessibilityLabel={[dict.student.upcoming.all, overdueText].filter(Boolean).join('. ')}
-        testID="home-upcoming-all"
-      />
+      <>
+        {/* A row of its own: in one row with «Все ДЗ» the red words led to the top of the list, and the overdue ones are at its end (Илья, round 10). */}
+        {more.overdue > 0 ? (
+          <ListRow
+            title={format(dict.student.upcoming.overdueCount, { n: more.overdue })}
+            titleColor="redText"
+            chevron
+            inset={inset}
+            onPress={() => {
+              askForOverdue();
+              openHomeworks();
+            }}
+            testID="home-upcoming-overdue"
+          />
+        ) : null}
+        <ListRow title={dict.student.upcoming.all} chevron divider={false} inset={inset} onPress={openHomeworks} testID="home-upcoming-all" />
+      </>
     ) : null;
 
   const streakFailure = isLoadFailed(streak) ? (

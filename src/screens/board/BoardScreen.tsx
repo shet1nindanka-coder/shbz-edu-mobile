@@ -15,7 +15,8 @@ import { formatInZone } from '@/domain/dates';
 import { zonedDayKey } from '@/domain/time-zone';
 import type { WhiteboardItem, WhiteboardState } from '@/domain/whiteboard';
 import { format, useI18n } from '@/i18n';
-import { useHintsEnabled } from '@/providers';
+import { useCurrentUser, useHintsEnabled } from '@/providers';
+import { boardDisk } from '@/services/board-outbox';
 import { DetailAppBar } from '@/screens/shell';
 import { makeStyles, useTheme } from '@/theme';
 import { EmptyState, Screen, Skeleton } from '@/ui';
@@ -23,6 +24,7 @@ import { EmptyState, Screen, Skeleton } from '@/ui';
 import { BoardNotFound } from './board-not-found';
 import { BOARD_SHEET, BOARD_SKELETON } from './board-palette';
 import { BoardRoom } from './board-room';
+import { boardPlace } from './board-kept-outbox';
 
 type OpenView = BoardView & { snapshot: { state: WhiteboardState; items: WhiteboardItem[] } };
 
@@ -89,6 +91,12 @@ export function BoardScreen({ lessonId, onBack }: BoardScreenProps) {
     setOpened(null);
   }
   const noAccess = isApiError(query.error) && query.error.status === 404;
+  // What an app that was closed had left unsent for it has nowhere to go any more.
+  const userId = useCurrentUser().id;
+  const isOver = data?.phase === 'closed' && opened === null;
+  useEffect(() => {
+    if (isOver) boardDisk.forget(boardPlace(userId, lessonId));
+  }, [isOver, lessonId, userId]);
 
   // Before the window: read again when it opens (by the server's clock, as the site's watcher does).
   const upcomingAt = data?.phase === 'upcoming' ? data.opensAt : null;

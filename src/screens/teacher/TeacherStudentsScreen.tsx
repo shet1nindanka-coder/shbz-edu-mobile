@@ -14,6 +14,7 @@ import { useAppNavigation, useRefetchOnFocus, useScreenFocused, useTabAgain } fr
 import { useHintsEnabled } from '@/providers';
 import { ListToolbar } from '@/components/list-toolbar';
 import { useOpenCall } from '@/screens/calls/use-open-call';
+import { DeletedLessonToast } from '@/screens/planner/shared/deleted-lesson';
 import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
@@ -25,7 +26,7 @@ import { CredentialsSheet, type CreatedCredentials } from './students/credential
 import { invalidateStudents } from './students/invalidate-students';
 import { askedOf, namesakesOf } from './students/asked-fact';
 import { ListFooter } from './students/list-footer';
-import { useStudentListState } from './students/list-memory';
+import { useStudentListState, useTypedNameForgotten } from './students/list-memory';
 import {
   INITIAL_STUDENT_LIST,
   studentChips,
@@ -36,7 +37,6 @@ import {
   toStudentListQuery,
   withFirstStar,
   withMoreStudents,
-  withStudentChoice,
   withStudentQuery,
   withoutStudentChip,
   studentTriggerCount,
@@ -79,7 +79,7 @@ const NOTICE_SCROLL_DELAY_MS = 200;
  * stays so after the first star: `withFirstStar`); a search looks at every student. Rows come in portions of 30 with
  * «Показать ещё».
  *
- * What was chosen stays while the teacher goes over to «Звонки» (`useStudentListState`).
+ * What was chosen stays while the teacher goes over to «Звонки»; the tab chosen by hand also over a restart (`useStudentListState`).
  *
  * Under the toolbar «Родители ответили: 5 из 9» leads to «Согласия родителей» (`ConsentCounterRow`) until everybody has answered.
  *
@@ -108,9 +108,10 @@ export function TeacherStudentsScreen() {
   // «занимался вчера» of the rows; a minute is as fine as they show.
   const now = useNowTick(60_000);
 
-  const [state, setState] = useStudentListState();
+  const { state, setState, choose } = useStudentListState();
   // «ученики» of the dock, pressed on this very page: the list from the beginning.
   useTabAgain(() => setState(INITIAL_STUDENT_LIST));
+  useTypedNameForgotten();
   const [notice, setNotice] = useState<ListNotice | null>(null);
   const { waiting, hold, release } = useHeldCredentials();
   // A password not yet confirmed with «Готово» comes back when the list is opened again, or comes to the front; confirmed on the card of
@@ -315,7 +316,7 @@ export function TeacherStudentsScreen() {
       count={studentTriggerCount(state, resolvedScope, page?.counts ?? null)}
       panelTitle={bar.panelTitle}
       groups={groups}
-      onSelect={(key, value) => setState((current) => withStudentChoice(current, key, value))}
+      onSelect={choose}
       chips={studentChips(groups, page?.total ?? null)}
       onRemoveChip={(key) => setState((current) => withoutStudentChip(current, key))}
       onReset={() => setState(withoutStudentFilters)}
@@ -350,7 +351,7 @@ export function TeacherStudentsScreen() {
               label={dict.students.scope.all}
               variant="outline"
               rightIcon="forward"
-              onPress={() => setState((current) => withStudentChoice(current, 'scope', 'all'))}
+              onPress={() => choose('scope', 'all')}
               testID="students-empty-all"
             />
           ) : undefined
@@ -525,7 +526,9 @@ export function TeacherStudentsScreen() {
           }}
           testID="students-unstarred"
         />
-      ) : null}
+      ) : (
+        <DeletedLessonToast />
+      )}
     </>
   );
 }

@@ -35,7 +35,7 @@ import { useRetryLock } from './use-retry-lock';
  * the message (two fields with one name each, the second one «необязательно»; `TextField` / `TextArea` show their own counter near the limit,
  * 94 R14), and the recipients — the «Всем ученикам / Выбранным» switch, the picked students, and the send
  * button that carries the number of recipients («Отправить · 10») — stacked on a phone, side by side on a
- * tablet. «Всем» asks first, as the site does; a hand-picked list sends at once. On success the texts and the
+ * tablet. While something is missing the button names it and leads to it: «Написать заголовок», «Выбрать учеников» (design §1a). «Всем» asks first, as the site does; a hand-picked list sends at once. On success the texts and the
  * picked list are cleared and the mode stays (the site keeps it).
  *
  * What is typed outlives the tab (`useKeptForm`): «Статистика» is another page. A broadcast cannot be taken back and the server does not
@@ -57,6 +57,7 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
   const [pickerOpen, setPickerOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const lock = useRetryLock();
+  const titleRef = useRef<TextInputInstance>(null);
   // «Далее» on the title moves to the text instead of closing the keyboard.
   const bodyRef = useRef<TextInputInstance>(null);
 
@@ -91,14 +92,31 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
     setConfirming(false);
     send.mutate();
   };
+  // The step that is left: a grey «Отправить» said nothing of it.
+  const asksTitle = !send.isPending && !canSubmitBroadcast(title);
+  const asksStudents = !send.isPending && !asksTitle && mode === 'selected' && picked.length === 0;
   // «Отправить · 10»: the button carries the number of recipients.
-  const sendLabel = send.isPending ? t.sending : format(m.developer.broadcast.sendCount, { n: recipients });
+  const sendLabel = send.isPending
+    ? t.sending
+    : asksTitle
+      ? m.developer.broadcast.writeTitle
+      : asksStudents
+        ? m.developer.broadcast.pickStudents
+        : format(m.developer.broadcast.sendCount, { n: recipients });
+  const press = () => {
+    if (asksTitle) titleRef.current?.focus();
+    else if (asksStudents) setPickerOpen(true);
+    // «Всем» asks first, «Выбранным» sends at once (the site, 93-sync-developer C2).
+    else if (mode === 'all') setConfirming(true);
+    else submit();
+  };
 
   return (
     <>
       <Panels testID="panel-broadcast">
         <Panel weight={3}>
           <TextField
+            ref={titleRef}
             label={t.titleLabel}
             value={title}
             onChangeText={(next) => form.change({ title: next })}
@@ -144,7 +162,8 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
             testID="broadcast-mode"
           />
 
-          {mode === 'all' ? null : (
+          {/* Nobody is picked and the main button under it asks for them: nothing stands here. */}
+          {mode === 'all' || asksStudents ? null : (
             <View style={styles.selected}>
               {picked.length > 0 ? (
                 <View style={styles.chips} accessibilityRole="list">
@@ -188,12 +207,12 @@ export function BroadcastTab({ students }: { students: readonly BroadcastStudent
               label={sendLabel}
               // The visible words first (voice control, WCAG 2.5.3), then who gets it: «Отправить · 10.
               // Уведомление получат все ученики: 10.»
-              accessibilityLabel={`${sendLabel}. ${mode === 'all' ? format(t.allHint, { n: students.length }) : format(t.picked, { n: picked.length })}`}
+              accessibilityLabel={asksTitle || asksStudents ? sendLabel : `${sendLabel}. ${mode === 'all' ? format(t.allHint, { n: students.length }) : format(t.picked, { n: picked.length })}`}
               size="lg"
+              leftIcon={asksTitle ? 'edit' : asksStudents ? 'users' : undefined}
               loading={send.isPending}
-              disabled={!canSubmitBroadcast(title) || lock.seconds > 0}
-              // «Всем» asks first, «Выбранным» sends at once (the site, 93-sync-developer C2).
-              onPress={mode === 'all' ? () => setConfirming(true) : submit}
+              disabled={lock.seconds > 0}
+              onPress={press}
               fullWidth
               testID="broadcast-send"
             />

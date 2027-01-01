@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { errorText, qk, useApi } from '@/api';
 import { LessonNumberPicker, togglePickedId } from '@/components/lesson-number-picker';
 import { loadFailureOf } from '@/components/load-failure';
+import { PickedNumbers, pickedNumbersOf } from '@/components/picked-numbers';
 import { RetryWaitLine, type RetryWait } from '@/components/retry-wait';
 import { useStudentNumberFacts } from '@/components/student-number-facts';
 import { MAX_PLAN_ITEMS } from '@/domain/lesson-plan';
@@ -39,8 +40,9 @@ const BANK_STALE_MS = 10 * 60 * 1000;
 /**
  * «+ Добавить номер» of the lessons segment (the site's `LessonManualAdd`, 93 §2.13.4): the one number grid
  * of the platform (`LessonNumberPicker`, 94 R18) — the topic select and the cards with their statements, the
- * student's mark and where else he has the number already, the numbers of the set left out — with several numbers picked at once. The footer says how many are
- * picked and adds them «В основную» or «В доп.» in one write. A part holds at most 40 numbers (owner 18.12.2026):
+ * student's mark and where else he has the number already, the numbers of the set left out — with several numbers picked at once. The footer names those that
+ * are picked and adds them «В основную» or «В доп.» in one write; with nothing picked one button stands in the place of the two and names the missing
+ * step, as in the same sheet of a lesson («Выбрать номера», round 10). A part holds at most 40 numbers (owner 18.12.2026):
  * one can pick as many as fit the emptier part, and the part they do not fit is locked with the places it has left.
  * The sheet waits for the answer: refused, it stays with the choice and says why over its buttons, and the button is the retry. It used
  * to close at the press, and ten picked numbers went with a lost connection.
@@ -89,6 +91,13 @@ export function LessonAddSheet({ visible, studentId, studentName, existingIds, m
   /** The part that is being written to; null — nothing is. */
   const [adding, setAdding] = useState<'main' | 'extra' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** «Выбрать номера» was pressed: how it is done is said until the first number. */
+  const [asks, setAsks] = useState(false);
+  const choose = (id: string) => {
+    setError(null);
+    setAsks(false);
+    setSelected((current) => togglePickedId(current, id));
+  };
   const busy = adding !== null;
   const add = async (toExtra: boolean) => {
     if (busy || picked.length === 0 || (toExtra ? extraBlocked : mainBlocked)) return;
@@ -113,6 +122,7 @@ export function LessonAddSheet({ visible, studentId, studentName, existingIds, m
       onClosed={() => {
         setSelected([]);
         setError(null);
+        setAsks(false);
       }}
       dismissible={!busy}
       closeLabel={m.common.actions.close}
@@ -120,39 +130,50 @@ export function LessonAddSheet({ visible, studentId, studentName, existingIds, m
       footer={
         <View style={styles.footer}>
           {error ? <Notice tone="error" text={error} testID="student-lesson-add-refused" /> : null}
+          {asks && picked.length === 0 ? <Notice tone="neutral" text={m.common.actions.tickNumbers} testID="student-lesson-add-ask" /> : null}
           <RetryWaitLine wait={wait} testID="student-lesson-add-wait" />
-          <Text variant="captionStrong" color={picked.length > 0 ? 'textStrong' : 'textMuted'} accessibilityLiveRegion="polite" testID="student-lesson-add-count">
-            {format(dict.planner.lessonCompose.selected, { n: picked.length })}
-          </Text>
+          <PickedNumbers numbers={pickedNumbersOf(topics ?? [], picked)} onRemove={choose} disabled={busy} testID="student-lesson-add-picked" />
           {limitNote ? (
             <Text variant="small" color="textMuted" accessibilityLiveRegion="polite" testID="student-lesson-add-limit">
               {limitNote}
             </Text>
           ) : null}
-          {/* No plus: the sheet is «Добавить номер», and on a small phone the glyph cut «В основную». */}
-          <View style={styles.buttons}>
+          {picked.length === 0 && !busy ? (
             <Button
-              label={t.toMain}
+              label={m.common.actions.pickNumbers}
               size="lg"
-              loading={adding === 'main'}
-              disabled={picked.length === 0 || mainBlocked || adding === 'extra' || wait.waiting}
-              accessibilityHint={mainBlocked ? mainRoom : undefined}
-              onPress={() => void add(false)}
-              testID="student-lesson-add-main"
-              style={styles.footerButton}
+              fullWidth
+              // A bank that is not there yet, a full set and a cool-down say so themselves.
+              disabled={topics === null || room.pick <= 0 || wait.waiting}
+              onPress={() => setAsks(true)}
+              testID="student-lesson-add-pick"
             />
-            <Button
-              label={t.toExtra}
-              size="lg"
-              variant="outline"
-              loading={adding === 'extra'}
-              disabled={picked.length === 0 || extraBlocked || adding === 'main' || wait.waiting}
-              accessibilityHint={extraBlocked ? extraRoom : undefined}
-              onPress={() => void add(true)}
-              testID="student-lesson-add-extra"
-              style={styles.footerButton}
-            />
-          </View>
+          ) : (
+            // No plus: the sheet is «Добавить номер», and on a small phone the glyph cut «В основную».
+            <View style={styles.buttons}>
+              <Button
+                label={t.toMain}
+                size="lg"
+                loading={adding === 'main'}
+                disabled={mainBlocked || adding === 'extra' || wait.waiting}
+                accessibilityHint={mainBlocked ? mainRoom : undefined}
+                onPress={() => void add(false)}
+                testID="student-lesson-add-main"
+                style={styles.footerButton}
+              />
+              <Button
+                label={t.toExtra}
+                size="lg"
+                variant="outline"
+                loading={adding === 'extra'}
+                disabled={extraBlocked || adding === 'main' || wait.waiting}
+                accessibilityHint={extraBlocked ? extraRoom : undefined}
+                onPress={() => void add(true)}
+                testID="student-lesson-add-extra"
+                style={styles.footerButton}
+              />
+            </View>
+          )}
         </View>
       }
       testID="student-lesson-add-sheet"
@@ -166,10 +187,7 @@ export function LessonAddSheet({ visible, studentId, studentName, existingIds, m
           selectedIds={picked}
           remaining={room.pick - picked.length}
           disabled={busy}
-          onToggle={(id) => {
-            setError(null);
-            setSelected((current) => togglePickedId(current, id));
-          }}
+          onToggle={choose}
           testID="student-lesson-add"
         />
       ) : bankFailure ? (

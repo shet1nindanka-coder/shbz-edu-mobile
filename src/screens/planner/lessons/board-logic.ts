@@ -200,6 +200,15 @@ export function itemAttention(item: Pick<LessonBoardItem, 'result' | 'submission
   return submission.verdict === 'UNCERTAIN' ? 'uncertain' : null;
 }
 
+/** The student whose numbers are open, and those of them that have waited for the teacher at any moment since. */
+export type OpenedForSolution = { who: string | null; ids: readonly string[] };
+
+/** The same with what waits now (`waiting`); another student, or the same one opened again, begins anew. The same object when nothing is new. */
+export function openedForSolution(opened: OpenedForSolution, who: string | null, waiting: readonly string[]): OpenedForSolution {
+  if (opened.who !== who) return { who, ids: waiting };
+  return waiting.every((id) => opened.ids.includes(id)) ? opened : { who, ids: [...new Set([...opened.ids, ...waiting])] };
+}
+
 // ───────────────────────────── solutions nobody has looked at ─────────────────────────────
 
 /** Which solution of a number this device has shown to the teacher: the item's id → when that solution was handed in. */
@@ -208,23 +217,24 @@ export type SeenSolutions = Readonly<Record<string, string>>;
 const NOTHING_SEEN: SeenSolutions = {};
 
 /**
- * A red number with a solution the teacher has not looked at. Two of them:
+ * A number that has its result and a solution the teacher has not looked at. Two of them:
  *
  * — the lesson is over, and the last photo was judged by nobody: the check could not read it or failed. During the lesson such a hand-in
  *   after «не решил» takes the mark off and waits for him; the closing puts it back (a rule of the site), and the finished board had a plain
  *   red tile. One the closing leaves without a mark (`staysOpen`) is not this.
- * — he has seen a solution of this number, the student has handed it in again, and the AI has made that one red too. Nothing waits for a
- *   mark, and the board looked as it did before: «Она пересдала, а у меня он как был красный». The first red of the AI is not raised.
+ * — he has seen a solution of this number, or marked it, the student has handed it in again, and the AI has judged that one by itself: red
+ *   once more, «с ошибками» or right. Nothing waits for a mark, and the board looked as it did before: «Она пересдала, а у меня он как был
+ *   красный». A first solution the AI has judged by itself is not raised, whatever it is.
  */
 export function unseenSolution(item: Pick<LessonBoardItem, 'id' | 'result' | 'submission'>, status: DerivedLessonStatus, seen: SeenSolutions): boolean {
-  const { submission } = item;
-  if (status === 'PLANNED' || item.result !== 'NOT_SOLVED' || !submission) return false;
+  const { result, submission } = item;
+  if (status === 'PLANNED' || result === null || result === 'SKIPPED' || !submission) return false;
   // What the closing leaves open can only have been marked by a person.
   if (staysOpen(submission)) return false;
   const shown = seen[item.id];
   if (shown === submission.submittedAt) return false;
-  if (submission.status === 'DONE' && submission.verdict === 'INCORRECT') return shown !== undefined;
-  return status === 'FINISHED' && (submission.status === 'FAILED' || (submission.status === 'DONE' && submission.verdict === 'UNCERTAIN'));
+  if (submission.status === 'DONE' && (result !== 'NOT_SOLVED' || submission.verdict === 'INCORRECT')) return shown !== undefined;
+  return result === 'NOT_SOLVED' && status === 'FINISHED' && (submission.status === 'FAILED' || (submission.status === 'DONE' && submission.verdict === 'UNCERTAIN'));
 }
 
 /** With what the teacher has just looked at; the same object when there is nothing new in it. */
@@ -248,8 +258,8 @@ export function boardChoice<T extends Pick<LessonBoardItem, 'result' | 'submissi
 }
 
 /**
- * The number a press on a student's row opens him on: the one the row speaks of — a mark that was not saved, else a solution nobody has
- * looked at, else one that waits for a mark; of several that wait the one he was left on stays. Nothing waits — he is where he was left: the board
+ * The number a press on a student's row opens him on: the one the row speaks of — a mark that was not saved, else one that waits for a
+ * mark, else a solution nobody has looked at; of several that wait the one he was left on stays. Nothing waits — he is where he was left: the board
  * chose anew with every press, and the teacher looked for the number he had just closed. Null — he has not been opened in this visit, and
  * the board chooses (`boardChoice`).
  */
@@ -258,9 +268,9 @@ export function numberOnPress<T extends Pick<LessonBoardItem, 'homeworkNumberId'
   { left, isLost, isUnseen }: { left: string | null; isLost: (item: T) => boolean; isUnseen: (item: T) => boolean },
 ): T | null {
   const stays = items.find((item) => item.homeworkNumberId === left) ?? null;
-  const called = items.find(isLost) ?? items.find(isUnseen);
-  if (called) return called;
-  return stays !== null && awaitsMark(stays) ? stays : (items.find(awaitsMark) ?? stays);
+  const lost = items.find(isLost);
+  if (lost) return lost;
+  return stays !== null && awaitsMark(stays) ? stays : (items.find(awaitsMark) ?? items.find(isUnseen) ?? stays);
 }
 
 /**
@@ -355,11 +365,18 @@ function redoOnly(items: readonly LessonBoardItem[]): boolean {
   return open.length > 0 && open.every((item) => item.result === 'NOT_SOLVED');
 }
 
+type AwaitingSignal = Extract<ClassOverviewSignal, { kind: 'awaiting' }>;
+
 /**
  * What a student's row says about him: the AI plan first, then the signal of the class overview, and among them a solution nobody has looked
- * at (`unseenSolution`); null = nothing.
+ * at (`unseenSolution`); null = nothing. `unseen` of what waits for a mark — there are such solutions beside it, and the line says both.
  */
-export type BoardSignal = { kind: 'planFailed' } | { kind: 'planPending' } | { kind: 'unseen'; count: number } | ClassOverviewSignal;
+export type BoardSignal =
+  | { kind: 'planFailed' }
+  | { kind: 'planPending' }
+  | { kind: 'unseen'; count: number }
+  | (AwaitingSignal & { unseen?: number })
+  | Exclude<ClassOverviewSignal, AwaitingSignal>;
 
 export function boardSignal(
   participant: LessonBoardParticipant,
@@ -376,9 +393,10 @@ export function boardSignal(
   if (lesson.status === 'PLANNED') return null;
   const signal = classOverviewOf([participant], lesson, now).rows[0]?.signal ?? null;
   const unseen = participant.items.filter((item) => unseenSolution(item, lesson.status, seen)).length;
-  // While the lesson runs what waits for a mark, and a silence that is red already, come before it.
-  const urgent = lesson.status === 'ACTIVE' && (signal?.kind === 'awaiting' || signal?.kind === 'idleAlert');
-  if (unseen > 0 && !urgent) return { kind: 'unseen', count: unseen };
+  // What waits for a mark comes before it, also once the lesson is over: «1 новое решение» stood under «ждут отметки: 2». So does a silence
+  // that is red already.
+  if (signal?.kind === 'awaiting') return unseen > 0 ? { ...signal, unseen } : signal;
+  if (unseen > 0 && signal?.kind !== 'idleAlert') return { kind: 'unseen', count: unseen };
   // Let in a minute ago and not here yet, he has no numbers either: the move is the teacher's, and the row was a bare name. The
   // port says it of a student in class only; the order of the rows stays the port's.
   return signal?.kind === 'noSubmissions' && participant.items.length === 0 && lesson.status === 'ACTIVE' ? { kind: 'noNumbers' } : signal;
@@ -449,7 +467,7 @@ export function minutesAgo(iso: string, now: number): number {
 
 // ───────────────────────────── the action of the moment (95-sync-lessons §2.3.2) ─────────────────────────────
 
-/** The one action a lesson has on the page: the handout before it, «Завершить» while it runs, the homework after it. */
+/** The one action a lesson has on the page: the handout before it, «Завершить» while it runs, the homework after it — for who was there. */
 export type LessonStateAction = 'handout' | 'finish' | 'homework';
 
 /**
@@ -457,10 +475,11 @@ export type LessonStateAction = 'handout' | 'finish' | 'homework';
  * finishing then would be a cancellation — «не успел» and «не был» for everyone.
  */
 export function lessonStateAction(
-  lesson: Pick<LessonBoardModel, 'status' | 'startsAt' | 'durationMinutes' | 'finishedAt'>,
+  lesson: Pick<LessonBoardModel, 'status' | 'startsAt' | 'durationMinutes' | 'finishedAt' | 'participants'>,
   now: number,
 ): LessonStateAction | null {
-  if (lesson.status === 'FINISHED') return 'homework';
+  // Nobody came: the only bright button of the page led to «Некому выдавать».
+  if (lesson.status === 'FINISHED') return lesson.participants.length > 0 ? 'homework' : null;
   if (lesson.status === 'PLANNED') return 'handout';
   if (isEntryWindow(lesson, now)) return null;
   const closesAt = lessonClosesAt(lesson);
@@ -474,8 +493,11 @@ export function isEntryWindow(lesson: Pick<LessonBoardModel, 'status' | 'startsA
 
 /** A line of the dialog «Завершить занятие сейчас?», in the order they are read. */
 export type FinishLine =
-  /** Handed in, checked, not marked, and finishing closes it as «не решил»: how many numbers, and whose. */
-  | { kind: 'awaiting'; count: number; names: string[] }
+  /**
+   * Handed in and not marked: how many numbers, and whose — the figure of the page («ждут отметки: 3»). `closes` of them finishing writes down
+   * as «не решил», `stays` it does not close at all: the teacher marks them later.
+   */
+  | { kind: 'awaiting'; count: number; closes: number; stays: number; names: string[] }
   /** Something was handed in and nothing of it waits. */
   | { kind: 'allMarked' }
   /** Not handed in: «не успел». */
@@ -483,8 +505,6 @@ export type FinishLine =
   /** Never came and nobody has marked them: «не был» is written. */
   | { kind: 'neverJoined'; names: string[] }
   | { kind: 'checking'; count: number }
-  /** Not closed at all: the teacher marks them later. */
-  | { kind: 'unchecked'; count: number }
   | { kind: 'call' }
   /** «До конца по расписанию 56 мин», and that a mark can still be corrected. */
   | { kind: 'after'; minutesLeft: number | null };
@@ -496,44 +516,44 @@ function staysOpen(submission: NonNullable<LessonBoardItem['submission']>): bool
 
 /**
  * What finishing will write, and about whom. Two teachers did not press the button: the one figure of the old dialog counted what
- * waits for a mark together with what nobody has handed in, and nothing was said of who had not come.
+ * waits for a mark together with what nobody has handed in, and nothing was said of who had not come. What waits is one line with the
+ * figure of the page: of its three the dialog named one and spoke of the two others four lines lower, without a name.
  */
 export function finishDialogLines(
   participants: readonly Pick<LessonBoardParticipant, 'studentName' | 'joinedAt' | 'attendance' | 'items'>[],
   { clockLeft, hasCall }: { clockLeft: number | null; hasCall: boolean },
 ): FinishLine[] {
-  let awaiting = 0;
+  let closes = 0;
+  let stays = 0;
   let left = 0;
   let checking = 0;
-  let unchecked = 0;
   let handedIn = 0;
   const waitFor: string[] = [];
   const neverJoined: string[] = [];
   for (const participant of participants) {
-    let waits = 0;
+    let waits = false;
     for (const item of participant.items) {
       if (item.submission) handedIn += 1;
       const segment = overviewSegment(item);
       if (segment === 'checking') checking += 1;
       else if (segment === 'empty') left += 1;
       else if (segment === 'awaiting' && item.submission) {
-        if (staysOpen(item.submission)) unchecked += 1;
-        else waits += 1;
+        if (staysOpen(item.submission)) stays += 1;
+        else closes += 1;
+        waits = true;
       }
     }
-    awaiting += waits;
-    if (waits > 0) waitFor.push(participant.studentName);
+    if (waits) waitFor.push(participant.studentName);
     if (participant.attendance === 'UNKNOWN' && participant.joinedAt === null && participant.items.every((item) => item.submission === null)) {
       neverJoined.push(participant.studentName);
     }
   }
   const lines: FinishLine[] = [];
-  if (awaiting > 0) lines.push({ kind: 'awaiting', count: awaiting, names: waitFor });
-  else if (handedIn > 0 && checking === 0 && unchecked === 0) lines.push({ kind: 'allMarked' });
+  if (closes + stays > 0) lines.push({ kind: 'awaiting', count: closes + stays, closes, stays, names: waitFor });
+  else if (handedIn > 0 && checking === 0) lines.push({ kind: 'allMarked' });
   if (left > 0) lines.push({ kind: 'left', count: left });
   if (neverJoined.length > 0) lines.push({ kind: 'neverJoined', names: neverJoined });
   if (checking > 0) lines.push({ kind: 'checking', count: checking });
-  if (unchecked > 0) lines.push({ kind: 'unchecked', count: unchecked });
   if (hasCall) lines.push({ kind: 'call' });
   lines.push({ kind: 'after', minutesLeft: clockLeft !== null && clockLeft > 0 ? clockLeft : null });
   return lines;

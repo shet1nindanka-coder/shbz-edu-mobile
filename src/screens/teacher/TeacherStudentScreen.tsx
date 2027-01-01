@@ -14,6 +14,7 @@ import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type ScreenParams } from '@/navigation';
 import { useCurrentUser } from '@/providers';
 import { useOpenCall } from '@/screens/calls/use-open-call';
+import { DeletedLessonToast } from '@/screens/planner/shared/deleted-lesson';
 import { useKeptForm } from '@/services/kept-forms';
 import { DetailAppBar, NotFoundScreen, useBackTitle } from '@/screens/shell';
 import { makeStyles, useTheme, WIDE_TABLET_MIN_WIDTH } from '@/theme';
@@ -298,6 +299,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
       ) : (
         <LessonsTab studentId={studentId} studentName={student.name} chrome={chrome} visit={visit.n} onLeavingForMoment={visit.leavingForMoment} />
       )}
+      <DeletedLessonToast />
 
       {/* S8: generation takes seconds — a blocking indicator; the report opens when the sheet is gone.
           Leaving the card (a deep link pushes a screen over it) does not end the build: BottomSheet hides its

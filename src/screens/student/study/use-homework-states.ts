@@ -46,7 +46,7 @@ export function useHomeworkStates(now: number, deadlines: HomeworkDeadlinesRespo
           );
           if (!wait) return [];
           const alone = wait.deadline === 'none';
-          return [[homework.id, { text: uncapitalized(dict.student.deadlineList.handedInBadge), running: alone, waits: alone ? 'alone' : 'beside', settled: true }] as const];
+          return [[homework.id, { text: uncapitalized(dict.student.deadlineList.handedInBadge), running: alone, waits: alone ? 'alone' : 'beside', settled: true, unsent: false }] as const];
         }),
   );
   return { query, states };

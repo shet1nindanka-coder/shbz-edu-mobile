@@ -129,32 +129,38 @@ test("attentionChip: one word for the eye, the site's label for the ear, nothing
   assert.equal(attentionChip("ok", en, shortChips), null);
 });
 
-test("callRowCaption: the days since the parents were reached, only while a call is due", () => {
+/** The caption as it reads: «3 дня назад» is held together by no-break spaces. */
+const captionOf = (...args: Parameters<typeof callRowCaption>) => callRowCaption(...args).replaceAll("\u00a0", " ");
+
+test("callRowCaption: a due row says how long ago the talk was and the unanswered try after it, however old (test people, round 10)", () => {
   const due = student({
-    lastReachedAt: "2026-10-25T09:00:00.000Z",
-    reminder: { state: "due", daysSinceAnchor: 30, daysUntilDue: 0, hasReachedCall: true },
-    // An unanswered attempt of days ago is not the caption: it is in the history behind the row.
-    attemptAfterLastReached: true,
-    attemptDaysAgo: 3,
+    lastReachedAt: "2026-10-05T09:00:00.000Z",
+    reminder: { state: "overdue", daysSinceAnchor: 50, daysUntilDue: 0, hasReachedCall: true },
   });
-  assert.equal(callRowCaption(due, ru, texts, "ru"), "30 дней назад");
+  assert.equal(captionOf(due, ru, texts, "ru"), "50 дней назад");
+  // Кирилл: «50 дней назад» alone, though nobody had answered three days ago.
+  const tried = { ...due, attemptAfterLastReached: true, attemptDaysAgo: 3 };
+  assert.equal(captionOf(tried, ru, texts, "ru"), "50 дней назад · не дозвонились 3 дня назад");
+  assert.equal(captionOf({ ...tried, consentPending: true }, ru, texts, "ru", { consentNote: "согласия ещё нет" }), "50 дней назад · не дозвонились 3 дня назад · согласия ещё нет");
+  assert.equal(captionOf({ ...tried, attemptDaysAgo: 0 }, ru, texts, "ru"), "50 дней назад · не дозвонились сегодня");
+  assert.equal(captionOf(tried, en, callsStrings.en.row, "en"), "50 days ago · no answer 3 days ago");
+  // «3 дня назад» is one piece.
+  assert.ok(callRowCaption(tried, ru, texts, "ru").includes("3\u00a0дня\u00a0назад"));
   const never = student({ reminder: { state: "overdue", daysSinceAnchor: 50, daysUntilDue: 0, hasReachedCall: false } });
-  assert.equal(callRowCaption(never, ru, texts, "ru"), "родителям не звонили");
-  const calm = { state: "ok", daysSinceAnchor: 19, daysUntilDue: 11, hasReachedCall: true } as const;
-  assert.equal(callRowCaption(student({ lastReachedAt: "2026-11-05T10:00:00.000Z", reminder: calm }), ru, texts, "ru"), undefined);
+  assert.equal(captionOf(never, ru, texts, "ru"), "родителям не звонили");
 });
 
-test("callRowCaption: an empty caption hides nothing — never called, not reached since, or soon due (test people, round 7)", () => {
+test("callRowCaption: a calm row is never silent — «15 дней назад» and «никогда» looked alike (test people, rounds 5, 7 and 10)", () => {
   const calm = (daysSinceAnchor: number) => ({ state: "ok", daysSinceAnchor, daysUntilDue: 30 - daysSinceAnchor, hasReachedCall: true }) as const;
   const reached = (days: number) => student({ lastReachedAt: "2026-11-05T10:00:00.000Z", reminder: calm(days) });
   // Лев, Тимур: added lately and never called.
-  assert.equal(callRowCaption(student({ reminder: { ...calm(12), hasReachedCall: false } }), ru, texts, "ru"), "родителям не звонили");
-  // Илья: talked to, tried since, not answered.
-  assert.equal(callRowCaption({ ...reached(20), attemptAfterLastReached: true, attemptDaysAgo: 10 }, ru, texts, "ru"), "не дозвонились 10 дней назад");
-  // Three days before «пора» the row says how long ago it was; until then it has nothing to say.
-  assert.equal(callRowCaption(reached(27), ru, texts, "ru"), "27 дней назад");
-  assert.equal(callRowCaption(reached(26), ru, texts, "ru"), undefined);
-  assert.equal(callRowCaption(reached(28), en, callsStrings.en.row, "en"), "28 days ago");
+  assert.equal(captionOf(student({ reminder: { ...calm(12), hasReachedCall: false } }), ru, texts, "ru"), "родителям не звонили");
+  // Артём, Ева: talked to half a month ago.
+  assert.equal(captionOf(reached(15), ru, texts, "ru"), "15 дней назад");
+  assert.equal(captionOf(reached(1), ru, texts, "ru"), "вчера");
+  assert.equal(captionOf(reached(28), en, callsStrings.en.row, "en"), "28 days ago");
+  // Илья: talked to, tried since, not answered: the latest of the two alone.
+  assert.equal(captionOf({ ...reached(20), attemptAfterLastReached: true, attemptDaysAgo: 10 }, ru, texts, "ru"), "не дозвонились 10 дней назад");
 });
 
 test("callRowCaption: a full namesake begins with the login, whatever the state (95 §2.1 item 5), and says what the others say (round 9)", () => {
@@ -281,20 +287,18 @@ test("callRowCaption: a calm row answers what was done today", () => {
   const today = "2026-11-24T08:00:00.000Z";
   assert.equal(callRowCaption(student({ lastReachedAt: today }), ru, texts, "ru"), "сегодня");
   const yesterday = student({ lastReachedAt: "2026-11-23T08:00:00.000Z", reminder: { state: "ok", daysSinceAnchor: 1, daysUntilDue: 29, hasReachedCall: true } });
-  assert.equal(callRowCaption(yesterday, ru, texts, "ru"), undefined);
+  assert.equal(callRowCaption(yesterday, ru, texts, "ru"), "вчера");
   // Added today and not called: «сегодня» would be a call.
   assert.equal(callRowCaption(student(), ru, texts, "ru"), "родителям не звонили");
   assert.equal(callRowCaption({ ...yesterday, attemptAfterLastReached: true, attemptDaysAgo: 0 }, ru, texts, "ru"), "не дозвонились сегодня");
   assert.equal(callRowCaption({ ...yesterday, attemptAfterLastReached: true, attemptDaysAgo: 1 }, ru, texts, "ru"), "не дозвонились вчера");
 });
 
-test("callRowCaption: an unanswered try of today or yesterday stands instead of the days on a due row", () => {
+test("callRowCaption: who was never reached and was tried is not «не звонили»", () => {
   const due = student({ reminder: { state: "due", daysSinceAnchor: 50, daysUntilDue: 0, hasReachedCall: false }, attemptAfterLastReached: true, attemptDaysAgo: 0 });
-  assert.equal(callRowCaption(due, ru, texts, "ru"), "не дозвонились сегодня");
-  assert.equal(callRowCaption({ ...due, attemptDaysAgo: 1 }, ru, texts, "ru"), "не дозвонились вчера");
-  assert.equal(callRowCaption({ ...due, attemptDaysAgo: 2 }, ru, texts, "ru"), "родителям не звонили");
-  assert.equal(callRowCaption({ ...due, attemptDaysAgo: 2, lastReachedAt: "2026-10-05T10:00:00.000Z" }, ru, texts, "ru"), "50 дней назад");
-  assert.equal(callRowCaption({ ...due }, en, callsStrings.en.row, "en"), "no answer today");
+  assert.equal(captionOf(due, ru, texts, "ru"), "не дозвонились сегодня");
+  assert.equal(captionOf({ ...due, attemptDaysAgo: 2 }, ru, texts, "ru"), "не дозвонились 2 дня назад");
+  assert.equal(captionOf(due, en, callsStrings.en.row, "en"), "no answer today");
 });
 
 test("callRowCaption: a call that is typed and not logged goes before the days, after the login of a namesake", () => {
@@ -354,13 +358,13 @@ test("lostSaveArrived: only a new record of this teacher with the very words tha
 test("the caption ends with «согласия ещё нет» while the parent has not answered about the AI (100 §6.7)", () => {
   const consentNote = dictRu.consent.teacher.callsNote;
   assert.equal(consentNote.replace(/\u00a0/g, " "), "согласия ещё нет");
-  const caption = (row: ParentCallStudentOverview, state: { namesake?: boolean; unsaved?: boolean } = {}) => callRowCaption(row, ru, texts, "ru", { ...state, consentNote });
+  const caption = (row: ParentCallStudentOverview, state: { namesake?: boolean; unsaved?: boolean } = {}) => captionOf(row, ru, texts, "ru", { ...state, consentNote: "согласия ещё нет" });
   const calm = { state: "ok", daysSinceAnchor: 10, daysUntilDue: 20, hasReachedCall: true } as const;
   const due = student({ consentPending: true, lastReachedAt: "2026-10-25T10:00:00.000Z", reminder: { state: "due", daysSinceAnchor: 30, daysUntilDue: 0, hasReachedCall: true } });
-  assert.equal(caption(due), `30 дней назад · ${consentNote}`);
-  assert.equal(caption(due, { namesake: true }), `kirill@example.com · 30 дней назад · ${consentNote}`);
-  assert.equal(caption(due, { unsaved: true }), `звонок не записан · ${consentNote}`);
-  // A calm row has nothing else to say: the note stands alone. The parent has answered — as before.
-  assert.equal(caption(student({ consentPending: true, lastReachedAt: "2026-11-14T10:00:00.000Z", reminder: calm })), consentNote);
-  assert.equal(caption(student({ lastReachedAt: "2026-11-14T10:00:00.000Z", reminder: calm })), undefined);
+  assert.equal(caption(due), "30 дней назад · согласия ещё нет");
+  assert.equal(caption(due, { namesake: true }), "kirill@example.com · 30 дней назад · согласия ещё нет");
+  assert.equal(caption(due, { unsaved: true }), "звонок не записан · согласия ещё нет");
+  assert.equal(caption(student({ consentPending: true, lastReachedAt: "2026-11-14T10:00:00.000Z", reminder: calm })), "10 дней назад · согласия ещё нет");
+  // The parent has answered.
+  assert.equal(caption(student({ lastReachedAt: "2026-11-14T10:00:00.000Z", reminder: calm })), "10 дней назад");
 });

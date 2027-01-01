@@ -24,6 +24,8 @@ export type CalendarDayCell = {
   incomplete?: boolean;
   /** What is open of it was sent and waits for the teacher: the diamond is green, spoken «Сдано, ждёт проверки» (100 §3). */
   withTeacher?: boolean;
+  /** What is open of it has a mistake in its statement, and nobody waits for anything: the calm diamond, which is not spoken as «выполнено». */
+  broken?: boolean;
   /**
    * The day is over and nothing of it can be done any more (the student's month): it steps back, but for the red of a homework
    * that is still to be done. The staff go back to past days, so their month does not say it.
@@ -93,7 +95,7 @@ export function MonthCalendar({
       cell.lessons > 0 ? format(t.dayAriaLessons, { n: cell.lessons }) : null,
       cell.ownLesson ? ownLessonLabel : null,
       cell.deadlines ? format(m.common.schedule.homeworks, { n: cell.deadlines }) : null,
-      cell.deadlines ? (cell.incomplete ? t.legendIncomplete : cell.withTeacher ? t.legendHandedIn : m.common.deadline.done) : null,
+      cell.deadlines ? (cell.incomplete ? t.legendIncomplete : cell.withTeacher ? t.legendHandedIn : cell.broken ? m.studentWork.list.broken : m.common.deadline.done) : null,
     ]
       .filter(Boolean)
       .join(', ');

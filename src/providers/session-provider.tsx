@@ -134,7 +134,7 @@ async function clearSessionData(options: { keepPendingWrites: boolean }): Promis
   clearOneShotNotices();
   clearNumberDrafts();
   forgetHomeworkMemory();
-  forgetParkedBoards();
+  const boardsForgotten = forgetParkedBoards();
   try {
     clearFileCache();
   } catch {
@@ -148,6 +148,7 @@ async function clearSessionData(options: { keepPendingWrites: boolean }): Promis
     keepPendingWrites ? Promise.resolve() : getPendingWrites().clear(),
     keepPendingWrites ? Promise.resolve() : clearUnsentPhotos(),
     localNotifications.removeAll(),
+    boardsForgotten,
   ]);
   // The cache in memory is empty already; its copy on disk is removed now, not left to the persister's
   // throttled write a second later. The removal is issued one tick after `clear()`: the persister answers

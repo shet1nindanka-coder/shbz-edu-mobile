@@ -37,8 +37,9 @@ export type ReviewDeadline = {
  * - `unmarked` — «без отметки · 1 номер»: he has marked a part of it, or the check has not found a number — but not one that is not handed
  *   in yet (`UnfoundNumbers.notSent`): a homework half done two days before its deadline asked for something. `begun` — he has looked at these very
  *   photos and marked a part: two numbers of 19 December stood in grey and were forgotten (Анна, round 9);
- * - `photos` — «фото сегодня, 16:39» or «фото нет»: whether the student has sent anything; of a completed homework «сдано после
- *   срока», else only what came today.
+ * - `photos` — «фото сегодня, 16:39» or «фото нет»: whether the student has sent anything; of an overdue one every number of which has its mark «сдано
+ *   в срок, вчера» or «сдано после срока, сегодня»: beside the red «просрочено» one who had sent all of it looked like one who had sent nothing (round
+ *   10); of a completed homework «сдано после срока», else only what came today.
  */
 export type ReviewAside = { kind: 'lost' | 'waiting' | 'checking' | 'unmarked' | 'photos'; text: string; begun?: true };
 
@@ -200,6 +201,7 @@ export function reviewSummary(
   const photosAt = photoAt ? format(mt.photosAt, { when: pastMomentInWords(photoAt, now, locale, dict.planner.common.days, zone) }) : null;
   const today = photoAt !== null && isToday(photoAt, now, zone);
   let aside: ReviewAside | null = null;
+  let sentWhole = false;
   if (lost > 0) aside = { kind: 'lost', text: format(mt.notSavedCount, { n: lost }) };
   else if (waits.numbers > 0) aside = { kind: 'waiting', text: plural(locale, waits.numbers, mt.toReviewForms) };
   else if (waits.photos?.state === 'running') aside = { kind: 'checking', text: mt.aiChecking };
@@ -210,10 +212,13 @@ export function reviewSummary(
   // Nothing to mark by — and a number without a mark is no news: the student has not sent it.
   else if (photoAt && assignment.markedCount > 0 && left > 0) {
     aside = { kind: 'unmarked', text: plural(locale, left, mt.unmarkedForms), ...(assignment.photoGallery.reviewedAt !== null ? { begun: true as const } : null) };
+  } else if (deadline?.tone === 'overdue' && photoAt && unmarked === 0) {
+    sentWhole = true;
+    aside = { kind: 'photos', text: `${lateText ?? mt.sentInTime}, ${photoDay(photoAt, now, locale, dict.planner.common.days, zone)}` };
   } else if (!completed) aside = { kind: 'photos', text: photosAt ?? mt.noPhotos };
   else if (lateText) aside = { kind: 'photos', text: lateText };
   else if (photosAt && today) aside = { kind: 'photos', text: photosAt };
-  const saysDay = aside?.text === photosAt || (aside?.kind === 'waiting' && waits.numbers === 0);
+  const saysDay = sentWhole || aside?.text === photosAt || (aside?.kind === 'waiting' && waits.numbers === 0);
   const until = deadline && format(t.deadlineUntil, { date: deadline.date });
   const caption = deadline ? [until, deadline.relative].filter(Boolean).join(' · ') : m.common.deadline.none;
   const attention = deadline?.tone === 'overdue';

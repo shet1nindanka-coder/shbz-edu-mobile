@@ -249,8 +249,11 @@ test("the strip: counts in its spoken label, the checked slots newest first, thr
 });
 
 test("availability: the nodes only when the site was not reachable everywhere, else when it was checked", () => {
-  assert.equal(availabilityCaption(null, ru, now, "ru", MOSCOW), null);
-  assert.equal(availabilityCaption(check(), ru, now, "ru", MOSCOW), "проверено 21 дек., 14:05");
+  assert.equal(availabilityCaption(null, ru, now, "ru", days, MOSCOW), null);
+  assert.equal(availabilityCaption(check(), ru, now, "ru", days, MOSCOW), "проверено сегодня, 14:05");
+  // Yesterday has its word too, an older day is a date.
+  assert.equal(availabilityCaption(check({ at: "2026-12-20T11:05:00.000Z" }), ru, now, "ru", days, MOSCOW), "проверено вчера, 14:05");
+  assert.equal(availabilityCaption(check({ at: "2026-12-19T11:05:00.000Z" }), ru, now, "ru", days, MOSCOW), "проверено 19 дек., 14:05");
   const degraded = check({
     status: "DEGRADED",
     okCount: 14,
@@ -258,7 +261,7 @@ test("availability: the nodes only when the site was not reachable everywhere, e
     failures: [1, 2, 3, 4, 5, 6].map((n) => ({ node: `ru${n}`, country: "RU", error: "Connection timed out" })),
   });
   // The line breaks between the facts, never inside «за границей».
-  assert.equal(availabilityCaption(degraded, ru, now, "ru", MOSCOW), "14\u00a0из\u00a020\u00a0узлов\u00a0· Россия\u00a04/10\u00a0· за\u00a0границей\u00a010/10");
+  assert.equal(availabilityCaption(degraded, ru, now, "ru", days, MOSCOW), "14\u00a0из\u00a020\u00a0узлов\u00a0· Россия\u00a04/10\u00a0· за\u00a0границей\u00a010/10");
   // The first five failed nodes, as on the site.
   assert.equal(
     failedNodesText(degraded, ru),
@@ -267,8 +270,8 @@ test("availability: the nodes only when the site was not reachable everywhere, e
   assert.equal(failedNodesText(check(), ru), null);
   // A check that failed itself has no node verdicts: the time stays the caption.
   assert.equal(
-    availabilityCaption(check({ status: "UNKNOWN", okCount: 0, totalCount: 0, error: "HTTP 503" }), ru, now, "ru", MOSCOW),
-    "проверено 21 дек., 14:05",
+    availabilityCaption(check({ status: "UNKNOWN", okCount: 0, totalCount: 0, error: "HTTP 503" }), ru, now, "ru", days, MOSCOW),
+    "проверено сегодня, 14:05",
   );
 });
 
@@ -313,14 +316,14 @@ test("the reasons of a check are in the language of the panel, an unknown one as
 });
 
 test("telegramCaption: the failure while failing, else the last delivery and its route", () => {
-  assert.equal(telegramCaption(telegram(), ru, now, "ru", MOSCOW), null);
+  assert.equal(telegramCaption(telegram(), ru, now, "ru", days, MOSCOW), null);
   const ok = { at: "2026-12-21T10:00:00.000Z", route: "relay" as const };
-  assert.equal(telegramCaption(telegram({ lastSuccess: ok }), ru, now, "ru", MOSCOW), "последнее — 21\u00a0дек.,\u00a013:00, через ретранслятор");
+  assert.equal(telegramCaption(telegram({ lastSuccess: ok }), ru, now, "ru", days, MOSCOW), "последнее — сегодня,\u00a013:00, через ретранслятор");
   // One word is never left alone on the second line of a narrow phone.
-  assert.equal(telegramCaption(telegram({ lastSuccess: { ...ok, route: "direct" } }), ru, now, "ru", MOSCOW), "последнее — 21\u00a0дек.,\u00a013:00,\u00a0напрямую");
+  assert.equal(telegramCaption(telegram({ lastSuccess: { ...ok, route: "direct" } }), ru, now, "ru", days, MOSCOW), "последнее — сегодня,\u00a013:00,\u00a0напрямую");
   assert.equal(
-    telegramCaption(telegram({ lastSuccess: ok, lastFailure: { at: "2026-12-21T10:30:00.000Z", error: "ETIMEDOUT" } }), ru, now, "ru", MOSCOW),
-    "сбой 21 дек., 13:30: ETIMEDOUT",
+    telegramCaption(telegram({ lastSuccess: ok, lastFailure: { at: "2026-12-21T10:30:00.000Z", error: "ETIMEDOUT" } }), ru, now, "ru", days, MOSCOW),
+    "сбой сегодня, 13:30: ETIMEDOUT",
   );
 });
 
@@ -351,28 +354,29 @@ test("incidents: an ongoing one, a closed range, a point event; the length on th
     ru,
     mru,
     "ru",
+    days,
     MOSCOW,
   );
   assert.deepEqual(
     rows.map((row) => [row.kind, row.title, row.caption, row.duration]),
     [
-      ["unreachable", "Сайт не открывался снаружи", "с 21 дек., 13:55 · продолжается", "20 мин"],
-      ["gap", "Сервер не писал состояние", "21 дек., 03:10 — 03:50", "40 мин"],
-      ["restart", "Перезапуск процесса сайта", "20 дек., 14:05", null],
-      ["degraded", "Сайт открывался не везде", "19 дек., 23:45 — 20 дек., 00:15", "30 мин"],
+      ["unreachable", "Сайт не открывался снаружи", "началось сегодня, 13:55 · продолжается", "20 мин"],
+      ["gap", "Сервер не писал состояние", "сегодня, 03:10 — 03:50", "40 мин"],
+      ["restart", "Перезапуск процесса сайта", "вчера, 14:05", null],
+      ["degraded", "Сайт открывался не везде", "19 дек., 23:45 — вчера, 00:15", "30 мин"],
     ],
   );
   assert.equal(
     rows[0]?.full,
-    "с 21 дек., 13:55 · 20 мин · продолжается · В худший момент сайт открывался из 0 мест проверки из\u00a020: Россия 0 из\u00a010, за границей 0 из\u00a010",
+    "началось сегодня, 13:55 · 20 мин · продолжается · В худший момент сайт открывался из 0 мест проверки из\u00a020: Россия 0 из\u00a010, за границей 0 из\u00a010",
   );
   // The sheet begins with how it ended; of a gap and a restart the site's hint says what they are.
   assert.deepEqual(rows.map((row) => row.state), ["Продолжается", null, null, "Прошло само, длилось 30 мин"]);
-  assert.equal(rows[1]?.full, "21 дек., 03:10 — 03:50 · 40 мин · процесс сайта или ВМ не работали");
+  assert.equal(rows[1]?.full, "сегодня, 03:10 — 03:50 · 40 мин · процесс сайта или ВМ не работали");
   assert.equal(rows[2]?.hint, "выкатка или падение процесса");
   // A degraded incident without node counts has nothing to add.
   assert.equal(rows[3]?.hint, null);
-  assert.equal(rows[3]?.full, "19 дек., 23:45 — 20 дек., 00:15 · 30 мин");
+  assert.equal(rows[3]?.full, "19 дек., 23:45 — вчера, 00:15 · 30 мин");
   assert.equal(new Set(rows.map((row) => row.key)).size, rows.length);
 
   assert.equal(incidentStatus("unreachable"), "DOWN");
@@ -403,8 +407,8 @@ test("aiStateOf: whether the AI works, by what it has broken down on since yeste
 });
 
 test("sampledAtText: «снимок … · host», nothing before the first sample", () => {
-  assert.equal(sampledAtText(latest(), ru, now, "ru", MOSCOW), "снимок 21 дек., 14:10 · shbz-mock");
-  assert.equal(sampledAtText(null, ru, now, "ru", MOSCOW), null);
+  assert.equal(sampledAtText(latest(), ru, now, "ru", days, MOSCOW), "снимок сегодня, 14:10 · shbz-mock");
+  assert.equal(sampledAtText(null, ru, now, "ru", days, MOSCOW), null);
 });
 
 test("against the mock: every tile, aria and incident row of the fixture's monitor is built", async () => {
@@ -419,7 +423,7 @@ test("against the mock: every tile, aria and incident row of the fixture's monit
     assert.ok(!tile.value.includes("NaN"));
     assert.ok(!sparkAria(tile.key, view.periods.day.series[tile.key], ru, "ru").includes("NaN"));
   }
-  for (const row of incidentRows(view, en, getMobileDictionary("en").developer.server, "en", MOSCOW)) {
+  for (const row of incidentRows(view, en, getMobileDictionary("en").developer.server, "en", getDictionary("en").planner.common.days, MOSCOW)) {
     assert.ok(row.title.length > 0);
     assert.ok(!row.caption.includes("{"));
     assert.ok(!row.full.includes("{"));

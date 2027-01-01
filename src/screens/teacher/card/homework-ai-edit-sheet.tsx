@@ -9,7 +9,7 @@ import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button, Notice, NumberTile, Text, TextArea, TextButton, useStatusAnnouncement } from '@/ui';
 
-import { isLockedNumber, toggleRemoval, wishedRemovals } from './ai-edit-logic';
+import { removableFirst, toggleRemoval, wishedRemovals } from './ai-edit-logic';
 import type { HomeworkAiEditState } from './use-homework-ai-edit';
 
 export type HomeworkAiEditSheetProps = {
@@ -30,7 +30,7 @@ const TILES_SHOWN = 12;
 /**
  * The form of «Изменить с ИИ» (the site's `HomeworkAiEdit` form): what to change, in words. The sheet lies over the homework,
  * so its numbers stand over the field, whole: a press writes «убери 010205» into the wish, one more press takes it out. A
- * number the student has worked on stays in the homework whatever is asked: its tile is pale, and a press on it says why. Topics are not chosen — the AI
+ * number the student has worked on stays in the homework whatever is asked: its tile stands after the others, pale, and a press on it says why. Topics are not chosen — the AI
  * takes the homework's own topics and those named in the request. The change is applied at once and the student is notified: that is a
  * consequence and stands under the field with the hints off, too (100 §1 O15).
  */
@@ -48,7 +48,8 @@ export function HomeworkAiEditSheet({ visible, title, assignment, byNoteOnly, st
   const askedWhy = asked === null ? null : format(mt.reasons.locked, { n: asked });
   useStatusAnnouncement(askedWhy);
   const wished = wishedRemovals(instruction);
-  const tiles = allTiles ? assignment.numbers : assignment.numbers.slice(0, TILES_SHOWN);
+  const all = removableFirst(assignment);
+  const tiles = allTiles ? all : all.slice(0, TILES_SHOWN);
 
   const write = (value: string) => {
     setInstruction(value);
@@ -98,28 +99,25 @@ export function HomeworkAiEditSheet({ visible, title, assignment, byNoteOnly, st
         </Text>
         <View style={styles.tiles}>
           <TileGrid>
-            {tiles.map((number) => {
-              const locked = isLockedNumber(assignment, number);
-              return (
-                <NumberTile
-                  key={number.homeworkNumberId}
-                  label={number.number}
-                  status={number.status}
-                  current={!locked && wished.includes(number.number)}
-                  onPress={state.submitting ? undefined : locked ? () => setAsked(number.number) : () => write(toggleRemoval(instruction, number.number, mt.remove))}
-                  accessibilityLabel={format(locked ? mt.tileLocked : mt.tileRemove, { n: number.number })}
-                  testID={`homework-ai-edit-tile-${number.number}`}
-                  style={locked ? styles.locked : null}
-                />
-              );
-            })}
+            {tiles.map(({ number, locked }) => (
+              <NumberTile
+                key={number.homeworkNumberId}
+                label={number.number}
+                status={number.status}
+                current={!locked && wished.includes(number.number)}
+                onPress={state.submitting ? undefined : locked ? () => setAsked(number.number) : () => write(toggleRemoval(instruction, number.number, mt.remove))}
+                accessibilityLabel={format(locked ? mt.tileLocked : mt.tileRemove, { n: number.number })}
+                testID={`homework-ai-edit-tile-${number.number}`}
+                style={locked ? styles.locked : null}
+              />
+            ))}
           </TileGrid>
           {askedWhy ? (
             <Text variant="small" color="textMuted" testID="homework-ai-edit-locked">
               {askedWhy}
             </Text>
           ) : null}
-          {assignment.numbers.length > tiles.length ? (
+          {all.length > tiles.length ? (
             <TextButton label={m.common.actions.showMore} onPress={() => setAllTiles(true)} testID="homework-ai-edit-more" style={styles.more} />
           ) : null}
         </View>

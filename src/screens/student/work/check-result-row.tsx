@@ -20,6 +20,8 @@ export type CheckResultRowProps = {
   result: StudentCheckResultDto;
   /** Said by a check before the last one (`isEarlierVerdict`). */
   earlier?: boolean;
+  /** New photos are being looked at right now: «верно» of before is not about them either. */
+  checking?: boolean;
   /** What was wrong before it was solved (`KeptVerdict.wrong`): told under «верно, но не с первого раза» alone. */
   wrong?: WrongBefore;
 };
@@ -31,15 +33,16 @@ export type CheckResultRowProps = {
  * three times. One that is right only now keeps the mistake of the time before, in grey: it was explained once, and gone with the
  * next photo. When the teacher has looked himself the line is his, and the check has nothing to add.
  */
-export function CheckResultRow({ verdict, result, earlier = false, wrong }: CheckResultRowProps) {
+export function CheckResultRow({ verdict, result, earlier = false, checking = false, wrong }: CheckResultRowProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const copy = m.studentWork.check;
   const [expanded, setExpanded] = useState(false);
 
   const words: Record<NumberVerdict, string> = {
-    correct: copy.verdictCorrect,
-    correctLater: copy.verdictCorrectLater,
+    // A solved number is rarely in the next photos, so once they have been checked the old word is as good as ever.
+    correct: earlier && checking ? copy.verdictCorrectEarlier : copy.verdictCorrect,
+    correctLater: earlier && checking ? copy.verdictCorrectLaterEarlier : copy.verdictCorrectLater,
     redo: earlier ? copy.verdictRedoEarlier : copy.verdictRedo,
     teacher: earlier ? copy.verdictTeacherEarlier : dict.student.lessonView.verdicts.UNCERTAIN,
     teacherRedo: copy.verdictTeacherRedo,

@@ -4,7 +4,7 @@
  * phone close the app, emptied the form (test people, round 5).
  *
  * The value lies in the query cache under `[member, 'keptForm.<name>', id]` (the pattern of `src/providers/check-records.ts`): it goes
- * to the disk with the cache, is back at the start, survives «Освободить место», is wiped by a sign-out and lives 7 days. A member whose
+ * to the disk with the cache, is back at the start, survives «Освободить память», is wiped by a sign-out and lives 7 days. A member whose
  * data never goes to the disk (`MEMORY_ONLY_MEMBERS` of the persist policy: `developer`, `accounts`) keeps its forms in memory only, by
  * itself.
  *

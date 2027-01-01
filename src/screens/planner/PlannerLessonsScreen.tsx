@@ -7,7 +7,7 @@ import type { LessonListItem } from '@/api/types';
 import { ActionSheet } from '@/components/action-sheet';
 import { useChosenRow } from '@/components/chosen-row';
 import { DisclosureRow } from '@/components/disclosure-row';
-import { LessonRow } from '@/components/lesson-row';
+import { LessonRow, useMissingNumbers } from '@/components/lesson-row';
 import { useListPage } from '@/components/list-portions';
 import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
 import { useLostPicks } from '@/components/lost-picks';
@@ -133,6 +133,8 @@ export function PlannerLessonsScreen() {
 
   const pastRows = pastShown > 0 ? (sections.find((section) => section.key === 'past')?.lessons ?? []) : [];
   const today = useStableGroups(sections.find((section) => section.key === 'today')?.lessons ?? NO_LESSONS, idOf, (lesson) => todayHalf(lesson, now), String(visit));
+  // Somebody has signed up for tomorrow and has no numbers: the row said «4 ученика». A developer leads none of them, nothing is asked for him.
+  const missing = useMissingNumbers(viewer.role === 'DEVELOPER' ? NO_LESSONS : (data?.lessons ?? NO_LESSONS), now);
   const listed = [
     ...sections
       .filter((section) => section.key !== 'past')
@@ -195,6 +197,7 @@ export function PlannerLessonsScreen() {
           now={now}
           past={past}
           lost={lost.countOf(lesson.id)}
+          missing={missing.countOf(lesson.id)}
           selected={filledId === lesson.id}
           divider={index < list.length - 1}
           onPress={pressRow}
@@ -303,7 +306,7 @@ export function PlannerLessonsScreen() {
         weight={2}
         padded={false}
         edges
-        header={selected ? <LessonDetail lesson={selected} now={now} onOpen={() => open(selected)} onMenu={() => setMenuId(selected.id)} /> : undefined}
+        header={selected ? <LessonDetail lesson={selected} missing={missing.countOf(selected.id)} now={now} onOpen={() => open(selected)} onMenu={() => setMenuId(selected.id)} /> : undefined}
       >
         {selected ? (
           // Another lesson begins at its top, and with nothing of the last one.

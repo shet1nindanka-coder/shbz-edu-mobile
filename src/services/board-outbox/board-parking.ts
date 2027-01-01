@@ -3,7 +3,7 @@
 // and «К занятию» threw the line away without a word (test people, round 5). Now the engine of a page that is left waits here until its
 // queue is empty or the board has closed; coming back takes the same one, with its lines and its «Отменить».
 //
-// Memory only: a killed app still loses the queue. Pure module (no React, no React Native) — `tests/board-engine.test.ts`.
+// This is the memory of a running app; what a closed one leaves behind lies in `board-disk.ts`. Pure module (no React, no React Native) — `tests/board-engine.test.ts`.
 
 /** What is asked of an engine here (`BoardEngine`, `src/screens/board`). */
 export type ParkedBoard = {

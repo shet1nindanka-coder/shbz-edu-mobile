@@ -9,6 +9,7 @@ export { TopicConditionsNotice, type TopicConditionsNoticeProps } from './topic-
 export {
   countSelectedInTopic,
   countSelectedTopics,
+  hasNoneFree,
   isNumberLocked,
   numberFootnote,
   pickerRows,

@@ -1,5 +1,5 @@
 import type { HomeworkPlanParticipant } from '@/api/types';
-import { useI18n } from '@/i18n';
+import { plural, useI18n } from '@/i18n';
 import { useTheme } from '@/theme';
 import { Avatar, ListRow, Spinner, accessibilityLabelOf } from '@/ui';
 
@@ -20,15 +20,15 @@ export type DraftParticipantRowProps = {
 
 /**
  * One student of a homework draft: avatar, name and ONE element on the right — a spinner while the AI selects, «Выдано»
- * once he has the homework, else the number of problems in his set. A caption appears only when the AI has picked nothing («ИИ не
+ * once he has the homework, else «34 номера» of his set. A caption appears only when the AI has picked nothing («ИИ не
  * подобрал номера», red) or changed nothing («ИИ не изменил набор», grey), the set is empty («номеров пока нет») or two students have
  * the same name (the login). The whole row opens the student's set.
  */
 export function DraftParticipantRow({ participant, caption, planPending, selected = false, divider, onPress }: DraftParticipantRowProps) {
   const theme = useTheme();
-  const { dict } = useI18n();
+  const { dict, locale } = useI18n();
   const count = participant.items.length;
-  const meta = isIssued(participant) ? dict.planner.homeworkPlans.board.issued : count > 0 ? String(count) : undefined;
+  const meta = isIssued(participant) ? dict.planner.homeworkPlans.board.issued : count > 0 ? plural(locale, count, dict.planner.homeworkPlans.list.numberForms) : undefined;
   return (
     <ListRow
       left={<Avatar name={participant.studentName} tone="neutral" />}

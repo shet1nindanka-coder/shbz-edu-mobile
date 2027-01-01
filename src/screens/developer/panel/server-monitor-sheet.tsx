@@ -2,7 +2,7 @@ import { Linking, View } from 'react-native';
 
 import type { ServerMetricKey, ServerMonitorView } from '@/api/types';
 import { availabilityErrorText } from '@/domain/availability-errors';
-import { shortDateTime } from '@/domain/dates';
+import { pastMomentInWords } from '@/domain/lesson-when';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
@@ -68,7 +68,7 @@ export function ServerMonitorSheet({ view, period, sheet, onClose }: ServerMonit
       case 'strip':
         return m.developer.server.stripSheetTitle;
       case 'incident':
-        return incidentRows(view, t, m.developer.server, locale, zone).find((row) => row.key === shown.key)?.title;
+        return incidentRows(view, t, m.developer.server, locale, dict.planner.common.days, zone).find((row) => row.key === shown.key)?.title;
     }
   };
 
@@ -153,7 +153,7 @@ function AvailabilityBody({ view }: { view: ServerMonitorView }) {
           {failedNodesText(check, t) ? <Line>{failedNodesText(check, t) ?? ''}</Line> : null}
           <Line>
             {[
-              format(t.availabilityAt, { time: shortDateTime(check.at, locale, zone, now) }),
+              format(t.availabilityAt, { time: pastMomentInWords(check.at, now, locale, dict.planner.common.days, zone) }),
               check.avgMs !== null ? format(t.availabilityAvg, { ms: check.avgMs }) : null,
             ]
               .filter(Boolean)
@@ -179,14 +179,14 @@ function TelegramBody({ view }: { view: ServerMonitorView }) {
       {telegram.lastSuccess ? (
         <Line>
           {format(t.telegramLastOk, {
-            time: shortDateTime(telegram.lastSuccess.at, locale, zone, now),
+            time: pastMomentInWords(telegram.lastSuccess.at, now, locale, dict.planner.common.days, zone),
             route: t.telegramRoutes[telegram.lastSuccess.route],
           })}
         </Line>
       ) : null}
       {telegram.lastFailure ? (
         <Line color={state === 'failing' ? 'redText' : 'textMuted'}>
-          {format(t.telegramLastFail, { time: shortDateTime(telegram.lastFailure.at, locale, zone, now), error: telegram.lastFailure.error })}
+          {format(t.telegramLastFail, { time: pastMomentInWords(telegram.lastFailure.at, now, locale, dict.planner.common.days, zone), error: telegram.lastFailure.error })}
         </Line>
       ) : null}
       {telegram.configured ? (
@@ -295,7 +295,7 @@ function IncidentBody({ view, incidentKey }: { view: ServerMonitorView; incident
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.devPanel.status.server;
-  const row = incidentRows(view, t, m.developer.server, locale, zone).find((item) => item.key === incidentKey);
+  const row = incidentRows(view, t, m.developer.server, locale, dict.planner.common.days, zone).find((item) => item.key === incidentKey);
   if (!row) return null;
   return (
     <View style={styles.body} testID="server-sheet-incident">

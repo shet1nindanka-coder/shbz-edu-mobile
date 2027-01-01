@@ -47,6 +47,12 @@ export type SelectProps<T extends string | number> = {
   size?: 'md' | 'sm' | 'xs';
   /** What has become of the last choice («Сохранено»): in the box, before the arrow, so that it moves nothing. The caller speaks it. */
   status?: ReactNode;
+  /**
+   * The sheet opened from outside too — a button that fills an empty place («Выбрать тему»), as of `DateTimeField`. Without `open` the select keeps
+   * the state itself; `onOpenChange` is told either way.
+   */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   disabled?: boolean;
   /** Required when there is no `label`. */
   accessibilityLabel?: string;
@@ -89,6 +95,8 @@ export function Select<T extends string | number>({
   helper,
   size = 'md',
   status,
+  open: openFromOutside,
+  onOpenChange,
   disabled = false,
   accessibilityLabel,
   testID,
@@ -97,7 +105,12 @@ export function Select<T extends string | number>({
   const theme = useTheme();
   const styles = useStyles();
   const reducedMotion = useReducedMotion();
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openFromOutside ?? ownOpen;
+  const setOpen = (next: boolean) => {
+    setOwnOpen(next);
+    onOpenChange?.(next);
+  };
   const [typed, setTyped] = useState('');
   const shown = typed.trim() === '' ? options : options.filter((option) => hasWords(option.label, typed.trim()));
   const chevron = useSharedValue(0);

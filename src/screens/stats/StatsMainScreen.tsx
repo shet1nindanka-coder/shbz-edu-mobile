@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 
 import { errorText, failedActionText, qk, useApi } from '@/api';
-import type { PlatformStatisticsQuery, StatsPeriodQuery, StatsSelection, TeacherSort } from '@/api/types';
+import type { PlatformStatisticsQuery, StatsSelection, TeacherSort } from '@/api/types';
 import { LoadFailure, isWaitingForNetwork, refreshFailureOf } from '@/components/load-failure';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { factsOf, keepEnd } from '@/domain/keep-together';
@@ -56,6 +56,7 @@ import { SortSheet } from './parts/sort-sheet';
 import { TeacherRow } from './parts/teacher-row';
 import { TeacherSheet } from './parts/teacher-sheet';
 import { TopicRow } from './parts/topic-row';
+import { useStatsPeriod } from './period-memory';
 
 /** Route params of `stats.main`: `?period=` with `?from=&to=` for «Свои даты», and `?sort=` (the defaults have none). */
 export type StatsMainScreenProps = ScreenParams['stats.main'];
@@ -71,7 +72,7 @@ const PERIOD_IN_HEADER_MIN_WINDOW = WIDE_TABLET_MIN_WIDTH;
  * `stats.main` — the developer's statistics, third version (docs/spec/95-sync-developer.md C1–C4, §3.6.1; owner
  * 21.12.2026). One request, top to bottom by importance: «Часы занятий» with the Excel file, «Прогресс учеников» by topic
  * with «Требуют внимания», «Работа учителей», and one quiet card about AI and the bank. The period is one button for the
- * whole page and lives in the URL. What the period is compared with is said once, under the header; every definition is
+ * whole page and lives in the URL; without one in it the page opens on the last that was shown (`useStatsPeriod`). What the period is compared with is said once, under the header; every definition is
  * behind the `info` mark of its block. Every block is one card with its title inside (98 R1, R10), «Тема», «Требуют внимания»
  * and «Учитель» are its parts. A tablet puts the hours and the work on the left, the progress on the right.
  */
@@ -94,7 +95,7 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
     setSort(routeSort);
   }
 
-  const periodQuery: StatsPeriodQuery = { period: period ?? 'month', from, to };
+  const { asked: periodQuery, remember } = useStatsPeriod({ period, from, to });
   const query: PlatformStatisticsQuery = { ...periodQuery, sort };
   const stats = useQuery({
     queryKey: qk('stats', 'getPlatformStatistics', query),
@@ -165,17 +166,18 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
   }, [data, locale, zone, texts, dict, m]);
   const teachers = useMemo(() => teacherRows(data?.work.rows ?? [], sort), [data, sort]);
 
-  // The period of the page before its answer is there: what the address asks for (the server clamps the dates).
+  // The period of the page before its answer is there: what is asked for (the server clamps the dates).
   const [openedAt] = useState(() => new Date());
   const today = view?.now ?? openedAt;
   const defaults = defaultCustomDays(today);
   const asked: StatsSelection =
-    period === 'custom' ? { preset: 'custom', from: from ?? defaults.from, to: to ?? defaults.to } : { preset: period ?? 'month' };
+    periodQuery.period === 'custom' ? { preset: 'custom', from: periodQuery.from ?? defaults.from, to: periodQuery.to ?? defaults.to } : { preset: periodQuery.period };
   const selection = data?.selection ?? asked;
   const { year, month } = mskParts(today);
 
   const pickPeriod = (next: StatsSelection) => {
     setPeriodOpen(false);
+    remember(next.preset === 'custom' ? { period: 'custom', from: next.from, to: next.to } : { period: next.preset });
     // The URL is the state, as on the site: the page is opened again with the new period.
     navigation.replace(statsLink(next, sort));
   };

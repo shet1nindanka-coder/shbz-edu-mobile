@@ -44,6 +44,8 @@ const ru = {
     // An incident as a sentence: «3 из 35 узлов» did not say whether three worked or three failed.
     worst: "В худший момент сайт открывался из {ok} мест проверки из\u00a0{total}: Россия {ruOk} из\u00a0{ruTotal}, за границей {abroadOk} из\u00a0{abroadTotal}",
     over: "Прошло само, длилось {duration}",
+    // One that is not over, «началось сегодня, 03:10»: «с {from}» of the site takes a date alone.
+    since: "началось {from}",
     ongoing: "Продолжается"
   },
   actions: {
@@ -56,6 +58,8 @@ const ru = {
   },
   broadcast: {
     pickStudents: "Выбрать учеников",
+    // The main button while there is no title: it puts the cursor there.
+    writeTitle: "Написать заголовок",
     // The send button carries the number of recipients instead of a sentence about them.
     sendCount: "Отправить · {n}",
     // The phone was offline at the press.
@@ -124,6 +128,7 @@ const en: typeof ru = {
     stripSheetTitle: "External checks",
     worst: "At worst the site opened from {ok} of {total} test points: Russia {ruOk} of {ruTotal}, abroad {abroadOk} of {abroadTotal}",
     over: "Over by itself, lasted {duration}",
+    since: "since {from}",
     ongoing: "Still going on"
   },
   actions: {
@@ -136,6 +141,7 @@ const en: typeof ru = {
   },
   broadcast: {
     pickStudents: "Choose students",
+    writeTitle: "Write a title",
     sendCount: "Send · {n}",
     notSent: "Not sent",
     noAnswer: "No answer. Check the log before sending again",

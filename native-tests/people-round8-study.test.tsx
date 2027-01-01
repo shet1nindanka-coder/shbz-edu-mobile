@@ -175,20 +175,18 @@ describe('«Расписание» (Софья, Марк, Тимур)', () => {
     expect(spoken(app, `schedule-lesson-${own.id}`)).toContain('Твоё занятие');
   });
 
-  it('«Сегодня — под календарём» of the past lessons unfolds what is over today', async () => {
+  it('«Сегодня — под календарём» of the past lessons leads to his own of today, which stand there unfolded', async () => {
     const app = await visit({ as: 'sofia@example.com', url: '/student/deadlines' });
-    expect(textIn(app, 'schedule-day-panel')).toMatch(/Прошедшие занятия \(\d+\)/);
-    expect(idsOf(app, 'schedule-day-panel', /^schedule-day-over$/)).toHaveLength(0);
-    const rows = () => idsOf(app, 'schedule-day-panel', /^schedule-lesson-les_/).length;
+    const today = new Date().toDateString();
+    const own = (await scheduleOf(app)).filter((lesson) => lesson.enrolled && lesson.status === 'FINISHED' && new Date(lesson.startsAt).toDateString() === today);
+    expect(own.length).toBeGreaterThan(0);
+    const rows = () => idsOf(app, 'schedule-day-panel', /^schedule-lesson-les_/);
+    for (const lesson of own) expect(rows()).toContain(`schedule-lesson-${lesson.id}`);
     const before = rows();
     await tap(app, '#schedule-past-toggle');
     await tap(app, '#schedule-day-elsewhere-past');
-    await wait(app, 1_000, 'unfolded');
-    expect(rows()).toBeGreaterThan(before);
-    // Pressed again it does not fold them.
-    await tap(app, '#schedule-day-elsewhere-past');
-    await wait(app, 1_000, 'still there');
-    expect(rows()).toBeGreaterThan(before);
+    await wait(app, 1_000, 'there');
+    expect(rows()).toEqual(before);
   });
 });
 
@@ -261,27 +259,30 @@ describe('the profile (Марк, Полина, Мария)', () => {
     const heard = listen();
     const Clipboard = require('expo-clipboard') as typeof import('expo-clipboard'); // eslint-disable-line @typescript-eslint/no-require-imports
     const taken = jest.spyOn(Clipboard, 'setStringAsync').mockResolvedValue(true);
-    expect(textIn(app, 'teacher-contact')).toBe('Написать учителю@shbz_teacher');
-    expect(spoken(app, 'teacher-contact')).toBe('Написать учителю: @shbz_teacher');
+    expect(textIn(app, 'teacher-contact')).toBe('Контакт учителя@shbz_teacher');
+    expect(spoken(app, 'teacher-contact')).toBe('Контакт учителя: @shbz_teacher');
     await tap(app, '#teacher-contact');
-    expect(textIn(app, 'teacher-contact')).toBe('Написать учителюСкопировано');
+    // Вера, Софья, round 10: the word went in a second, and nobody had seen what was copied.
+    await app.advance(2_000);
+    expect(textIn(app, 'teacher-contact')).toBe('Контакт учителяСкопировано: @shbz_teacher');
+    expect(spoken(app, 'teacher-contact')).toBe('Скопировано: @shbz_teacher');
     expect(taken).toHaveBeenCalledWith('@shbz_teacher');
-    expect(heard()).toEqual(['Скопировано']);
-    await wait(app, 2_000, 'the contact again');
-    expect(textIn(app, 'teacher-contact')).toBe('Написать учителю@shbz_teacher');
+    expect(heard()).toEqual(['Скопировано: @shbz_teacher']);
+    await wait(app, 4_000, 'the contact again');
+    expect(textIn(app, 'teacher-contact')).toBe('Контакт учителя@shbz_teacher');
 
     const teacher = await visit({ as: 'teacher@example.com', url: '/settings' });
     expect(hasTestId(teacher, 'teacher-contact')).toBe(false);
   });
 
-  it('the switch says of what the hints are; «Освободить место» names what stays, and of the staff no photos', async () => {
+  it('the switch says of what the hints are; «Освободить память» names what stays, and of the staff no photos', async () => {
     const app = await visit({ as: 'timur@example.com', url: '/settings' });
     expect(textIn(app, 'settings-interface')).toContain('Подсказки на страницах');
     await tap(app, '#settings-clear-cache');
-    expect(textIn(app, 'settings-clear-cache-confirm')).toContain('Скачанные файлы и сохранённые страницы загрузятся снова. Фото к ДЗ и записи останутся.');
+    expect(textIn(app, 'settings-clear-cache-confirm')).toContain('Скачанные файлы и сохранённые страницы загрузятся снова. Фото к ДЗ и заметки останутся.');
     const teacher = await visit({ as: 'teacher@example.com', url: '/settings' });
     await tap(teacher, '#settings-clear-cache');
-    expect(textIn(teacher, 'settings-clear-cache-confirm')).toContain('загрузятся снова. Записи останутся.');
+    expect(textIn(teacher, 'settings-clear-cache-confirm')).toContain('загрузятся снова. Заметки останутся.');
   });
 
   it('a password with a space at its end and the current one again are refused; too many changes count down in one line', async () => {

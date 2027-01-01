@@ -237,6 +237,21 @@ export function viewAfterResize(input: { seen: SheetPlace; drawn: readonly Drawn
 
 /* ───────────── a condition and a picture on clean paper ───────────── */
 
+/** What lies over the window of the board: the window of a call, or its strip. */
+type Over = Box | null;
+
+/**
+ * The room without what the window of a call takes, for a thing that stands between `from` and `to` across: over that window when it lies in the lower half,
+ * under it when it lies in the upper one — a statement went under the strip, and half of it could not be read (round 10). The window goes down under a bar
+ * of the board (`freeArea` of the call), so it is not taken to be higher than the room begins. Nothing of the room left — it stays as it was.
+ */
+function roomBeside(room: Box, over: Over, from: number, to: number): Box {
+  if (!over || over.maxX + CARD_GAP <= from || over.minX - CARD_GAP >= to) return room;
+  const isLow = over.minY + over.maxY >= room.minY + room.maxY;
+  const next = isLow ? { ...room, maxY: Math.min(room.maxY, over.minY - CARD_GAP) } : { ...room, minY: Math.max(over.minY, room.minY) + heightOf(over) + CARD_GAP };
+  return next.maxY - next.minY > 2 * CARD_GAP ? next : room;
+}
+
 /** How wide a condition card is, board units: the visible width less the edges, never wider than the site's 560. */
 export function conditionCardWidth(view: WhiteboardView, width: number, widest: number): number {
   return Math.round(Math.min(widest, Math.max(CARD_MIN_WIDTH, (width - 2 * CARD_EDGE) / view.scale)));
@@ -246,8 +261,10 @@ export function conditionCardWidth(view: WhiteboardView, width: number, widest: 
  * Where a new card stands: at the left edge of the window, on the first free band under the upper islands. When nothing in sight is free —
  * right under everything on the page, and the sheet goes there (`view`); its scale never changes.
  */
-export function freeCardPlace(input: { view: WhiteboardView; room: Box; taken: readonly Box[]; card: { w: number; h: number } }): { x: number; y: number; view: WhiteboardView | null } {
-  const { view, room, taken, card } = input;
+export function freeCardPlace(input: { view: WhiteboardView; room: Box; taken: readonly Box[]; card: { w: number; h: number }; over?: Over }): { x: number; y: number; view: WhiteboardView | null } {
+  const { view, taken, card } = input;
+  const left = input.room.minX + CARD_EDGE;
+  const room = roomBeside(input.room, input.over ?? null, left, left + card.w * view.scale);
   const x = (room.minX + CARD_EDGE - view.x) / view.scale;
   const top = (room.minY + CARD_GAP - view.y) / view.scale;
   const floor = (room.maxY - view.y) / view.scale;
@@ -264,20 +281,30 @@ export function freeCardPlace(input: { view: WhiteboardView; room: Box; taken: r
  * Where a new picture stands: in the middle of the view, unless something is drawn there — a photo came to lie on the teacher's drawing
  * (Игорь). Then to the right of what is in sight, else on the first free band as a card (`freeCardPlace`).
  */
-export function freeImagePlace(input: { view: WhiteboardView; window: Size; room: Box; taken: readonly Box[]; size: { w: number; h: number } }): { x: number; y: number; view: WhiteboardView | null } {
-  const { view, window, room, taken, size } = input;
+export function freeImagePlace(input: { view: WhiteboardView; window: Size; room: Box; taken: readonly Box[]; size: { w: number; h: number }; over?: Over }): { x: number; y: number; view: WhiteboardView | null } {
+  const { view, window, size, over = null } = input;
   const { x: middleX, y: middleY } = placeOfView(view, window);
+  const left = input.room.minX + CARD_EDGE;
+  const room = roomBeside(input.room, over, left, left + size.w * view.scale);
+  // What lies on the page, and the piece of it that is under the window of a call.
+  const taken = over ? [...input.taken, seenPlace(view, window, over).box ?? over] : input.taken;
   const isFree = (x: number, y: number) => !taken.some((box) => boxesIntersect(box, { minX: x - CARD_GAP, minY: y - CARD_GAP, maxX: x + size.w + CARD_GAP, maxY: y + size.h + CARD_GAP }));
   const middle = { x: Math.round(middleX - size.w / 2), y: Math.round(middleY - size.h / 2) };
   if (isFree(middle.x, middle.y)) return { ...middle, view: null };
+  if (over) {
+    // The window of a call alone may be in the way: the middle of what it leaves.
+    const clear = roomBeside(input.room, over, view.x + middle.x * view.scale, view.x + (middle.x + size.w) * view.scale);
+    const y = Math.round((middleOf(clear).y - view.y) / view.scale - size.h / 2);
+    if (size.h * view.scale <= heightOf(clear) && isFree(middle.x, y)) return { x: middle.x, y, view: null };
+  }
   const sheet = seenPlace(view, window, room).box ?? room;
-  const drawn = unionBounds(taken.filter((box) => boxesIntersect(box, sheet)));
+  const drawn = unionBounds(input.taken.filter((box) => boxesIntersect(box, sheet)));
   if (drawn) {
     const x = Math.ceil(drawn.maxX + CARD_EDGE);
     const y = Math.round(Math.max(sheet.minY + CARD_GAP, Math.min(sheet.maxY - CARD_GAP - size.h, middle.y)));
     if (x + size.w + CARD_GAP <= sheet.maxX && y + size.h <= sheet.maxY && isFree(x, y)) return { x, y, view: null };
   }
-  const place = freeCardPlace({ view, room, taken, card: size });
+  const place = freeCardPlace({ view, room: input.room, taken: input.taken, card: size, over });
   // The sheet goes no further than it must: what was drawn over the picture stays in sight as far as there is room.
   const y = inSight(view.y, { min: place.y, max: place.y + size.h }, { from: room.minY, to: room.maxY, scale: view.scale });
   return { ...place, view: place.view && { ...view, y } };

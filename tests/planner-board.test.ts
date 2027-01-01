@@ -28,6 +28,7 @@ import {
   homeworkTooEarly,
   isDrawnSignal,
   itemAttention,
+  openedForSolution,
   leadersLine,
   lessonStateAction,
   moveReady,
@@ -394,6 +395,38 @@ test("boardSignal, while the lesson runs: what waits for a mark and a red silenc
   assert.equal(kindAt(3, item("313", { submission: submission(START + 2 * MINUTE, { verdict: "UNCERTAIN" }) })), "awaiting");
 });
 
+test("unseenSolution: handed in again after «не решила», and the AI has counted it — a first one it has counted is not raised (round 10)", () => {
+  const first = START + 20 * MINUTE;
+  const again = START + 24 * MINUTE;
+  const counted = (result: "PARTIAL" | "SOLVED", patch: Partial<LessonBoardSubmission> = {}) =>
+    item("010208", { result, submission: submission(again, { verdict: "CORRECT", ...patch }) });
+  const seen = withSeen({}, { "010208": iso(first) });
+  for (const result of ["PARTIAL", "SOLVED"] as const) {
+    for (const status of ["ACTIVE", "FINISHED"] as const) {
+      assert.equal(unseenSolution(counted(result), status, seen), true, `${result} ${status}`);
+      assert.equal(unseenSolution(counted(result), status, {}), false, "nobody has looked at this number yet");
+      assert.equal(unseenSolution(counted(result), status, withSeen(seen, { "010208": iso(again) })), false, "looked at, or marked");
+    }
+    assert.equal(unseenSolution(counted(result), "PLANNED", seen), false);
+    assert.equal(unseenSolution(counted(result, { status: "CHECKING" }), "ACTIVE", seen), false);
+  }
+  assert.equal(unseenSolution({ ...counted("SOLVED"), result: "SKIPPED" }, "FINISHED", seen), false);
+});
+
+test("boardSignal: what waits for a mark comes before a new solution in a finished lesson too, and the signal has both (round 10)", () => {
+  const again = item("010208", { result: "PARTIAL", markedAt: iso(START + 24 * MINUTE), submission: submission(START + 24 * MINUTE, { verdict: "INCORRECT" }) });
+  const waits = (id: string) => item(id, { submission: submission(START + 2 * MINUTE, { verdict: "UNCERTAIN" }) });
+  const seen = { "010208": iso(START + 20 * MINUTE) };
+  const over = board({ status: "FINISHED" });
+  const late = START + 200 * MINUTE;
+  const both = boardSignal(student({ items: [waits("1"), waits("2"), again] }), READY, over, late, seen);
+  assert.equal(both?.kind, "awaiting");
+  assert.deepEqual(both?.kind === "awaiting" ? [both.count, both.unseen] : null, [2, 1]);
+  const alone = boardSignal(student({ items: [waits("1")] }), READY, over, late, seen);
+  assert.equal(alone?.kind === "awaiting" ? alone.unseen : 0, undefined);
+  assert.deepEqual(boardSignal(student({ items: [again] }), READY, over, late, seen), { kind: "unseen", count: 1 });
+});
+
 test("numberOnPress: the number the row speaks of, else the one he was left on; the board chooses only at the first press", () => {
   const solved = item("1", { result: "SOLVED", submission: submission(START) });
   const plain = item("2");
@@ -409,8 +442,9 @@ test("numberOnPress: the number the row speaks of, else the one he was left on; 
   assert.equal(open([solved, plain, waits, waitsToo], "2"), "3");
   assert.equal(open([solved, plain, waits, waitsToo], "4"), "4");
   assert.equal(open([solved, plain, waits], null), "3");
-  // A mark that was not saved before a new solution, a new solution before what waits.
-  assert.equal(open([solved, plain, waits], "3", { fresh: "1" }), "1");
+  // A mark that was not saved before what waits, what waits before a new solution, which comes before the one he was left on.
+  assert.equal(open([solved, plain, waits], "1", { fresh: "1" }), "3");
+  assert.equal(open([solved, plain], "2", { fresh: "1" }), "1");
   assert.equal(open([solved, plain, waits], "3", { fresh: "1", lost: "2" }), "2");
 });
 
@@ -454,7 +488,9 @@ test("lessonStateAction: one action per state, none in the entry window", () => 
   // …and through the 20 minutes after the end.
   assert.equal(lessonStateAction(board(), START + 109 * MINUTE), "finish");
   assert.equal(lessonStateAction(board(), START + 110 * MINUTE), null);
-  assert.equal(lessonStateAction(board({ status: "FINISHED" }), START + 200 * MINUTE), "homework");
+  assert.equal(lessonStateAction(board({ status: "FINISHED", participants: [student()] }), START + 200 * MINUTE), "homework");
+  // Nobody came: there is nobody to give it to (round 10).
+  assert.equal(lessonStateAction(board({ status: "FINISHED", participants: [] }), START + 200 * MINUTE), null);
 });
 
 test("finishDialogLines: whose work waits, what is written to whom, and what is not closed at all", () => {
@@ -465,7 +501,7 @@ test("finishDialogLines: whose work waits, what is written to whom, and what is 
   const maria = student({ studentName: "Мария", joinedAt: null, attendance: "UNKNOWN", items: [item("6")] });
   // The two that wait are named; what nobody has handed in is a number of its own; who never came is named too.
   assert.deepEqual(lines([polina, artem, maria], { clockLeft: 56, hasCall: true }), [
-    { kind: "awaiting", count: 3, names: ["Полина", "Артём"] },
+    { kind: "awaiting", count: 3, closes: 3, stays: 0, names: ["Полина", "Артём"] },
     { kind: "left", count: 2 },
     { kind: "neverJoined", names: ["Мария"] },
     { kind: "call" },
@@ -477,7 +513,10 @@ test("finishDialogLines: whose work waits, what is written to whom, and what is 
   assert.deepEqual(lines([student({ items: [item("1")] })], { clockLeft: 0, hasCall: false }), [{ kind: "left", count: 1 }, { kind: "after", minutesLeft: null }]);
   // Not checked by the AI, or a note to the checker under «не распознано»: the server leaves them to the teacher (`needsTeacherVerdict`).
   const open = student({ items: [handedIn("1", { verdict: "UNCERTAIN", checkSkipped: true }), handedIn("2", { verdict: "UNCERTAIN", injectionSuspected: true })] });
-  assert.deepEqual(lines([open]), [{ kind: "unchecked", count: 2 }, { kind: "after", minutesLeft: null }]);
+  assert.deepEqual(lines([open]), [{ kind: "awaiting", count: 2, closes: 0, stays: 2, names: [open.studentName] }, { kind: "after", minutesLeft: null }]);
+  // Both kinds of one student: the figure of the page, in one line and with her name (Анна, round 10).
+  const both = student({ studentName: "Полина", items: [...open.items, handedIn("3", { verdict: "UNCERTAIN" })] });
+  assert.deepEqual(lines([both])[0], { kind: "awaiting", count: 3, closes: 1, stays: 2, names: ["Полина"] });
   // A running check sets its own mark.
   assert.deepEqual(lines([student({ items: [handedIn("1", { status: "CHECKING", verdict: null })] })]), [{ kind: "checking", count: 1 }, { kind: "after", minutesLeft: null }]);
   // Marked by the teacher, or something was handed in without entering: he is not «не заходил».
@@ -575,6 +614,17 @@ test("itemAttention: why a number waits for the teacher; a marked one is settled
   assert.equal(boardChoice(items)?.id, "3");
   assert.equal(boardChoice(items.slice(0, 2))?.id, "2");
   assert.equal(boardChoice([]), null);
+});
+
+test("openedForSolution: what has waited stays so while his numbers are open, also once it is marked (round 10)", () => {
+  const opened = openedForSolution({ who: null, ids: [] }, "a", ["1", "2"]);
+  assert.deepEqual(opened, { who: "a", ids: ["1", "2"] });
+  // The first one is marked; another one is handed in.
+  assert.equal(openedForSolution(opened, "a", ["2"]), opened);
+  assert.deepEqual(openedForSolution(opened, "a", ["2", "3"]), { who: "a", ids: ["1", "2", "3"] });
+  // His numbers are closed, and opened again.
+  assert.deepEqual(openedForSolution(opened, null, []), { who: null, ids: [] });
+  assert.deepEqual(openedForSolution({ who: null, ids: [] }, "a", ["2"]), { who: "a", ids: ["2"] });
 });
 
 test("presenceLine: one of five things the sheet says about being at the lesson", () => {

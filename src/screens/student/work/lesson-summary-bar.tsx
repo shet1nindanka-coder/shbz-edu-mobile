@@ -23,6 +23,8 @@ export type LessonSummaryBarProps = {
   withTeacher: number;
   /** Numbers whose solution was sent and has not arrived. */
   notSent: number;
+  /** … and those with shots that were taken and never handed in. */
+  kept: number;
   /** For a moment in place of the line: why the lock of the extra part has not opened. */
   note: string | null;
 };
@@ -46,7 +48,7 @@ const SMALL_CHECK = 14;
  *
  * The time left stood on the card of the number with a clock and was read as the time for that number (testers, 26.12.2026).
  */
-export function LessonSummaryBar({ lesson, nowMs, serverOffsetMs, progress, withTeacher, notSent, note }: LessonSummaryBarProps) {
+export function LessonSummaryBar({ lesson, nowMs, serverOffsetMs, progress, withTeacher, notSent, kept, note }: LessonSummaryBarProps) {
   const styles = useStyles();
   const theme = useTheme();
   const window = useWindowDimensions();
@@ -73,7 +75,7 @@ export function LessonSummaryBar({ lesson, nowMs, serverOffsetMs, progress, with
     figure: format(m.common.numbers.doneOf, { done: total, total }),
   };
   const isBeside = theme.tablet || (sentence === null && figuresBesideTime(longest, window.width - 2 * theme.space.gutter, scale));
-  const left = notSent > 0 ? format(m.studentWork.lesson.notSent, { n: notSent }) : null;
+  const left = notSent > 0 ? format(m.studentWork.lesson.notSent, { n: notSent }) : kept > 0 ? format(m.studentWork.lesson.kept, { n: kept }) : null;
   return (
     <View
       accessible

@@ -24,7 +24,7 @@ const KEYBOARD_SETTLE_MS = 350;
 /**
  * `shell.settings` — «Профиль» (docs/spec/01-shell-auth.md §1.5; layout: docs/design/glass-over-paper.md
  * §8): opened by the avatar of a screen header. Top to bottom: who is signed in; the rows that lead on —
- * «Имя и пароль», «Написать учителю» and «Баллы ЕГЭ и ОГЭ» for a student, «Документы», the demo data of mock builds; a student's word
+ * «Имя и пароль», «Контакт учителя» and «Баллы ЕГЭ и ОГЭ» for a student, «Документы», the demo data of mock builds; a student's word
  * about the AI (`useAiSetting`); the interface switches; the app-only blocks (biometric lock, reminders, saved data); and «Выйти», last,
  * where no thumb passes on the way to a switch.
  *

@@ -34,7 +34,7 @@ export function StatusTab({ data, monitor, aiFailures }: StatusTabProps) {
   const hintsOn = useHintsEnabled();
   const now = useNowTick(60_000);
   const t = dict.planner.devPanel;
-  const sections = statSections(data.stats, t, locale, zone, now, { ...m.developer.status, numberForms: dict.topics.widgets.numberForms });
+  const sections = statSections(data.stats, t, locale, dict.planner.common.days, zone, now, { ...m.developer.status, numberForms: dict.topics.widgets.numberForms });
   const budgets = budgetRows(data.aiBudgets);
 
   const noteOf = (tile: StatTile) => tile.hint ?? (hintsOn ? tile.explanation : undefined);

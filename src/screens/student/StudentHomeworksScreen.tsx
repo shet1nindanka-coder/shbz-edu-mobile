@@ -20,7 +20,8 @@ import { HomeworkDetail } from './work/homework-detail';
 import { HomeworkPage } from './work/homework-page';
 import { HomeworkPanel } from './work/homework-panel';
 import { createHomeworkParts } from './work/homework-parts';
-import { hiddenOverdue, portionWith, splitHomeworks } from './work/logic';
+import { hiddenOverdue, overdueHomeworks, portionWith, splitHomeworks } from './work/logic';
+import { takeOverdueAsk } from './work/overdue-ask';
 import { useWaitingHomeworks } from './work/use-homework-row-state';
 import { useOpenHomework } from './work/use-open-homework';
 import { useOnReturn, useScreenLive } from './work/use-screen-live';
@@ -50,7 +51,7 @@ export type StudentHomeworksScreenProps = NonNullable<ScreenParams['student.home
  * done.
  *
  * When the overdue ones lie past the first rows, a red line over the list says how many: one opens by it, several are led to and
- * lit for a moment. Left for another section, the page is on «Активные» again — on «Выполненные» when nothing else is left —, and on
+ * lit for a moment. «Просрочено: 2» of «Обзор» comes here for the same (`askForOverdue`): it had led to the top of the list (Илья, round 10). Left for another section, the page is on «Активные» again — on «Выполненные» when nothing else is left —, and on
  * «Активные» after a homework of that half was opened from
  * the bell, over the page that stood on «Выполненные»: «‹ Домашние задания» leads to where that one lies. One he has just finished does
  * not turn the list over.
@@ -249,6 +250,7 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
   ) : null;
 
   const overdue = hiddenOverdue(active, nowMs, waiting);
+  const late = overdueHomeworks(active, nowMs, waiting);
   // One is opened by the line; several are led to, and lit for a moment: in a list that fits the screen nothing would move.
   const [lit, setLit] = useState(false);
   const { freshMark } = theme.motion.duration;
@@ -257,15 +259,41 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
     const timer = setTimeout(() => setLit(false), freshMark);
     return () => clearTimeout(timer);
   }, [freshMark, lit]);
-  const litIds = new Set(lit ? overdue?.map((homework) => homework.id) : []);
+  const litIds = new Set(lit ? late.map((homework) => homework.id) : []);
+  const showLate = () => {
+    if (late.length === 1) return open(late[0]);
+    // In sight already, they are only lit.
+    if (overdue) scrollTo(overdueRef.current);
+    setLit(late.length > 0);
+  };
+  const showLateRef = useRef(showLate);
+  useEffect(() => {
+    showLateRef.current = showLate;
+  });
+  // Another page has sent him here for them. First the half they lie in, then, once it is drawn, the way the red line goes.
+  const [wantsLate, setWantsLate] = useState(false);
+  const isReady = live && withList && data !== undefined;
+  useEffect(() => {
+    if (!isReady) return;
+    const timer = setTimeout(() => {
+      if (!takeOverdueAsk()) return;
+      setSegment('active');
+      setWantsLate(true);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [isReady]);
+  useEffect(() => {
+    if (!wantsLate) return;
+    const timer = setTimeout(() => {
+      setWantsLate(false);
+      showLateRef.current();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [wantsLate]);
   const overdueLine = overdue ? (
     <PressableScale
       accessibilityRole="button"
-      onPress={() => {
-        if (overdue.length === 1) return open(overdue[0]);
-        scrollTo(overdueRef.current);
-        setLit(true);
-      }}
+      onPress={showLate}
       scaleTo={1}
       style={[styles.overdue, theme.tablet ? styles.overdueInPanel : null]}
       pressedStyle={styles.pressed}

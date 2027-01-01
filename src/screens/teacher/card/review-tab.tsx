@@ -37,6 +37,7 @@ import { HomeworkArrived, HomeworkAside } from './homework-head';
 import {
   buildReviewRows,
   galleryPhotos,
+  orderedGallery,
   hasDiagnostics,
   hasQuestion,
   isFreshHomework,
@@ -53,6 +54,7 @@ import {
   reviewOrder,
   reviewRowIndex,
   unfoundNumbers,
+  waitingHomework,
   type ReviewOrder,
   type ReviewRow,
   type SeenHomework,
@@ -70,6 +72,7 @@ import { useStudentGone } from './use-student-gone';
 import { listToTop, useToTop } from './use-to-top';
 import { useWaitingLesson } from './use-waiting-lesson';
 import { viewerPhotos } from './viewer-photos';
+import { peekWaiting, takeWaiting } from './waiting-homework';
 
 export type ReviewTabProps = {
   studentId: string;
@@ -97,6 +100,8 @@ const SCROLL_DELAY_MS = 350;
 const LOW_ON_SCREEN = 0.4;
 /** The opened card is laid out before the list is moved to it. */
 const OPENED_DELAY_MS = 60;
+/** The page that looks for the homework that waits is held so long for a fresh answer and for the doubts of the AI, which come with the histories of the numbers. */
+const SEEK_WAIT_MS = 1500;
 
 /** The numbers sheet: the grid of one homework's numbers (`numberId` null) or the details of one of them. */
 type NumbersTarget = { assignmentId: string; numberId: string | null; viaAll: boolean };
@@ -119,7 +124,9 @@ type NumbersTarget = { assignmentId: string; numberId: string | null; viaAll: bo
  * brings nothing along. What the numbers of a homework looked like when it was opened is remembered here and not in its panel (`rememberHomeworks`).
  *
  * A link to a homework (`assignmentId`) reads the list again, unfolds the card — inside «Выполненные ДЗ» too — scrolls to it
- * and flashes it. Then the param is dropped, so the same link works a second time on the open page (98 R24).
+ * and flashes it. Then the param is dropped, so the same link works a second time on the open page (98 R24). A press on «на проверку» of the
+ * overview is such a link to the homework that waits (`handWaiting`): which one it is, is known once the homeworks are read. Until then the page is not
+ * drawn, also one that was open before: it had shown its top and jumped a moment later, and a mark pressed in between was lost (Анна, round 10).
  */
 export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer }: ReviewTabProps) {
   const styles = useStyles();
@@ -186,7 +193,8 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const [allRowsOf, setAllRowsOf] = useState<readonly string[]>([]);
   const [round, setRound] = useState<Round>({ visit, homeworks: NOTHING_SEEN, done: NOTHING_MARKED });
   // The homework to bring into view: from the route (a history reference) or from the open history sheet.
-  const [focus, setFocus] = useState<{ id: string; seq: number } | null>(assignmentId ? { id: assignmentId, seq: 0 } : null);
+  // `mounted` — the list is mounted at it and has nowhere to scroll.
+  const [focus, setFocus] = useState<{ id: string; seq: number; mounted: boolean } | null>(assignmentId ? { id: assignmentId, seq: 0, mounted: true } : null);
   const [focusedParam, setFocusedParam] = useState(assignmentId);
   const [flashId, setFlashId] = useState<string | null>(null);
   /** The homework of the link whose flash is over: the link has done its work. */
@@ -194,17 +202,41 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const handledFocus = useRef(-1);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
-  const focusAssignment = (id: string) => {
+  /** `mounted` — the page is not on the screen yet: it opens there. */
+  const focusAssignment = (id: string, mounted = false) => {
     setExpandedIds((current) => (current.includes(id) ? current : [...current, id]));
     setCompletedToggled(null);
-    setFocus((current) => ({ id, seq: (current?.seq ?? 0) + 1 }));
+    setFocus((current) => ({ id, seq: (current?.seq ?? -1) + 1, mounted }));
     pick(id);
   };
+  // From «Требует внимания»: the homework that waits is looked for in an answer that came after this moment.
+  const [seek, setSeek] = useState<{ dataAt: number; errorAt: number } | null>(null);
+  const [seekLate, setSeekLate] = useState(false);
+  // Opened by a link, or by a press on what waits, the page begins with that homework: the list waits for its rows and is mounted there. It used to open
+  // at its top and to move a moment later past nine other cards. -1 — at its top; null — not known yet.
+  const [openedAt, setOpenedAt] = useState<number | null>(() => (assignmentId || peekWaiting(studentId) === 'homework' ? null : -1));
+  const [wasFocused, setWasFocused] = useState(false);
+  if (focused !== wasFocused) {
+    setWasFocused(focused);
+    if (focused && assignmentId === undefined && peekWaiting(studentId) === 'homework') {
+      setSeek({ dataAt: homeworks.dataUpdatedAt, errorAt: homeworks.errorUpdatedAt });
+      setOpenedAt(null);
+    }
+  }
+  useEffect(() => {
+    if (!focused || takeWaiting(studentId) !== 'top') return;
+    listToTop(listRef.current, false);
+    panelRef.current?.scrollTo({ y: 0, animated: false });
+  }, [focused, studentId]);
+
   // The same screen instance was given another target.
   if (assignmentId !== focusedParam) {
     setFocusedParam(assignmentId);
     setFollowedId(null);
-    if (assignmentId) focusAssignment(assignmentId);
+    if (assignmentId) {
+      setSeek(null);
+      focusAssignment(assignmentId);
+    }
   }
 
   // Order and grouping follow the server's answer (attention sort, completed under the disclosure); the
@@ -224,10 +256,25 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     () => (ready && assignments ? buildReviewRows(assignments, order, completedOpen, portion) : NO_ROWS),
     [ready, assignments, order, completedOpen, portion],
   );
-  // Opened by a link, the page begins with that homework: the list waits for its rows and is mounted there. It used to open at its top and to
-  // move a moment later past nine other cards.
-  const [openedAt, setOpenedAt] = useState<number | null>(assignmentId ? null : -1);
-  if (openedAt === null && (ready || homeworksFailure)) setOpenedAt(reviewRowIndex(rows, assignmentId ?? ''));
+  // Without a connection, and after a read that failed, what is shown is looked through.
+  const isRead = seek !== null && (homeworks.dataUpdatedAt !== seek.dataAt || homeworks.errorUpdatedAt !== seek.errorAt || homeworks.failureCount > 0 || homeworks.fetchStatus === 'paused');
+  const isSought = seek !== null && ready;
+  useEffect(() => {
+    if (!isSought) return;
+    const timer = setTimeout(() => setSeekLate(true), SEEK_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [isSought]);
+  if (seek !== null) {
+    if (homeworksFailure || (ready && ((isRead && review.doubtsRead) || seekLate))) {
+      setSeek(null);
+      setSeekLate(false);
+      const id = homeworksFailure ? null : waitingHomework(assignments ?? NO_ASSIGNMENTS, order.active, review.doubts, now);
+      if (id !== null) focusAssignment(id, openedAt === null);
+      if (openedAt === null) setOpenedAt(id === null ? -1 : reviewRowIndex(rows, id));
+    }
+    // Not while the press that has brought him here is still to be looked at: with the homeworks in the cache the page had opened at its top in that very render.
+  } else if (openedAt === null && peekWaiting(studentId) !== 'homework' && (ready || homeworksFailure)) setOpenedAt(reviewRowIndex(rows, assignmentId ?? ''));
+  const isHeld = seek !== null && openedAt === null;
 
   useEffect(() => {
     const pending = timers.current;
@@ -242,7 +289,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     handledFocus.current = focus.seq;
     const id = focus.id;
     // The list was mounted at it.
-    const isThere = focus.seq === 0 && openedAt !== null && openedAt >= 0;
+    const isThere = focus.mounted && openedAt !== null && openedAt >= 0;
     timers.current.push(
       setTimeout(() => {
         if (!isThere) void listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0 });
@@ -307,7 +354,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const openPhoto = (assignment: TeacherHomeworkAssignment, index: number) => {
     onOpenViewer();
     navigation.openFiles(
-      viewerPhotos(galleryPhotos(assignment.photoGallery)),
+      viewerPhotos(galleryPhotos(orderedGallery(assignment))),
       { initialIndex: index, title: homeworkAssignmentLabel(assignment, locale) },
     );
   };
@@ -431,7 +478,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   );
   const hasTop = data !== undefined && (waitingLesson !== null || hasDrafts || draftsUnread);
 
-  const placeholder = data ? (
+  const placeholder = data && !isHeld ? (
     data.assignmentsEnabled ? (
       <EmptyState title={t.emptyTitle} testID="review-empty" />
     ) : null
@@ -509,7 +556,9 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   };
 
   let content;
-  if (!tablet && openedAt === null) {
+  if (isHeld && tablet) {
+    content = placeholder;
+  } else if (!tablet && openedAt === null) {
     content = (
       <View style={listStyle}>
         {placeholder}

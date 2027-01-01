@@ -58,6 +58,7 @@ import { AttendanceChip } from './attendance-chip';
 import { AttendanceSheet } from './attendance-sheet';
 import { BoardItemCard } from './board-item-card';
 import {
+  awaitsMark,
   boardChoice,
   canAddToParticipant,
   canAiPick,
@@ -96,6 +97,7 @@ import { ManualAddSheet } from './manual-add-sheet';
 import { MoveSheet } from './move-sheet';
 import { ParticipantDetail } from './participant-detail';
 import { ParticipantRow } from './participant-row';
+import { nobodyLine } from './nobody-line';
 import { NO_SCHEDULE_PICK } from './schedule-banner';
 import { SubmissionReviewSheet } from './submission-review-sheet';
 import { useClassRows } from './use-class-rows';
@@ -103,6 +105,7 @@ import { useLessonBoardActions } from './use-lesson-board-actions';
 import { useLessonClock } from './use-lesson-clock';
 import { useLessonWhen } from './use-lesson-when';
 import { useMarkNow } from './use-mark-now';
+import { useOpenedForSolution } from './use-opened-for-solution';
 import { useNoteSeen } from './use-seen-solutions';
 import { useSteadyBody } from './use-steady-body';
 import type { LessonBoardController } from './use-lesson-board';
@@ -314,12 +317,13 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
   const lostMarks = new Map(controller.lostMarks.map((mark) => [mark.key, mark] as const));
   const { overview, rowsById, isUnseen, signals } = useClassRows(lesson, participants, now, lostMarks);
   const clock = useLessonClock(lesson, overview, now);
-  const choose = (items: readonly LessonBoardItem[]) => items.find(isUnseen) ?? boardChoice(items);
+  const choose = (items: readonly LessonBoardItem[]) => (items.some(awaitsMark) ? null : items.find(isUnseen)) ?? boardChoice(items);
   const currentOf = (participant: LessonBoardParticipant) => shownNumber(participant.items, picks[participant.id], choose);
   // Whose numbers are open: in the sheet, also while another window of his stands over it; in the panel; right on the page.
   const workedId = sheetMode ? (openStudent.sheet === 'closed' ? null : openStudent.id) : theme.tablet ? openStudent.id : (participants[0]?.id ?? null);
   const worked = workedId === null ? undefined : byId.get(workedId);
   const markNowOf = useMarkNow(worked);
+  const isOpenedForSolution = useOpenedForSolution(worked, isUnseen);
   const noteSeen = useNoteSeen(lesson.id, workedId, worked ? currentOf(worked) : null);
 
   // Whom a link asks for. A tablet has him in its panel from the first frame: for half a second the board's own choice stood there, with
@@ -475,11 +479,12 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
 
   /**
    * On a phone, once the numbers of that student are closed: a card over the dock. At the foot of the page the line was under the screen of
-   * a small phone and half under the dock of any other, and left after its eight seconds unseen.
+   * a small phone and half under the dock of any other, and left after its eight seconds unseen. `stays`: at its end the page can be scrolled on
+   * by the height of the card, which lay on «Завершить занятие».
    */
   const removedToast =
     controller.undo && sheetMode && openId === null ? (
-      <UndoToast key={controller.undo.label} text={controller.undo.label} undoLabel={dict.planner.common.undo} onUndo={undoRemoval} testID="lesson-undo-toast" />
+      <UndoToast key={controller.undo.label} text={controller.undo.label} undoLabel={dict.planner.common.undo} onUndo={undoRemoval} stays testID="lesson-undo-toast" />
     ) : null;
 
   /** The card of the picked number, with «№ 12 убран из набора» under its bin; of an emptied set only that. */
@@ -499,6 +504,7 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
         live={lesson.status === 'ACTIVE'}
         solvedBefore={isSolvedBefore(current, lesson.status)}
         unseen={isUnseen(current)}
+        solutionFirst={isOpenedForSolution(current.id)}
         answerShown={answersShown}
         onToggleAnswer={() => setAnswersShown((shown) => !shown)}
         removed={removed}
@@ -527,7 +533,8 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
     const view = rowsById.get(participant.id);
     if (!view) return null;
     // About him and not about his plan: a failed plan has its own notice in the sheet and must not hide «не в классе 12 мин».
-    const signal = lesson.status === 'ACTIVE' && isPersonal(view.row.signal) ? signals.signalView(view.row.signal, view.row) : null;
+    const own = view.signal?.kind === 'awaiting' ? view.signal : view.row.signal;
+    const signal = lesson.status === 'ACTIVE' && isPersonal(own) ? signals.signalView(own, view.row) : null;
     return (
       <ParticipantDetail
         participant={participant}
@@ -682,7 +689,8 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
   };
   const lessonWait = controller.waits.lesson.waiting ? { disabled: true, reason: waitText.retryIn(controller.waits.lesson.seconds) } : {};
   const ownRows: SheetAction[] = [
-    ...(stateAction === 'homework'
+    // Of a lesson that is over and had nobody it can never be given: no row, not a grey one.
+    ...(stateAction === 'homework' || (nobody && lesson.status === 'FINISHED')
       ? []
       : [
           {
@@ -777,7 +785,7 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
   // Before its start students come into an open lesson and leave it by themselves: a teacher looked for «добавить» and «убрать» through
   // the whole app. Said on the page, not in a hint.
   const signsUpByItself = lesson.isOpen && lesson.status === 'PLANNED';
-  const nobodyText = signsUpByItself ? m.planner.lessonBoard.openNobody : dict.schedule.board.noParticipants;
+  const nobodyText = nobodyLine(lesson, { dict, m });
   const selfSignUp =
     signsUpByItself && !nobody ? (
       <Text variant="small" color="textMuted" testID="lesson-board-self-sign-up">

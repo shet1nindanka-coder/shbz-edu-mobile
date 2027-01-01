@@ -255,9 +255,31 @@ describe("homework list: what a row and the line over it say", () => {
     assert.equal(homeworkRowState(sent, isNew, { aiChecks: false, isSent: true }), "waits");
     assert.equal(homeworkRowState(sent, isChanged, { aiChecks: false, isSent: true, isOverdue: true }), "waits");
     assert.equal(homeworkRowState(sent, undefined, { aiChecks: true, isSent: true, isOverdue: true }), "waits");
-    assert.equal(homeworkRowState(sent, undefined, { aiChecks: false, isSent: true, onPhone: true }), "unsent");
     // With the AI on and the deadline ahead he still has to start the check.
     assert.equal(homeworkRowState(sent, undefined, { aiChecks: true }), "unsent");
+  });
+
+  // Тимур, round 10: one photo is with the teacher, the second on the phone, and the row said that nothing was handed in.
+  it("one more photo on the phone of a homework the teacher has: not all of them are submitted", () => {
+    const sent = { totalNumbers: 3, solvedCount: 0, photosCount: 1, latestCheckStatus: null, numbers: marks(null, null, null) };
+    const more = { onPhone: true };
+    assert.equal(homeworkRowState(sent, undefined, { ...more, aiChecks: false, isSent: true }), "unsentMore");
+    // Handed in without the AI, which is on again since.
+    assert.equal(homeworkRowState({ ...sent, sentWithoutAi: true }, undefined, { ...more, aiChecks: true }), "unsentMore");
+    // The first photo, one he has looked at, one that waits for a check: nothing of what lies there is handed in.
+    assert.equal(homeworkRowState({ ...sent, photosCount: 0 }, undefined, { ...more, aiChecks: false }), "unsent");
+    assert.equal(homeworkRowState({ ...sent, photosReviewed: true }, undefined, { ...more, aiChecks: false }), "unsent");
+    assert.equal(homeworkRowState(sent, undefined, { ...more, aiChecks: true }), "unsent");
+  });
+
+  // Илья, round 10: «перерешать» in the list, and inside «ошибка в условии, не у тебя».
+  it("a red number whose statement has the mistake is not to be solved again, whoever has marked it", () => {
+    const isBroken = (id: string) => id === "n0";
+    const red = { totalNumbers: 2, solvedCount: 1, photosCount: 0, latestCheckStatus: "DONE" as const, numbers: marks("RED", "GREEN") };
+    assert.equal(homeworkRowState(red), "redo");
+    assert.equal(homeworkRowState(red, undefined, { isBroken }), null);
+    assert.equal(homeworkRowState({ ...red, photosCount: 1, photosReviewed: true }, undefined, { isBroken, aiChecks: false }), null);
+    assert.equal(homeworkRowState({ ...red, solvedCount: 0, numbers: marks("RED", "RED") }, undefined, { isBroken }), "redo");
   });
 
   it("what the teacher has checked by hand is to be done again while a number is red", () => {
@@ -573,7 +595,8 @@ describe("live lesson", () => {
     const solved = item("a", 0, { closed: true, passed: true, result: "SOLVED" });
     const redo = item("b", 1, { closed: true, passed: true, result: "NOT_SOLVED", submission: submission("b", { status: "DONE", verdict: "CORRECT" }) });
     assert.deepEqual(lessonProgress(lessonParts([solved, redo])), { done: 1, total: 2, said: null });
-    assert.equal(isAllHandedIn([solved, redo], 0), false);
+    // … and takes no photo any more: «сдать номера ещё можно» would call to a button that is not there (round 10).
+    assert.equal(isAllHandedIn([solved, redo], 0), true);
     // Found right by the check and not marked yet, it counts.
     assert.equal(lessonProgress(lessonParts([solved, { ...redo, result: null }])).said, "solved");
   });
@@ -675,7 +698,7 @@ describe("live lesson", () => {
     assert.deepEqual(planGroups([]), []);
   });
 
-  const words = { accepted: "принято", partial: "засчитано", redo: "перерешай", skipped: "не успел", correct: "верно", teacher: "проверит", unclear: "не разобрали, проверит учитель" };
+  const words = { accepted: "принято", partial: "засчитано", redo: "перерешай", returned: "не засчитал", skipped: "не успел", correct: "верно", teacher: "проверит", unclear: "не разобрали, проверит учитель" };
   const of = (verdict: "CORRECT" | "INCORRECT" | "UNCERTAIN", comment: string | null, extra = {}) => submission("a", { status: "DONE", verdict, comment, ...extra });
   const outcome = (result: LessonItemDto["result"], hand: LessonItemDto["submission"]) => {
     const found = lessonOutcome({ result, submission: hand }, words);
@@ -689,6 +712,13 @@ describe("live lesson", () => {
       assert.deepEqual(outcome("NOT_SOLVED", hand), ["RED", "перерешай", null]);
       assert.deepEqual(outcome("SKIPPED", hand), ["muted", "не успел", null]);
     }
+  });
+
+  // Полина, round 10: the check had counted it, the teacher marked it «не решила», and «Перерешай» stood there without a button.
+  it("a number that is closed cannot be handed in again: «не решено» of it says whom to ask", () => {
+    const green = { result: "NOT_SOLVED" as const, submission: of("CORRECT", "Верно, но проверь запись.") };
+    assert.deepEqual(lessonOutcome({ ...green, closed: true }, words), { tone: "RED", text: "не засчитал", remark: null });
+    assert.equal(lessonOutcome({ ...green, closed: false }, words)?.text, "перерешай");
   });
 
   it("a remark that argues with the result is not said: «Верно.» under «Перерешай», «Ошибка…» under «Принято»", () => {
@@ -773,6 +803,17 @@ describe("live lesson", () => {
     assert.equal(next.active?.items[1].submission?.status, "PENDING");
     assert.equal(next.active?.items[1].canSubmit, false);
     assert.equal(next.active?.items[0].canSubmit, true);
+  });
+
+  // Софья, round 10: «Перерешай» stood in red for three seconds over the photo she had just sent.
+  it("a new solution no check will answer takes «не решил» off at once; one that is being checked leaves it to the check", () => {
+    const before = lesson([item("a", 0, { result: "NOT_SOLVED" }), item("b", 1, { result: "NOT_SOLVED" })]);
+    const sent = applySubmission(before, submission("a", { status: "DONE", verdict: "UNCERTAIN", checkSkipped: true })).active?.items ?? [];
+    assert.deepEqual([sent[0].result, waitsForTeacher(sent[0]), sent[1].result], [null, true, "NOT_SOLVED"]);
+    assert.equal(applySubmission(before, submission("a")).active?.items[0].result, "NOT_SOLVED");
+    // A mark it has for another reason is the teacher's.
+    const partial = applySubmission(lesson([item("a", 0, { result: "PARTIAL" })]), submission("a", { status: "DONE", checkSkipped: true }));
+    assert.equal(partial.active?.items[0].result, "PARTIAL");
   });
 
   it("a poll merges result, submission and flags; reports a changed result", () => {

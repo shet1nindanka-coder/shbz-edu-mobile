@@ -165,7 +165,7 @@ export function useReview(studentId: string) {
   /** The homework list with the in-flight colours applied, counters included. */
   const assignments = useMemo(() => data?.assignments.map((assignment) => applyStatuses(assignment, overrides)), [data, overrides]);
 
-  const doubts = useOpenDoubts(studentId, data?.assignments ?? NO_ASSIGNMENTS, answered);
+  const { open: doubts, read: doubtsRead } = useOpenDoubts(studentId, data?.assignments ?? NO_ASSIGNMENTS, answered);
   const checked = useCheckedNumbers(data?.assignments ?? NO_ASSIGNMENTS);
 
   const readAt = homeworks.dataUpdatedAt;
@@ -195,6 +195,8 @@ export function useReview(studentId: string) {
     assignments,
     /** By homework id: the marked numbers that wait for the teacher all the same. */
     doubts,
+    /** … and whether all of them are known. */
+    doubtsRead,
     /** By homework id: the numbers its last check could have found. */
     checked,
     touchedIds,

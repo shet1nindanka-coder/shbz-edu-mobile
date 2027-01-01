@@ -4,7 +4,7 @@ import type { EdgeInsets } from 'react-native-safe-area-context';
 
 import { useAppNavigation } from '@/navigation';
 import { useLessonCall } from '@/providers';
-import type { ActiveCall, CallTile } from '@/services/call';
+import { setCallWindow, type ActiveCall, type CallTile } from '@/services/call';
 import { useKeepScreenAwake } from '@/services/keep-awake';
 import { useIsOnline } from '@/services/network';
 import { makeStyles, useTheme } from '@/theme';
@@ -149,8 +149,13 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
     setFloatingWindow(covered === 0 ? null : { top, bottom: top + covered, left, right });
     setFloatingInset(covered);
   }, [covered, top, left, right]);
+  // The whiteboard puts a statement or a picture beside it, not under it.
+  const lies = window;
+  const bottom = top + size.height;
+  useEffect(() => setCallWindow(lies ? { minX: left, minY: top, maxX: right, maxY: bottom } : null), [bottom, left, lies, right, top]);
   useEffect(
     () => () => {
+      setCallWindow(null);
       setFloatingWindow(null);
       setFloatingInset(0);
     },

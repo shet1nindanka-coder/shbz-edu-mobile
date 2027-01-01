@@ -1,6 +1,7 @@
 import { View } from 'react-native';
 
 import type { HomeworkPlanListItem } from '@/api/types';
+import { keepCount, pickFailedText } from '@/components/lesson-row';
 import { format, plural, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Chip, ListRow, Spinner, accessibilityLabelOf } from '@/ui';
@@ -21,9 +22,9 @@ export type DraftRowProps = {
 /**
  * One homework draft of the list (98 §3.5, R18). The draft of one student is his name, with the topic and the deadline under
  * it; of several — its title, «3 ученика» and the deadline. Only the deadline turns red, when it has passed with sets still
- * to issue. One that has waited for two weeks says under them when it was made. Failed picks are a red chip with a word under the caption, as in the row of a lesson. On the right one element: a
- * spinner while the AI selects, «1/3» of a partly issued one, else the number of problems of the only student. What the eye
- * does not get is the row's spoken name.
+ * to issue. One that has waited for two weeks says under them when it was made. Failed picks are a red chip under the caption, in the words of
+ * the lesson rows. On the right one element: a spinner while the AI selects, «1/3» of a partly issued one, else «4 номера» of the only
+ * student — bare, «34», «40» and «1/2» meant different things in one column. What the eye does not get is the row's spoken name.
  */
 export function DraftRow({ plan, now, selected = false, divider, onPress }: DraftRowProps) {
   const theme = useTheme();
@@ -32,18 +33,18 @@ export function DraftRow({ plan, now, selected = false, divider, onPress }: Draf
   const t = dict.planner.homeworkPlans.list;
   const facts = useDraftFacts(plan, now);
   const mark = draftRowMark(plan);
+  const failed = mark?.kind === 'errors' ? pickFailedText(plan, mark.count, locale, m.common.lesson) : null;
+  const size = mark?.kind === 'numbers' ? plural(locale, mark.count, t.numberForms) : null;
 
   const spokenMark =
-    mark === null
-      ? null
-      : mark.kind === 'errors'
-        ? // The site's tooltip of the errors chip: where to see and retry them.
-          accessibilityLabelOf([format(dict.planner.common.errorsCount, { n: mark.count }), dict.planner.common.errorsCountDraftHint])
-        : mark.kind === 'selecting'
-          ? t.selecting
-          : mark.kind === 'partly'
-            ? format(t.issuedOf, { issued: mark.issued, total: mark.total })
-            : plural(locale, mark.count, t.numberForms);
+    failed !== null
+      ? // The site's tooltip of the errors chip: where to see and retry them.
+        accessibilityLabelOf([failed, dict.planner.common.errorsCountDraftHint])
+      : mark?.kind === 'selecting'
+        ? t.selecting
+        : mark?.kind === 'partly'
+          ? format(t.issuedOf, { issued: mark.issued, total: mark.total })
+          : size;
 
   return (
     <ListRow
@@ -51,22 +52,16 @@ export function DraftRow({ plan, now, selected = false, divider, onPress }: Draf
       // An auto title («ДЗ · Производная и исследование функций») is long, and its end tells two drafts apart.
       titleLines={2}
       subtitleNode={
-        mark?.kind === 'errors' ? (
+        failed !== null ? (
           <View style={styles.caption}>
             <DraftCaption facts={facts} />
-            <Chip tone="red" label={format(dict.planner.common.errorsCount, { n: mark.count })} />
+            <Chip tone="red" label={keepCount(failed)} lines={2} />
           </View>
         ) : (
           <DraftCaption facts={facts} />
         )
       }
-      meta={
-        mark?.kind === 'partly'
-          ? format(m.common.numbers.doneOf, { done: mark.issued, total: mark.total })
-          : mark?.kind === 'numbers'
-            ? String(mark.count)
-            : undefined
-      }
+      meta={mark?.kind === 'partly' ? format(m.common.numbers.doneOf, { done: mark.issued, total: mark.total }) : (size ?? undefined)}
       right={mark?.kind === 'selecting' ? <Spinner size={theme.sizes.icon.sm} color="accentSolid" /> : undefined}
       selected={selected}
       divider={divider}

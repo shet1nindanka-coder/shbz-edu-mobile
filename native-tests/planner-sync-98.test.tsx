@@ -180,7 +180,7 @@ describe('«Черновики ДЗ» (98 §3.5, R18)', () => {
   it('names the only student, folds what is issued to everybody and reads it when opened', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/homework-plans' });
     const list = jest.spyOn(app.runtime.api.planner, 'listHomeworkPlans');
-    expect(plain(textOf(byTestId(app, 'draft-card-hp_solo')!))).toMatch(/^Илья СмирновЛогарифмические уравнения.+4$/);
+    expect(plain(textOf(byTestId(app, 'draft-card-hp_solo')!))).toMatch(/^Илья СмирновЛогарифмические уравнения.+4 номера$/);
     expect(plain(textOf(byTestId(app, 'draft-card-hp_issued')!))).toMatch(/^Закрепление занятия2 ученика.+1\/2$/);
     expect(plain(textOf(byTestId(app, 'draft-card-hp_past')!))).toContain('просрочено');
     expect(hasTestId(app, 'draft-card-hp_full')).toBe(false);

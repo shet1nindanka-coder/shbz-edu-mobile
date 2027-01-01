@@ -70,19 +70,27 @@ describe('the backdrop of a dialog', () => {
     await view.unmount();
   });
 
-  it('an ordinary sheet still closes from its first frame', async () => {
+  // Мария, round 10: a double tap on a row of the schedule opened the window and closed it at once.
+  it('of every sheet does the same; its ✕ closes it from the first frame', async () => {
+    jest.useFakeTimers();
     const { rntl, wrap } = harness();
     const { BottomSheet, Text } = require('@/ui') as typeof import('@/ui');
     const onClose = jest.fn();
     const view = await rntl.render(
       wrap(
-        <BottomSheet visible onClose={onClose} closeLabel="Закрыть">
+        <BottomSheet visible onClose={onClose} closeLabel="Закрыть" title="Занятие">
           <Text>Номер</Text>
         </BottomSheet>,
       ),
     );
-    await rntl.fireEvent.press(view.getByLabelText('Закрыть', { includeHiddenElements: true }));
+    const [backdrop, cross] = view.getAllByLabelText('Закрыть', { includeHiddenElements: true });
+    await rntl.fireEvent.press(backdrop!);
+    expect(onClose).toHaveBeenCalledTimes(0);
+    await rntl.fireEvent.press(cross!);
     expect(onClose).toHaveBeenCalledTimes(1);
+    await rntl.act(async () => jest.advanceTimersByTime(450));
+    await rntl.fireEvent.press(backdrop!);
+    expect(onClose).toHaveBeenCalledTimes(2);
     await view.unmount();
   });
 });

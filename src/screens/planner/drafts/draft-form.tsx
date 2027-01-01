@@ -43,6 +43,7 @@ import {
   memberFact,
   type DraftFormStart,
 } from './drafts-logic';
+import { useRememberMinutes } from './last-minutes';
 import { noteLessonHomework, useLessonHomework } from './lesson-homework';
 
 export type DraftFormProps = {
@@ -69,7 +70,7 @@ export type DraftFormProps = {
  * the form for EVERY `plan` outcome: the draft exists even when the AI pick was refused. The student sees nothing yet.
  *
  * Of the chosen students whom the AI may not read about it picks by the wish alone (100 §6.5): they are named over the field, and an empty wish
- * is asked for by the main button — but not after a lesson, whose topics are known.
+ * is asked for by the main button — but not after a lesson, whose topics are known: there the line over the field asks for nothing either.
  *
  * What has been typed waits for the same student, or the same lesson (`useKeptForm`), as in «Новое занятие»: without a deadline that has
  * passed, and without numbers he cannot be given any more.
@@ -112,6 +113,8 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
   const [deadlineOpen, setDeadlineOpen] = useState(false);
   const [notice, setNotice] = useState<FormNoticeValue | null>(null);
 
+  const rememberMinutes = useRememberMinutes();
+
   const wait = useRetryWait();
   // What the names say after a lesson. Neither read holds the form back: until they come the names stand alone.
   const lessonId = form.sourceLessonId;
@@ -141,7 +144,11 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
       // The next homework of the evening is offered this deadline, and the pick can be asked for again in the same words.
       rememberDeadline(input.deadlineAt);
       if (form.sourceLessonId) noteLessonHomework(queryClient, form.sourceLessonId, created.planId);
-      if (input.numberIds === undefined) rememberWish(created.planId, { note: input.teacherNote ?? '', minutes: input.dailyMinutes ?? dailyMinutes });
+      if (input.numberIds === undefined) {
+        const minutes = input.dailyMinutes ?? dailyMinutes;
+        rememberWish(created.planId, { note: input.teacherNote ?? '', minutes });
+        rememberMinutes(minutes);
+      }
       // The draft is also a row at the student («Черновик, ученик его не видит»).
       invalidateDraftLists(queryClient);
       // The form is replaced, not covered: "back" from the board must not return to a form that would
@@ -312,7 +319,14 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
       ) : null}
       {mode === 'ai' ? (
         <View style={styles.wish}>
-          {byNoteOnly.length > 0 ? <AiByNoteOnly names={only ? undefined : byNoteOnly.map((member) => member.name)} testID="draft-new-by-note" /> : null}
+          {byNoteOnly.length === 0 ? null : form.sourceLessonId ? (
+            // The topics come from the lesson: nothing has to be written, and only what must not be is said.
+            <Text variant="small" color="textMuted" testID="draft-new-by-note">
+              {only ? m.planner.draftNew.lessonByNote : format(m.planner.draftNew.lessonByNoteFor, { names: byNoteOnly.map((member) => member.name).join(', ') })}
+            </Text>
+          ) : (
+            <AiByNoteOnly names={only ? undefined : byNoteOnly.map((member) => member.name)} testID="draft-new-by-note" />
+          )}
           <TextArea
             ref={noteRef}
             label={t.noteLabel}

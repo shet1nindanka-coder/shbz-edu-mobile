@@ -4,12 +4,12 @@ import { View, type ViewInstance } from 'react-native';
 import type { AttachedPhoto, StudentHomeworkGalleryDto } from '@/api/types';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { PhotoGrid } from '@/components/files';
-import { formatDayMonth, formatInZone } from '@/domain/dates';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { Text, TextButton } from '@/ui';
 
+import { handedInMoment } from './handed-in-moment';
 import { GALLERY_COLLAPSED_LIMIT, collapseGallery, isCheckRunning } from './logic';
 
 /** In a row of a tablet: the number on the sheet is to be told by the tile (Саша); the 52 points of a phone are for its room. */
@@ -43,8 +43,8 @@ export type HomeworkSentPhotosProps = {
 };
 
 /**
- * «Сдано раньше · N» — of a homework that is done «Сданные фото · N» — at the end of the photo card (site `components/homework-photo-gallery.tsx`, student variant): a finished
- * check takes its photos off the homework, so they are kept here, batch by batch — «Проверены · сданы 4 декабря в 18:00». The
+ * «Сдано раньше (2)» — of a homework that is done «Сданные фото (2)» — at the end of the photo card (site `components/homework-photo-gallery.tsx`, student variant): a finished
+ * check takes its photos off the homework, so they are kept here, batch by batch — «Сдано сегодня, 18:00 · проверено», the words that stood over them. The
  * batch of a running check is not one of them yet: it stands above, under «Сдано в 16:41». What is over is folded: open, the
  * old photos stood between the new one and the button and were taken for it. The first 12 photos, then «Показать все». A tap opens
  * the photo over its batch (`useHomeworkPhotoWindows`), and the viewer says when that was handed in and, where one looks for the bin,
@@ -73,19 +73,21 @@ export function HomeworkSentPhotos({ gallery, attached, before, handedInAt, earl
     wasOpen.current = open;
   }, [open]);
 
+  /** «сегодня, 16:31», as over the photos on the page: of the fold alone one had to count the days back (round 10). */
+  const momentOf = (at: string) => handedInMoment(at, locale, zone, { now: nowMs, days: dict.planner.common.days });
   const checked = gallery.checked.flatMap((batch): Heap[] => {
     if (isCheckRunning(batch.status)) return [];
     // The viewer counts the photos of a batch by their places in it: they keep them.
     const photos = batch.photos.flatMap(({ fileId, originalName }, index) =>
       attached.has(fileId) ? [] : [{ key: `${batch.checkId}-${index}`, fileId, name: originalName, open: () => onOpen(batch.checkId, index) }],
     );
-    const caption = format(batch.status === 'DONE' ? copy.batchChecked : copy.batchFailed, { date: formatInZone(batch.sentAt, 'dayMonthTime', locale, zone) ?? '' });
+    const caption = format(batch.status === 'DONE' ? copy.batchChecked : copy.batchFailed, { date: momentOf(batch.sentAt) });
     return photos.length > 0 ? [{ id: batch.checkId, at: batch.sentAt, caption, photos }] : [];
   });
   const ofTeacher = earlier.map(({ at, photos }): Heap => ({
     id: at,
     at,
-    caption: format(handedInAt(photos), { date: formatDayMonth(at, locale, zone, nowMs) }),
+    caption: format(handedInAt(photos), { date: momentOf(at) }),
     photos: photos.map((photo) => ({ key: keyOf(photo), fileId: photo.fileId, name: photo.originalName, open: () => onOpenEarlier(keyOf(photo)) })),
   }));
   const heaps = [...checked, ...ofTeacher].sort((left, right) => Date.parse(right.at) - Date.parse(left.at));

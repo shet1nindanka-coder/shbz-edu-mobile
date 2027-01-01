@@ -246,7 +246,8 @@ Rules:
   `useWideTablet()` (≥ 1000 pt) — no page has a width of its own for it.
 - **What a person has made is not lost** (round 5 of the test people, `docs/foundation.md` «The fifth walk»: which memory for what) — a
   shot of a solution waits in `unsentPhotos`, a begun form in `useKeptForm`, a mark that was not taken in `keepLostMark` +
-  `<LostMarksToast>`; nothing of it is sent again by itself, the person presses. Without the AI an attached photo **is** handed in, so
+  `<LostMarksToast>`, a line of the whiteboard that
+  was not sent in `boardDisk` (round 10; the outbox goes on by itself when its board is opened again within a day); nothing else of it is sent again by itself, the person presses. Without the AI an attached photo **is** handed in, so
   there a shot waits on the phone for «Сдать на проверку» (`unsentPhotos.add / settle(…, { hold: true })`, round 9). Only a typed note (the student's question to a number,
   the teacher's note about a student) goes by itself through the pending-writes queue. A sign-out empties all of them. Comments on a
   parent call and passwords never go to the disk.

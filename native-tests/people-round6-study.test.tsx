@@ -53,7 +53,7 @@ async function scheduleOf(app: AppHandle) {
 }
 
 describe('a tablet that is split in two (Мария, Даша, Илья)', () => {
-  it('keeps the name, the passwords and the answer of «Имя и пароль», and the question of «Освободить место»', async () => {
+  it('keeps the name, the passwords and the answer of «Имя и пароль», and the question of «Освободить память»', async () => {
     const app = await visit({ as: 'maria@example.com', url: '/settings', device: onTablet });
     await tap(app, '#settings-account');
     await typeTestId(app, 'settings-name', 'Маша');
@@ -225,22 +225,29 @@ describe('«Расписание» (Даша, Тимур, Софья, Саша, 
     expect(hasTestId(app, 'schedule-to-sign-up')).toBe(true);
   });
 
-  it('the month does not jump: a shorter day leaves the room of the highest one until the month is turned', async () => {
+  // Тимур, round 10: and the arrow of the month went from under the finger, for the room of the day was forgotten with its month.
+  it('the month does not jump: a shorter day, and a month without one, leave the room of the highest card until «Сегодня»', async () => {
     const app = await visit({ as: 'timur@example.com', url: '/student/deadlines' });
     const measure = async (height: number) => {
-      const panel = byTestId(app, 'schedule-day-body') as HostNode;
+      const panel = byTestId(app, 'schedule-calendar-height') as HostNode;
       await app.rntl.fireEvent(panel as never, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 340, height } } });
     };
     const room = () => (byTestId(app, 'schedule-day-room')?.props.style as { height?: number } | undefined)?.height ?? 0;
-    await measure(300);
+    await measure(680);
     expect(room()).toBe(0);
     const other = idsOf(app, 'schedule-calendar', /^calendar-day-/).find((id) => byTestId(app, id)?.props.accessibilityState && !(byTestId(app, id)?.props.accessibilityState as { selected?: boolean }).selected) as string;
     await tap(app, `#${other}`);
     // Whatever this renderer has measured of the other day, the two are as high as the first one.
     expect(room()).toBeGreaterThan(200);
-    await measure(120);
+    await measure(500);
     expect(room()).toBe(180);
+    // The day is not open under the next month: a card of its grid alone, and the page as long as it was.
     await tap(app, '#calendar-next');
+    expect(room()).toBeGreaterThan(600);
+    await measure(380);
+    expect(room()).toBe(300);
+    await tap(app, '#calendar-today');
+    await measure(680);
     expect(room()).toBe(0);
   });
 
@@ -343,7 +350,7 @@ describe('the bell, the scores, the profile, the sign-in', () => {
     expect(scaleColumns(338, 1.3)).toBe(2);
   });
 
-  it('a girl is «ученица»; «Освободить место» is a row', async () => {
+  it('a girl is «ученица»; «Освободить память» is a row', async () => {
     const app = await visit({ as: 'polina@example.com', url: '/settings' });
     expect(textIn(app, 'settings-role')).toBe('ученица');
     expect(idsOf(app, 'settings-data', /^settings-/)).toEqual(['settings-data', 'settings-clear-cache']);

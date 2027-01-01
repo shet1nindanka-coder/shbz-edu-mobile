@@ -74,10 +74,12 @@ const ru = {
   contact: {
     // The site says «преподавателю»; the word is «Учитель» (owner 09.12.2026).
     signInHelp: "Не получается войти? Напишите учителю:",
-    write: "Написать учителю",
+    // What it is, and what the press does: after «Написать учителю» a nickname was copied, and nobody wrote to anybody (Вера, Софья, round 10).
+    title: "Контакт учителя",
+    copy: "Скопировать контакт учителя",
     copyHint: "Скопировать",
     copied: "Скопировано",
-    // On a button, in the place of its label.
+    // In the place of the contact, for a while after the press.
     copiedContact: "Скопировано: {contact}"
   },
   settings: {
@@ -118,6 +120,8 @@ const ru = {
     passwordUpdated: "Пароль обновлён",
     // A save that did not go through; what is typed stays.
     nameNotSaved: "Имя не сохранено",
+    // The site's «Укажите имя для профиля» says «вы» to a pupil (Мария, round 10).
+    nameEmpty: "Имя не может быть пустым",
     passwordNotChanged: "Пароль не изменён",
     // The request had left, and nothing has answered.
     passwordUnknown: "Ответа не было: пароль мог смениться",
@@ -143,15 +147,16 @@ const ru = {
       "{n} изменения не сохранены: сервер их не принял. Откройте карточки учеников, чтобы повторить.",
       "{n} изменений не сохранены: сервер их не принял. Откройте карточки учеников, чтобы повторить."
     ],
-    clearCache: "Освободить место",
+    // Not «место» and «записи»: everywhere else those are a place on a lesson and a sign-up for it (round 10).
+    clearCache: "Освободить память",
     // In the place of the button. «Сохранённые данные удалены» was read as the work being gone.
-    cacheCleared: "Готово, место освобождено",
-    clearCacheTitle: "Освободить место?",
+    cacheCleared: "Готово, память освобождена",
+    clearCacheTitle: "Освободить память?",
     // What goes and what stays: «только копии» did not say of what (Полина, with ten photos that were not sent). The staff has no photos.
-    clearCacheBody: "Скачанные файлы и сохранённые страницы загрузятся снова. Фото к ДЗ и записи останутся.",
-    clearCacheStaffBody: "Скачанные файлы и сохранённые страницы загрузятся снова. Записи останутся.",
+    clearCacheBody: "Скачанные файлы и сохранённые страницы загрузятся снова. Фото к ДЗ и заметки останутся.",
+    clearCacheStaffBody: "Скачанные файлы и сохранённые страницы загрузятся снова. Заметки останутся.",
     clearCacheConfirm: "Освободить",
-    clearCacheOfflineTitle: "Освободить место без подключения?",
+    clearCacheOfflineTitle: "Освободить память без подключения?",
     clearCacheOfflineBody:
       "Сейчас нет подключения, и сохранённые данные — всё, что может показать приложение. После этого разделы останутся пустыми, пока связь не вернётся.",
     signOutTitle: "Выйти из аккаунта?",
@@ -342,7 +347,8 @@ const en: typeof ru = {
   },
   contact: {
     signInHelp: "Can't sign in? Write to your teacher:",
-    write: "Write to your teacher",
+    title: "Teacher contact",
+    copy: "Copy the teacher's contact",
     copyHint: "Copy",
     copied: "Copied",
     copiedContact: "Copied: {contact}"
@@ -369,6 +375,7 @@ const en: typeof ru = {
     aiOnWaiting: "What you submitted earlier is with your teacher. AI can check it from the homework itself",
     passwordUpdated: "Password updated",
     nameNotSaved: "Name not saved",
+    nameEmpty: "The name cannot be empty",
     passwordNotChanged: "Password not changed",
     passwordUnknown: "No answer: the password may have changed",
     remindersKicker: "Reminders",
@@ -390,13 +397,13 @@ const en: typeof ru = {
       "{n} change was not saved: the server did not accept it. Open the student's card to try again.",
       "{n} changes were not saved: the server did not accept them. Open the students' cards to try again."
     ],
-    clearCache: "Free up space",
-    cacheCleared: "Done, space freed",
-    clearCacheTitle: "Free up space?",
+    clearCache: "Free up storage",
+    cacheCleared: "Done, storage freed",
+    clearCacheTitle: "Free up storage?",
     clearCacheBody: "Downloaded files and saved pages will load again. Homework photos and notes stay.",
     clearCacheStaffBody: "Downloaded files and saved pages will load again. Notes stay.",
-    clearCacheConfirm: "Free up space",
-    clearCacheOfflineTitle: "Free up space while offline?",
+    clearCacheConfirm: "Free up storage",
+    clearCacheOfflineTitle: "Free up storage while offline?",
     clearCacheOfflineBody:
       "There is no connection right now, and saved data is all the app can show. After that, sections stay empty until the connection returns.",
     signOutTitle: "Sign out?",

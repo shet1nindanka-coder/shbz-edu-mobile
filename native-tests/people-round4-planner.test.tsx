@@ -13,7 +13,7 @@ const ANNA = 'teacher@example.com';
 const IGOR = 'teacher2@example.com';
 const DEV = 'dev@example.com';
 
-const plain = (text: string): string => text.replace(/\u00a0/g, ' ');
+const plain = (text: string): string => text.replace(/\u00a0/g, ' ').replace(/\u2060/g, '');
 const textAt = (app: AppHandle, id: string): string => plain(textOf(byTestId(app, id)!));
 const labelOf = (app: AppHandle, id: string): string => plain(String(byTestId(app, id)?.props.accessibilityLabel ?? ''));
 const isDisabled = (app: AppHandle, id: string): boolean => Boolean((byTestId(app, id)?.props.accessibilityState as { disabled?: boolean } | undefined)?.disabled);
@@ -133,7 +133,7 @@ describe('the picked day of the schedule', () => {
     const app = await visit({ as: IGOR, url: '/teacher/schedule' });
     await tap(app, '#calendar-day-2026-11-19');
     // 12:00, 15:00, 16:00 and 18:00 are his.
-    expect(labelOf(app, 'staff-schedule-day-hours')).toMatch(/^Вы ведёте 4 занятия, 4 ч, за неделю провели \d+ \(\d+ ч( \d+ мин)?\), впереди \d+, за месяц провели \d+ \(\d+ ч( \d+ мин)?\), впереди \d+$/);
+    expect(labelOf(app, 'staff-schedule-day-hours')).toMatch(/^Вы ведёте 4 занятия, 4 ч, за неделю провели \d+ \(\d+ ч( \d+ мин)?\), впереди \d+, за ноябрь провели \d+ \(\d+ ч( \d+ мин)?\), впереди \d+$/);
     await tap(app, '#calendar-day-2026-11-18');
     expect(labelOf(app, 'staff-schedule-day-hours')).toMatch(/^За неделю /);
   });
@@ -193,6 +193,9 @@ describe('«Удалить занятие?»', () => {
   it('the board asks the same, and «Занятия» it leads to has no such row', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons' });
     await tap(app, '#lesson-open-les_ilya_tomorrow');
+    await app.settle();
+    // The AI is still picking this lesson's numbers (5 s of the demo clock): the question names a set only once there is one.
+    await app.advance(8000);
     await app.settle();
     await tap(app, '#lesson-board-menu');
     await slide(app);
@@ -381,7 +384,7 @@ describe('«Занятия» of today', () => {
   it('a pick lost long ago is an error in the list too, not a spinner that turns for ever', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons' });
     await app.settle();
-    expect(textAt(app, 'lesson-open-les_stale')).toContain('ошибка подбора: 1');
+    expect(textAt(app, 'lesson-open-les_stale')).toContain('ИИ не подобрал номера');
     expect(labelOf(app, 'lesson-open-les_stale')).not.toContain('подбор идёт');
   });
 

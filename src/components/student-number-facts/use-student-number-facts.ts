@@ -30,7 +30,7 @@ export type StudentNumberFacts = {
    * is ahead or on. «Уже заданы (7)» of the picker (round 9).
    */
   isGiven: (homeworkNumberId: string) => boolean;
-  /** The topic the student works on now; null — not known. */
+  /** The topic the student works on now, or the next one with a number he has not been given yet; null — not known. */
   openingTopicId: string | null;
 };
 
@@ -89,6 +89,8 @@ export function useStudentNumberFacts(studentId: string | null, enabled: boolean
   };
   const inHomeworkUntil = (homeworkNumberId: string) => numbers.get(homeworkNumberId)?.inHomeworkUntil ?? null;
 
+  const isGiven = (homeworkNumberId: string) => inHomeworkUntil(homeworkNumberId) !== null || unfinished.has(homeworkNumberId) || heldByLessons.has(homeworkNumberId);
+
   return {
     settled: studentId === null || isWaited || reads.every(isAnswered),
     statusOf: (homeworkNumberId) => numbers.get(homeworkNumberId)?.status,
@@ -107,7 +109,7 @@ export function useStudentNumberFacts(studentId: string | null, enabled: boolean
       ),
     isOnLesson: (homeworkNumberId) => lessonBegun(homeworkNumberId) === true,
     isOnLessonAhead: (homeworkNumberId) => lessonBegun(homeworkNumberId) === false,
-    isGiven: (homeworkNumberId) => inHomeworkUntil(homeworkNumberId) !== null || unfinished.has(homeworkNumberId) || heldByLessons.has(homeworkNumberId),
-    openingTopicId: topics ? openingTopicId(topics, isOverviewLate ? null : (overview.data?.overview.current ?? null)) : null,
+    isGiven,
+    openingTopicId: topics ? openingTopicId(topics, isOverviewLate ? null : (overview.data?.overview.current ?? null), isGiven) : null,
   };
 }

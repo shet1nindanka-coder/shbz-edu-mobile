@@ -274,4 +274,36 @@ describe("a condition on the whiteboard", () => {
     assert.equal(place.view?.scale, 1);
     assert.equal(place.view!.y + place.y, 138);
   });
+
+  // Игорь, round 10: with a call folded over the tools the statement went under its strip; Полина had the strip at the top.
+  it("keeps off the window of a call: over one that lies low, under one that lies high, and not at all when that stands aside", () => {
+    const strip = (top: number, left = 200) => ({ minX: left, minY: top, maxX: left + 194, maxY: top + 44 });
+    const tall = { w: 370, h: 300 };
+    const drawn = { minX: 0, minY: 140, maxX: 300, maxY: 420 };
+    const put = (over: ReturnType<typeof strip> | null, taken = [drawn]) => freeCardPlace({ view: at100, room: PHONE.room, taken, card: tall, over });
+    assert.equal(put(null, []).y, 138);
+    // Without the strip there was room down to 728: then it would end under it.
+    assert.deepEqual(freeCardPlace({ view: at100, room: PHONE.room, taken: [drawn], card: { w: 370, h: 285 } }), { x: 16, y: 428, view: null });
+    const moved = put(strip(660));
+    assert.equal(moved.y, 428);
+    assert.ok((moved.view?.y ?? 0) + moved.y + tall.h <= 660 - 8);
+    assert.equal(put(strip(140), []).y, 140 + 44 + 8 + 8);
+    // The bar of the selection comes with the card and sends a strip at the very top down under itself.
+    assert.equal(put(strip(119), []).y, 130 + 44 + 8 + 8);
+    assert.equal(put(strip(660, 420), []).y, 138);
+  });
+});
+
+describe("a picture beside the window of a call", () => {
+  const view: WhiteboardView = { x: 0, y: 0, scale: 1 };
+  const put = (over: { minX: number; minY: number; maxX: number; maxY: number } | null, taken: { minX: number; minY: number; maxX: number; maxY: number }[] = []) =>
+    freeImagePlace({ view, window: PHONE, room: PHONE.room, taken, size: { w: 240, h: 400 }, over });
+  it("stands in the middle of what that leaves", () => {
+    assert.equal(put(null).y, 237);
+    const low = put({ minX: 200, minY: 600, maxX: 394, maxY: 720 });
+    assert.deepEqual([low.x, low.view], [81, null]);
+    assert.ok(low.y >= 130 && low.y + 400 <= 592);
+    // At the side of a tablet it is in nobody's way.
+    assert.equal(put({ minX: 360, minY: 600, maxX: 394, maxY: 720 }).y, 237);
+  });
 });

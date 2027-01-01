@@ -18,6 +18,8 @@ import {
   statusRowsOnBoard,
   statusSignatureRows,
   answerKeyOf,
+  standingPlanError,
+  withoutClosedAnswers,
   exampleNumbers,
   quotedWish,
   withClosedAnswer,
@@ -185,12 +187,18 @@ test("planProgressMoved: the first signature initialises, a later different one 
 });
 
 test("the answer of the AI to an edit: which one was closed, the wish quoted back, the numbers a better one could name", () => {
-  const answer = { id: "lp_1", planError: "plan-error:editNoChanges", planRequestedAt: "2026-12-26T13:41:00.000Z" };
+  const answer = { id: "lp_1", planError: "plan-error:editNoChanges" };
   const closed = withClosedAnswer([], answerKeyOf(answer));
   assert.equal(closed.includes(answerKeyOf(answer)), true);
   assert.equal(withClosedAnswer(closed, answerKeyOf(answer)), closed);
-  // The next request has an answer of its own, even in the same words.
-  assert.equal(closed.includes(answerKeyOf({ ...answer, planRequestedAt: "2026-12-26T13:44:00.000Z" })), false);
+  // The server moves `planRequestedAt` with a mark of attendance too: the closed answer stays closed (Анна, round 10).
+  assert.equal(closed.includes(answerKeyOf({ ...answer, ...{ planRequestedAt: "2026-12-26T13:44:00.000Z" } })), true);
+  // The next request has an answer of its own, even in the same words: an accepted one takes this student's keys off the list.
+  const both = withClosedAnswer(closed, answerKeyOf({ id: "lp_12", planError: null }));
+  assert.deepEqual(withoutClosedAnswers(both, "lp_1"), ["lp_12|lost"]);
+  assert.equal(withoutClosedAnswers(both, "lp_3"), both);
+  // What an older version has written, with a time in it, closes nothing and goes with the next request.
+  assert.equal([`${answerKeyOf(answer)}|2026-12-26T13:41:00.000Z`].includes(answerKeyOf(answer)), false);
   assert.equal(closed.includes(answerKeyOf({ ...answer, id: "lp_2" })), false);
 
   assert.equal(quotedWish("  оставь 519\nи 520 "), "оставь 519 и 520");
@@ -199,6 +207,14 @@ test("the answer of the AI to an edit: which one was closed, the wish quoted bac
   assert.equal(quotedWish("9".repeat(80)), `${"9".repeat(48)}…`);
   assert.equal(exampleNumbers([{ number: "207" }, { number: "112" }, { number: "113" }]), "112, 113");
   assert.equal(exampleNumbers([{ number: "207" }]), "207");
+});
+
+test("standingPlanError: «уже максимум номеров» is false as soon as the set has room, every other reason stays", () => {
+  assert.equal(standingPlanError("plan-error:setFull", 4), null);
+  assert.equal(standingPlanError("plan-error:setFull", 39), null);
+  assert.equal(standingPlanError("plan-error:setFull", 40), "plan-error:setFull");
+  assert.equal(standingPlanError("plan-error:editNoChanges", 4), "plan-error:editNoChanges");
+  assert.equal(standingPlanError(null, 4), null);
 });
 
 test("planRetryOffered: a lost pick always, a failed one while the same request can pass and the AI is on", () => {

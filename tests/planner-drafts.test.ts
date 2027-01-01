@@ -41,6 +41,7 @@ import {
   replaceDraftItems,
   sameDraftSeed,
   setNumberIds,
+  noticeIsAbout,
   shownPlanError,
   stillIssued,
   toDraftItems,
@@ -308,6 +309,15 @@ test("draftFormStart: the fields of a form handed over by another screen; nothin
   assert.deepEqual(draftFormStart({ studentId: "usr_ilya", note: "логарифмы" }, form, now, MSK), empty);
   assert.deepEqual(draftFormStart({ studentId: "usr_polina", note: "логарифмы" }, formOf([POLINA, { id: "usr_ilya", name: "Илья" }], [LOGS]), now, MSK), empty);
   assert.equal(draftFormStart({ studentId: "usr_polina", note: "логарифмы" }, form, now, MSK).teacherNote, "логарифмы");
+  // The minutes of the last homework, where the other screen has said nothing of them (round 10).
+  assert.equal(draftFormStart(null, form, now, MSK, 20).dailyMinutes, 20);
+  assert.equal(draftFormStart({ note: "логарифмы", minutes: 45 }, form, now, MSK, 20).dailyMinutes, 45);
+});
+
+test("noticeIsAbout: under «Софья Орлова» stands no «ДЗ выдано: Лев»; an error of the whole draft is everybody's (Игорь, round 10)", () => {
+  assert.equal(noticeIsAbout({ participantIds: ["lev"] }, "sofia"), false);
+  assert.equal(noticeIsAbout({ participantIds: ["lev", "sofia"] }, "sofia"), true);
+  assert.equal(noticeIsAbout({}, "sofia"), true);
 });
 
 test("draftFormStart: numbers open the form on «Выбрать вручную»; the ones this student has counted, or gone ones, are left out", () => {
@@ -596,8 +606,10 @@ test("shownPlanError: nothing about an issued set; «Срок уже прошё�
   assert.equal(shownPlanError(failed("homeworkParams"), deadline), null);
   assert.equal(shownPlanError(failed("homeworkParams"), iso(-DAY)), null);
   assert.equal(shownPlanError(failed("homeworkParams"), null), "plan-error:homeworkParams");
+  // Full once, with room again since: no failure of the set.
+  assert.equal(shownPlanError(failed("setFull"), deadline), null);
   // The sentence rows of the database had before the codes.
-  assert.equal(shownPlanError({ issuedAssignmentId: null, planError: "Дедлайн уже в прошлом или тема не задана — создайте новый черновик." }, deadline), null);
+  assert.equal(shownPlanError({ items: [], issuedAssignmentId: null, planError: "Дедлайн уже в прошлом или тема не задана — создайте новый черновик." }, deadline), null);
 });
 
 test("stillIssued: every homework of the issue is still the participants' own", () => {

@@ -40,6 +40,8 @@ export type DraftNotice = {
   text: string;
   /** «ДЗ выдано: Артём, Кирилл, до …» — the homework it speaks of: what «Отменить» cancels, and without which the sentence is false. */
   issuedAssignmentIds?: string[];
+  /** Of whom it speaks; absent — of the whole draft. Under «Софья Орлова» stood «ДЗ выдано: Лев» (`noticeIsAbout`). */
+  participantIds?: readonly string[];
 };
 
 /** What one participant is busy with (its controls are disabled meanwhile). */
@@ -162,8 +164,8 @@ export function useDraftBoard(planId: string) {
     [refetchBoard, queryClient],
   );
   const fail = useCallback(
-    (error: unknown, fallback: string) => {
-      setNotice({ tone: 'error', text: failedActionText(error, fallback) });
+    (error: unknown, fallback: string, participantId?: string | null) => {
+      setNotice({ tone: 'error', text: failedActionText(error, fallback), ...(participantId ? { participantIds: [participantId] } : {}) });
       readAfter(error);
     },
     [readAfter],
@@ -252,7 +254,7 @@ export function useDraftBoard(planId: string) {
       // `numbersRequired`, `tooManyMain` (40 numbers in a set), `participantNotFound`, `homeworkAlreadyIssued`,
       // `blockedNumbers`, `saveFailed`. «Добавить номер» says itself why its numbers are not in the set (`addNumbers`).
       if (input.adding) readAfter(error);
-      else fail(error, t.saveItemsFailed);
+      else fail(error, t.saveItemsFailed, input.participantId);
     },
     onSettled: (_result, _error, input) => setBusyFor(input.participantId, null),
   });
@@ -317,13 +319,13 @@ export function useDraftBoard(planId: string) {
       patchBoard((current) => markDraftParticipantPending(current, participantId, accepted.planRequestedAt));
       invalidateDraftLists(queryClient);
     },
-    onError: (error, { params }) => {
+    onError: (error, { participantId, params }) => {
       planWait.note(error);
       // `participantNotFound`, `homeworkAlreadyIssued`, `editInstructionRequired`, `editNeedsItems`, `budgetExhausted`,
       // `plannerUnavailable`, `queueFull`: the previous set and error stay as they are. The form says itself why its pick was
       // not taken (`askAi`); the board is only read again.
       if (params) readAfter(error);
-      else fail(error, t.regenerateFailed);
+      else fail(error, t.regenerateFailed, participantId);
     },
     onSettled: (_result, _error, { participantId }) => setBusyFor(participantId, null),
   });
@@ -348,7 +350,7 @@ export function useDraftBoard(planId: string) {
       if (participantId) setBusyFor(participantId, 'issue');
       else setDraftBusy('issueAll');
     },
-    onSuccess: (result) => {
+    onSuccess: (result, participantId) => {
       const outcome = issueOutcomeOf(result);
       // The notice, «Выдано» in the header and the button that leaves it come in one frame.
       patchBoard((current) => markDraftIssued(current, result.issued, new Date(now).toISOString()));
@@ -368,20 +370,21 @@ export function useDraftBoard(planId: string) {
                   zone,
                 ),
           issuedAssignmentIds: outcome.assignmentIds,
+          participantIds: result.issued.map((entry) => entry.participantId),
         });
         setUndoIssueOpen(true);
       } else if (outcome.notice === 'alreadyIssued') {
-        setNotice({ tone: 'success', text: t.alreadyIssued });
+        setNotice({ tone: 'success', text: t.alreadyIssued, ...(participantId ? { participantIds: [participantId] } : {}) });
       }
       setIssueFailures(outcome.failures);
       void refetchBoard();
       // The new homework appears on the student's card, the assign board and the teacher's overview.
       invalidateDraftLists(queryClient);
     },
-    onError: (error) => {
+    onError: (error, participantId) => {
       draftWait.note(error);
       // `missingTopicOrDeadline`, `deadlinePassed`, `draftNotFound`.
-      fail(error, t.issueFailed);
+      fail(error, t.issueFailed, participantId);
     },
     onSettled: (_result, _error, participantId) => {
       if (participantId) setBusyFor(participantId, null);
@@ -394,7 +397,7 @@ export function useDraftBoard(planId: string) {
    * already (cancelled on another device) is what was asked for.
    */
   const undoIssue = useMutation({
-    mutationFn: async (assignmentIds: readonly string[]) => {
+    mutationFn: async ({ assignmentIds }: { assignmentIds: readonly string[]; participantIds?: readonly string[] }) => {
       for (const assignmentId of assignmentIds) {
         try {
           await api.teacherStudents.cancelHomework(assignmentId);
@@ -407,11 +410,11 @@ export function useDraftBoard(planId: string) {
       begin();
       setDraftBusy('undoIssue');
     },
-    onSuccess: (_result, assignmentIds) => {
+    onSuccess: (_result, { assignmentIds, participantIds }) => {
       patchBoard((current) => markDraftUnissued(current, assignmentIds));
-      setNotice({ tone: 'success', text: t.issueUndone });
+      setNotice({ tone: 'success', text: t.issueUndone, participantIds });
     },
-    onError: (error) => setNotice({ tone: 'error', text: failedActionText(error, t.undoFailed) }),
+    onError: (error, { participantIds }) => setNotice({ tone: 'error', text: failedActionText(error, t.undoFailed), participantIds }),
     onSettled: () => {
       setDraftBusy(null);
       // Also after a failure: some of the homework may be cancelled by then.
@@ -503,7 +506,7 @@ export function useDraftBoard(planId: string) {
     wishFor,
     issueOne: (participantId: string) => issue.mutate(participantId),
     issueAll: () => issue.mutate(null),
-    undoIssue: (assignmentIds: readonly string[]) => undoIssue.mutate(assignmentIds),
+    undoIssue: (assignmentIds: readonly string[]) => undoIssue.mutate({ assignmentIds, participantIds: notice?.participantIds }),
     deadline,
     remove,
   };

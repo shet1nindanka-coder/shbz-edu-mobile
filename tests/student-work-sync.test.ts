@@ -33,6 +33,7 @@ import {
   numbersByTopic,
   openRequests,
   theoryOfLesson,
+  topicsToName,
   theoryOfNumber,
   theoryTopics,
   topicCount,
@@ -93,15 +94,21 @@ describe("homework detail", () => {
   // Полина, Саша, round 9: «Отметки ставит учитель» over «Решение проверит учитель», in every homework.
   it("without the AI every mark is the teacher's (100 §5.6), and the card under it says so", () => {
     assert.deepEqual(homeworkHints(false, null, false), []);
-    assert.deepEqual(homeworkHints(false, "old", false), ["oldMarksTeacher"]);
-    assert.deepEqual(homeworkHints(true, "old", false), ["overdue", "oldMarksToo"]);
-    assert.deepEqual(homeworkHints(false, "unsent", false), ["oldMarksSent"]);
-    assert.deepEqual(homeworkHints(true, "unsent", false), ["overdue", "oldMarksSent"]);
+  });
+
+  // Кирилл, Илья, round 10: one fact had five sentences, up to three lines under every fresh homework.
+  it("of the marks there are two sentences, whoever checks", () => {
+    for (const aiChecks of [true, false]) {
+      assert.deepEqual(homeworkHints(false, "old", aiChecks), ["oldMarks"]);
+      assert.deepEqual(homeworkHints(true, "old", aiChecks), ["overdue", "oldMarks"]);
+      assert.deepEqual(homeworkHints(false, "unsent", aiChecks), ["oldMarksSent"]);
+      assert.deepEqual(homeworkHints(true, "unsent", aiChecks), ["overdue", "oldMarksSent"]);
+    }
   });
 
   // Кирилл and his father, round 7: a homework he had not touched was overdue and red, and nothing said where the red had come from.
   it("an overdue one with marks of earlier work says both, the deadline first", () => {
-    assert.deepEqual(homeworkHints(true, "old"), ["overdue", "oldMarksToo"]);
+    assert.deepEqual(homeworkHints(true, "old"), ["overdue", "oldMarks"]);
   });
 
   // Даша, round 2: the bell brought her to a homework with one more number, and nothing on the page said which.
@@ -123,6 +130,8 @@ describe("homework detail", () => {
     // «Сдано, ждёт проверки» of the whole homework is the headline; a change made since is what the bell brought him for.
     assert.equal(homeworkFact({ ...quiet, attached: 25, waits: true, mistakes: 1 }), "waits");
     assert.equal(homeworkFact({ ...quiet, attached: 25, waits: true, handedInAt: at(11), changedAt: at(12) }), "changed");
+    // Тимур, round 10: a second photo of it is not handed in, and that is what he can do.
+    assert.equal(homeworkFact({ ...quiet, attached: 2, waits: true, handedInAt: at(11), changedAt: at(12), unsentMore: true }), "unsentMore");
     // Handed in: by the check, or by the newest photo of one that has no check.
     assert.deepEqual([laterOf(null, at(12)), laterOf(at(11), at(12)), laterOf(at(12), at(11)), laterOf(at(11), undefined), laterOf(undefined, null)], [at(12), at(12), at(12), at(11), null]);
   });
@@ -149,8 +158,17 @@ describe("homework detail", () => {
     assert.equal(marksOrigin({ ...attached, latestCheckStatus: "CHECKING" }), null);
     // The teacher has marked with all of them before him: the marks are of these photos.
     assert.equal(marksOrigin({ ...attached, photosReviewed: true }), null);
-    assert.deepEqual(homeworkHints(false, "unsent"), ["oldMarksUnsent"]);
-    assert.deepEqual(homeworkHints(true, "unsent"), ["overdue", "oldMarksUnsent"]);
+  });
+
+  // Даша, round 10: «Отметки — с прошлых работ» turned into «Отметки ставит автопроверка» the moment she pressed «Сдать», over the same red tiles.
+  it("while photos wait for an answer the marks are of before, whatever was checked earlier", () => {
+    const checked = { numbers: [{ status: "RED" as const }], latestCheckStatus: "DONE" as const, photosCount: 0 };
+    assert.equal(marksOrigin(checked), null);
+    assert.equal(marksOrigin(checked, true), "unsent");
+    assert.equal(marksOrigin({ ...checked, latestCheckStatus: "CHECKING", photosCount: 1 }, true), "unsent");
+    // A first photo still on the phone: «Отметки прежние» already, and nothing changes as it goes.
+    assert.equal(marksOrigin({ ...checked, latestCheckStatus: null }, true), "unsent");
+    assert.equal(marksOrigin({ ...checked, numbers: [{ status: null }] }, true), null);
   });
 
   it("orders numbers main topic first, then by appearance", () => {
@@ -266,7 +284,7 @@ describe("«Занятие» texts", () => {
 
   it("every request that waits is a row, the earliest first; the newest alone until the schedule is there (Илья, round 3)", () => {
     const lesson = (id: string, startsAt: string, signup: ScheduleLessonDto["signup"] = "requested", status: ScheduleLessonDto["status"] = "ACTIVE") =>
-      ({ id, startsAt, durationMinutes: 90, signup, status, enrolled: false, nameNearTime: "Математика" });
+      ({ id, startsAt, durationMinutes: 90, signup, status, enrolled: false, nameNearTime: "Математика", teacherNames: ["Игорь Соколов"] });
     const newest = { lessonId: "b", title: "Математика, понедельник 11:30", startsAt: "2026-11-16T08:30:00Z" };
     const rows = (lessons: ReturnType<typeof lesson>[] | undefined, asked: typeof newest | null = newest, now = NOW) =>
       requestRows(lessons, asked, now, { locale: "ru", zone, days: ru.planner.common.days }).map(({ lessonId, name, when }) => `${lessonId} ${name} ${when}`.replaceAll("\u00a0", " "));
@@ -275,6 +293,9 @@ describe("«Занятие» texts", () => {
       "a Математика Сегодня, 11:15–12:45",
       "b Математика Сегодня, 11:30–13:00",
     ]);
+    // Who is to answer (Вера, round 10); of a lesson the schedule has not heard of nobody is named.
+    const leaders = (lessons: ReturnType<typeof lesson>[]) => requestRows(lessons, newest, NOW, { locale: "ru", zone, days: ru.planner.common.days }).map(({ teacherNames }) => teacherNames);
+    assert.deepEqual(leaders([lesson("a", "2026-11-16T08:15:00Z")]), [["Игорь Соколов"], []]);
     // Taken back or answered a moment ago: the schedule knows better.
     for (const answer of ["request", "declined"] as const) assert.deepEqual(rows([lesson("b", "2026-11-16T08:30:00Z", answer)]), []);
     assert.deepEqual(rows([{ ...lesson("b", "2026-11-16T08:30:00Z", "locked"), enrolled: true }]), []);
@@ -290,7 +311,7 @@ describe("«Занятие» texts", () => {
 
   // Мария, round 8: the lesson was over, «Обзор» said so, and the tab went on spinning «Ждём ответа учителя».
   it("a request nobody has answered by the end is told to be over; beside one that still waits it is left out", () => {
-    const lesson = (id: string, startsAt: string) => ({ id, startsAt, durationMinutes: 90, signup: "requested" as const, status: "ACTIVE" as const, enrolled: false, nameNearTime: "Математика" });
+    const lesson = (id: string, startsAt: string) => ({ id, startsAt, durationMinutes: 90, signup: "requested" as const, status: "ACTIVE" as const, enrolled: false, nameNearTime: "Математика", teacherNames: [] });
     const rows = (lessons: ReturnType<typeof lesson>[], now: number) =>
       requestRows(lessons, null, now, { locale: "ru", zone, days: ru.planner.common.days }).map(({ lessonId, over }) => [lessonId, over]);
     const [first, second] = [lesson("first", "2026-11-16T08:00:00Z"), lesson("second", "2026-11-16T08:30:00Z")];
@@ -302,6 +323,15 @@ describe("«Занятие» texts", () => {
     // Over his own lesson that is on: of lessons that are still on alone.
     assert.deepEqual(requestsBeside([first, second], "own", Date.parse("2026-11-16T09:30:00Z")).map(({ id }) => id), ["second"]);
     assert.deepEqual(requestsBeside([first, second], "second", NOW).map(({ id }) => id), ["first"]);
+  });
+
+  // Полина, round 10: «Тема: Линейные уравнения» here and «Темы: Системы уравнений, Линейные уравнения» on «Обзор».
+  it("the next lesson names all its topics, or none when each has its row with the theory", () => {
+    const [both, one] = [[{ title: "Системы" }, { title: "Дроби" }], [{ title: "Системы" }]];
+    assert.deepEqual(topicsToName("Математика", ["Системы", "Дроби"], one), ["Системы", "Дроби"]);
+    assert.deepEqual(topicsToName("Математика", ["Системы", "Дроби"], both), []);
+    assert.deepEqual(topicsToName("Математика · Системы, Дроби", ["Системы", "Дроби"], []), []);
+    assert.deepEqual(topicsToName("Математика", [], one), []);
   });
 
   it("the topics of the next lesson that have a theory file, at most four", () => {

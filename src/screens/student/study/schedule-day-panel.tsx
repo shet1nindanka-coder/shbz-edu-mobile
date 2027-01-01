@@ -13,7 +13,7 @@ import { Text, useEventAnnouncement } from '@/ui';
 import { DayHomeworks } from './day-homeworks';
 import type { DeadlineItem } from './deadline-model';
 import { DayFold, ScheduleLessonRow } from './schedule-lessons';
-import { relativeDay, studentPastDay, studentToday, type OwnDayKind } from './schedule-model';
+import { relativeDay, studentDay, type OwnDayKind } from './schedule-model';
 import type { HomeworkStates } from './use-homework-states';
 
 export type ScheduleDayPanelProps = {
@@ -34,15 +34,13 @@ export type ScheduleDayPanelProps = {
   onJump: (dayKey: string) => void;
   onOpenLesson: (lesson: ScheduleLessonDto) => void;
   onOpenHomework: (item: DeadlineItem) => void;
-  /** Where what is over today begins, folded or not; null — it stands with the rest of the day. */
+  /** Where his own lessons that are over begin today; null — he had none yet, or it is another day. */
   overRef?: Ref<ViewInstance>;
-  /** The fold of the day: «Прошедшие занятия» of today, «Другие занятия» of a day that is over. */
+  /** The fold of the day, the lessons of others that are over: «Другие прошедшие занятия» of today, «Другие занятия» of a past day. */
   overOpen: boolean;
   onToggleOver: () => void;
   /** It has been unfolded: the owner of the scroller brings the rows into sight. */
   onUnfoldOver: (rows: ViewInstance | null, toggle: ViewInstance | null) => void;
-  /** For `useDayRoom`: how high what stands under the head is, told anew for every day. */
-  onHeight?: (dayKey: string, height: number) => void;
 };
 
 /**
@@ -51,9 +49,7 @@ export type ScheduleDayPanelProps = {
  * the day's lessons and its homework deadlines as rows, without captions: a lesson starts with its time, a homework says «до
  * 23:59» and «0/3». An own lesson says so in its row — here nothing else does.
  *
- * Today begins with his own lessons, the one that is on first, then those of others and the homeworks; what is over is last
- * (`studentToday`): by time alone two finished lessons of others pushed the running one under the dock (Артём). A day that is over is his own
- * first, lessons and homeworks, and those of others behind one row (`studentPastDay`). A day ahead is whole and by time. An empty
+ * In what order, and what of it stands behind one row: `studentDay`. His own lessons that are over are in sight also today. An empty
  * day says so and leads to the nearest one that has something — of his own, when there is any: «Ближайшее — сегодня» led a newcomer to
  * lessons of others, with hers three days away (Вера). Of a day the server gives no lessons of any more it is not said that it had none.
  */
@@ -74,21 +70,14 @@ export function ScheduleDayPanel({
   overOpen,
   onToggleOver,
   onUnfoldOver,
-  onHeight,
 }: ScheduleDayPanelProps) {
   const styles = useStyles();
   const { dict, m, zone } = useI18n();
   const moveOf = useLessonMove();
   const todayKey = zonedDayKey(now, zone);
-  const order = dayKey === todayKey ? studentToday(lessons) : null;
-  const gone = dayKey < todayKey ? studentPastDay(lessons) : null;
-  // What stands before the homeworks and what after them. Nothing on and nothing ahead: today is a day like the others.
-  const split = gone
-    ? { first: gone.own, last: gone.others, fold: gone.folds ? 'others' : null }
-    : order && order.ahead.length > 0
-      ? { first: order.ahead, last: order.over, fold: order.folds ? 'over' : null }
-      : { first: lessons, last: [], fold: null };
-  const fold = { lessons: split.last, open: overOpen, onToggle: onToggleOver, onOpenLesson, onUnfold: onUnfoldOver };
+  const isToday = dayKey === todayKey;
+  const day = studentDay(lessons, isToday ? 'today' : dayKey < todayKey ? 'past' : 'ahead');
+  const isFollowed = { first: deadlines.length + day.over.length + day.others.length > 0, homeworks: day.over.length + day.others.length > 0, over: day.others.length > 0 };
 
   const rows = (part: readonly ScheduleLessonDto[], followed: boolean) =>
     part.map((lesson, index) => (
@@ -98,8 +87,7 @@ export function ScheduleDayPanel({
   return (
     <View testID="schedule-day-panel">
       <ScheduleDayHead dayKey={dayKey} relative={relativeDay(dayKey, now, zone, dict.schedule.calendar)} onPrev={() => onStep(-1)} onNext={() => onStep(1)} testID="schedule-day" />
-      {/* The key: a day as high as the one before it would say nothing. The head stays, with the arrow under the finger. */}
-      <View key={dayKey} onLayout={onHeight ? (event) => onHeight(dayKey, event.nativeEvent.layout.height) : undefined} testID="schedule-day-body">
+      <View testID="schedule-day-body">
         {lessons.length === 0 && deadlines.length === 0 ? (
           <View style={styles.empty}>
             <Text variant="body" color="textMuted" testID={reachNote === null ? 'schedule-day-empty' : 'schedule-day-reach'}>
@@ -118,20 +106,27 @@ export function ScheduleDayPanel({
           </View>
         ) : (
           <>
-            {rows(split.first, deadlines.length > 0 || split.last.length > 0)}
-            <DayHomeworks items={deadlines} states={homeworkStates} now={now} onOpenHomework={onOpenHomework} divided={split.last.length > 0} />
-            {split.last.length > 0 ? (
-              // What is over today is where «Сегодня — под календарём · 2» of his past lessons leads; the lessons of others are not.
-              <View ref={gone ? undefined : overRef} collapsable={false}>
-                {split.fold === 'over' ? (
-                  <DayFold {...fold} label={format(dict.students.lessons.pastLessons, { n: split.last.length })} testID="schedule-day-over" />
-                ) : split.fold === 'others' ? (
-                  <DayFold {...fold} label={format(m.student.schedule.pastOthers, { n: split.last.length })} testID="schedule-day-others" />
-                ) : (
-                  rows(split.last, false)
-                )}
+            {rows(day.first, isFollowed.first)}
+            <DayHomeworks items={deadlines} states={homeworkStates} now={now} onOpenHomework={onOpenHomework} divided={isFollowed.homeworks} />
+            {day.over.length > 0 ? (
+              // «Сегодня — под календарём · 2» of his past lessons leads here.
+              <View ref={overRef} collapsable={false}>
+                {rows(day.over, isFollowed.over)}
               </View>
             ) : null}
+            {day.folds ? (
+              <DayFold
+                lessons={day.others}
+                open={overOpen}
+                onToggle={onToggleOver}
+                onOpenLesson={onOpenLesson}
+                onUnfold={onUnfoldOver}
+                label={format(isToday ? m.student.schedule.pastOthersToday : m.student.schedule.pastOthers, { n: day.others.length })}
+                testID={isToday ? 'schedule-day-over' : 'schedule-day-others'}
+              />
+            ) : (
+              rows(day.others, false)
+            )}
             {reachNote === null ? null : (
               <Text variant="small" color="textMuted" style={styles.reach} testID="schedule-day-reach">
                 {reachNote}

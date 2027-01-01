@@ -12,6 +12,7 @@ import type { AnyApiErrorCode } from "@/api/errors";
 import type { Locale, ParentCallEntry, ParentCallReminder, ParentCallReminderState, ParentCallStudentOverview } from "@/api/types";
 import { LIMITS } from "@/api/types";
 import { formatDayMonth, formatInZone, shortDay } from "@/domain/dates";
+import { keepTogether } from "@/domain/keep-together";
 import { parentCallMomentFor, type ParentCallDayChoice } from "@/domain/parent-call-state";
 import type { DateInput } from "@/domain/moscow-time";
 import { namesakeIds } from "@/domain/student-list";
@@ -106,17 +107,16 @@ export function attentionChip(state: ParentCallReminderState, t: CallsDict, shor
 /** The app's own words of a row (`m.calls.row`). */
 type RowTexts = { never: string; noAnswer: string; unsaved: string };
 
-/** A calm row whose call comes within so many days says it: tomorrow it is «пора», and it was not to come without a word. */
-const SOON_DAYS = 3;
-
 /**
- * The one caption of a list row, and only when it says something the chip does not. On a row whose call is due: how long ago the
- * parents were last reached («30 дней назад»; `never` — «родителям не звонили» — before the first such call), or an unanswered try of today or
- * yesterday: «не звонили» beside the call she had just logged said that it was not.
+ * The caption of a list row: when the parents were last talked to, for every student. Empty, «called lately», «soon due» and «never called»
+ * looked the same, and three rounds of test people asked (Анна, round 10; round 5 had left the calm rows silent).
  *
- * A calm row says what is not as usual, one fact: what was done today («сегодня» is the answer to «Сохранить»), that nobody has
- * answered since the last talk, that they were never called, or that the call comes in `SOON_DAYS`. Whoever is fine stays empty: it is
- * not a column of dates. Empty, «never called» and «called lately» looked the same (Анна).
+ * A calm row has one fact, the latest: nobody has answered since the last talk («не дозвонились 10 дней назад»), else how long ago the
+ * talk was («сегодня» is the answer to «Сохранить»), else `never` — «родителям не звонили».
+ *
+ * On a row whose call is due the days of the talk are the reason, and an unanswered try since stands behind them, however old it is: «50 дней
+ * назад · не дозвонились 3 дня назад» — without it the row read as of a student nobody has thought of. Who was never reached and was tried
+ * has the try alone: «не звонили» beside it was not true.
  *
  * Students are shared (27.11.2026), so a row names no teacher — who called is
  * in each history entry. Everything else — the dates, the unanswered attempt — is in the row's spoken name
@@ -128,7 +128,7 @@ const SOON_DAYS = 3;
  * it. `unsaved` — a call is typed about him and not in the journal.
  *
  * `consentNote` — «согласия ещё нет» of a student whose parent has not answered about the AI (100 §6.7): the call is the moment to ask, the
- * list is where it is chosen whom to call. It is the last part, alone where the row has nothing else to say, and never a chip.
+ * list is where it is chosen whom to call. It is the last part and never a chip.
  */
 export function callRowCaption(
   student: ParentCallStudentOverview,
@@ -136,8 +136,8 @@ export function callRowCaption(
   texts: RowTexts,
   locale: Locale,
   { consentNote, namesake = false, unsaved = false }: { namesake?: boolean; unsaved?: boolean; consentNote?: string } = {},
-): string | undefined {
-  return [namesake ? student.studentLogin : undefined, callFact(student, t, texts, locale, unsaved), student.consentPending ? consentNote : undefined].filter(Boolean).join(" · ") || undefined;
+): string {
+  return [namesake ? student.studentLogin : undefined, callFact(student, t, texts, locale, unsaved), student.consentPending ? consentNote : undefined].filter(Boolean).join(" · ");
 }
 
 function callFact(
@@ -146,17 +146,14 @@ function callFact(
   texts: RowTexts,
   locale: Locale,
   unsaved: boolean,
-): string | undefined {
+): string {
   if (unsaved) return texts.unsaved;
-  const { state, daysSinceAnchor, daysUntilDue } = student.reminder;
-  const calm = state === "ok";
-  const reached = student.lastReachedAt ? agoLabel(daysSinceAnchor, t, locale) : null;
-  const triedAgo = student.attemptAfterLastReached ? student.attemptDaysAgo : null;
-  const tried = triedAgo === null ? null : format(texts.noAnswer, { ago: agoLabel(triedAgo, t, locale) });
-  if (!calm) return tried !== null && (triedAgo ?? 0) <= 1 ? tried : (reached ?? texts.never);
-  if (tried !== null) return tried;
-  if (reached === null) return texts.never;
-  return daysSinceAnchor <= 0 || daysUntilDue <= SOON_DAYS ? reached : undefined;
+  // «3 дня назад» is never torn; the facts themselves break at their dot (`FactLine` of the row).
+  const ago = (days: number) => keepTogether(agoLabel(days, t, locale));
+  const reached = student.lastReachedAt ? ago(student.reminder.daysSinceAnchor) : null;
+  const tried = student.attemptAfterLastReached && student.attemptDaysAgo !== null ? format(texts.noAnswer, { ago: ago(student.attemptDaysAgo) }) : null;
+  if (student.reminder.state !== "ok" && reached !== null && tried !== null) return `${reached} · ${tried}`;
+  return tried ?? reached ?? texts.never;
 }
 
 /** Ids of the rows whose name another student of the school bears too (`isNamesake`); of an answer without that field — another row on the screen. */

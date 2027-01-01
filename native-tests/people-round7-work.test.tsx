@@ -168,8 +168,8 @@ describe('red that is of earlier work (Кирилл, Даша)', () => {
     const [left] = ['308', '310'].filter((label) => new RegExp(`Ещё сдать: .*${label}`).test(textIn(app, 'homework-check-result')));
     expect(left).toBe('310');
     await showHomeworkNumber(app, '310');
-    expect(textIn(app, 'number-left-310')).toBe('Ещё не сдан');
-    expect(textIn(app, 'number-old-mark-310')).toBe('Отметка — с прошлой работы');
+    // One line (round 10): two grey ones under a red tile were a paragraph.
+    expect(textIn(app, 'number-left-310')).toBe('Ещё не сдан. Отметка — с прошлой работы');
     expect(isRedChip(app, '310')).toBe(true);
     // There is nothing to be done again in it: the list said «перерешать», and inside stood «Ещё сдать: 310» (Даша, the last look).
     await go(app, '/student');
@@ -182,7 +182,7 @@ describe('red that is of earlier work (Кирилл, Даша)', () => {
     await app.rntl.act(async () => void app.queryClient.invalidateQueries());
     await app.settle();
     await showHomeworkNumber(app, '310');
-    expect(hasTestId(app, 'number-old-mark-310')).toBe(false);
+    expect(textIn(app, 'number-card-310')).not.toContain('с прошлой работы');
     await go(app, '/student');
     expect(textIn(app, 'home-upcoming-card-hw_sofia_1')).toContain('перерешать');
   });
@@ -221,8 +221,10 @@ describe('a number that is solved after all (Артём)', () => {
     await showHomeworkNumber(app, '302');
     expect(textIn(app, 'check-result-302')).toMatch(/^Автопроверка: верно, но не с первого раза/);
     expect(hasMark(app, '302')).toBe(false);
+    // Said by the line under the statement, it is not said beside the number as well (round 10).
     await showHomeworkNumber(app, '301');
-    expect([hasMark(app, '301'), textIn(app, 'number-status-301')]).toEqual([true, 'решено']);
+    expect(textIn(app, 'check-result-301')).toBe('Автопроверка: верно');
+    expect([hasMark(app, '301'), hasTestId(app, 'number-status-301')]).toEqual([false, false]);
   });
 
   it('without an answer the remark says when it was', async () => {

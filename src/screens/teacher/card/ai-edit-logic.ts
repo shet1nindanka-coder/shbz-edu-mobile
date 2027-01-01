@@ -39,6 +39,12 @@ export function isLockedNumber(assignment: Edited, number: Edited['numbers'][num
   return number.status !== null || assignment.checks.some((check) => check.results.some((result) => result.number === number.number));
 }
 
+/** The numbers of the homework as its tiles stand: those that can be taken out first, each part in its order. Of forty the first twenty-seven were pale. */
+export function removableFirst(assignment: Edited): { number: Edited['numbers'][number]; locked: boolean }[] {
+  const tiles = assignment.numbers.map((number) => ({ number, locked: isLockedNumber(assignment, number) }));
+  return [...tiles.filter((tile) => !tile.locked), ...tiles.filter((tile) => tile.locked)];
+}
+
 export type EditRefusalReason =
   | { kind: 'counted' | 'locked' | 'present' | 'absent' | 'unknown'; n: string }
   | { kind: 'absentHint'; n: string; found: string }

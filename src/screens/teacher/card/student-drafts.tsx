@@ -4,11 +4,13 @@ import { errorText } from '@/api';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { loadFailureOf } from '@/components/load-failure';
 import { formatDayMonthTime } from '@/domain/dates';
+import { deadlineCaption } from '@/domain/deadline-caption';
+import { keepTogether } from '@/domain/keep-together';
 import { format, plural, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { useNowTick } from '@/services/clock';
 import { makeStyles, useTheme } from '@/theme';
-import { ListCard, ListRow, Notice, Spinner, TextButton } from '@/ui';
+import { FactLine, ListCard, ListRow, Notice, Spinner, Text, TextButton } from '@/ui';
 
 import { usePanelRow } from '../students/use-panel-row';
 import type { StudentDraftsQuery } from './use-student-drafts';
@@ -24,10 +26,11 @@ export type StudentDraftsProps = {
 
 /**
  * The student's homework drafts over «Выдать» and «Проверка» (the site's `StudentHomeworkDrafts`, owner 23.12.2026: an
- * unissued draft is visible at the student, or a second homework is prepared next to it). A row says what it is, «Черновик» — that
- * the student does not see it is spoken here and written on its own page —, on the right the size of the set, or a spinner while the AI selects it (98 §3.5); it
- * opens the draft. From two on they are one closed row «Черновики ДЗ (3)»: both tabs are opened for what stands under it, and three
- * drafts put that a screen lower. The deadline is spoken. No drafts — nothing; a read that failed says so, or the teacher would believe
+ * unissued draft is visible at the student, or a second homework is prepared next to it). One alone says what it is and when it is due, «Черновик · до
+ * пятницы» — that the student does not see it is written on its own page —, on the right the size of the set, «4 номера», or a spinner while the AI selects
+ * it (98 §3.5); it opens the draft. From two on they are one closed row «Черновики ДЗ (3)»: both tabs are opened for what stands under it, and three
+ * drafts put that a screen lower. Under that name the deadline is what tells one from another, in the words of every row of a draft: «Черновик» stood there
+ * five times (Анна, round 10). No drafts — nothing; a read that failed says so, or the teacher would believe
  * that nothing is prepared.
  */
 export function StudentDrafts({ drafts, open, onToggle, panel = false }: StudentDraftsProps) {
@@ -54,6 +57,7 @@ export function StudentDrafts({ drafts, open, onToggle, panel = false }: Student
 
   const all = drafts.data;
   const rows = all.map((draft, index) => {
+    const deadline = deadlineCaption(draft.deadlineAt, false, now, locale, m.common.deadline, zone);
     const size = draft.numbersCount > 0 ? plural(locale, draft.numbersCount, t.list.numberForms) : null;
     return (
       <ListRow
@@ -61,10 +65,19 @@ export function StudentDrafts({ drafts, open, onToggle, panel = false }: Student
         title={draft.title}
         titleLines={2}
         {...(panel ? panelRow(false, index < all.length - 1) : null)}
-        subtitle={m.teacher.review.draft}
+        subtitleNode={
+          <FactLine
+            facts={[
+              all.length < 2 ? m.teacher.review.draft : null,
+              <Text key="deadline" variant="small" color={deadline.attention ? 'redText' : 'textMuted'}>
+                {keepTogether(deadline.text)}
+              </Text>,
+            ]}
+          />
+        }
         right={draft.selecting ? <Spinner size={theme.sizes.icon.sm} color="accentSolid" /> : undefined}
         // An empty set has no figure: «0» would only say that something went wrong, and that is on the draft's page.
-        meta={draft.numbersCount > 0 ? String(draft.numbersCount) : undefined}
+        meta={size ?? undefined}
         accessibilityLabel={[
           draft.title,
           t.studentDrafts.title,

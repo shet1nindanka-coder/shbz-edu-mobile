@@ -2,7 +2,7 @@
 import type { HomeworkDeadlineSummary, NotificationItem, ScheduleLessonDto } from '@/api/types';
 import { lessonNameNearTime } from '@/domain/auto-title';
 import { checkedHomeworkIds, recordOfRow, type CheckRecord } from '@/domain/check-record';
-import { checkSummary, type CheckSummaryTexts } from '@/domain/check-summary';
+import { checkSummary, missingNumbers, type CheckSummaryTexts } from '@/domain/check-summary';
 import { formatInZone, formatNotificationTime } from '@/domain/dates';
 import { homeworkAssignmentLabelWithTopics } from '@/domain/homework-label';
 import { breakQuotes, factsOf, keepDashes, keepDots, keepTimes, keepTogether } from '@/domain/keep-together';
@@ -26,13 +26,18 @@ export function newsKey(item: Pick<NotificationItem, 'id' | 'createdAt'>): strin
 }
 
 /**
- * The rows as the sheet draws them: what has not been read first, then the rest, each newest first — an unread row of the 24th lay under nine
- * read ones while the bell said «1» (Игорь, round 9). That is made when the sheet opens (`seen` null); from then on nothing jumps: `seen` — the
+ * The rows as the sheet draws them, in three groups, each newest first: what has come today (`todayFrom` — the start of the day on this device), read
+ * or not; what has not been read of the days before — an unread row of the 24th lay under nine read ones while the bell said «1» (Игорь, round 9) —;
+ * the rest. Read, the news of six minutes ago lay under unread rows of last week (Илья, Кирилл, round 10). That is made when the sheet opens
+ * (`seen` null); from then on nothing jumps: `seen` — the
  * `newsKey` of its rows as they stand — keeps every row in its place, read or not, and what has arrived, a row raised again too, comes on top.
  */
-export function bellOrder<T extends Pick<NotificationItem, 'id' | 'createdAt' | 'readAt'>>(items: readonly T[], seen: readonly string[] | null): T[] {
+export function bellOrder<T extends Pick<NotificationItem, 'id' | 'createdAt' | 'readAt'>>(items: readonly T[], seen: readonly string[] | null, todayFrom: number): T[] {
   const newest = [...items].sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
-  if (seen === null) return [...newest.filter((item) => item.readAt === null), ...newest.filter((item) => item.readAt !== null)];
+  if (seen === null) {
+    const groupOf = (item: T) => (Date.parse(item.createdAt) >= todayFrom ? 0 : item.readAt === null ? 1 : 2);
+    return newest.sort((left, right) => groupOf(left) - groupOf(right));
+  }
   const place = new Map(seen.map((key, index) => [key, index]));
   const placeOf = (item: T) => place.get(newsKey(item)) ?? -1;
   // A stable sort: what has arrived keeps the newest first.
@@ -124,8 +129,11 @@ export type StudentRowTexts = {
 /** A homework as the student knows it: «ДЗ 1 · Квадратные функции», or the teacher's own name of it. */
 export type HomeworkName = { label: string; named: boolean };
 
-/** The end of a check. `summary` — the line of the homework's page («Верно: 113 · …»), null when the check found nothing to name. */
-export type BellCheck = { at: string; summary: string | null; completed: boolean };
+/**
+ * The end of a check. `summary` — the line of the homework's page («Верно: 113 · …»), null when the check found nothing to name. `unnamed` — not every
+ * number that is left is named in it: of a large homework the line has those of this check alone.
+ */
+export type BellCheck = { at: string; summary: string | null; completed: boolean; unnamed?: boolean };
 
 /** What the app knows of a homework: its name, the ends of its checks and how many of its numbers are not done yet. */
 export type BellHomework = HomeworkName & { checks?: readonly BellCheck[]; left?: { left: number; total: number } };
@@ -193,7 +201,8 @@ function newestRow<T extends Pick<NotificationItem, 'type' | 'params' | 'target'
 
 /** The end of a check in the words of the homework's page. */
 export function toldCheck(record: CheckRecord, texts: CheckSummaryTexts): BellCheck {
-  return { at: record.at, summary: checkSummary(record.results, record.numbers, texts, record.askedId)?.text ?? null, completed: record.completed };
+  const summary = checkSummary(record.results, record.numbers, texts, record.askedId)?.text ?? null;
+  return { at: record.at, summary, completed: record.completed, unnamed: !missingNumbers(record.results, record.numbers, record.askedId).allNamed };
 }
 
 /** «ср, 30 декабря, 20:00»: a moment in a row of the bell, the weekday first — a date alone sent people to the calendar. */
@@ -373,7 +382,8 @@ function lessonText(item: StudentRow, context: StudentRowContext): { title: stri
  * What a student's row says. The server's «Результат автопроверки готов — верно — 1, перерешать — 0. Обновлено статусов: 1»
  * names neither the homework nor what to do; the app has its name (`homeworks`, the deadlines it has read) and drops the zeros.
  * A result names the numbers, as the homework's page does («Верно: 113 · …»), and goes on naming them after the next one: what has
- * been read does not become another text. Of a check this device knows nothing of the server's figures are said: «Проверено: 1
+ * been read does not become another text. Of a large homework, where that is not all that is left, the newest one says how much is: «… · осталось 8 из
+ * 10» (`leftText`). Of a check this device knows nothing of the server's figures are said: «Проверено: 1
  * номер засчитан, 1 перерешать» — «верно 1» was read as «№ 1» and as «only one is right». What the teacher has found says what is left, while
  * something is: «с ошибками — 1 · осталось 1 из 2» (`leftText`). A changed homework says what has been
  * added and taken away, a deadline is written as in the lists. A lesson is told by `lessonText`. Everything else, and a homework the
@@ -415,7 +425,10 @@ export function studentRowText(item: StudentRow, context: StudentRowContext): { 
   if (item.type !== NOTIFICATION_TYPES.homeworkChecked || !item.params) return asWritten;
 
   const check = recordOfRow(item, rows, id, homework.checks ?? []);
-  if (check?.summary) return { title: homework.label, body: [check.summary, check.completed ? t.done : null].filter(Boolean).join(' · ') };
+  if (check?.summary) {
+    const end = check.completed ? t.done : check.unnamed ? leftText(item, context, id, homework) : null;
+    return { title: homework.label, body: [check.summary, end].filter(Boolean).join(' · ') };
+  }
 
   const { params } = item;
   const correct = Number(params.correct);
@@ -430,10 +443,13 @@ export function studentRowText(item: StudentRow, context: StudentRowContext): { 
 
 /**
  * «осталось 1 из 2» of a homework the teacher has checked: «с ошибками — 1» is counted as done, and the row was silent about the number that is not
- * (Софья, round 9). Of its newest row alone, and by homeworks that were read after it had been written; null — nothing is left, or it is not known.
+ * (Софья, round 9); and of a check whose line does not name all that is left (Полина, round 10: «Засчитано: 010208», and nothing of the other eight).
+ * The figure is the one of now, so it stands in the newest row about a result of the homework alone, the teacher's or the check's: in an older one it
+ * changed with every new result (Саша). By homeworks that were read after the row had been written; null — nothing is left, or it is not known.
  */
 function leftText(item: StudentRow, { rows, homeworksAsOf, texts: t }: StudentRowContext, id: string, { left }: BellHomework): string | null {
-  const isNewest = newestRow(rows, id, (row) => row.type === NOTIFICATION_TYPES.homeworkReviewed)?.createdAt === item.createdAt;
+  const isResult = (row: StudentRow) => row.type === NOTIFICATION_TYPES.homeworkReviewed || row.type === NOTIFICATION_TYPES.homeworkChecked;
+  const isNewest = newestRow(rows, id, isResult)?.createdAt === item.createdAt;
   return left && left.left > 0 && isNewest && isWrittenBefore(item, homeworksAsOf) ? uncapitalized(format(t.leftOf, left)) : null;
 }
 
@@ -444,7 +460,8 @@ function lessonStartOf(item: Pick<NotificationItem, 'params'>): number | null {
 }
 
 /**
- * Where a student's row leads: the result of a check — to the homework with that result on top; a lesson set or moved by the teacher
+ * Where a student's row leads: the result of a check — to the homework with that result on top; «Назначен срок» of one number — to its page, where
+ * its homework and the deadline it has now stand: it names no homework, and the bare list left him to look for it (Илья, round 10); a lesson set or moved by the teacher
  * — to the window of that very lesson on the day it stands on NOW (`lessonOfNotice`): by the hour of an old row alone Кирилл came to a
  * bare day with a stranger's «Математика» to sign up for; so does an open one he has given his place up at: it can be taken again there.
  * It is not in the schedule any more — to the schedule, without a day; it is long over, or the schedule was read before the row had been
@@ -453,6 +470,8 @@ function lessonStartOf(item: Pick<NotificationItem, 'params'>): number | null {
  */
 export function studentRowTarget<R extends Pick<NotificationItem, 'type' | 'params' | 'target' | 'createdAt'>>(item: R, rows: readonly R[], known: BellLessons, zone: DisplayZone): AppLink | null {
   const { target } = item;
+  const only = item.type === NOTIFICATION_TYPES.homeworkAssigned && item.params?.variant === 'deadline' && numbersIn(item.params.numbers) === 1 ? String(item.params.numbers).trim() : null;
+  if (only !== null) return { screen: 'student.number', number: only };
   if (item.type === NOTIFICATION_TYPES.homeworkChecked && target?.screen === 'student.homework') return { ...target, checked: true };
   if (target?.screen !== 'student.deadlines') return target;
   if (item.type === NOTIFICATION_TYPES.lessonJoinDecided) return item.params?.decision === 'decline' ? { screen: 'student.deadlines', signUp: true } : target;

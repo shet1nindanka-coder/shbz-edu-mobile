@@ -1,8 +1,9 @@
 // «Сдать решение» (95-sync-whiteboard A1.4): the framed part of the board, the hand-in and the choice of the number. The
 // screen sends the frame, and the number when it knows it (`board-hand-in`) — the server draws the picture and finds the number,
-// or asks. Never repeated by itself (96 R38): a failure is said in the toast, the frame stays, «Сдать» can be pressed again.
+// or asks. Never repeated by itself (96 R38): a failure is said in the toast, the frame stays, «Сдать» can be pressed again. An answer that finds him gone
+// is kept for «Занятие» (`board-answer`), and the board begins with it when he is back.
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { failedActionText, hasErrorCode, isNetworkError, qk, useApi, type GetLessonResponse, type SubmitBoardRegionResult } from '@/api';
 import type { LessonSubmissionDto } from '@/api/types';
@@ -10,6 +11,9 @@ import type { Box } from '@/domain/whiteboard';
 import { format, useI18n } from '@/i18n';
 import { mergeQueryData } from '@/services/query';
 
+import { keepBoardAnswer, type BoardAnswer } from '../student/work/board-answer';
+import { handInReason } from '../student/work/hand-in-failure';
+import { applySubmission, latestHandIn } from '../student/work/logic';
 import { DEFAULT_TIMERS, withTimeout, type BoardEngine } from './board-engine';
 import { LONG_TIMEOUT_MS } from './board-logic';
 
@@ -19,6 +23,8 @@ export type BoardSubmitChoice = Extract<SubmitBoardRegionResult, { status: 'need
 type Question = { items: BoardSubmitChoice; area: BoardSubmitArea };
 
 const round1 = (value: number) => Math.round(value * 10) / 10;
+/** The sheet of the numbers is a window of its own: the page of the board has to be there first. */
+const ASK_AGAIN_MS = 400;
 /** «Сейчас нечего сдавать…» after a colon goes on with a small letter; «ИИ …» stays as it is. */
 const afterColon = (text: string) => (/^\p{Lu}(?!\p{Lu})/u.test(text) ? text[0].toLowerCase() + text.slice(1) : text);
 
@@ -40,20 +46,56 @@ export type BoardSubmit = {
   closeChoice: () => void;
 };
 
-export function useBoardSubmit(input: { lessonId: string; engine: BoardEngine; onToast: (text: string) => void; onHandedIn: (submission: LessonSubmissionDto) => void }): BoardSubmit {
-  const { lessonId, engine, onToast, onHandedIn } = input;
+export function useBoardSubmit(input: {
+  lessonId: string;
+  engine: BoardEngine;
+  /** What has come of a frame after he had left the board; it is on the sheet again. */
+  kept: BoardAnswer | null;
+  onToast: (text: string) => void;
+  onHandedIn: (submission: LessonSubmissionDto) => void;
+}): BoardSubmit {
+  const { lessonId, engine, kept, onToast, onHandedIn } = input;
   const api = useApi();
   const queryClient = useQueryClient();
   const { dict, m } = useI18n();
   const t = dict.whiteboard.submit;
-  const [area, setArea] = useState<BoardSubmitArea | null>(null);
+  const [area, setAreaState] = useState<BoardSubmitArea | null>(kept?.area ?? null);
   const [question, setQuestion] = useState<Question | null>(null);
+  /** The board is there to ask and to answer. */
+  const isHere = useRef(false);
+  useEffect(() => {
+    isHere.current = true;
+    return () => {
+      isHere.current = false;
+    };
+  }, []);
+  // Once, as it opens.
+  const [resumed] = useState(kept);
+  useEffect(() => {
+    if (!resumed) return;
+    engine.setSubmitFrame(resumed.area);
+    const { items, area: framed } = resumed;
+    if (!items) return;
+    const timer = setTimeout(() => setQuestion({ items, area: framed }), ASK_AGAIN_MS);
+    return () => clearTimeout(timer);
+  }, [engine, resumed]);
 
+  const forget = useCallback(() => keepBoardAnswer(queryClient, lessonId, null), [lessonId, queryClient]);
   const clear = useCallback(() => {
-    setArea(null);
+    setAreaState(null);
     setQuestion(null);
     engine.setSubmitFrame(null);
-  }, [engine]);
+    forget();
+  }, [engine, forget]);
+  const setArea = useCallback(
+    (next: BoardSubmitArea | null) => {
+      setAreaState(next);
+      // Another frame: what was said of the one before it is over.
+      forget();
+    },
+    [forget],
+  );
+  const handInsOf = (lesson: GetLessonResponse | undefined) => (lesson?.active?.lessonId === lessonId ? (latestHandIn(lesson.active.items)?.atMs ?? 0) : 0);
 
   const mutation = useMutation({
     mutationFn: ({ page, box, itemId }: BoardSubmitArea & { itemId?: string }) =>
@@ -66,9 +108,15 @@ export function useBoardSubmit(input: { lessonId: string; engine: BoardEngine; o
         }),
         LONG_TIMEOUT_MS,
       ),
+    onMutate: () => {
+      forget();
+      return { before: handInsOf(queryClient.getQueryData(qk('studentWork', 'getLiveLesson'))) };
+    },
+    // By the options of the mutation, not of the press: they run also when the board has been left by then.
     onSuccess: (result, { page, box }) => {
       if (result.status === 'needsChoice') {
-        setQuestion({ items: result.items, area: { page, box } });
+        if (isHere.current) setQuestion({ items: result.items, area: { page, box } });
+        else keepBoardAnswer(queryClient, lessonId, { area: { page, box }, items: result.items, reason: null, after: null, spoken: false });
         return;
       }
       clear();
@@ -78,28 +126,24 @@ export function useBoardSubmit(input: { lessonId: string; engine: BoardEngine; o
       // number while the student is still here, and he comes back to its check (`latestHandIn` in the student's work).
       const { submission } = result;
       mergeQueryData<GetLessonResponse>(queryClient, qk('studentWork', 'getLiveLesson'), (lesson) =>
-        lesson.active?.lessonId === lessonId
-          ? {
-              ...lesson,
-              active: {
-                ...lesson.active,
-                items: lesson.active.items.map((item) => (item.id === submission.itemId ? { ...item, submission, canSubmit: false } : item)),
-              },
-            }
-          : lesson,
+        lesson.active?.lessonId === lessonId ? applySubmission(lesson, submission) : lesson,
       );
       void queryClient.invalidateQueries({ queryKey: ['studentWork', 'getLiveLesson'] });
       void queryClient.invalidateQueries({ queryKey: ['studentWork', 'getLiveLessonState', lessonId] });
     },
-    onError: (error) => {
+    onError: (error, { page, box }, context) => {
       // The sheet would cover the toast; the frame stays on the board.
       setQuestion(null);
-      const text = failedActionText(error, dict.whiteboard.errors.generic);
+      const reason = handInReason(error, { tooOften: m.studentWork.check.tooOften });
+      if (!isHere.current) {
+        keepBoardAnswer(queryClient, lessonId, { area: { page, box }, items: null, reason, after: reason === null ? (context?.before ?? 0) : null, spoken: false });
+      }
+      const text = isNetworkError(error) ? failedActionText(error, dict.whiteboard.errors.generic) : (reason ?? dict.whiteboard.errors.generic);
       // Only the answer may have been lost: the lesson shows the hand-in then.
       if (isNetworkError(error)) void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'getLiveLesson') });
       // There is nothing to press «Сдать» for once more: the frame goes, and the sentence of the server says it all.
       if (hasErrorCode(error, 'boardNothingToSubmit')) {
-        clear();
+        if (isHere.current) clear();
         void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'getLiveLesson') });
         onToast(text);
       } else onToast(format(t.failed, { error: afterColon(text) }));

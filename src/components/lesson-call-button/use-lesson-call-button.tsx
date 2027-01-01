@@ -34,7 +34,7 @@ export function useLessonCallButton(lesson: LessonCallButtonProps | null, { size
   const navigation = useAppNavigation();
   const screenLive = useScreenLive();
   const { zone } = useI18n();
-  const { call: active, resumable, open, close } = useLessonCall();
+  const { call: active, resumable, left, open, close } = useLessonCall();
   const lessonId = lesson?.lessonId ?? '';
   const call = lesson?.call ?? null;
   const offset = lesson?.serverOffsetMs ?? 0;
@@ -83,7 +83,8 @@ export function useLessonCallButton(lesson: LessonCallButtonProps | null, { size
 
   // The same offer floats over the other screens (`CallHost`); here the button is enough.
   const canReturn = lesson !== null && isOpen && resumable?.lessonId === lessonId;
-  useEffect(() => (canReturn && screenLive ? showRejoin(lessonId) : undefined), [canReturn, lessonId, screenLive]);
+  const hasJustLeft = lesson !== null && isOpen && left?.lessonId === lessonId;
+  useEffect(() => ((canReturn || hasJustLeft) && screenLive ? showRejoin(lessonId) : undefined), [canReturn, hasJustLeft, lessonId, screenLive]);
 
   if (!lesson) return null;
   const now = clockSnapshot(CLOCK_MS) + offset;

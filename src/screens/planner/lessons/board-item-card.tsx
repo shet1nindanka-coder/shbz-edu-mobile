@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
 import type { HomeworkNumberStatus, LessonBoardItem } from '@/api/types';
@@ -28,12 +28,14 @@ export type BoardItemCardProps = {
   solvedBefore?: boolean;
   /** Nobody has looked at this solution (`unseenSolution`): why the check could not read it is said beside the photo again. */
   unseen?: boolean;
+  /** The number is opened for its solution: it waits, or has waited since the numbers of this student were opened (`useOpenedForSolution`). */
+  solutionFirst?: boolean;
   /** The answer of the bank stands under the statement: one choice for all the numbers of the page. */
   answerShown: boolean;
   onToggleAnswer: () => void;
   /** The number that has just been taken out with this very bin, while it can be put back. */
   removed?: ReactNode;
-  /** The number and its statement are brought into sight over the marks (`useCardReveal`): a phone, where the tiles take the room. */
+  /** The number and what it is opened for — its solution, else its statement — are brought into sight over the marks (`useCardReveal`). */
   reveal?: CardReveal;
   onRemove: () => void;
   onHistory: () => void;
@@ -48,14 +50,16 @@ export type BoardItemCardProps = {
  * The ONE card of the number picked in a student's grid (docs/spec/05-teacher-lessons-plans.md §1.3 "Item
  * row"; layout: mockup `T-board`): the number with why it is in the set, when that tells something and until it has a result — the two things done
  * to a number besides its result — its status history and taking it out of the set — as icon buttons, its
- * statement in a soft panel and the latest submission with the check's remarks. The student's own status
+ * statement in a soft panel and the latest submission with the check's remarks. A number that waits for the teacher, or has a solution
+ * nobody has looked at, is opened for that solution: with nine tiles over it that stood under the marks, and «отметить можно, ничего не увидев» — so there it comes before the
+ * statement, and stays there once it is marked, in its window too. Give the card the item's id as its `key`. The student's own status
  * of the number is spelled out only when it is «не решено», or before the lesson when its tile has the check of a solved one. The result buttons stay under the card,
  * always in the same place.
  *
  * The bank's answer is under the statement behind «Показать ответ»: a teacher who prepares the lesson solved every number by hand,
  * though the page knew it. Closed at first — the screen may be turned to the student; a number without an answer has no link.
  */
-export function BoardItemCard({ item, markNow = null, busy, spentMinutes, now, live, solvedBefore = false, unseen = false, answerShown, onToggleAnswer, removed, reveal, onRemove, onHistory, onOpenPhoto, photos, onReview }: BoardItemCardProps) {
+export function BoardItemCard({ item, markNow = null, busy, spentMinutes, now, live, solvedBefore = false, unseen = false, solutionFirst = false, answerShown, onToggleAnswer, removed, reveal, onRemove, onHistory, onOpenPhoto, photos, onReview }: BoardItemCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -64,8 +68,12 @@ export function BoardItemCard({ item, markNow = null, busy, spentMinutes, now, l
   const t = m.planner.lessonBoard;
   const reasons: Record<string, string> = t.reasons;
   const answer = item.answerLatex?.trim() || null;
+  // As it was when the card came: nothing changes its place under the finger that marks it.
+  const [waited] = useState(solutionFirst);
+  const opensOnSolution = waited && item.submission !== null;
+  const shown = { ref: reveal?.shownRef, onLayout: reveal?.onShownLayout, collapsable: false } as const;
   const statement = (
-    <View ref={reveal?.statementRef} collapsable={false} onLayout={reveal?.onStatementLayout}>
+    <View {...(opensOnSolution ? null : shown)}>
       {item.conditionLatex ? (
         <MathContent value={item.conditionLatex} variant="bare" />
       ) : (
@@ -95,6 +103,23 @@ export function BoardItemCard({ item, markNow = null, busy, spentMinutes, now, l
   const studentStatus = (!item.isExtra || solvedBefore) && item.result === null && !countedInHomework ? item.studentStatus : null;
   const statusText = studentStatus ? statusLabel(studentStatus, m.common.statuses) : null;
   const statusShown = statusText !== null && (studentStatus === 'RED' || solvedBefore);
+  const submissionInfo = (part?: SubmissionInfoProps['part']) =>
+    item.submission ? (
+      <SubmissionInfo
+        submission={item.submission}
+        part={part}
+        spentMinutes={spentMinutes}
+        now={now}
+        live={live}
+        result={item.result}
+        unread={item.result === null || unseen}
+        onOpenPhoto={onOpenPhoto}
+        photos={photos}
+        onReview={item.submission.status === 'DONE' || item.submission.status === 'FAILED' ? onReview : undefined}
+        numberLabel={numberSign}
+        testID={`lesson-item-submission-${item.id}`}
+      />
+    ) : null;
 
   return (
     <View ref={reveal?.cardRef} collapsable={false} style={styles.block} testID={`lesson-item-${item.id}`}>
@@ -140,6 +165,8 @@ export function BoardItemCard({ item, markNow = null, busy, spentMinutes, now, l
 
       {removed}
 
+      {opensOnSolution ? <View {...shown}>{submissionInfo('line')}</View> : null}
+
       {item.conditionLatex || answer ? (
         <Card style={styles.statement}>
           {statement}
@@ -166,21 +193,7 @@ export function BoardItemCard({ item, markNow = null, busy, spentMinutes, now, l
         statement
       )}
 
-      {item.submission ? (
-        <SubmissionInfo
-          submission={item.submission}
-          spentMinutes={spentMinutes}
-          now={now}
-          live={live}
-          result={item.result}
-          unread={item.result === null || unseen}
-          onOpenPhoto={onOpenPhoto}
-          photos={photos}
-          onReview={item.submission.status === 'DONE' || item.submission.status === 'FAILED' ? onReview : undefined}
-          numberLabel={numberSign}
-          testID={`lesson-item-submission-${item.id}`}
-        />
-      ) : null}
+      {submissionInfo(opensOnSolution ? 'photos' : undefined)}
     </View>
   );
 }

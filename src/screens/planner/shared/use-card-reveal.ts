@@ -10,9 +10,10 @@ export type CardReveal = {
   /** A number is shown: a tile is pressed (`now`), or the sheet opens on it — then it is measured once the sheet stands. */
   ask: (when: 'now' | 'opening') => void;
   cardRef: RefObject<ViewInstance | null>;
-  statementRef: RefObject<ViewInstance | null>;
-  /** `onLayout` of the statement: a new card has a new one, and a formula gives it its height later. */
-  onStatementLayout: () => void;
+  /** What of the card has to be seen with its number: the statement — of a number that is opened for its solution, that (`BoardItemCard`). */
+  shownRef: RefObject<ViewInstance | null>;
+  /** `onLayout` of it: a new card has a new one, and a formula gives it its height later. */
+  onShownLayout: () => void;
 };
 
 /** A formula that comes later than this no longer moves the page. */
@@ -25,13 +26,15 @@ const NEAR = 2;
 /**
  * Nine numbers of six digits left forty points of a small phone for the card: «Решите уравнение», and then the marks. The tiles keep their
  * place and their order; the body comes up by the least distance that shows the number with its whole statement (`leastScroll`), and once
- * more when the statement grows within the first second and the teacher has not scrolled by himself meanwhile.
+ * more when the statement grows within the first second and the teacher has not scrolled by himself meanwhile. Of a number that waits for a mark
+ * only the solution has to be seen: it stands over the statement, and to show both the sheet of a phone had opened with «была · в классе с 16:08»
+ * and the first tiles under its head (Анна, round 10).
  */
 export function useCardReveal({ scrollRef, coveredTop, coveredBottom }: { scrollRef: RefObject<ScrollViewInstance | null>; coveredTop: number; coveredBottom: number }): CardReveal {
   const theme = useTheme();
   const reducedMotion = useReducedMotion();
   const cardRef = useRef<ViewInstance>(null);
-  const statementRef = useRef<ViewInstance>(null);
+  const shownRef = useRef<ViewInstance>(null);
   /** `from`…`to` — where the body stood and where it has been sent: anywhere else it was the teacher's own hand. */
   const asked = useRef<{ stands: number; until: number | null; from: number | null; to: number | null } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -43,11 +46,11 @@ export function useCardReveal({ scrollRef, coveredTop, coveredBottom }: { scroll
     const scroll = scrollRef.current;
     const content = scroll?.getInnerViewRef();
     const card = cardRef.current;
-    const statement = statementRef.current;
-    if (!wanted || !scroll || !content || !card || !statement) return;
+    const shown = shownRef.current;
+    if (!wanted || !scroll || !content || !card || !shown) return;
     scroll.measureInWindow((_sx, scrollY, _sw, scrollHeight) => {
       card.measureInWindow((_cx, cardY) => {
-        statement.measureInWindow((_x, y, _w, height) => {
+        shown.measureInWindow((_x, y, _w, height) => {
           card.measureLayout(content, (_left, inContent) => {
             if (asked.current !== wanted) return;
             const at = scrollY - (cardY - inContent);
@@ -56,7 +59,7 @@ export function useCardReveal({ scrollRef, coveredTop, coveredBottom }: { scroll
               asked.current = null;
               return;
             }
-            const by = leastScroll({ top: scrollY + coveredTop + edge, bottom: scrollY + scrollHeight - coveredBottom - edge, cardTop: cardY, statementEnd: y + height });
+            const by = leastScroll({ top: scrollY + coveredTop + edge, bottom: scrollY + scrollHeight - coveredBottom - edge, cardTop: cardY, shownEnd: y + height });
             if (Math.abs(by) < 1) return;
             asked.current = { ...wanted, from: at, to: Math.max(0, at + by) };
             scroll.scrollTo({ y: Math.max(0, at + by), animated: !reducedMotion });
@@ -66,7 +69,7 @@ export function useCardReveal({ scrollRef, coveredTop, coveredBottom }: { scroll
     });
   };
 
-  const onStatementLayout = () => {
+  const onShownLayout = () => {
     const wanted = asked.current;
     if (!wanted) return;
     const now = Date.now();
@@ -86,7 +89,7 @@ export function useCardReveal({ scrollRef, coveredTop, coveredBottom }: { scroll
       asked.current = { stands: Date.now() + (when === 'opening' ? theme.motion.duration.sheetIn + STANDS_MARGIN_MS : 0), until: null, from: null, to: null };
     },
     cardRef,
-    statementRef,
-    onStatementLayout,
+    shownRef,
+    onShownLayout,
   };
 }

@@ -59,12 +59,17 @@ export function FinishDialog({ visible, lesson, now, pending, error, waitSeconds
 
   const textOf = (line: FinishLine): string => {
     switch (line.kind) {
-      case 'awaiting':
+      case 'awaiting': {
         // Of one student in his gender, as his marks on the page behind the dialog.
-        return format(plural(locale, line.count, own.awaitingForms), {
+        const result = (line.names.length === 1 ? resultNamesOf(line.names[0]!) : results).NOT_SOLVED;
+        const forms = line.stays === 0 ? own.awaitingForms : line.closes === 0 ? own.awaitingStaysForms : own.awaitingBothForms;
+        return format(plural(locale, line.count, forms), {
           names: namesOf(line.names),
-          result: (line.names.length === 1 ? resultNamesOf(line.names[0]!) : results).NOT_SOLVED,
+          result,
+          closes: format(plural(locale, line.closes, own.closesForms), { result }),
+          stays: plural(locale, line.stays, own.staysForms),
         });
+      }
       case 'allMarked':
         return own.allMarked;
       case 'left':
@@ -78,8 +83,6 @@ export function FinishDialog({ visible, lesson, now, pending, error, waitSeconds
       }
       case 'checking':
         return format(live.confirmChecking, { count: plural(locale, line.count, live.numberForms) });
-      case 'unchecked':
-        return format(live.confirmUnchecked, { count: plural(locale, line.count, live.numberForms) });
       case 'call':
         return dict.call.finishWarning;
       case 'after':

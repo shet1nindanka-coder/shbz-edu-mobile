@@ -10,7 +10,7 @@ import { isOnline } from '@/services/network';
 import { mergeLocalWrite, mergeQueryData, refreshQueries } from '@/services/query';
 import { useEventAnnouncement } from '@/ui';
 
-import { handInFailureStands, keepHandInFailure, serverReason, useHandInFailure, type HandInFailure } from './hand-in-failure';
+import { handInFailureStands, handInReason, keepHandInFailure, serverReason, useHandInFailure, type HandInFailure } from './hand-in-failure';
 import { applyCheckToList, applyLatestCheck, applyStartedCheck, isCheckRunning } from './logic';
 import { usePoller } from './use-poller';
 
@@ -72,13 +72,15 @@ export function useHomeworkCheck(options: {
   photos: number;
   /** Photos wait that the running check does not have: they are what is said of it. */
   others: boolean;
+  /** The homework has more than one number: several of them may go in one hand-in. */
+  several: boolean;
   /** The screen is focused and the app is in the foreground. */
   live: boolean;
   /** What a finished check has come to, in the words the page shows (`checkSummary`, the text of the failure); null — nothing. */
   outcomeOf: (check: StudentCheckDto) => string | null;
   onGone: () => void;
 }): HomeworkCheckState {
-  const { assignmentId, check, loaded, settling, photos, others, live, outcomeOf, onGone } = options;
+  const { assignmentId, check, loaded, settling, photos, others, several, live, outcomeOf, onGone } = options;
   const api = useApi();
   const queryClient = useQueryClient();
   const { dict, m } = useI18n();
@@ -171,7 +173,7 @@ export function useHomeworkCheck(options: {
         return;
       }
       const rejected = failure instanceof PhotosLeftError ? failure.rejected : 0;
-      keepHandInFailure(queryClient, assignmentId, { checkId: press.checkId, photos: press.photos - rejected, reason: serverReason(failure), rejected: rejected > 0, handedIn: press.handedIn, spoken: false });
+      keepHandInFailure(queryClient, assignmentId, { checkId: press.checkId, photos: press.photos - rejected, reason: handInReason(failure, { tooOften: copy.tooOften, many: several ? copy.tooOftenMany : undefined }), rejected: rejected > 0, handedIn: press.handedIn, spoken: false });
       limit.note(failure);
       // Only the answer may have been lost: a check newer than the press says that it was handed in.
       if (isNetworkError(failure)) void refreshQueries(queryClient, { queryKey: qk('studentWork', 'getHomework', assignmentId), exact: true });

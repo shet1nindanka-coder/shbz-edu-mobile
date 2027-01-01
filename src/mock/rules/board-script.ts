@@ -606,7 +606,10 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
 
   // ───────────────────────────── who joins ─────────────────────────────
 
-  /** The other person of the lesson the viewer sees on the board (never the viewer). */
+  /**
+   * The other person of the lesson the viewer sees on the board (never the viewer). A leader sees a student who has come, else one nobody has marked
+   * as absent, else another leader: the one he had just marked «отсутствует» drew on the board (Игорь, rounds 3 and 10; the call does the same).
+   */
   const pickFake = (lessonId: string, viewer: MockUser): MockUser | null => {
     const lesson = q.lesson(lessonId);
     if (!lesson) return null;
@@ -616,11 +619,12 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
       .filter((user): user is MockUser => user !== undefined && user.id !== viewer.id);
     const participants = q
       .participants(lessonId)
-      .map((participant) => q.user(participant.studentId))
-      .filter((user): user is MockUser => user !== undefined && user.id !== viewer.id);
-    if (viewer.role === "STUDENT") return leaders[0] ?? participants[0] ?? null;
+      .map((row) => ({ user: q.user(row.studentId), hasCome: row.joinedAt !== null || row.attendance === "PRESENT" || row.attendance === "LATE", isAway: row.attendance === "ABSENT" || row.attendance === "EXCUSED" }))
+      .filter((entry): entry is typeof entry & { user: MockUser } => entry.user !== undefined && entry.user.id !== viewer.id);
+    if (viewer.role === "STUDENT") return leaders[0] ?? participants[0]?.user ?? null;
+    const expected = participants.filter((entry) => !entry.isAway);
     // SPEC-GAP: a lesson without participants is not covered by §3.6.6; another leader joins then.
-    return participants[0] ?? leaders[0] ?? null;
+    return (expected.find((entry) => entry.hasCome) ?? expected[0])?.user ?? leaders[0] ?? null;
   };
 
   return {

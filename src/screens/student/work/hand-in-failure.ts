@@ -1,10 +1,10 @@
 import { skipToken, useQuery, type QueryClient } from '@tanstack/react-query';
 
-import { isApiError, isNetworkError } from '@/api';
+import { isApiError, isNetworkError, retryAfterOf } from '@/api';
 
 /** A hand-in of a homework that has not come through. Kept until it does: left and come back, the page said nothing of it (Артём). */
 export type HandInFailure = {
-  /** The server's own words; null — no answer came, or not everything could be uploaded: the strip on top and the photos say why. */
+  /** Why, in words (`handInReason`); null — no answer came, or not everything could be uploaded: the strip on top and the photos say why. */
   reason: string | null;
   /** The last check before the press: another one means that the homework has been handed in after all, only the answer was lost. */
   checkId: string | null;
@@ -37,4 +37,17 @@ export function handInFailureStands(failure: HandInFailure | null, page: { check
 /** Why the server has refused, in its words; null — it has not answered, and what was not done is said by the title alone. */
 export function serverReason(error: unknown): string | null {
   return isApiError(error) && !isNetworkError(error) && error.message ? error.message : null;
+}
+
+/** The hand-ins are counted by the hour. The same code with a longer wait is the day's budget of the school: that is no number of his. */
+const HOUR_SECONDS = 60 * 60;
+
+/**
+ * Why a hand-in was refused: in the server's words, but for too many of them within the hour. «Слишком много запросов. Подождите немного…» did not say what
+ * there were too many of, and spoke to a pupil in the words of a staff page (Полина, round 10). `many` — what helps, where there is more than one number to
+ * hand in. Until when stands under the button (`RetryWaitLine`).
+ */
+export function handInReason(error: unknown, words: { tooOften: string; many?: string }): string | null {
+  const byTheHour = isApiError(error) && error.code === 'rateLimited' && retryAfterOf(error) <= HOUR_SECONDS;
+  return byTheHour ? [words.tooOften, words.many].filter(Boolean).join('. ') : serverReason(error);
 }

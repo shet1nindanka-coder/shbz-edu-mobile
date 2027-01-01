@@ -7,12 +7,13 @@ import { FactLine, Icon, PressableScale, Spinner, Text, accessibilityLabelOf } f
 import type { ClassRow } from './board-logic';
 import { PresenceAvatar } from './presence-avatar';
 import { SegmentScale } from './segment-scale';
+import { SignalLine } from './signal-line';
 import type { ClassRowView } from './use-board-signal';
 
 export type ParticipantRowProps = {
   row: ClassRow;
   view: ClassRowView;
-  /** His red numbers with a solution nobody has looked at, part by part. */
+  /** His numbers with a solution nobody has looked at, part by part. */
   unseen?: { main: readonly boolean[]; extra: readonly boolean[] };
   lessonStatus: DerivedLessonStatus;
   /** The AI plan of this student is being built: the set is not there yet. */
@@ -105,17 +106,7 @@ export function ParticipantRow({ row, view, unseen, lessonStatus, planPending, s
             <SegmentScale main={row.main} extra={row.extra} unseen={unseen} selected={selected} testID={`lesson-participant-scale-${row.id}`} />
           </View>
         ) : null}
-        {signal ? (
-          <Text
-            variant={signal.color === 'yellowText' ? 'smallStrong' : 'smallBold'}
-            color={signal.color}
-            tabular
-            style={styles.signal}
-            testID={`lesson-participant-signal-${row.id}`}
-          >
-            {signal.text}
-          </Text>
-        ) : null}
+        {signal ? <SignalLine signal={signal} style={styles.signal} testID={`lesson-participant-signal-${row.id}`} /> : null}
       </View>
     </PressableScale>
   );

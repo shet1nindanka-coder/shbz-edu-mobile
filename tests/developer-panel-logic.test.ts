@@ -87,7 +87,7 @@ const NOW = Date.parse("2026-11-24T14:00:00.000Z");
 const SHORT = { ...getMobileDictionary("ru").developer.status, numberForms: getDictionary("ru").topics.widgets.numberForms };
 
 test("statSections: «Сейчас» and «Платформа» in the site's order with its notes", () => {
-  const sections = statSections(stats(), ru, "ru", MOSCOW, NOW, SHORT);
+  const sections = statSections(stats(), ru, "ru", getDictionary("ru").planner.common.days, MOSCOW, NOW, SHORT);
   assert.deepEqual(
     sections.now.map((tile) => tile.key),
     ["queue", "aiQueue", "liveLessons", "staleChecks"],
@@ -121,17 +121,19 @@ test("statSections: «Сейчас» and «Платформа» in the site's or
     ["lastRetention"],
   );
 
-  const stale = statSections(stats({ staleChecks: 3 }), ru, "ru", MOSCOW, NOW, SHORT).now[3];
+  const stale = statSections(stats({ staleChecks: 3 }), ru, "ru", getDictionary("ru").planner.common.days, MOSCOW, NOW, SHORT).now[3];
   assert.equal(stale?.explanation, ru.status.staleChecksHint);
   assert.equal(stale?.attention, true);
   // The last run in the display zone, as a short date: the year only when it is far (more than 300 days).
-  const ran = statSections(stats({ lastRetentionAt: "2026-11-11T08:10:00.000Z" }), ru, "ru", MOSCOW, NOW, SHORT).platform[4];
+  const ran = statSections(stats({ lastRetentionAt: "2026-11-11T08:10:00.000Z" }), ru, "ru", getDictionary("ru").planner.common.days, MOSCOW, NOW, SHORT).platform[4];
   assert.equal(ran?.value, "11 нояб., 11:10");
-  assert.equal(statSections(stats({ lastRetentionAt: "2026-11-11T08:10:00.000Z" }), en, "en", UTC, NOW, SHORT).platform[4]?.value, "11 Nov, 08:10");
-  assert.equal(statSections(stats({ lastRetentionAt: "2025-11-11T08:10:00.000Z" }), ru, "ru", MOSCOW, NOW, SHORT).platform[4]?.value, "11 нояб. 2025, 11:10");
+  assert.equal(statSections(stats({ lastRetentionAt: "2026-11-11T08:10:00.000Z" }), en, "en", getDictionary("en").planner.common.days, UTC, NOW, SHORT).platform[4]?.value, "11 Nov, 08:10");
+  assert.equal(statSections(stats({ lastRetentionAt: "2025-11-11T08:10:00.000Z" }), ru, "ru", getDictionary("ru").planner.common.days, MOSCOW, NOW, SHORT).platform[4]?.value, "11 нояб. 2025, 11:10");
+  // The night of today in the words of the card beside it (round 10).
+  assert.equal(statSections(stats({ lastRetentionAt: "2026-11-24T01:00:00.000Z" }), ru, "ru", getDictionary("ru").planner.common.days, MOSCOW, NOW, SHORT).platform[4]?.value, "сегодня, 04:00");
   // Two months on the other side of New Year: no year.
   const january = Date.parse("2027-01-10T14:00:00.000Z");
-  assert.equal(statSections(stats({ lastRetentionAt: "2026-11-11T08:10:00.000Z" }), ru, "ru", MOSCOW, january, SHORT).platform[4]?.value, "11 нояб., 11:10");
+  assert.equal(statSections(stats({ lastRetentionAt: "2026-11-11T08:10:00.000Z" }), ru, "ru", getDictionary("ru").planner.common.days, MOSCOW, january, SHORT).platform[4]?.value, "11 нояб., 11:10");
 });
 
 test("aiCostRow: the money of the last row of «Запуски ИИ сегодня», the month under it", () => {
@@ -290,7 +292,7 @@ test("against the mock: a blank title and an empty selection are refused by the 
     rows.map((row) => row.key),
     ["homeworkChecks", "lessonChecks", "plans", "portraits"],
   );
-  const sections = statSections(panel.stats, ru, "ru", MOSCOW, NOW, SHORT);
+  const sections = statSections(panel.stats, ru, "ru", getDictionary("ru").planner.common.days, MOSCOW, NOW, SHORT);
   assert.equal(sections.now.length + sections.platform.length, 9);
 });
 

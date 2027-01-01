@@ -18,6 +18,7 @@ import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen } from '@/ui';
 
+import { BegunHomework, useBegunHomework } from './drafts/begun-homework';
 import { DraftPreview } from './drafts/draft-preview';
 import { DraftRow } from './drafts/draft-row';
 import { DraftSummary } from './drafts/draft-summary';
@@ -31,7 +32,7 @@ const LIST = 'drafts';
  * `planner.drafts` (98 §3.5, §3.7; 97-sync-staff §2.8): the second page of «Занятия · Черновики ДЗ» — the homework that is prepared
  * and not issued to everybody yet, newest first. Drafts issued to everybody are over: they stand folded behind «Выданные
  * (3)» and are read only when it is opened. Both come in portions of 30; a portion that did not come says so in its own
- * place. «Новое ДЗ» is the header's button. A phone opens the draft on a tap; a tablet shows it in the panel next to the list — for whom it
+ * place. «Новое ДЗ» is the header's button, and a homework that was begun there and not made is the first thing under it. A phone opens the draft on a tap; a tablet shows it in the panel next to the list — for whom it
  * is and with which numbers (`DraftPreview`) —, and a press on the row that is shown already opens it.
  */
 export function PlannerDraftsScreen() {
@@ -147,7 +148,9 @@ export function PlannerDraftsScreen() {
 
   // Not a hint: a teacher who has issued a homework from the card of a student looks for it here, and doubted that it was issued. With
   // «Выданные (3)» on the page the place is not empty, and what stands there needs no words.
-  const empty = data?.draftsTotal === 0 && data.issuedTotal === 0 ? <EmptyState title={m.planner.drafts.emptyWhere} testID="drafts-empty" /> : null;
+  const begun = useBegunHomework();
+  const begunCard = begun ? <BegunHomework onContinue={(studentId) => navigation.open({ screen: 'planner.draftNew', studentId })} testID="drafts-begun" /> : null;
+  const empty = data?.draftsTotal === 0 && data.issuedTotal === 0 && !begun ? <EmptyState title={m.planner.drafts.emptyWhere} testID="drafts-empty" /> : null;
 
   const stale = portion.growFailure ? null : refreshFailureOf(query);
 
@@ -160,6 +163,7 @@ export function PlannerDraftsScreen() {
   ) : theme.tablet && listed.length > 0 ? (
     <Panels testID="drafts-list">
       <Panel weight={3} padded={false} contentStyle={styles.listPanel} scrollRef={listRef}>
+        {begunCard ? <View style={styles.begunInPanel}>{begunCard}</View> : null}
         {drafts.length > 0 ? <View accessibilityLabel={dict.planner.lessonsSection.drafts}>{rowsOf(drafts)}</View> : null}
         {drafts.length > 0 ? moreOf('drafts') : null}
         {issuedToggle ? (
@@ -176,6 +180,7 @@ export function PlannerDraftsScreen() {
     </Panels>
   ) : (
     <View style={styles.sections}>
+      {begunCard}
       {empty}
       {drafts.length > 0 ? (
         <View style={styles.section}>
@@ -232,5 +237,7 @@ const useStyles = makeStyles((t) => ({
   listPanel: { paddingVertical: t.space.sm, gap: t.space.xs },
   panelToggle: { paddingHorizontal: t.space.card },
   toggle: { paddingHorizontal: t.space.xxs },
+  // The same hairline as between the rows under it.
+  begunInPanel: { borderBottomWidth: t.borders.hairline, borderBottomColor: t.colors.rowBorder },
   moreInPanel: { marginHorizontal: t.space.card, marginTop: t.space.sm },
 }));

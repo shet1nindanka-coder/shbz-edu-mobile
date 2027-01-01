@@ -14,6 +14,7 @@ export function useLessonOutcomeTexts(): LessonOutcomeTexts {
       accepted: results.SOLVED,
       partial: own.partial,
       redo: results.NOT_SOLVED,
+      returned: own.returned,
       skipped: results.SKIPPED,
       correct: verdicts.CORRECT,
       teacher: verdicts.UNCERTAIN,

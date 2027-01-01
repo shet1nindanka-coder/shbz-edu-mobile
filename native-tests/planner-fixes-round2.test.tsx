@@ -4,7 +4,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import { byTestId, hasTestId, locate, tap, visibleText, visit, wait } from './support/drive';
 import type { AppHandle } from './support/launch';
-import { flattenStyle, type HostNode } from './support/tree';
+import { flattenStyle, textOf, type HostNode } from './support/tree';
 
 const ANNA = 'teacher@example.com';
 const DEV = 'dev@example.com';
@@ -178,7 +178,9 @@ describe('homework-draft "add a problem": the one number picker (#121; 97-sync-s
     await tap(app, '#draft-add-counted-toggle');
     expect(isDisabled(byTestId(app, 'draft-add-number-010203'))).toBe(true);
     expect(String(byTestId(app, 'draft-add-number-010203')?.props.accessibilityLabel)).toContain('Уже засчитан ученику');
-    expect(isDisabled(byTestId(app, 'draft-add-submit'))).toBe(true);
+    // Nothing picked: the button names the step that is missing (round 10).
+    expect(byTestId(app, 'draft-add-submit')).toBeNull();
+    expect(textOf(byTestId(app, 'draft-add-pick')!)).toBe('Выбрать номера');
     // Two he has at a lesson ahead: folded as well, and they can be added.
     await tap(app, '#draft-add-given-toggle');
     await tap(app, '#draft-add-number-010210');

@@ -117,7 +117,7 @@ Where an older line further down disagrees with one of them, the newer section w
   width nobody measures: `ListRow title` with `titleLines` ≥ 2, the options of a `Select` and the heads of panels are a `FactLine` of it. `breakQuotes` —
   for a name inside a sentence of a phone's width. `breakAtDot` / `nameLines` stay for the name of a lesson in a row.
 - `NumberTile skipped? busy?` — «не успел» (a dash, muted) and a running check (a ring, no colour of a status); the first that applies: `busy`,
-  the status, `skipped`, `waiting`. `TileGrid columns={4}` from `widthForText(FOUR_TILES_WIDTH, fontScale)` points on: its tiles are `DenseTiles`.
+  the status, `skipped`, `waiting`. `TileGrid columns={4}` from `widthForText(FOUR_TILES_WIDTH, fontScale)` points on: its tiles are `DenseTiles`. A grid of three with exactly four tiles is one row of four by itself where there is that room (`useRoomForFour`, round 10).
 - `MarkMeaning` stands over the marks and takes no room while it is not shown (`MarkFooter`): the foot grows upwards.
 - `PhotoGrid size="reading"` (`ReadingPhotos`, `@/components/files`) — whole and large, from the file itself; only `photos`, `onOpen`, `testID`, `style`.
 - `BottomSheet subtitle?`, `ActionSheet subtitle?` — a small muted line under the title, read with it.
@@ -159,7 +159,7 @@ Where an older line further down disagrees with one of them, the newer section w
   only when the schedule was read after the row had been written (`BellLessons.asOf`). Kept under `['studentStudy', 'lessonMoves']`, no
   request. Answers from before the mock put a new set of data in place are not compared (`dataBeganAt`).
 - **What only the device knows** (moves of lessons, records of checks, wishes to the AI) lies in the query cache under keys that are no API
-  method. «Освободить место» removes the answers of the server alone: `clearServerAnswers(queryClient)` (`@/services/query`), not `queryClient.clear()`.
+  method. «Освободить память» removes the answers of the server alone: `clearServerAnswers(queryClient)` (`@/services/query`), not `queryClient.clear()`.
 - `useVisit()` (`@/navigation`) — a number that grows with every return to the page, from another one or to the app after more than a minute
   away: the reset key of what is kept «while the page is looked at» (`useStableGroups`). The focus of the navigator alone misses a locked phone.
 - `useFrontPage()` (`@/navigation`) — the person is on this page, also while a file, the bell or the whiteboard opened over it covers it: what a
@@ -185,6 +185,7 @@ Which memory for what:
 | a typed **note** — the question to a number, the note about a student | the pending-writes queue: goes **by itself** when the connection is back | on the disk, until it is sent |
 | a **shot** of a solution | `unsentPhotos`: waits for the next press | on the disk (picture and index), until the server has it |
 | a begun **form** | `useKeptForm` | in the query cache, 7 days |
+| what is drawn on a **whiteboard** | its outbox goes on **by itself** (94 R6): `boardParking` while the app runs, `boardDisk` after it was closed | on the disk, until it is sent, a day at most |
 | a **mark** the server has not taken | `keepLostMark` + `<LostMarksToast>`: «Повторить» | memory, until the sign-out |
 | what a **lesson** has said of a hand-in | `useLessonRecord` | in the query cache, 7 days |
 
@@ -227,7 +228,8 @@ Which memory for what:
 - **`isWorthKeeping`** (`persist-policy.ts`) — a query whose last read found no server is written to the disk with the data it still has, as a successful one; TanStack drops it,
   and a page read a minute ago was not there after a restart without the internet.
 - **`src/services/board-outbox`** — a whiteboard that is left with lines not sent yet hands its engine over; it goes on sending until the queue is empty or the board
-  is closed, and whoever comes back takes the same engine. `forgetParkedBoards()` at a sign-out and a reset.
+  is closed, and whoever comes back takes the same engine. `boardDisk.save(place, ops)` / `.read(place)` / `.forget(place)` keep what it has not sent for an app that is closed meanwhile (round 10; `board-disk.ts`): lines, shapes,
+  texts, moves, removals and the pages he has added — no pictures, no lock; one write in half a second, 256 KB a board, a day. `forgetParkedBoards()` at a sign-out and a reset erases both, and resolves when the disk is empty.
 - `useDarkOfflineStrip(active)` (`@/services/network`) — the strip about the internet over a page that is dark in both themes. `useLessonChecks(lesson, live, epoch?)`
   (`student/work`) — follows the checks of a live lesson from any page of the student: «Занятие» and the page of one number. `NumberTile unsent?` — a solution that was
   sent and has not arrived. `FileViewer spokenTitle?` — the name of the window for a screen reader where the drawn one is short.
@@ -375,6 +377,29 @@ The rule of long lists is the design doc §7. Its pieces:
 - `MarkedNumber.broken` of a check record — every unsolved number whose statement cannot be read: `checkSummary`, `missingNumbers` and `isMissingIn` leave it out of what is asked for.
 - **Legal documents**: `useLegalSections(document, scrollRef, variant?)` → `{ button, sheet, sectionRef }`, `legalTypography(text)` — only for the eye —, `<LegalLinks short />`.
 
+### The tenth walk (02.01.2027)
+
+- **`useMissingNumbers(lessons, now)`** (`@/components/lesson-row`) → `countOf(id)`: how many students of a lesson with several have no numbers while the others do. It asks the pages of the eight nearest lessons of the coming week, as
+  `useLostPicks` does; 0 until they are read. `<LessonRow missing>`, `lessonRowView({ missing, texts: m.common.lesson })`; without `texts` a failed pick has the site's words. `waitsForNumbers` looks seven days ahead.
+- **`useOwnNumbers(role, lessons, now)`** (`planner/schedule`) → what a row of «Расписание» says of the numbers of a teacher's own lesson (`ownNumbers`): the schedule does not know of a pick, so the nearest lessons of «Занятия» are
+  read beside it, in the answer the overview has read already. The two pages must say one thing.
+- **`<DeletedLessonToast>`** (`planner/shared/deleted-lesson`) — «Занятие удалено: …», a sibling of `<Screen>` on every page a lesson is opened from: a new such page needs it, or the answer is lost (it waits three seconds for the page
+  that says it). `dropLesson` takes the row out of every list in the memory, the student's card too.
+- **`useOpenedForSolution(worked, isUnseen)`** (`planner/lessons`) — the numbers that wait, or have waited since the student was opened, stand with their solution over the statement; only the solution is then brought into sight (`useCardReveal`).
+- **`hasNoneFree(numbers)`** (`@/components/lesson-number-picker`) — of a topic as it is, not of what is picked: everything that is not counted he has already. The picker says it and opens «Уже заданы» itself; `-none-free`.
+  `openingTopicId(topics, current, isGiven?)` passes over such a topic; `useStudentNumberFacts().openingTopicId` does it for every sheet.
+- `Select open? onOpenChange?` — its sheet from a button elsewhere, as of `DateTimeField`. `Chip lines={2}` — a sentence that may take a second line.
+- **`MathContent brokenNote="calm"`** — «Ошибка в условии, не у тебя» without «Спроси учителя», where there is nothing to ask about.
+- **`MarkedNumber.redo`** (`@/domain/check-summary`, written by `keepCheckRecord`) — an earlier check of this homework has sent the number back and the last photos do not hold it: it stands in «Перерешать», not in «Ещё сдать».
+- **The teacher's card**: `handWaiting(studentId, waitingPlace(item))` (`card/waiting-homework`) before «ДЗ» is opened from the overview → it opens on the first homework that waits (`waitingHomework`), or at its top when all that
+  waits are numbers of a lesson. Until that is known, 1.5 s at most, the page is not drawn: shown at its top and moved a moment later it lost the mark that was pressed in between. Attached photos go by hand-ins, the newest
+  first (`orderedGallery`, one order of the page, the viewer and the window of a number), those of earlier days under «Сдано раньше (25)» (`sentEarlierCount`). «Проверили ИИ и учитель» stands where he has decided on or changed a number
+  (`contestedMarks`, at most six histories). «Выдать» opened from «Не решено» stands at those numbers (`unsolvedRowIndex`).
+- **What a page remembers**: the tab «Все ученики» chosen by hand goes to the disk (`useStudentListState().choose`), the typed name goes when the section is opened from another one (`useTypedNameForgotten`; «Звонки», «Аккаунты»
+  alike); the period of the statistics lives while the app is open (`useStatsPeriod`).
+- `@/domain/lesson-move`: of two rows of the bell written in one moment the one about the move, or the cancellation, is the later.
+- The scripted participant of a whiteboard (`rules/board-script.ts`) is, for a leader, a student who has come, never one marked as absent.
+
 ## Sync of 27.12.2026 (100)
 
 What the sync to the site at `353c6d2b` (`docs/spec/100-sync-contract.md`) added to the shared layers. Its themes: a pupil's work goes to the AI
@@ -445,7 +470,8 @@ a teacher and the developer accept the rules of the platform once.
 - The screens: `src/screens/legal` (`legal.index`, `legal.document`) · `TermsScreen` and `<LanguageSwitch>` (RU / EN, the sign-in and the rules) in `src/screens/shell` · `useAiSetting()` (`shell/settings`) → `{ card, windows }`
   of the profile · `CreatedCredentials.parent?: { studentId, link }` — the second message of the window of a new pupil, kept in memory alone · `src/screens/teacher/consents` (`ConsentLine`, `ConsentDialogs`, `useSendConsent`).
 - The pupil's homework without the AI (`student/work`): `HomeworkByTeacher` — the first lines of its photo card —, the step `add` of `handInStep`, `isSentInTime` (what the server cannot have said yet), `hasResultLine` and
-  `isWithoutConsent` (what of a check is still told), `splitBatch` with the files the check has taken: with more photos than a check takes the oldest go first and the rest waits for the next one.
+  `isWithoutConsent` (what of a check is still told), `splitBatch` with the files the check has taken: with more photos than a check takes the oldest go first and the rest waits for the next one. `handedInSince`, `isReviewSaid`, `checkComesFirst`
+  (round 10) — whose word stands at the top. `askForOverdue()` (`student/work/overdue-ask`) right before «дз» is opened: it stands at the overdue rows. `board-answer` — what the lesson has said to a frame of the whiteboard after he had left it.
 - `shareText(message)` / `canShareText()` (`@/services/share`) · `PhotoSourceSheet.note` · `Button.labelLines` (null — never cut) · `ListRow.titleRight` (a chip in
   the line of the name) · `MonthCalendar`: `calSentMark` and «сдано, ждёт проверки» in the legend · `/dev-ui?open=ai-consent`.
 
@@ -749,7 +775,8 @@ Changed rules every caller meets: `progress-policy` returns a cleared lesson res
   an immutable snapshot, and the screen draws the snapshot, never the engine or the board engine itself.
 - **`useLessonHeaderActions({ board, call, trailing?, size?, testID? })`** (`@/components/lesson-call-button`) → the `aside` of a lesson's
   header, «Доска» · «Видеозвонок» (· a third action, on a tablet only), or `null`. The student's «Занятие» and the lesson board both
-  use it. While «Вернуться в звонок» stands in that row (`rejoinShownOf`), the floating chip that offers the same is not shown.
+  use it. While «Вернуться в звонок» stands in that row (`rejoinShownOf`), the floating chip that offers the same is not shown; right after the red handset it says its one line there, without a button (round 10).
+- **`src/services/call/beside-board.ts`** — the whiteboard and the window of a call for each other: `setBoardBar` / `useBoardBar` (the bar the window goes under, `roofAt`), `setCallWindow` / `callWindow()` (what a new card or picture keeps off).
 - **The camera loan** — `@/services/camera`: the running call registers itself (`registerCameraHolder`), a solution photo borrows the
   camera (`withBorrowedCamera(run)` around the system camera; it goes back 150 ms after). A phone has one camera.
 - **Room for the window** — `setFloatingInset(height)` (`@/ui`): `Screen` adds it under its scrolled content by itself. A pinned footer is
@@ -814,7 +841,7 @@ Changed rules every caller meets: `progress-policy` returns a cleared lesson res
 - **Photos** — `PickResult.unreadable?` (names of photos the device could not open; the others go on), `PhotoGridItem.failed`.
 - **Files** — `downloadedFileUri(file)` (`@/services/files`): the local URI of a `DownloadedFile` for `shareFile` (an Excel file, a journal);
   `cacheFileName` transliterates Russian names.
-- **UI kit** — `BottomSheet scrimGuardMs?` (`Dialog` passes 400: the second tap of a double tap does not close it), `ErrorState note?`,
+- **UI kit** — the backdrop of every `BottomSheet` answers 400 ms after it has opened (the second tap of a double tap does not close it; a prop of `Dialog` alone until round 10), `ErrorState note?`,
   `SelectOption.shortLabel?` (what the closed field of a phone shows of a long option). A `Card` on a sheet has the card's colour, not the
   soft fill: that one is the glass's own and had no edge there. `ListRow right` stands on the middle of its row, a chip too. The round
   buttons of a header stand at one place on every phone screen, whatever the number of lines of its title.
@@ -1247,7 +1274,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - Pull-to-refresh: `usePullRefresh(queries)` (`@/services/query`) → `{ refreshing, refresh }` for `RefreshControl` / `Screen`. Never bind the spinner to the `refetch()` promise: offline that promise stays pending until reconnect (the refetch over cached data is parked), so the spinner would never stop. The hook ends the spinner as soon as a refetch is parked; falsy entries are skipped (`usePullRefresh([group, visited && statistics])`).
 - After the persisted cache is restored, `markRestoredQueriesStale` (wired as `onSuccess` of the persist provider) marks every restored query stale: events missed while the app was closed have no replay, and a `staleTime: Infinity` query would otherwise never refetch. A language switch (`setLocale`) invalidates the whole cache: server-written texts in cached responses are in the old language and query keys carry no locale.
 - Pending writes: one request per `kind + id` at a time (submit and flush alike); a payload superseded while it waited is not sent, its `submit` resolves with the answer of the request that carried the newer payload. Submit a draft when it is due — never hold it back in the caller ("newer" is the order of submits; two editors of one entry rely on it). A `flush()` during a run makes the run do one more pass. A failed read of the stored queue is retried and the stored copy is never overwritten before a read succeeded. `queue.isSending(kind, id)` / `usePendingWriteSending(kind, id)`: a request for the entry is in flight; `noteStatus({ …, sending })` reads "saving" only then, any other waiting entry online is "retrying". Another account's drafts are dropped even from a stored copy not read yet; entries merged by a late successful read are flushed at once.
-- The queue of unsent writes is loaded together with the stored token, before any role screen mounts, and the hooks show only the signed-in user's entries. Its states (waiting / refused / held) are written down in the header of `src/services/query/pending-writes.ts`: a write without an answer is re-sent with backoff (5/15/30/60 s) while online, a refused one stays with its `refusal` until the user re-sends or reverts it, and a forced session expiry keeps the drafts (also those flushed while the tree unmounts) for the same user's next sign-in — another account signing in drops them. Signing out always asks first and names the login (round 4 of the test people); with unsent writes it says how many are deleted with the session. «Освободить место» asks first while offline. Sign-out removes the persisted query cache from the device explicitly, one tick after the in-memory clear (the persister answers the first "query removed" event with an immediate write).
+- The queue of unsent writes is loaded together with the stored token, before any role screen mounts, and the hooks show only the signed-in user's entries. Its states (waiting / refused / held) are written down in the header of `src/services/query/pending-writes.ts`: a write without an answer is re-sent with backoff (5/15/30/60 s) while online, a refused one stays with its `refusal` until the user re-sends or reverts it, and a forced session expiry keeps the drafts (also those flushed while the tree unmounts) for the same user's next sign-in — another account signing in drops them. Signing out always asks first and names the login (round 4 of the test people); with unsent writes it says how many are deleted with the session. «Освободить память» asks first while offline. Sign-out removes the persisted query cache from the device explicitly, one tick after the in-memory clear (the persister answers the first "query removed" event with an immediate write).
 - The file-viewer route carries file references only. A `localUri` and the header title are handed to the viewer in memory by `openFiles` (`@/navigation/viewer-handoff`): every route is a deep link (`shbz://file-viewer?…`), and a URI or a title taken from the URL would let another app show arbitrary content inside the app's own viewer. The same goes for the file name, type and size: `openFiles` hands the whole reference over, and `viewerRouteFiles` / `withHandedOverUris` return it. A link that did not come from `openFiles` keeps only each file's id (`viewerRouteFiles(files).linkOnlyIds`); `FileViewer` (prop `describeIds`, hook `useDescribedFiles`) reads its stored name, type and size from `FileService.describe(fileId)` (access checked, `404 fileNotFound` → the not-found page; any other failure → an error page whose retry asks `describe` again, as does the connection coming back — `useDescribedFiles` returns `failedIds` and `retry`) and never uses the name or type the link wrote — so a reload of a file the app opened shows its real name, and a link cannot make a PDF render as a picture.
 - The biometric lock cover is drawn by `LockGate` in the root window and published through `setOverlayCover` for every other native window, each of which renders an `<OverlayCoverSlot />`: every `BottomSheet` (so `Dialog`, `Select`, `DateTimeField` too), `FileViewerModal`, and the modal routes (`ModalRouteFrame`). A view of the root window cannot cover a `Modal` or an iOS modal route. Under the cover a sheet ignores "close" requests and the Android back button is consumed. Each window also removes its own content (never the slot) from the accessibility tree with `coveredAccessibilityProps(covered)` (`importantForAccessibility='no-hide-descendants'` for Android, `accessibilityElementsHidden` for iOS), and the Android date / time dialogs are dismissed. On iOS a privacy cover (no prompt) is drawn while the app is inactive / in the background for the app-switcher snapshot. Known limit: iOS system controllers the app presented itself (Quick Look, share sheet, pickers) stay above the cover — a hand-off that resolves after an await checks `isOverlayCovered()` before presenting. The in-app theme is passed to native UI with `Appearance.setColorScheme` (`SystemChrome`).
 - The login error line and the session-expired notice are rendered from the dictionary by their code (`login-error.ts`), not from the stored server message, so they follow the language switch of the login screen.

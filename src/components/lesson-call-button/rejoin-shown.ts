@@ -1,6 +1,6 @@
 /**
- * The lesson whose header says «Вернуться в звонок» on the screen in front. The chip with the same words over every other
- * screen (`CallHost`) keeps away while the button is there: two buttons for one thing.
+ * The lesson whose call button stands on the screen in front while there is a call of it to come back to: after a restart it says «Вернуться в звонок», after
+ * the red handset «Видеозвонок». The chip over every other screen (`CallHost`) is no button there: two for one thing, and it lay on this one.
  */
 let shownFor: string | null = null;
 const listeners = new Set<() => void>();

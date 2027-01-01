@@ -60,7 +60,7 @@ export function StudentSummary({ student }: StudentSummaryProps) {
   // Open homework only, in the server's attention order; the completed ones are on the card.
   const open = homeworks.data?.assignments.filter((assignment) => assignment.solvedCount < assignment.totalNumbers);
   // «на проверку · 3 номера» is one figure here, on the overview and in his «ДЗ» (100 §3.1).
-  const doubts = useOpenDoubts(student.id, open ?? NO_HOMEWORKS, NOTHING_ANSWERED);
+  const { open: doubts } = useOpenDoubts(student.id, open ?? NO_HOMEWORKS, NOTHING_ANSWERED);
   const ahead = lessons.data
     ? lessonsForSummary(
         lessons.data.lessons.filter((lesson) => lesson.status !== 'FINISHED'),

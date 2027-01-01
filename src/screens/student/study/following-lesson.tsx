@@ -9,7 +9,7 @@ import { useLessonMove } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { FactLine, Icon, PressableScale, Text } from '@/ui';
 
-import { clashingLessons, lessonWhen } from './schedule-model';
+import { alsoFollowing, lessonWhen } from './schedule-model';
 
 export type FollowingLessonProps = {
   /** `pickFollowingLesson`: his own lesson after the one over it. */
@@ -37,9 +37,9 @@ export function FollowingLesson({ lesson, nextId, lessons, now, onOpen, style, t
   const t = dict.schedule.nextUp;
   const copy = m.student.schedule;
   const moved = useLessonMove()(lesson) ? copy.moved : null;
-  // Two lessons at one hour are two lessons: the line names one of them.
-  const beside = clashingLessons(lesson, lessons).filter((other) => other.enrolled && other.id !== nextId).length;
-  const when = [lessonWhen(lesson, now, locale, zone, t), beside > 0 ? format(copy.followingMore, { n: beside }) : null].filter(Boolean).join(' ');
+  // The line names one of them.
+  const { count, atOnce } = alsoFollowing(lesson, nextId, lessons, zone);
+  const when = [lessonWhen(lesson, now, locale, zone, t), count > 0 ? format(atOnce ? copy.followingMore : copy.followingMoreDay, { n: count }) : null].filter(Boolean).join(' ');
   const name = studentLessonName(lesson, copy.individual);
   return (
     <PressableScale

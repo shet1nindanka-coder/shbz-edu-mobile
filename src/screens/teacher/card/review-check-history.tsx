@@ -62,8 +62,7 @@ export function ReviewCheckHistory({ checks, gallery, currentId, missing, now, o
   return (
     <View testID={testID}>
       <DisclosureRow
-        label={t.historyTitle}
-        meta={`· ${checks.length}`}
+        label={`${t.historyTitle} (${checks.length})`}
         accessibilityLabel={`${t.historyTitle} · ${plural(locale, checks.length, t.runForms)}`}
         expanded={open}
         onToggle={() => setOpen((value) => !value)}

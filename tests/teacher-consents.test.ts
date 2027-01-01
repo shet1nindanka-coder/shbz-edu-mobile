@@ -92,6 +92,28 @@ describe("«Согласия родителей»: what a row says", () => {
       const off = row({ name: "Антон Белых", ai: "off", answers: [answer("school", { aiAllowed: false, reason: "under-age", signerName: "Светлана Громова" })] });
       const said = plain(schoolOffLine(off, context));
       assert.match(said, /^Нейросеть выключила Светлана Громова, сегодня\. Ученику нет 14 лет\.$/);
+      assert.equal(plain(schoolOffLine(off, { ...context, viewer: "Светлана Громова" })), "Нейросеть выключили вы, сегодня. Ученику нет 14 лет.");
+    });
+
+    it("says «вы» of the school's «no» too, beside «подготовили вы» (Игорь, round 10)", () => {
+      const off = row({ name: "Лев Орлов", ai: "off", answers: [answer("school", { aiAllowed: false, reason: "under-age" })], link: { sentAt: at(12), sentByName: "Игорь Соколов", remindedAt: null }, parent: "waiting" });
+      const own = { viewer: "Игорь Соколов" };
+      assert.equal(line(off, true, own), "Нейросеть выключили вы, сегодня. Ученику нет 14 лет. Сообщение родителю подготовили вы 4 нояб., ответа нет");
+      assert.match(line(off), /^Нейросеть выключил Игорь Соколов, сегодня\./);
+      const en = { ...own, texts: getDictionary("en").consent.teacher, own: getMobileDictionary("en").teacher.consents, days: getDictionary("en").planner.common.days, locale: "en" as const };
+      assert.match(line(off, false, en), /^You turned AI off, today The student is under 14\.|^You turned AI off, today\. The student is under 14\./);
+      // Against the parent's «yes» as well.
+      const both = row({ ai: "off", parent: "answered", answers: [answer("parent"), answer("school", { aiAllowed: false, reason: "under-age" })] });
+      assert.match(line(both, false, own), /^Нейросеть выключили вы, сегодня\. .+Родитель нейросеть разрешил\.$/);
+    });
+
+    it("of one who has not decided the row says so: she has no word at her name (Игорь, round 10)", () => {
+      assert.equal(line(row({ name: "Вера Громова" }), true), "Про нейросеть ещё не решила. Родителю ещё не писали");
+      assert.match(line(row({ name: "Кирилл Зайцев", parent: "waiting", link: { sentAt: at(12), sentByName: "Игорь Соколов", remindedAt: null } }), true), /^Про нейросеть ещё не решил\. Сообщение родителю подготовил Игорь Соколов/);
+      const en = { texts: getDictionary("en").consent.teacher, own: getMobileDictionary("en").teacher.consents, days: getDictionary("en").planner.common.days, locale: "en" as const };
+      assert.match(line(row({}), true, en), /^Has not decided about AI yet\. /);
+      // The window has the sentence of the site.
+      assert.match(line(row({})), /^Нейросеть ученица разрешит сама/);
     });
 
     it("a parent who is against says so beside the chip too; one who is not does not", () => {

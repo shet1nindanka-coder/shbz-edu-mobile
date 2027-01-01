@@ -11,7 +11,7 @@ import { useSeenRows } from '@/components/stable-list';
 import { factsOf } from '@/domain/keep-together';
 import { PARENT_CALL_DUE_DAYS, PARENT_CALL_OVERDUE_DAYS } from '@/domain/parent-call-state';
 import { format, useI18n } from '@/i18n';
-import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type AppLink, type ScreenParams } from '@/navigation';
+import { useAppNavigation, useRefetchOnFocus, useScreenFocused, useSectionOpened, type AppLink, type ScreenParams } from '@/navigation';
 import { Hint, useCurrentUser, useHintsEnabled } from '@/providers';
 import { ListToolbar } from '@/components/list-toolbar';
 import { SectionTitleSwitch, ShellAppBar, screenTitle } from '@/screens/shell';
@@ -34,6 +34,7 @@ import {
   type StudentListState,
 } from '@/screens/teacher/students/list-state';
 import { useLatched } from '@/screens/teacher/students/use-latched';
+import { useTypedNameForgotten } from '@/screens/teacher/students/list-memory';
 import { useOnLeave } from '@/screens/teacher/students/use-on-leave';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
@@ -121,6 +122,9 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
   const scrollRef = useRef<ScrollViewInstance>(null);
 
   const [state, setState] = useState<StudentListState>(INITIAL_STUDENT_LIST);
+  // The section opened from another one: the name typed here or on «Ученики» is done with.
+  useSectionOpened('calls.list', () => setState((current) => withStudentQuery(current, '')));
+  useTypedNameForgotten();
   const [notice, setNotice] = useState<ListNotice | null>(null);
   // A saved call is seen in its row; a screen reader hears it.
   const announceEvent = useEventAnnouncement();

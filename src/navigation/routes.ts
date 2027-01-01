@@ -180,8 +180,8 @@ export type ScreenParams = {
   "planner.lessons": undefined;
   "planner.drafts": undefined;
   /**
-   * «Новое занятие»: `kind: "open"` = an open lesson with sign-up (`?kind=open`, no student); otherwise no
-   * `studentId` = the student chooser (`planner.getLessonTargets`), with it = the individual lesson form.
+   * «Новое занятие»: `kind: "open"` = an open lesson with sign-up (`?kind=open`; a `studentId` beside it is only for the way back to
+   * «Одному ученику»); otherwise no `studentId` = the student chooser (`planner.getLessonTargets`), with it = the individual lesson form.
    */
   "planner.lessonNew": { studentId?: string; kind?: "open" };
   /**
@@ -450,9 +450,10 @@ function paramsOf(link: AppLink): Record<string, string> {
       params.number = link.number;
       break;
     case "planner.lessonNew":
-      // An open lesson has no student: the site's kind switch drops `studentId` (93-sync-lessons §2.5.1).
+      // SPEC-GAP: an open lesson has no student, and the site's kind switch drops `studentId` (93-sync-lessons §2.5.1). Here it is carried
+      // along, ignored by the open form: a look at «Открытое» and back asked the teacher again whom the lesson is for (round 10).
       if (link.kind === "open") params.kind = "open";
-      else if (link.studentId) params.studentId = link.studentId;
+      if (link.studentId) params.studentId = link.studentId;
       break;
     case "planner.lessonBoard":
       params.lessonId = link.lessonId;

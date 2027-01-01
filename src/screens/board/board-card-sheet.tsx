@@ -7,9 +7,6 @@ import type { TextData, WhiteboardItem } from '@/domain/whiteboard';
 import { useI18n } from '@/i18n';
 import { BottomSheet } from '@/ui';
 
-/** The tap that has opened the sheet goes on as a press of the browser, a hurried one is two: neither closes it at once. */
-const OPENING_TAP_MS = 400;
-
 export function BoardCardSheet({ item, onClose }: { item: WhiteboardItem | null; onClose: () => void }) {
   const { dict, m } = useI18n();
   // The text stays while the sheet leaves the screen.
@@ -19,7 +16,7 @@ export function BoardCardSheet({ item, onClose }: { item: WhiteboardItem | null;
   // The first line of a card is its number (`conditionCardText`).
   const [title, ...rest] = text.split('\n');
   return (
-    <BottomSheet visible={item !== null} onClose={onClose} closeLabel={m.common.actions.close} title={title || dict.whiteboard.tools.condition} scrimGuardMs={OPENING_TAP_MS} scroll testID="board-card-sheet">
+    <BottomSheet visible={item !== null} onClose={onClose} closeLabel={m.common.actions.close} title={title || dict.whiteboard.tools.condition} scroll testID="board-card-sheet">
       <MathContent value={rest.join('\n').trim()} />
     </BottomSheet>
   );

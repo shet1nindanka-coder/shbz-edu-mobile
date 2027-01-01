@@ -10,13 +10,14 @@ import { makeStyles } from '@/theme';
 import { EmptyState, NumberTile, Text, accessibilityLabelOf } from '@/ui';
 
 import { PlanEditAnswer } from '../shared/plan-edit-answer';
-import { planRetryOffered, type PlanState } from '../shared/plan-state';
+import { planRetryOffered, standingPlanError, type PlanState } from '../shared/plan-state';
 import { PlanStatusBlock } from '../shared/plan-status-block';
 import { RevealTile, type TileReveal } from '../shared/reveal-tile';
 import { SetActions } from '../shared/set-actions';
 import { SetSummary } from '../shared/set-summary';
 import { useTileColumns } from '../shared/use-tile-columns';
 import { awaitsMark, boardTileStatus, isSolvedBefore, splitParts } from './board-logic';
+import { SignalLine } from './signal-line';
 import type { SignalView } from './use-board-signal';
 import type { ParticipantBusy } from './use-lesson-board';
 
@@ -60,7 +61,7 @@ export type ParticipantDetailProps = {
   aiPick?: { label: string; prominent: boolean; onPress: () => void };
   /** «+ Добавить номер»: not on a finished lesson's empty set (`canAddToParticipant`). */
   canAdd: boolean;
-  /** Nobody has looked at the last solution of this red number (`unseenSolution`). */
+  /** Nobody has looked at the last solution of this number (`unseenSolution`). */
   isUnseen: (item: LessonBoardItem) => boolean;
   onSelect: (item: LessonBoardItem) => void;
   onRetry: () => void;
@@ -144,7 +145,8 @@ export function ParticipantDetail({
   );
 
   // «Повторить» of the notice is the way on: under it neither «Подобрать ИИ» nor «Номеров пока нет».
-  const retryOffered = empty && planRetryOffered(planState, participant.planError, aiAvailable);
+  const planError = standingPlanError(participant.planError, participant.items.length);
+  const retryOffered = empty && planRetryOffered(planState, planError, aiAvailable);
   const retrying = busy === 'regenerate';
   const retryDisabled = busy !== undefined || planBlocked;
 
@@ -162,11 +164,7 @@ export function ParticipantDetail({
                   {presence}
                 </Text>
               ) : null}
-              {signal ? (
-                <Text variant={signal.color === 'yellowText' ? 'smallStrong' : 'smallBold'} color={signal.color} tabular testID={`lesson-participant-state-${participant.id}`}>
-                  {signal.text}
-                </Text>
-              ) : null}
+              {signal ? <SignalLine signal={signal} spoken testID={`lesson-participant-state-${participant.id}`} /> : null}
             </View>
           ) : null}
         </View>
@@ -175,7 +173,7 @@ export function ParticipantDetail({
       {empty ? (
         <PlanStatusBlock
           state={planState}
-          planError={participant.planError}
+          planError={planError}
           selectingLabel={t.aiSelecting}
           aiAvailable={aiAvailable}
           retrying={retrying}
@@ -183,12 +181,13 @@ export function ParticipantDetail({
           onRetry={onRetry}
           testID={`lesson-plan-${participant.id}`}
         />
-      ) : (
+      ) : lessonStatus === 'FINISHED' ? null : (
+        // Over, the set is not prepared any more: «Номера можно убрать и добавить вручную» was said of a lesson that had been held.
         <PlanEditAnswer
           participantId={participant.id}
           items={participant.items}
           state={planState}
-          planError={participant.planError}
+          planError={planError}
           selectingLabel={t.aiSelecting}
           closed={answerClosed}
           onClose={onCloseAnswer}
