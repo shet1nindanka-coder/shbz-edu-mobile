@@ -70,10 +70,11 @@ const ru = {
   },
   theory: {
     openAria: "Открыть теорию по теме «{title}»",
-    filter: "Найти тему",
     downloadAria: "Скачать файл теории по теме «{title}»",
     // Under the topics of the student's own nearest lesson; {when} — «сегодня», «завтра», «ср, 30 декабря».
-    forLesson: "к занятию: {when}"
+    forLesson: "к занятию: {when}",
+    // The last line of the list, when a topic of his own is not in it: it held only what has a file, and ended without a word.
+    restNone: "По остальным темам теории пока нет"
   },
   number: {
     // Where the problem is set: the homework it belongs to, under that homework's own label («ДЗ 2 · …»).
@@ -224,13 +225,17 @@ const ru = {
     pdfExpired: "PDF доски хранится 7 дней, срок прошёл",
     // The picked day has neither a lesson nor a homework; the site's line speaks of «дедлайны».
     dayEmpty: "В этот день ничего нет",
-    // Its button, when a lesson of his own or a homework is ahead: «Ближайшее — сегодня» led to lessons of others (Вера).
-    jumpMine: "Твоё ближайшее — {date}",
+    // Its button, when a lesson of his own or a homework is ahead: «Ближайшее — сегодня» led to lessons of others (Вера). Which of the
+    // two it is: «Твоё ближайшее — сегодня» led to a deadline while his lesson was tomorrow (Илья).
+    jumpLesson: "Твоё занятие — {date}",
+    jumpHomework: "Срок ДЗ — {date}",
     // The nearest homework on top of the page: spoken before its deadline; how many more are due that day or are overdue.
     nextDeadline: "Ближайший срок",
     deadlineMore: "и ещё {n} ДЗ",
     // The fold at the end of the page: the month has lessons of others that are over too.
     pastMine: "Мои прошедшие занятия ({n})",
+    // The fold of a day that is over: the lessons of others, after what was his.
+    pastOthers: "Другие занятия ({n})",
     // Spoken of a finished lesson whose PDF is still kept: the glyph of a file at the right of its row.
     hasPdf: "есть PDF доски",
     // The line over the month that leads to the lessons one can sign up for, under the name of that part of the list.
@@ -277,9 +282,9 @@ const en: typeof ru = {
   },
   theory: {
     openAria: "Open the theory for “{title}”",
-    filter: "Find a topic",
     downloadAria: "Download the theory file for “{title}”",
-    forLesson: "for the lesson: {when}"
+    forLesson: "for the lesson: {when}",
+    restNone: "No theory for the other topics yet"
   },
   number: {
     inHomework: "Part of {homework}",
@@ -372,10 +377,12 @@ const en: typeof ru = {
     pdfButton: "Whiteboard PDF · until {date}",
     pdfExpired: "The whiteboard PDF is kept for 7 days; that time is over",
     dayEmpty: "Nothing on this day",
-    jumpMine: "Your nearest — {date}",
+    jumpLesson: "Your lesson — {date}",
+    jumpHomework: "Homework due — {date}",
     nextDeadline: "Next deadline",
     deadlineMore: "and {n} more",
     pastMine: "My past lessons ({n})",
+    pastOthers: "Other lessons ({n})",
     hasPdf: "whiteboard PDF available",
     toSignUp: "{title} · {n}"
   }

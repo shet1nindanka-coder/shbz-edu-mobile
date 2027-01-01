@@ -5,6 +5,7 @@ import { LIMITS } from '@/api/types/limits';
 import type { PickerTopic } from '@/components/lesson-number-picker/logic';
 import { lessonRunning } from '@/components/lesson-row/logic';
 import type { StudentNumberFacts } from '@/components/student-number-facts/use-student-number-facts';
+import { FOLDED_LIST_STEP, nextFoldedShow } from '@/domain/folded-list';
 import { isCountedAsSolved } from '@/domain/homework-solved';
 import { deriveScheduledLessonStatus } from '@/domain/lesson-status';
 import { formatLessonWhen } from '@/domain/lesson-when';
@@ -32,7 +33,9 @@ export type LessonRow =
   | { kind: 'other'; key: 'other' }
   /** Under the open past lessons: those with other teachers are not among them. */
   | { kind: 'othersPast'; key: 'othersPast' }
-  | { kind: 'pastToggle'; key: 'past'; count: number; open: boolean };
+  | { kind: 'pastToggle'; key: 'past'; count: number; open: boolean }
+  /** «Показать ещё» under the open past lessons: the portion it asks for. */
+  | { kind: 'pastMore'; key: 'pastMore'; next: number };
 
 /**
  * The lessons in order of time, as in the «занятия» list: those without a time first, then the nearest. [MOBILE] The server
@@ -59,13 +62,15 @@ export function lessonsForSummary<T extends Pick<TeacherStudentLesson, 'startsAt
  * The rows of the segment: what is planned, going or has no time, then the line about another teacher's lesson (`other`), the
  * fold and — once it is opened — what is over. A line that came after the list was shown stands `last`: under the fold it moves nothing.
  * The groups are those each lesson was first seen in (`useStableGroups`): one that ends while the teacher looks at it
- * stays where it is. `othersPast` — he has had lessons with other teachers, and the open past ones end with a line that says so.
+ * stays where it is. `othersPast` — he has had lessons with other teachers, and the open past ones end with a line that says so. Of the past ones
+ * `shown` stand there, then the way to more.
  */
 export function buildLessonRows(
   groups: ReadonlyMap<LessonGroup, readonly TeacherStudentLesson[]>,
   pastOpen: boolean,
   other: 'inPlace' | 'last' | null = null,
   othersPast = false,
+  shown: number = FOLDED_LIST_STEP,
 ): LessonRow[] {
   const row = (folded: boolean) => (lesson: TeacherStudentLesson): LessonRow => ({ kind: 'lesson', key: lesson.id, lesson, folded });
   const past = lessonsByStart(groups.get('past') ?? [], true);
@@ -74,8 +79,10 @@ export function buildLessonRows(
   const line: LessonRow[] = other && rows.length + past.length > 0 ? [{ kind: 'other', key: 'other' }] : [];
   if (other === 'inPlace') rows.push(...line);
   if (past.length > 0) rows.push({ kind: 'pastToggle', key: 'past', count: past.length, open: pastOpen });
-  if (pastOpen) rows.push(...past.map(row(true)));
-  if (pastOpen && past.length > 0 && othersPast) rows.push({ kind: 'othersPast', key: 'othersPast' });
+  const next = pastOpen ? nextFoldedShow(shown, past.length) : null;
+  if (pastOpen) rows.push(...past.slice(0, shown).map(row(true)));
+  if (next !== null) rows.push({ kind: 'pastMore', key: 'pastMore', next });
+  if (pastOpen && past.length > 0 && next === null && othersPast) rows.push({ kind: 'othersPast', key: 'othersPast' });
   return other === 'last' ? [...rows, ...line] : rows;
 }
 

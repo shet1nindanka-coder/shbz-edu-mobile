@@ -2,7 +2,10 @@ import { View } from 'react-native';
 
 import type { AiMode, HomeworkSummaryDto } from '@/api/types';
 import { homeworkLabelWithTopics } from '@/domain/auto-title';
+import { formatDayMonth } from '@/domain/dates';
 import { deadlineCaption } from '@/domain/deadline-caption';
+import { doneDayText } from '@/domain/done-homeworks';
+import { capitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import type { HomeworkNews } from '@/screens/shell';
 import { makeStyles } from '@/theme';
@@ -17,7 +20,7 @@ import { useHomeworkRowWords } from './use-homework-row-state';
 export type HomeworkCardHomework = Parameters<typeof homeworkLabelWithTopics>[0] &
   Pick<
     HomeworkSummaryDto,
-    'id' | 'deadlineAt' | 'totalNumbers' | 'solvedCount' | 'mistakesCount' | 'photosCount' | 'photosReviewed' | 'sentWithoutAi' | 'handedIn' | 'latestCheckStatus' | 'numbers'
+    'id' | 'createdAt' | 'deadlineAt' | 'totalNumbers' | 'solvedCount' | 'mistakesCount' | 'photosCount' | 'photosReviewed' | 'sentWithoutAi' | 'handedIn' | 'latestCheckStatus' | 'numbers'
   >;
 
 export type HomeworkCardProps<T extends HomeworkCardHomework> = {
@@ -44,9 +47,9 @@ export type HomeworkCardProps<T extends HomeworkCardHomework> = {
  * Row of the homework list (docs/spec/03-student-homework-lesson.md §1 H1; layout: docs/design/
  * glass-over-paper.md §7, principles 2 – 3): «ДЗ N · topics», ONE caption — the deadline, in red when it
  * has passed and in yellow when a day or less is left (93-sync-student §2.4, 94 R25), or in its place the running check and «сдано, ждёт проверки»;
- * before it stands a state that waits for the student, «фото не сдано», «перерешать», «проверено», «новое», «изменено» or «можно сдать» of an
- * overdue one (design §1a) — and the neutral fact «37/50» on
- * the right. A homework with a name of the teacher's own has the name alone in bold and its topics grey under it: in one bold title
+ * before it stands a state that waits for the student, «фото не сдано», «перерешать», «новый результат», «новое», «изменено», «можно сдать» or «можно досдать» of an
+ * overdue one (design §1a), or, calm, the reason why nothing is to be done, «ошибка в условии» — and the neutral fact «37/50» on
+ * the right, or the day of one that is done: «14 дек.», «до 30 дек.» while it is ahead (`doneDayText`). A homework with a name of the teacher's own has the name alone in bold and its topics grey under it: in one bold title
  * the two read as two homeworks (Полина, Саша). Days left and the numbers with mistakes are said to a screen reader only. The whole row opens the homework; the
  * numbers and their statuses live inside it.
  */
@@ -64,15 +67,22 @@ export function HomeworkCard<T extends HomeworkCardHomework>({ homework, aiMode,
   const state = useHomeworkRowWords([homework], aiMode)(homework, news, nowMs);
   const running = state?.running === true;
   const words = running ? null : (state?.text ?? null);
-  const caption = running ? state.text : [words, deadline.text].filter(Boolean).join(', ');
+  // Of one that was sent late only that is said, and not in red.
+  const due = state?.deadline ?? deadline.text;
+  const caption = running ? state.text : [words, due].filter(Boolean).join(', ');
   const own = homework.title?.trim() ? homeworkTitles(homework, dict.common) : null;
   const done = format(m.common.numbers.doneOf, { done: homework.solvedCount, total: homework.totalNumbers });
+  // «2/2» says nothing of a done one, and after a year forty of them had the same names: its day stands there (round 9). The figure is still said.
   const daysLeft = homeworkUrgency(homework.deadlineAt, completed, nowMs, zone);
   // What was sent asks for nothing before its deadline, however near it is.
   const tone = state?.settled ? 'muted' : deadlineTone(deadline.attention, daysLeft);
   const mistakes = Math.min(homework.mistakesCount, homework.solvedCount);
+  const spokenDay = homework.deadlineAt === null
+    ? capitalized(format(dict.students.review.issuedOn, { date: formatDayMonth(homework.createdAt, locale, zone, nowMs) }))
+    : format(dict.planner.homeworkPlans.board.deadline, { date: formatDayMonth(homework.deadlineAt, locale, zone, nowMs) });
   const a11y = [
-    format(m.studentWork.list.rowA11y, { title, caption, done }),
+    // The day comes after the state and «выполнено», not in their place: what the row shows is said whole.
+    format(m.studentWork.list.rowA11y, { title, caption: completed && !running ? `${caption}. ${spokenDay}` : caption, done }),
     daysLeft ? daysLeftText(daysLeft, dict.student.daysLeft, locale) : null,
     mistakes > 0 ? format(dict.student.deadlineList.withMistakes, { n: mistakes }) : null,
   ]
@@ -82,7 +92,7 @@ export function HomeworkCard<T extends HomeworkCardHomework>({ homework, aiMode,
   // A done homework sits under «Выполненные»: «выполнено» would repeat it (design §1 rule 4); it stays
   // in the accessible name.
   const line = completed && !running ? undefined : caption;
-  const stateLine = words ? <HomeworkStateCaption state={words} calm={state?.waits != null} deadline={completed ? undefined : deadline.text} tone={tone} /> : undefined;
+  const stateLine = words ? <HomeworkStateCaption state={words} calm={state?.settled} deadline={completed ? undefined : due} tone={tone} /> : undefined;
   const lineTone = running ? 'muted' : tone;
 
   const row = (
@@ -92,7 +102,7 @@ export function HomeworkCard<T extends HomeworkCardHomework>({ homework, aiMode,
       subtitle={line}
       right={
         <Text variant="small" color="textMuted" tabular numberOfLines={1}>
-          {done}
+          {completed && !running ? doneDayText(homework, { now: nowMs, by: m.common.deadline.date, locale, zone }) : done}
         </Text>
       }
       subtitleTone={lineTone}

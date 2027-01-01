@@ -5,7 +5,7 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTimin
 import type { ParentCallStudentOverview } from '@/api/types';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, Chip, ListRow, accessibilityLabelOf, useTextScale } from '@/ui';
+import { Avatar, Chip, ListRow, accessibilityLabelOf } from '@/ui';
 
 import { attentionChip, callMetaLine, callRowCaption, reminderStateLabel } from '../logic';
 
@@ -34,14 +34,12 @@ export type CallRowProps = {
  * and the name; when a call is due — how long ago the parents were reached and a one-word chip; and the answer to what was
  * done about him today (`callRowCaption`). The
  * whole row is pressed; the form and the history are behind it, the dates are in the row's spoken name. Two
- * students of one name have their logins there instead of the days.
+ * students of one name have their logins before the days. A long name takes the lines it needs, as on «Ученики», rather than lose its end beside the chip.
  */
 export function CallRow({ student, canRecord, highlighted, namesake, unsaved, selected, divider, onPress, onLayout, rowRef }: CallRowProps) {
   const styles = useStyles();
   const theme = useTheme();
   const reducedMotion = useReducedMotion();
-  // Large text: next to the chip a long name would lose its surname; it takes a second line instead.
-  const { large } = useTextScale();
   const { locale, dict, m, zone } = useI18n();
   const t = dict.planner.calls;
   const chip = attentionChip(student.reminder.state, t, m.calls.row);
@@ -74,7 +72,7 @@ export function CallRow({ student, canRecord, highlighted, namesake, unsaved, se
       <Animated.View style={[styles.glow, glowStyle]} testID={highlighted ? `call-row-highlight-${id}` : undefined} />
       <ListRow
         title={student.studentName}
-        titleLines={large ? 2 : 1}
+        titleLines={3}
         subtitle={caption}
         // «согласия ещё нет» at its end is never cut: it goes to a second line.
         subtitleLines={2}

@@ -1,6 +1,7 @@
 import { Linking, View } from 'react-native';
 
 import type { Operator } from '@/api/types';
+import { legalTypography } from '@/components/legal';
 import { useI18n } from '@/i18n';
 import { requestsEmail } from '@/lib/legal/operator';
 import { makeStyles } from '@/theme';
@@ -27,7 +28,7 @@ export function OperatorCard({ operator }: { operator: Operator }) {
         {t.title}
       </Text>
       <Text variant="bodyStrong" accessibilityLanguage="ru" selectable>
-        {operator.fullName}
+        {legalTypography(operator.fullName)}
       </Text>
       {facts.map(([label, value]) =>
         value ? (
@@ -35,7 +36,7 @@ export function OperatorCard({ operator }: { operator: Operator }) {
             <Text variant="small" color="textMuted">
               {label}
             </Text>
-            <Text selectable>{value}</Text>
+            <Text selectable>{legalTypography(value)}</Text>
           </View>
         ) : null,
       )}
@@ -72,7 +73,7 @@ function ContactLink({ text, href, testID }: { text: string; href: string; testI
   };
   return (
     <PressableScale accessibilityRole="link" accessibilityLabel={text} onPress={() => void open()} scaleTo={1} pressedStyle={styles.pressed} style={styles.link} testID={testID}>
-      <Text color="accentSolid">{copied === null ? text : m.shell.contact.copied}</Text>
+      <Text color="accentSolid">{copied === null ? legalTypography(text) : m.shell.contact.copied}</Text>
     </PressableScale>
   );
 }

@@ -4,7 +4,7 @@
 // offers, and the month grid with the marks of lessons and homework deadlines. Days are DEVICE-zone days (91 §2.12). No React.
 import type { ScheduleLessonDto, ScheduleResponse } from "@/api/types";
 import { formatInZone } from "@/domain/dates";
-import { keepNames, keepTimes } from "@/domain/keep-together";
+import { factsOf, keepNames, keepTimes } from "@/domain/keep-together";
 import { LESSON_CALL_MAX_STUDENTS } from "@/domain/lesson-call";
 import { LESSON_OPEN_AFTER_MS, lessonOpensAt } from "@/domain/lesson-status";
 import { resolveSignupState, scheduleListParts, type ScheduleListParts, type SignupState } from "@/domain/open-lesson";
@@ -63,9 +63,25 @@ export type StudentScheduleSections = {
   past: ScheduleLessonDto[];
 };
 
-/** The days that have something of the student's own to come: a lesson that is not over (`mine`), a homework that is not done. */
-export function ownDays(mine: readonly Pick<ScheduleLessonDto, "startsAt">[], homeworks: readonly { deadlineAt: string; status: string }[], zone: DisplayZone): Set<string> {
-  return new Set([...mine.map((lesson) => lesson.startsAt), ...homeworks.filter((homework) => homework.status !== "DONE").map((homework) => homework.deadlineAt)].map((at) => zonedDayKey(at, zone)));
+/** What a day has of the student's own to come: a lesson goes before a homework. */
+export type OwnDayKind = "lesson" | "homework";
+
+/**
+ * The days that have something of the student's own to come, and what: a lesson that is not over (`mine`), a homework that is his to do —
+ * one that is done, or is wholly with the teacher (`isWithTeacher`), calls to nobody. Of a day with both it is the lesson: «Твоё ближайшее —
+ * сегодня» led to a deadline while his lesson was tomorrow (Илья).
+ */
+export function ownDays<T extends { deadlineAt: string; status: string }>(
+  mine: readonly Pick<ScheduleLessonDto, "startsAt">[],
+  homeworks: readonly T[],
+  zone: DisplayZone,
+  isWithTeacher: (homework: T) => boolean = () => false,
+): Map<string, OwnDayKind> {
+  const pending = homeworks.filter((homework) => homework.status !== "DONE" && !isWithTeacher(homework));
+  return new Map<string, OwnDayKind>([
+    ...pending.map((homework) => [zonedDayKey(homework.deadlineAt, zone), "homework"] as const),
+    ...mine.map((lesson) => [zonedDayKey(lesson.startsAt, zone), "lesson"] as const),
+  ]);
 }
 
 /** What puts a lesson of others under «Можно записаться». */
@@ -155,6 +171,18 @@ export function studentScheduleLayout(
     empty: ahead.length === 0 && !options.nextUpShown,
     noneOwn: opensFirst(sections) && !options.nextUpShown,
   };
+}
+
+/** So many rows of «Можно записаться» under lessons of his own. */
+const SIGN_UP_ROWS = 4;
+
+/**
+ * The first rows of «Можно записаться», and how many lessons are behind «Показать ещё {n}»: the line of the left-out day stands for several of
+ * them. One row alone is not hidden behind another one. `whole` — he has asked for them all, or they begin the page.
+ */
+export function signUpRows(rows: readonly ScheduleListRow[], whole: boolean): { rows: readonly ScheduleListRow[]; hidden: number } {
+  if (whole || rows.length <= SIGN_UP_ROWS + 1) return { rows, hidden: 0 };
+  return { rows: rows.slice(0, SIGN_UP_ROWS), hidden: rows.slice(SIGN_UP_ROWS).reduce((sum, row) => sum + (row.kind === "day" ? row.count : 1), 0) };
 }
 
 /** A row of a lesson in a panel of a tablet, with its two or three lines. */
@@ -254,6 +282,22 @@ export function clashLine(sentence: string, name: string): string {
 }
 
 /**
+ * What the other lesson is called in that warning: of the same name as this one, with its leaders after it — «Математика, Игорь Соколов».
+ * «В это время у тебя уже: Математика, 18:00–19:00» in the window of «Математика» named nothing (Вера, round 9).
+ */
+export function titleBesideSame(name: string, own: string, teacherNames: readonly string[]): string {
+  return name === own && teacherNames.length > 0 ? `${name}, ${keepNames(teacherNames.join(", "), teacherNames)}` : name;
+}
+
+/**
+ * The topics the name of an open lesson may say, after its first part: «Квадратные функции» of «Открытое занятие · Квадратные функции». Only of
+ * one of others that is over: the server names the topics of his own ones alone. Whether it is a topic at all the library says.
+ */
+export function namedTopics(lesson: Pick<ScheduleLessonDto, "isOpen" | "enrolled" | "status" | "nameNearTime">): string[] {
+  return lesson.isOpen && !lesson.enrolled && lesson.status === "FINISHED" ? factsOf(lesson.nameNearTime).slice(1) : [];
+}
+
+/**
  * Today as the student reads it: his own lessons — the one that is on, then the ones ahead — before those of others. By the rule of
  * the staff (`todayOrder`) his 16:40 stood under two running lessons of others, past the edge, and «Сегодня — слева» had sent him there
  * (Даша). What is over is last, as everywhere.
@@ -261,6 +305,24 @@ export function clashLine(sentence: string, name: string): string {
 export function studentToday<T extends Pick<ScheduleLessonDto, "enrolled" | "status" | "startsAt">>(lessons: readonly T[]): TodayOrder<T> {
   const order = todayOrder(lessons);
   return { ...order, ahead: [...order.ahead.filter((lesson) => lesson.enrolled), ...order.ahead.filter((lesson) => !lesson.enrolled)] };
+}
+
+export type StudentPastDay<T> = {
+  /** His own lessons, by time. */
+  own: T[];
+  /** Those of others, by time. */
+  others: T[];
+  /** They stand behind one row: seven of them around his one pushed his homework under the dock. One alone is a row itself. */
+  folds: boolean;
+};
+
+/**
+ * A day that is over as the student reads it: what was his, then — after his homeworks — the lessons of others. There is nothing to sign up
+ * for any more, and a past day is opened for one's own (six people, round 9).
+ */
+export function studentPastDay<T extends Pick<ScheduleLessonDto, "enrolled">>(lessons: readonly T[]): StudentPastDay<T> {
+  const others = lessons.filter((lesson) => !lesson.enrolled);
+  return { own: lessons.filter((lesson) => lesson.enrolled), others, folds: others.length > 1 };
 }
 
 // ───────────────────────────── a lesson row ─────────────────────────────
@@ -551,14 +613,14 @@ export type LessonRowFacts = {
   lead: { facts: string[]; green: boolean } | null;
   /** What it is about and who leads it. */
   facts: string[];
-  /** The figure on the right: the seats of an open lesson with a limit. Null when the words say it («Мест нет»). */
+  /** The figure on the right: the seats of an open lesson of others, with a limit. Null when the words say it («Мест нет»). */
   seats: { taken: number; capacity: number } | null;
 };
 
 /**
  * What a lesson row shows under its name (`studentLessonName`); every fact once, drawn by `FactLine`: the line breaks between them.
  * The whole of it (`lessonMeta`) is in its accessible name. A lesson without a limit of seats has no figure (98 §3.4): that there is
- * room for everybody is in its window.
+ * room for everybody is in its window. Neither has one of his own: «3/10» beside it broke its name in three, and he has his seat (Артём).
  *
  * `ownSaid` — the row stands under «Мои занятия». Everywhere else (the panel of the picked day, a list without titles) an own
  * lesson says so itself: testers took a lesson of others for theirs (97-sync-student-shell §2.6). `moved` — the teacher has moved it
@@ -579,10 +641,11 @@ export function lessonRowFacts(
       : null;
   return {
     lead: moved ? movedLead(lead, own, texts) : lead,
-    facts: known([lesson.status === "FINISHED" ? null : rowTopicFact(lesson, texts), heldLeaders(lesson, texts)]),
+    // The topics are of his own lessons alone, also when they are over: nineteen rows of «Мои прошедшие занятия» read «Математика» (Илья).
+    facts: known([rowTopicFact(lesson, texts), heldLeaders(lesson, texts)]),
     seats:
-      // Of a lesson that is over nobody counts the places.
-      lesson.isOpen && lesson.status !== "FINISHED" && lesson.capacity !== null && badge !== "fullBadge"
+      // He counts the places where he signs up: of his own lesson and of one that is over nobody does.
+      lesson.isOpen && !lesson.enrolled && lesson.status !== "FINISHED" && lesson.capacity !== null && badge !== "fullBadge"
         ? { taken: lesson.taken, capacity: lesson.capacity }
         : null,
   };
@@ -709,6 +772,7 @@ export type ScheduleDayCell = {
   key: string;
   day: number;
   isToday: boolean;
+  /** Of a day that is over — his own alone: a ring of others stood at nearly every one of them, and there is nothing to sign up for. */
   lessons: number;
   /** An own lesson that day (solid mark); other lessons draw a ring. */
   ownLesson: boolean;
@@ -736,7 +800,8 @@ export function buildScheduleWeeks<T extends { status: string }>(
     week.map((day) => {
       if (day === null) return null;
       const key = dayKeyOf(month.year, month.monthIndex, day);
-      const lessons = lessonsByDay.get(key) ?? [];
+      const past = key < todayKey;
+      const lessons = (lessonsByDay.get(key) ?? []).filter((lesson) => lesson.enrolled || !past);
       const deadlines = deadlinesByDay.get(key) ?? [];
       const open = deadlines.filter((item) => item.status !== "DONE");
       const incomplete = open.some((item) => !isWithTeacher(item));
@@ -749,7 +814,7 @@ export function buildScheduleWeeks<T extends { status: string }>(
         deadlines: deadlines.length,
         incomplete,
         withTeacher: open.length > 0 && !incomplete,
-        past: key < todayKey,
+        past,
       };
     }),
   );

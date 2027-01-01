@@ -16,12 +16,15 @@ import { roleWord } from "@/screens/shell/role-word";
 import { SAME_CRASH_MS, crashedAgain, planRetry, rememberRetry } from "@/screens/shell/route-retry";
 import { passwordFormProblem, withoutFullStop } from "@/screens/shell/settings/password-problem";
 import { fixedOffsetZone } from "@/domain/time-zone";
+import { common as commonStrings } from "@/i18n/mobile/common";
 import { shell as shellStrings } from "@/i18n/mobile/shell";
 import { student as studentStrings } from "@/i18n/mobile/student";
 import { checkedHomeworkIds } from "@/domain/check-record";
 import type { LessonMove } from "@/domain/lesson-move";
 import { renderNotificationText } from "@/domain/notification-text";
 import {
+  bellHomeworkName,
+  bellOrder,
   bodyFacts,
   heldText,
   heldTitle,
@@ -245,6 +248,24 @@ describe("rows of the bell (97-sync-student-shell §2.12)", () => {
     assert.equal(newsKey(row), newsKey({ ...row }));
   });
 
+  // Игорь, round 9: the bell said «1», and the one unread row lay under nine read ones.
+  it("what has not been read stands first; once the sheet is open nothing jumps, and what arrives comes on top", () => {
+    const row = (id: string, minutes: number, read = false) => ({ id, createdAt: new Date(Date.parse("2026-12-28T10:00:00.000Z") + minutes * 60_000).toISOString(), readAt: read ? "2026-12-28T12:00:00.000Z" : null });
+    const ids = (rows: ReturnType<typeof row>[]) => rows.map((item) => item.id).join(" ");
+    const server = [row("e", 50, true), row("d", 40), row("c", 30, true), row("b", 20, true), row("a", 10)];
+    const opened = bellOrder(server, null);
+    assert.equal(ids(opened), "d a e c b");
+    const seen = opened.map(newsKey);
+    // Read one by one, or all at once: the rows stay.
+    assert.equal(ids(bellOrder(server.map((item) => ({ ...item, readAt: "2026-12-28T12:00:00.000Z" })), seen)), "d a e c b");
+    // Two new ones and a known one raised again: on top, the newest first.
+    const raised = { ...row("b", 65), readAt: null };
+    assert.equal(ids(bellOrder([row("g", 70), raised, row("f", 60), ...server.filter((item) => item.id !== "b")], seen)), "g b f d a e c");
+    // One that is gone leaves the others where they are.
+    assert.equal(ids(bellOrder(server.filter((item) => item.id !== "a"), seen)), "d e c b");
+    assert.deepEqual(bellOrder([], null), []);
+  });
+
   it("figures do not stay alone at the end or the start of a line", () => {
     const shown = heldText("ДЗ 2 · Логарифмы · автопроверка: верно — 5, вам на проверку — 2").replaceAll("\u00a0", "_");
     assert.equal(shown, "ДЗ_2_· Логарифмы_· автопроверка: верно_—_5, вам на проверку_—_2");
@@ -280,7 +301,8 @@ describe("a solution in the bell of a teacher (Анна, Игорь, round 7)", 
     body: "ДЗ 3 · Логарифмы · автопроверка: верно — 3",
     params: extra === null ? null : { ...params, ...extra },
   });
-  const said = (extra: Parameters<typeof row>[0], type?: string, locale: "ru" | "en" = "ru") => staffRowText(row(extra, type), shellStrings[locale].notifications, locale);
+  const said = (extra: Parameters<typeof row>[0], type?: string, locale: "ru" | "en" = "ru") =>
+    staffRowText(row(extra, type), { ...shellStrings[locale].notifications, topicMore: getDictionary(locale).planner.lessonBoard.topicMore }, locale);
 
   it("says «засчитано», as the homework it opens: a right answer to a red number makes it yellow", () => {
     assert.deepEqual(said({}), { title: "Софья Орлова прислала решение", body: "ДЗ 3 · Логарифмы · автопроверка: засчитано — 3" });
@@ -289,6 +311,18 @@ describe("a solution in the bell of a teacher (Анна, Игорь, round 7)", 
     assert.equal(said({ correct: 3, incorrect: 1, uncertain: 1 }, undefined, "en").body, "Homework 3 · Логарифмы · AI check: counted — 3, not solved — 1, to review — 1");
     // A homework the teacher has named himself keeps its name.
     assert.match(said({ title: "Повторение", correct: 1 }).body ?? "", /^Повторение.* · автопроверка: засчитано — 1$/);
+  });
+
+  // Анна, round 9: «Полина Морозова прислала решение · Большое повторение: 40 номеров» and both of its topics, five lines.
+  it("one topic after the teacher's own name of a homework, photos or a check", () => {
+    const own = { title: "Большое повторение: 40 номеров", topics: "Совместная работа, Логарифмические и показательные уравнения, сводящиеся к квадратным" };
+    const name = "Большое повторение: 40 номеров · Совместная работа и ещё 1";
+    assert.equal(said({ ...own, photos: 2 }).body, `${name} · 2 фото ждут проверки`);
+    assert.equal(said({ ...own, correct: 1 }).body, `${name} · автопроверка: засчитано — 1`);
+    assert.equal(said({ ...own, correct: 0, reviewed: true }).body, `${name} · проверено учителем`);
+    // A numbered one is called by its topics, and one topic stays as it is.
+    assert.equal(said({ topics: "Логарифмы, Дроби" }).body, "ДЗ 3 · Логарифмы, Дроби · автопроверка: засчитано — 3");
+    assert.equal(said({ title: "Повторение" }).body, "Повторение · Логарифмы · автопроверка: засчитано — 3");
   });
 
   it("leaves every other row as the server has written it", () => {
@@ -374,6 +408,7 @@ describe("rows of a student's bell", () => {
   const textsOf = (locale: "ru" | "en") => ({
     ...shellStrings[locale].notifications,
     individual: studentStrings[locale].schedule.individual,
+    leftOf: commonStrings[locale].numbers.leftOf,
     topicMore: getDictionary(locale).planner.lessonBoard.topicMore,
   });
   const said = (item: Row, rows: Row[] = [item], locale: "ru" | "en" = "ru", known = homeworks, lessons = nothing) => {
@@ -382,11 +417,11 @@ describe("rows of a student's bell", () => {
   };
 
   it("a finished check names the homework and counts what came of it, without zeros", () => {
-    // Round 2: «верно 1» was read as «№ 1» and as «only one is right».
+    // Round 2: «верно 1» was read as «№ 1» and as «only one is right». Софья, round 9: and it is «с ошибками» on the page.
     const mixed = row("homework-checked", { correct: 1, incorrect: 1, uncertain: 1, applied: 2 });
-    assert.deepEqual(said(mixed), ["ДЗ 1 · Квадратные функции", "Проверено: 1 номер верно, 1 перерешать, 1 проверит учитель"]);
-    assert.equal(said(mixed, [mixed], "en")[1], "Checked: 1 problem correct, 1 to redo, 1 for the teacher");
-    assert.equal(said(row("homework-checked", { correct: 2, incorrect: 0, uncertain: 0, applied: 0 }))[1], "Проверено: 2 номера верно");
+    assert.deepEqual(said(mixed), ["ДЗ 1 · Квадратные функции", "Проверено: 1 номер засчитан, 1 перерешать, 1 проверит учитель"]);
+    assert.equal(said(mixed, [mixed], "en")[1], "Checked: 1 problem done, 1 to redo, 1 for the teacher");
+    assert.equal(said(row("homework-checked", { correct: 2, incorrect: 0, uncertain: 0, applied: 0 }))[1], "Проверено: 2 номера засчитано");
     assert.equal(said(row("homework-checked", { correct: 0, incorrect: 5, uncertain: 0, applied: 0 }))[1], "Проверено: 5 номеров перерешать");
     assert.equal(said(row("homework-checked", { correct: 0, incorrect: 0, uncertain: 0, applied: 0 }))[1], shellStrings.ru.notifications.checkedNothing);
   });
@@ -405,8 +440,8 @@ describe("rows of a student's bell", () => {
     assert.equal(body(older, both), "Верно: 113 · На фото не нашли: 121");
     assert.equal(body(last, known({ at: at(0), summary: "Correct: 121", completed: true }), "en"), "Correct: 121 · homework done");
     // Another check, nothing to name: the server's figures.
-    assert.equal(body(older, known({ at: at(0), summary: "Верно: 121", completed: true })), "Проверено: 1 номер верно");
-    assert.equal(body(last, known({ at: at(0), summary: null, completed: false })), "Проверено: 1 номер верно");
+    assert.equal(body(older, known({ at: at(0), summary: "Верно: 121", completed: true })), "Проверено: 1 номер засчитан");
+    assert.equal(body(last, known({ at: at(0), summary: null, completed: false })), "Проверено: 1 номер засчитан");
     assert.deepEqual(checkedHomeworkIds(rows), ["hw_2", "hw_1"]);
   });
 
@@ -457,6 +492,33 @@ describe("rows of a student's bell", () => {
     const pdf = row("whiteboard-pdf", { until: "2027-01-01T16:00:00.000Z" }, null);
     assert.deepEqual(said(pdf), ["Заголовок сервера", "PDF доски можно скачать до пт, 1 января, 19:00"]);
     assert.equal(said(pdf, [pdf], "en")[1], "You can download the whiteboard PDF until Fri 1 January, 19:00");
+  });
+
+  // Артём, round 9: forty numbers in eight lines over the deadline.
+  it("more than six numbers are counted, set or changed", () => {
+    const list = (length: number) => Array.from({ length }, (_, index) => String(101 + index)).join(", ");
+    const until = { deadlineAt: "2027-01-10T17:00:00.000Z" };
+    const body = (params: Row["params"], locale: "ru" | "en" = "ru") => said(row("homework-assigned", { ...until, ...params }), undefined, locale)[1];
+    assert.equal(body({ variant: "assigned", numbers: list(40), count: 40 }), "40 номеров · до вс, 10 января, 20:00");
+    assert.equal(body({ variant: "assigned", numbers: list(40), count: 40 }, "en"), "40 problems · due Sun 10 January, 20:00");
+    assert.equal(body({ variant: "assigned", numbers: list(6), count: 6 }), `Номера ${list(6)} · до вс, 10 января, 20:00`);
+    const edited = body({ variant: "edited", addedNumbers: list(12), removedNumbers: "207" }) ?? "";
+    assert.match(edited, /12/);
+    assert.match(edited, /убран № 207/);
+    assert.doesNotMatch(edited, /101/);
+  });
+
+  // Артём, round 9: «Большое повторение: 40 номеров» and the names of its six topics.
+  it("a homework the teacher has named shows one topic after its name", () => {
+    const name = (patch: Partial<Parameters<typeof bellHomeworkName>[0]>, locale: "ru" | "en" = "ru") =>
+      bellHomeworkName({ title: null, orderInTopic: 2, mainTopicTitle: "Логарифмы", topicTitle: "Логарифмы", ...patch }, getDictionary(locale).planner.lessonBoard.topicMore, locale);
+    assert.deepEqual(name({}), { label: "ДЗ 2 · Логарифмы", named: false });
+    const own = { title: "Большое повторение: 40 номеров", topicTitle: "Логарифмы, Дроби, Производная" };
+    assert.deepEqual(name(own), { label: "Большое повторение: 40 номеров · Логарифмы и ещё 2", named: true });
+    assert.equal(name(own, "en").label, "Большое повторение: 40 номеров · Логарифмы and 2 more");
+    assert.equal(name({ title: "Повторение" }).label, "Повторение · Логарифмы");
+    // Its topics are the name of a numbered one.
+    assert.equal(name({ topicTitle: "Логарифмы, Дроби" }).label, "ДЗ 2 · Логарифмы, Дроби");
   });
 
   it("the page of a homework tells of its last change for a day, read or not", () => {
@@ -713,6 +775,27 @@ describe("rows of a student's bell", () => {
     const set = row("homework-assigned", { variant: "assigned" }, "hw_1");
     assert.deepEqual([...homeworkNews([reviewed, set])], [["hw_1", { isNew: false, isChanged: false, isChecked: true }]]);
     assert.deepEqual(unreadOfHomework([reviewed, set], "hw_1"), [reviewed, set]);
+  });
+
+  // Софья, round 9: both topics in this row, and «Совместная работа и ещё 1» in the one above it.
+  it("«Учитель проверил ДЗ» of a homework with the teacher's own name shows one topic after it", () => {
+    const params = { title: "Логарифмы: повторить ошибки", order: 2, topics: "Логарифмы, Дроби, Производная", solved: 2, mistakes: 0, unsolved: 0 };
+    const reviewed: Row = { ...row("homework-reviewed", params, "hw_2"), body: "как написал сервер" };
+    const body = (locale: "ru" | "en") => studentRowText(reviewed, { rows: [reviewed], homeworks, ...nothing, texts: textsOf(locale), locale, zone }).body;
+    assert.equal(body("ru"), "Логарифмы: повторить ошибки · Логарифмы и ещё 2: решено — 2");
+    assert.match(body("en") ?? "", /· Логарифмы and 2 more: /);
+  });
+
+  // Софья, round 9: «с ошибками — 1», and nothing of the number that was not done.
+  it("«Учитель проверил ДЗ» says what is left while something is", () => {
+    const told = (minutes: number): Row => ({ ...row("homework-reviewed", { solved: 0, mistakes: 1, unsolved: 0 }, "hw_1", null, minutes), body: "ДЗ 1 · Квадратные функции: с ошибками — 1" });
+    const last = told(0);
+    const body = (item: Row, left: BellHomework["left"] | undefined, homeworksAsOf: number | undefined = NOON + 60_000, locale: "ru" | "en" = "ru") =>
+      studentRowText(item, { rows: [last, told(-60)], homeworks: new Map([["hw_1", { label: "ДЗ 1", named: false, left }]]), homeworksAsOf, ...nothing, texts: textsOf(locale), locale, zone }).body;
+    assert.equal(body(last, { left: 1, total: 2 }), "ДЗ 1 · Квадратные функции: с ошибками — 1 · осталось 1 из 2");
+    assert.equal(body(last, { left: 1, total: 2 }, undefined, "en"), "ДЗ 1 · Квадратные функции: с ошибками — 1 · 1 of 2 left");
+    for (const silent of [body(last, { left: 0, total: 2 }), body(last, undefined), body(last, { left: 1, total: 2 }, NOON - 1), body(told(-60), { left: 1, total: 2 })])
+      assert.equal(silent, "ДЗ 1 · Квадратные функции: с ошибками — 1", "done, not read, read before the teacher had looked, an older row of it");
   });
 
   // Анна, round 2: she marked the homework, and «Даша прислала решение» still called her to it.

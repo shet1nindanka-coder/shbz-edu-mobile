@@ -112,7 +112,7 @@ muted, **no hints** (they say what happens to his work):
 |---|---|---|
 | nothing attached | `student.check.byTeacher` | `byTeacherHint` — inside `<Hint>`: the button says «Сдать фото» |
 | attached | `byTeacher` | `byTeacherSent` |
-| `photosReviewed` | `byTeacherDone` | ★ `m…byTeacherDoneHint` «Исправишь ошибки — сдай новые фото». The site's «Отметки — у номеров ниже»: in the app they stand above |
+| `photosReviewed` | `byTeacherDone` | CORRECTION (round 9): what is left, «Перерешать: 211», «Ещё сдать: 161002» — 100 §5.6; it was ★ `m…byTeacherDoneHint` «Исправишь ошибки — сдай новые фото». The site's «Отметки — у номеров ниже»: in the app they stand above |
 
 Under it, `small` muted, why there is no quick check — only when the switch is on and it is this pupil's answer that makes the mode `off`:
 `aiOff.by`: `student` → `whyOwn` + `TextButton` `turnOn` (opens the consent window **[consent]**; allowed, it checks the photos that lie there — CORRECTION, 100 §5.6); `parent` →

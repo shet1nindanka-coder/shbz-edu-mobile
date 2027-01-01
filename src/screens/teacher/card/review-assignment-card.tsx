@@ -1,7 +1,8 @@
 import { View } from 'react-native';
 
 import type { TeacherHomeworkAssignment } from '@/api/types';
-import { factsOf } from '@/domain/keep-together';
+import { doneDayText } from '@/domain/done-homeworks';
+import { factsOf, keepLead } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useScreenFocused } from '@/navigation';
 import { useReadHomeworkNews } from '@/screens/shell';
@@ -10,7 +11,7 @@ import { Badge, Card, CardPressArea, FactLine, Icon, ProgressBar, Text } from '@
 
 import { unbrokenFacts } from '../facts-line';
 import { HomeworkAiEditStatus } from './homework-ai-edit-status';
-import { HomeworkActions, HomeworkDeadline } from './homework-head';
+import { HomeworkActions, HomeworkArrived, HomeworkAside, HomeworkDeadline } from './homework-head';
 import { ReviewHomework, type ReviewHomeworkProps } from './review-homework';
 import { ReviewQuestionLink } from './review-question-link';
 import { reviewSummary } from './review-summary';
@@ -42,16 +43,50 @@ export type ReviewAssignmentCardProps = ReviewHomeworkProps & {
  * state of the last AI edit is shown folded or not — its poll must not stop when the card is folded. A tap on
  * the head — its chevron says so — unfolds the review itself (`ReviewHomework`), and the rows of the bell about this homework go
  * out: he has it before his eyes.
+ *
+ * Under «Выполненные ДЗ» a card that is not opened is one thin row, as with the student: the title and its day; a caption only when there is news of it
+ * — photos that came late or today, a question. With «Изменить с ИИ» and «⋯» on each, thirty-two of them were twenty screens (round 9).
  */
 export function ReviewAssignmentCard({ studentId, assignment, expanded, folded, highlighted, now, aiEditAvailable, onToggle, onCancel, onOpenViewer, ...review }: ReviewAssignmentCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
   useReadHomeworkNews(assignment.id, useScreenFocused() && expanded);
-  const summary = reviewSummary(assignment, now, locale, dict, m, zone, { doubts: review.doubts, marked: review.marked, read: review.read, lost: review.lost.size, missing: review.missing, aiConsent: review.aiConsent });
+  const summary = reviewSummary(assignment, now, locale, dict, m, zone, { doubts: review.doubts, marked: review.marked, read: review.read, lost: review.lost.size, notSent: review.unfound.notSent, aiConsent: review.aiConsent });
   const facts = unbrokenFacts(summary.meta);
   const aiEdit = useHomeworkAiEdit(assignment.id, assignment.aiEdit);
   const pdf = useHomeworkPdf(assignment.id, summary.title, onOpenViewer);
+  const aiEditStatus = <HomeworkAiEditStatus studentId={studentId} assignment={assignment} aiEdit={aiEdit} testID={`review-ai-edit-status-${assignment.id}`} />;
+
+  if (folded && !expanded) {
+    const day = doneDayText(assignment, { now, by: m.common.deadline.date, locale, zone });
+    return (
+      <Card padded={false} selected={highlighted} style={styles.thin} testID={`review-assignment-${assignment.id}`}>
+        <CardPressArea
+          accessibilityLabel={format(m.teacher.card.expand, { title: summary.title })}
+          accessibilityParts={[summary.aside?.text ?? '', summary.arrived ?? '', summary.question?.text ?? '', summary.caption, format(m.teacher.card.countedOf, { n: assignment.solvedCount, total: assignment.totalNumbers })]}
+          expanded={false}
+          onPress={(event) => onToggle(event.nativeEvent.pageY)}
+          testID={`review-assignment-toggle-${assignment.id}`}
+          style={styles.thinHead}
+        >
+          <View style={styles.thinTexts}>
+            <Text variant="bodyBold" accessibilityRole="header" numberOfLines={2}>
+              {keepLead(summary.title)}
+            </Text>
+            <HomeworkAside aside={summary.aside} assignmentId={assignment.id} />
+            <HomeworkArrived text={summary.arrived} assignmentId={assignment.id} />
+          </View>
+          <Text variant="small" color="textMuted" tabular testID={`review-done-day-${assignment.id}`}>
+            {day}
+          </Text>
+          <Icon name="chevronDown" size={theme.sizes.icon.sm} color="textMuted" />
+        </CardPressArea>
+        <ReviewQuestionLink question={summary.question} onOpen={review.onOpenNumber} testID={`review-question-${assignment.id}`} />
+        {aiEditStatus}
+      </Card>
+    );
+  }
 
   return (
     <Card selected={highlighted} style={styles.card} testID={`review-assignment-${assignment.id}`}>
@@ -101,7 +136,7 @@ export function ReviewAssignmentCard({ studentId, assignment, expanded, folded, 
         aside={summary.aside}
         arrived={expanded ? null : summary.arrived}
       />
-      <HomeworkAiEditStatus studentId={studentId} assignment={assignment} aiEdit={aiEdit} testID={`review-ai-edit-status-${assignment.id}`} />
+      {aiEditStatus}
       {expanded ? (
         <View style={styles.body}>
           <ReviewHomework studentId={studentId} assignment={assignment} now={now} {...review} />
@@ -113,6 +148,9 @@ export function ReviewAssignmentCard({ studentId, assignment, expanded, folded, 
 
 const useStyles = makeStyles((t) => ({
   card: { gap: t.space.md },
+  thin: { gap: t.space.xs, paddingVertical: t.space.xs, paddingHorizontal: t.space.card },
+  thinHead: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, minHeight: t.sizes.minTouch },
+  thinTexts: { flex: 1, minWidth: 0, alignItems: 'flex-start', gap: t.space.xxs },
   head: { gap: t.space.xxs, minHeight: t.sizes.minTouch },
   top: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.sm },
   titleRow: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm },

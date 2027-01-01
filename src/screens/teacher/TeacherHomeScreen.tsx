@@ -44,11 +44,13 @@ import {
 } from '@/ui';
 
 import { joinFacts, keepFact } from './facts-line';
+import { FilterChip } from './home/filter-chip';
 import { InviteCard } from './home/invite-card';
 import { LaterLessons, LiveLessons } from './home/later-lessons';
-import { alsoLive, attentionFacts, attentionShown, attentionTarget, attentionTexts, callsDetails, callsShown, laterLessonsView, lessonEndClock, lessonHeadLines, lessonWho } from './home/overview-model';
+import { alsoLive, attentionShown, attentionTarget, attentionTexts, attentionView, callsDetails, callsShown, laterLessonsView, lessonEndClock, lessonHeadLines, lessonWho, waitingForReview } from './home/overview-model';
 import { PairRows } from './home/pair-rows';
 import { PulseCard } from './home/pulse-card';
+import { useOnLeave } from './students/use-on-leave';
 
 /**
  * `teacher.home` — «Обзор» (the site's `/teacher`; docs/design/glass-over-paper.md §7, 99 §7.2): what is next and who needs the
@@ -60,7 +62,8 @@ import { PulseCard } from './home/pulse-card';
  *    до 17:20» with whom (98 §3.7) — under a hairline the other lessons that are on right now (`LiveLessons`) and what comes
  *    after it (`LaterLessons`). With nothing ahead it is the invitation to compose one (`InviteCard`).
  * 2. «Требует внимания» — the site's queue (an overdue homework, numbers to check, red numbers, and one row for the parent
- *    calls that are due), each row with its one chip and a line of details.
+ *    calls that are due), each row with its one chip — what waits for the teacher before what the student owes — and a line of details. «На
+ *    проверку» in its title leaves the first kind alone.
  * 3. «Ученики» — the pulse of the focus students (the favorites and the students of the lessons of the coming week; an idle one
  *    shows the nearest lesson of THIS teacher or a homework due date): eight, on a tablet in two columns inside the card. «Показать
  *    ещё 1» unfolds the rest in place, «Список учеников» leads to the section.
@@ -117,6 +120,13 @@ export function TeacherHomeScreen() {
   const openBoard = (lesson: { id: string }) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id });
   const compose = () => navigation.open({ screen: 'planner.lessonNew' });
 
+  // Only his own part of the queue; while there is another part. It goes when he leaves the page.
+  const [reviewOnly, setReviewOnly] = useState(false);
+  useOnLeave(() => setReviewOnly(false));
+  const waiting = waitingForReview(summary?.attention ?? []);
+  const canFilter = waiting.ids.size > 0 && waiting.ids.size < (summary?.attention.length ?? 0);
+  const attention = (summary?.attention ?? []).filter((item) => !canFilter || !reviewOnly || (item.kind === 'student' && waiting.ids.has(item.id)));
+
   const nobody = summary?.pulse.total === 0;
   // The one main button of the page: the lesson, or — with nobody to have it with — the students. Which of them comes first only the lessons
   // tell: decided without them, the two cards changed places and the main button became another one under the finger.
@@ -129,17 +139,18 @@ export function TeacherHomeScreen() {
     const row = describeAttentionItem(item, locale, texts);
     const calls = item.kind === 'calls' ? callsDetails(item, t.attention.andMore, mt) : null;
     const callsSeen = item.kind === 'calls' ? callsShown(item, t.attention.andMore, mt) : null;
-    // The facts of a student stand apart («6 номеров не решено · 1 ДЗ в работе»): a comma glued two figures. `FactLine` breaks between them
+    // The facts of a student stand apart («2 ДЗ просрочены · 6 номеров не решено»): a comma glued two figures. `FactLine` breaks between them
     // and leaves no dot at the end of a line. The calls have a sentence of their own.
-    const seen = item.kind === 'calls' ? null : attentionFacts(item, row.details, locale, texts, m.teacher.review.toReviewForms);
-    const facts = callsSeen ? [callsSeen.details] : (seen?.facts ?? []).map(keepFact);
-    const details = [seen?.toReview, ...facts].filter(Boolean).join(' · ');
+    const seen = item.kind === 'calls' ? null : attentionView(item, row, locale, texts);
+    const login = item.kind === 'calls' ? null : (item.namesakeLogin ?? null);
+    const facts = callsSeen ? [callsSeen.details] : [login, ...(seen?.facts ?? []).map(keepFact)].filter((fact) => fact !== null);
+    const details = [seen?.overdue, ...facts].filter(Boolean).join(' · ');
     const line = (
       <FactLine
         facts={[
-          seen?.toReview ? (
-            <Text key="review" variant="smallStrong" style={{ color: theme.status.YELLOW.text }}>
-              {keepTogether(seen.toReview)}
+          seen?.overdue ? (
+            <Text key="overdue" variant="smallStrong" color="redText">
+              {keepTogether(seen.overdue)}
             </Text>
           ) : null,
           ...facts,
@@ -147,7 +158,7 @@ export function TeacherHomeScreen() {
         factLines={theme.tablet ? 2 : undefined}
       />
     );
-    const chip = <Chip label={callsSeen?.chip ?? row.chip} tone={row.chipTone} size="sm" />;
+    const chip = <Chip label={callsSeen?.chip ?? seen?.chip.label ?? row.chip} tone={seen?.chip.tone ?? row.chipTone} size="sm" />;
     return (
       <ListRow
         key={row.key}
@@ -161,7 +172,7 @@ export function TeacherHomeScreen() {
           )
         }
         title={row.title}
-        titleLines={2}
+        titleLines={3}
         // The chip is a wide phrase («ДЗ просрочено · 9 дн.»): on a phone it goes under the name, so the name and the details
         // keep the row's width; a tablet has the room for it on the right.
         subtitleNode={
@@ -175,7 +186,7 @@ export function TeacherHomeScreen() {
           )
         }
         right={theme.tablet ? chip : undefined}
-        accessibilityLabel={[row.title, row.chip, calls ?? joinFacts(row.details)].filter(Boolean).join('. ')}
+        accessibilityLabel={[row.title, login, row.chip, calls ?? joinFacts(row.details)].filter(Boolean).join('. ')}
         onPress={() => {
           // The page behind the dock keeps the student picked there last: whoever is due comes first.
           if (item.kind === 'calls') askCall({ kind: 'urgent' });
@@ -321,14 +332,28 @@ export function TeacherHomeScreen() {
         {lessonCard}
         {summary.attention.length > 0 ? (
           <ListCard testID="teacher-home-attention">
-            <ListCardTitle>{t.attention.title}</ListCardTitle>
+            <ListCardTitle
+              right={
+                canFilter ? (
+                  <FilterChip
+                    label={mt.reviewOnly}
+                    accessibilityLabel={format(mt.reviewOnlySpoken, { students: plural(locale, waiting.ids.size, dict.planner.common.studentForms), numbers: plural(locale, waiting.numbers, dict.planner.homeworkPlans.list.numberForms) })}
+                    selected={reviewOnly}
+                    onPress={() => setReviewOnly((on) => !on)}
+                    testID="teacher-home-review-only"
+                  />
+                ) : undefined
+              }
+            >
+              {t.attention.title}
+            </ListCardTitle>
             {wide ? (
               // The chip stood a thousand points away from its name.
               <View style={styles.pairs}>
-                <PairRows rows={summary.attention.map((item) => ({ key: item.kind === 'calls' ? 'calls' : item.id, render: (divider) => attentionRow(item, divider) }))} />
+                <PairRows rows={attention.map((item) => ({ key: item.kind === 'calls' ? 'calls' : item.id, render: (divider) => attentionRow(item, divider) }))} />
               </View>
             ) : (
-              summary.attention.map((item) => attentionRow(item))
+              attention.map((item) => attentionRow(item))
             )}
           </ListCard>
         ) : attentionShown(summary) ? (

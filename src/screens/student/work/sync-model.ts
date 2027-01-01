@@ -60,27 +60,29 @@ export function deadlineTone(attention: boolean, daysLeft: HomeworkDaysLeft | nu
   return daysLeft?.urgent ? 'warning' : 'muted';
 }
 
-export type HomeworkHint = 'overdue' | 'oldMarks' | 'oldMarksTeacher' | 'oldMarksToo' | 'oldMarksUnsent' | 'status' | 'statusTeacher';
+export type HomeworkHint = 'overdue' | 'oldMarks' | 'oldMarksTeacher' | 'oldMarksToo' | 'oldMarksUnsent' | 'oldMarksSent' | 'status';
 
 /**
  * What stands under the numbers (93-sync-student §2.5 items 2, 4): «срок прошёл, но ДЗ ещё можно сдать» while it is overdue and
  * not done; where the marks of a homework nothing has been handed in for come from (`marksOrigin`); else how marks are set. One line, but
  * in an overdue one with old marks: red with nothing handed in, it was explained by nothing (Кирилл and his father, round 7) — the second,
  * short line says that alone (`oldMarksToo`). Seen with the hints off too, as on the site (owner 09.12.2026). `aiChecks` — without the AI every
- * mark is the teacher's (100 §5.6).
+ * mark is the teacher's (100 §5.6), and the card under it says so: «Решение проверит учитель» over «Отметки ставит учитель» was the same twice (test
+ * people, round 9), and so was «эти фото ещё не проверены» under «Сдано, ждёт проверки».
  */
 export function homeworkHints(overdueOpen: boolean, marks: MarksOrigin, aiChecks = true): readonly HomeworkHint[] {
-  if (marks === 'unsent') return overdueOpen ? ['overdue', 'oldMarksUnsent'] : ['oldMarksUnsent'];
+  const unsent = aiChecks ? 'oldMarksUnsent' : 'oldMarksSent';
+  if (marks === 'unsent') return overdueOpen ? ['overdue', unsent] : [unsent];
   if (overdueOpen) return marks === 'old' ? ['overdue', 'oldMarksToo'] : ['overdue'];
   if (marks === 'old') return [aiChecks ? 'oldMarks' : 'oldMarksTeacher'];
-  return [aiChecks ? 'status' : 'statusTeacher'];
+  return aiChecks ? ['status'] : [];
 }
 
 /**
  * The fact under the bar, one at a time: the teacher has changed the homework since the last hand-in — the bell brought the
  * student here for that, and its row goes out as he comes; every number was solved before anything was handed in, so there is
- * nothing to do; what was sent waits for the teacher, and its deadline stands beside the word (`homeworkWait`); some of what is left waits for him;
- * some of the numbers are counted with mistakes. `changedAt` — `useHomeworkChange(…).at`, null after a day.
+ * nothing to do; what was sent waits for the teacher, which the headline says (`homeworkWait`), and of a large homework how much has no mark yet — one
+ * sheet of forty is not all of it; some of what is left waits for him; some of the numbers are counted with mistakes. `changedAt` — `useHomeworkChange(…).at`, null after a day.
  */
 export function homeworkFact(state: {
   changedAt: string | null;
@@ -90,7 +92,7 @@ export function homeworkFact(state: {
   untouched: boolean;
   /** Photos wait on the page, and a button to hand them in stands under them: «сдавать ничего не нужно» would argue with it. */
   attached: number;
-  /** «сдано, ждёт проверки» of the whole homework, with the deadline on the right (100 §3.2). */
+  /** «Сдано, ждёт проверки» of the whole homework (100 §3.2): the headline says it. */
   waits?: boolean;
   /** Of the numbers that are left (`leftToTeacher`): «Осталось 2 из 3» does not say that one of the two is not his. */
   withTeacher: number;

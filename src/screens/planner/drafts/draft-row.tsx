@@ -21,7 +21,7 @@ export type DraftRowProps = {
 /**
  * One homework draft of the list (98 §3.5, R18). The draft of one student is his name, with the topic and the deadline under
  * it; of several — its title, «3 ученика» and the deadline. Only the deadline turns red, when it has passed with sets still
- * to issue. Failed picks are a red chip with a word under the caption, as in the row of a lesson. On the right one element: a
+ * to issue. One that has waited for two weeks says under them when it was made. Failed picks are a red chip with a word under the caption, as in the row of a lesson. On the right one element: a
  * spinner while the AI selects, «1/3» of a partly issued one, else the number of problems of the only student. What the eye
  * does not get is the row's spoken name.
  */
@@ -77,6 +77,7 @@ export function DraftRow({ plan, now, selected = false, divider, onPress }: Draf
         // An auto title already names the topic.
         facts.fact !== null && !plan.title.includes(facts.fact) ? facts.fact : null,
         facts.deadline.text,
+        facts.made?.text ?? null,
         spokenMark,
       ])}
       testID={`draft-card-${plan.id}`}

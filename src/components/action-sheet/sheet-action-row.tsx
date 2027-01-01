@@ -5,7 +5,7 @@ import { accessibilityLabelOf, Divider, Icon, PressableScale, Text, type IconNam
 
 export type SheetActionRowProps = {
   label: string;
-  icon: IconName;
+  icon?: IconName;
   /** `danger` — a destructive action, in the danger tint; it still asks in a dialog. */
   tone?: 'default' | 'danger';
   disabled?: boolean;
@@ -55,9 +55,11 @@ export function SheetActionRow({
       style={[styles.row, reason ? styles.rowWithReason : null]}
       pressedStyle={styles.pressed}
     >
-      <View style={dimmed}>
-        <Icon name={icon} size={20} tint={tint} />
-      </View>
+      {icon ? (
+        <View style={dimmed}>
+          <Icon name={icon} size={20} tint={tint} />
+        </View>
+      ) : null}
       <View style={styles.texts}>
         {inPlace ? (
           <Text variant="bodyStrong" color="textMuted" numberOfLines={1}>

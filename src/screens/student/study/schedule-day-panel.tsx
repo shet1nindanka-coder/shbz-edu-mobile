@@ -12,8 +12,8 @@ import { Text, useEventAnnouncement } from '@/ui';
 
 import { DayHomeworks } from './day-homeworks';
 import type { DeadlineItem } from './deadline-model';
-import { OverToday, ScheduleLessonRow } from './schedule-lessons';
-import { relativeDay, studentToday } from './schedule-model';
+import { DayFold, ScheduleLessonRow } from './schedule-lessons';
+import { relativeDay, studentPastDay, studentToday, type OwnDayKind } from './schedule-model';
 import type { HomeworkStates } from './use-homework-states';
 
 export type ScheduleDayPanelProps = {
@@ -24,20 +24,24 @@ export type ScheduleDayPanelProps = {
   homeworkStates?: HomeworkStates;
   /** The day offered on an empty one (`jumpDay`); null = nothing ahead. */
   jumpKey: string | null;
-  /** That day has something of his own: its button says so. */
-  jumpIsOwn?: boolean;
+  /** What of his own that day has, which its button names; null — nothing. */
+  jumpKind?: OwnDayKind | null;
+  /** The day lies before the first one the server gives lessons of: the line that says so (`scheduleReach`). */
+  reachNote?: string | null;
   now: number;
+  /** ‹ and › in the head: the day before, the day after. */
+  onStep: (delta: -1 | 1) => void;
   onJump: (dayKey: string) => void;
   onOpenLesson: (lesson: ScheduleLessonDto) => void;
   onOpenHomework: (item: DeadlineItem) => void;
   /** Where what is over today begins, folded or not; null — it stands with the rest of the day. */
   overRef?: Ref<ViewInstance>;
-  /** «Прошедшие занятия» of today (`OverToday`). */
+  /** The fold of the day: «Прошедшие занятия» of today, «Другие занятия» of a day that is over. */
   overOpen: boolean;
   onToggleOver: () => void;
-  /** «Прошедшие занятия» of today has been unfolded: the owner of the scroller brings the rows into sight. */
+  /** It has been unfolded: the owner of the scroller brings the rows into sight. */
   onUnfoldOver: (rows: ViewInstance | null, toggle: ViewInstance | null) => void;
-  /** For `useDayRoom`; give the panel `key={dayKey}`, or a day as high as the one before it says nothing. */
+  /** For `useDayRoom`: how high what stands under the head is, told anew for every day. */
   onHeight?: (dayKey: string, height: number) => void;
 };
 
@@ -48,9 +52,10 @@ export type ScheduleDayPanelProps = {
  * 23:59» and «0/3». An own lesson says so in its row — here nothing else does.
  *
  * Today begins with his own lessons, the one that is on first, then those of others and the homeworks; what is over is last
- * (`studentToday`): by time alone two finished lessons of others pushed the running one under the dock (Артём). Any other day is whole and by time. An empty
+ * (`studentToday`): by time alone two finished lessons of others pushed the running one under the dock (Артём). A day that is over is his own
+ * first, lessons and homeworks, and those of others behind one row (`studentPastDay`). A day ahead is whole and by time. An empty
  * day says so and leads to the nearest one that has something — of his own, when there is any: «Ближайшее — сегодня» led a newcomer to
- * lessons of others, with hers three days away (Вера).
+ * lessons of others, with hers three days away (Вера). Of a day the server gives no lessons of any more it is not said that it had none.
  */
 export function ScheduleDayPanel({
   dayKey,
@@ -58,8 +63,10 @@ export function ScheduleDayPanel({
   deadlines,
   homeworkStates,
   jumpKey,
-  jumpIsOwn = false,
+  jumpKind = null,
+  reachNote = null,
   now,
+  onStep,
   onJump,
   onOpenLesson,
   onOpenHomework,
@@ -72,9 +79,16 @@ export function ScheduleDayPanel({
   const styles = useStyles();
   const { dict, m, zone } = useI18n();
   const moveOf = useLessonMove();
-  const order = dayKey === zonedDayKey(now, zone) ? studentToday(lessons) : null;
-  // Nothing on and nothing ahead: today is a day like the others.
-  const split = order !== null && order.ahead.length > 0 ? order : { ahead: lessons, over: [], folds: false };
+  const todayKey = zonedDayKey(now, zone);
+  const order = dayKey === todayKey ? studentToday(lessons) : null;
+  const gone = dayKey < todayKey ? studentPastDay(lessons) : null;
+  // What stands before the homeworks and what after them. Nothing on and nothing ahead: today is a day like the others.
+  const split = gone
+    ? { first: gone.own, last: gone.others, fold: gone.folds ? 'others' : null }
+    : order && order.ahead.length > 0
+      ? { first: order.ahead, last: order.over, fold: order.folds ? 'over' : null }
+      : { first: lessons, last: [], fold: null };
+  const fold = { lessons: split.last, open: overOpen, onToggle: onToggleOver, onOpenLesson, onUnfold: onUnfoldOver };
 
   const rows = (part: readonly ScheduleLessonDto[], followed: boolean) =>
     part.map((lesson, index) => (
@@ -82,27 +96,50 @@ export function ScheduleDayPanel({
     ));
 
   return (
-    <View onLayout={onHeight ? (event) => onHeight(dayKey, event.nativeEvent.layout.height) : undefined} testID="schedule-day-panel">
-      <ScheduleDayHead dayKey={dayKey} relative={relativeDay(dayKey, now, zone, dict.schedule.calendar)} testID="schedule-day" />
-
-      {lessons.length === 0 && deadlines.length === 0 ? (
-        <View style={styles.empty}>
-          <Text variant="body" color="textMuted" testID="schedule-day-empty">
-            {m.student.schedule.dayEmpty}
-          </Text>
-          {jumpKey ? <ScheduleDayJump dayKey={jumpKey} pickedKey={dayKey} now={now} onJump={onJump} label={jumpIsOwn ? m.student.schedule.jumpMine : undefined} testID="schedule-day-jump" /> : null}
-        </View>
-      ) : (
-        <>
-          {rows(split.ahead, deadlines.length > 0 || split.over.length > 0)}
-          <DayHomeworks items={deadlines} states={homeworkStates} now={now} onOpenHomework={onOpenHomework} divided={split.over.length > 0} />
-          {split.over.length > 0 ? (
-            <View ref={overRef} collapsable={false}>
-              {split.folds ? <OverToday lessons={split.over} open={overOpen} onToggle={onToggleOver} onOpenLesson={onOpenLesson} onUnfold={onUnfoldOver} /> : rows(split.over, false)}
-            </View>
-          ) : null}
-        </>
-      )}
+    <View testID="schedule-day-panel">
+      <ScheduleDayHead dayKey={dayKey} relative={relativeDay(dayKey, now, zone, dict.schedule.calendar)} onPrev={() => onStep(-1)} onNext={() => onStep(1)} testID="schedule-day" />
+      {/* The key: a day as high as the one before it would say nothing. The head stays, with the arrow under the finger. */}
+      <View key={dayKey} onLayout={onHeight ? (event) => onHeight(dayKey, event.nativeEvent.layout.height) : undefined} testID="schedule-day-body">
+        {lessons.length === 0 && deadlines.length === 0 ? (
+          <View style={styles.empty}>
+            <Text variant="body" color="textMuted" testID={reachNote === null ? 'schedule-day-empty' : 'schedule-day-reach'}>
+              {reachNote ?? m.student.schedule.dayEmpty}
+            </Text>
+            {jumpKey ? (
+              <ScheduleDayJump
+                dayKey={jumpKey}
+                pickedKey={dayKey}
+                now={now}
+                onJump={onJump}
+                label={jumpKind ? { lesson: m.student.schedule.jumpLesson, homework: m.student.schedule.jumpHomework }[jumpKind] : undefined}
+                testID="schedule-day-jump"
+              />
+            ) : null}
+          </View>
+        ) : (
+          <>
+            {rows(split.first, deadlines.length > 0 || split.last.length > 0)}
+            <DayHomeworks items={deadlines} states={homeworkStates} now={now} onOpenHomework={onOpenHomework} divided={split.last.length > 0} />
+            {split.last.length > 0 ? (
+              // What is over today is where «Сегодня — под календарём · 2» of his past lessons leads; the lessons of others are not.
+              <View ref={gone ? undefined : overRef} collapsable={false}>
+                {split.fold === 'over' ? (
+                  <DayFold {...fold} label={format(dict.students.lessons.pastLessons, { n: split.last.length })} testID="schedule-day-over" />
+                ) : split.fold === 'others' ? (
+                  <DayFold {...fold} label={format(m.student.schedule.pastOthers, { n: split.last.length })} testID="schedule-day-others" />
+                ) : (
+                  rows(split.last, false)
+                )}
+              </View>
+            ) : null}
+            {reachNote === null ? null : (
+              <Text variant="small" color="textMuted" style={styles.reach} testID="schedule-day-reach">
+                {reachNote}
+              </Text>
+            )}
+          </>
+        )}
+      </View>
     </View>
   );
 }
@@ -126,4 +163,5 @@ export function useDaySpoken(dayKey: string | null, now: number): void {
 
 const useStyles = makeStyles((t) => ({
   empty: { paddingHorizontal: t.space.card, gap: t.space.md },
+  reach: { paddingHorizontal: t.space.card, paddingTop: t.space.sm },
 }));

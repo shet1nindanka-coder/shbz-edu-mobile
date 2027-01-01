@@ -1211,7 +1211,10 @@ export interface ConsentApi {
    */
   setAiConsent(input: { allow: boolean; version: string }): Promise<StudentAiConsent>;
 
-  /** `GET /teacher/consents?scope=&q=&show=` · T D · sorted by the parent's state (remind → not sent → waiting → answered). Errors: — */
+  /**
+   * `GET /teacher/consents?scope=&q=&show=&ai=off` · T D · sorted by the parent's state (remind → not sent → waiting → answered), inside one by time
+   * (`sortConsentRows`). Errors: —
+   */
   listStudentConsents(query?: ConsentListQuery): Promise<StudentConsentsPage>;
 
   /** `GET /teacher/students/{studentId}/consent` · T D · makes the personal link when there is none. Errors: `404 studentNotFound`. */

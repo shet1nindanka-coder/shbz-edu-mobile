@@ -44,7 +44,8 @@ export function PulseCard({ pulse, now, loading, failure, onMore }: PulseCardPro
         key={row.id}
         left={<Avatar name={row.name} tone="neutral" />}
         title={row.name}
-        subtitle={row.meta}
+        titleLines={3}
+        subtitle={[source.namesakeLogin, row.meta].filter(Boolean).join(' · ')}
         subtitleLines={2}
         right={
           // With the mark of «не решено»: a red figure alone does not say what it counts.
@@ -57,7 +58,7 @@ export function PulseCard({ pulse, now, loading, failure, onMore }: PulseCardPro
             </View>
           ) : undefined
         }
-        accessibilityLabel={[row.name, row.metaSpoken, row.redSpoken].filter(Boolean).join('. ')}
+        accessibilityLabel={[row.name, source.namesakeLogin, row.metaSpoken, row.redSpoken].filter(Boolean).join('. ')}
         inset={inset}
         divider={divider}
         onPress={() => navigation.open({ screen: 'teacher.student.about', studentId: row.id })}

@@ -7,9 +7,11 @@ import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { joinCounts } from '@/domain/join-counts';
 import { keepTogether } from '@/domain/keep-together';
 import { formatLessonWhen } from '@/domain/lesson-when';
+import { guessNameGender } from '@/domain/person-name';
 import { speedScale } from '@/domain/speed-scale';
 import { ACTIVITY_WINDOW_DAYS } from '@/domain/student-overview';
 import { topicFact } from '@/domain/student-lesson-name';
+import { relativeDay } from '@/domain/student-row-details';
 import { calendarDaysBetweenZoned, SCHOOL_ZONE, type DisplayZone } from '@/domain/time-zone';
 import type { MobileDictionary } from '@/i18n';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
@@ -350,6 +352,25 @@ export function aboutHomeworks(
 
 /** As many homeworks of a newcomer as the short page names; all of them are on «ДЗ». */
 const NEWCOMER_HOMEWORKS = 3;
+
+/**
+ * Who reads the note, «Пишите без имён», how it is saved: the sentence of the rules of the platform that is about this very field stands at it. It goes
+ * before the last sentence of the site's line, whose words are not repeated here. Also of a student without the AI: once allowed, it reads the old note.
+ */
+export function noteRules(visibility: string, noNames: string): string {
+  const cut = visibility.lastIndexOf('. ');
+  return cut < 0 ? `${visibility} ${noNames}` : `${visibility.slice(0, cut + 1)} ${noNames}${visibility.slice(cut + 1)}`;
+}
+
+/**
+ * «Ещё не занимался» — or, of one who worked before the summer, «последний раз — 25 марта»: the list said «занимался 25 марта» of a boy whose card denied
+ * it (разработчик, round 9).
+ */
+export function newcomerState(lastActivityAt: string | null, studentName: string, now: number, locale: Locale, zone: DisplayZone, { dict, m }: Texts): string {
+  const mt = m.teacher.card;
+  if (lastActivityAt === null) return mt.notStarted[guessNameGender(studentName) ?? 'unknown'];
+  return format(mt.lastTime, { when: relativeDay(lastActivityAt, now, locale, zone, dict.students.row) });
+}
 
 /** «ДЗ 1 · Проценты» with «до 29 дек. · фото нет»: what a newcomer has been given, the newest first. */
 export function newcomerHomeworks(assignments: readonly TeacherHomeworkAssignment[], now: number, locale: Locale, zone: DisplayZone, { dict, m }: Texts): { id: string; title: string; facts: string[] }[] {

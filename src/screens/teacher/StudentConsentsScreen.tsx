@@ -11,12 +11,12 @@ import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-f
 import { useSeenRows } from '@/components/stable-list';
 import { format, useI18n } from '@/i18n';
 import { useRefetchOnFocus, useScreenFocused } from '@/navigation';
-import { useHintsEnabled } from '@/providers';
+import { useCurrentUser, useHintsEnabled } from '@/providers';
 import { DetailAppBar, useBackTitle } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen, Text } from '@/ui';
+import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen } from '@/ui';
 
 import { ConsentPanel } from './consents/consent-panel';
 import { ConsentRow } from './consents/consent-row';
@@ -24,8 +24,9 @@ import { ConsentSheet } from './consents/consent-sheet';
 import { ListFooter } from './students/list-footer';
 import {
   INITIAL_STUDENT_LIST,
+  consentGroups,
+  studentChips,
   studentFoundLabel,
-  studentGroups,
   studentListEmpty,
   studentTriggerCount,
   studentTriggerLabel,
@@ -33,6 +34,8 @@ import {
   withMoreStudents,
   withStudentChoice,
   withStudentQuery,
+  withoutStudentChip,
+  withoutStudentFilters,
   type StudentListState,
 } from './students/list-state';
 import { useLatched } from './students/use-latched';
@@ -43,7 +46,7 @@ const rowKey = (row: StudentConsentRow) => row.id;
 /**
  * `teacher.consents` — «Согласия родителей» (100 §6.4; the site's `/teacher/students/consents`, of the developer `/developer/students/consents`): whom of
  * the parents to write to and who has answered. It opens on the favourites and the students of the lessons of the week, as «Звонки» does; anybody else
- * is found by a search or on «Все ученики». First come those it is time to write to — remind, not sent —, then who is waited for, then who has
+ * is found by a search or on «Все ученики»; a developer begins with everybody. «Без нейросети» leaves those whose work the teacher checks himself. First come those it is time to write to — remind, not sent —, then who is waited for, then who has
  * answered. A row stays where it was until the page is left: after «Отправить ссылку» the next one must not come under the finger.
  *
  * A phone opens a row as a sheet, a tablet has the panel beside the list: the state as a whole, the message the parent gets, one button. To turn the AI
@@ -62,7 +65,9 @@ export function StudentConsentsScreen() {
   const s = dict.students;
   const panels = theme.tablet;
 
-  const [state, setState] = useState<StudentListState>(INITIAL_STUDENT_LIST);
+  // A developer answers for the whole school: of his own stars he was shown five of forty-five (round 9).
+  const isDeveloper = useCurrentUser().role === 'DEVELOPER';
+  const [state, setState] = useState<StudentListState>(isDeveloper ? { ...INITIAL_STUDENT_LIST, scope: 'all' } : INITIAL_STUDENT_LIST);
   // The student opened last, and the one whose sheet was closed since: a wide window still shows him, the next narrow one does not open it again.
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [closedId, setClosedId] = useState<string | null>(null);
@@ -70,7 +75,8 @@ export function StudentConsentsScreen() {
   const chosen = useChosenRow(pickedId, scrollRef, scrollRef);
 
   const { scope, q, show } = toStudentListQuery(state);
-  const query: ConsentListQuery = { scope, q, show };
+  const ai = state.ai ?? undefined;
+  const query: ConsentListQuery = { scope, q, show, ai };
   const consents = useQuery({
     queryKey: qk('consent', 'listStudentConsents', query),
     queryFn: () => api.consent.listStudentConsents(query),
@@ -78,15 +84,16 @@ export function StudentConsentsScreen() {
   });
   // Whom the counter counts does not change with a search: «1 из 1» over the one who was found read as «everybody has answered». The list without the
   // search is the entry the page was opened with; while one searches it is read again with every answer of a parent, as the list is.
-  const searching = q !== undefined;
+  // So it is under a filter.
+  const narrowed = q !== undefined || ai !== undefined;
   const wholeQuery: ConsentListQuery = { scope };
   const whole = useQuery({
     queryKey: qk('consent', 'listStudentConsents', wholeQuery),
     queryFn: () => api.consent.listStudentConsents(wholeQuery),
-    enabled: searching,
+    enabled: narrowed,
   });
   useRefetchOnFocus([consents]);
-  const { refreshing, refresh } = usePullRefresh([consents, searching && whole]);
+  const { refreshing, refresh } = usePullRefresh([consents, narrowed && whole]);
 
   // A return to the page is a new list, as on «Звонки».
   const [visit, setVisit] = useState(0);
@@ -95,10 +102,11 @@ export function StudentConsentsScreen() {
     setWasFocused(focused);
     if (focused) setVisit((current) => current + 1);
   }
-  const portion = useListPage(consents, [visit, scope ?? '', q ?? ''].join('|'));
+  const portion = useListPage(consents, [visit, scope ?? '', q ?? '', ai ?? ''].join('|'));
   const { page, switching } = portion;
   const [counted, setCounted] = useState<StudentConsentsPage | null>(null);
-  const known = searching ? whole.data : page?.query === '' ? page : undefined;
+  // While the answer without the filter is on its way, the rows are still those with it.
+  const known = narrowed ? whole.data : page?.query === '' && !switching ? page : undefined;
   if (known && known !== counted) setCounted(known);
   const head = known ?? counted ?? page;
   const { rows: seen } = useSeenRows(page?.students ?? NO_ROWS, rowKey, `${portion.question}|${page?.scope ?? ''}`);
@@ -129,8 +137,9 @@ export function StudentConsentsScreen() {
     />
   ));
 
-  const scopeOptions = { scopes: true, favoritesLabel: s.scope.favoritesWithLessons, sort: false };
+  const scopeOptions = { scopes: true, favoritesLabel: s.scope.favoritesWithLessons };
   const resolvedScope = page?.scope ?? null;
+  const groups = consentGroups(state, resolvedScope, page?.counts ?? null, s, m.teacher.consents.filter, scopeOptions);
   const toolbar = (
     <ListToolbar
       search={{
@@ -144,12 +153,11 @@ export function StudentConsentsScreen() {
       triggerShort={resolvedScope === 'favorites' ? m.calls.scopeShort : undefined}
       count={studentTriggerCount(state, resolvedScope, page?.counts ?? null)}
       panelTitle={s.toolbar.panelTitle}
-      // Whom, and nothing else: the order is by whose move it is.
-      groups={studentGroups(state, resolvedScope, page?.counts ?? null, s, scopeOptions).filter((group) => group.key === 'scope')}
+      groups={groups}
       onSelect={(key, value) => setState((current) => withStudentChoice(current, key, value))}
-      chips={[]}
-      onRemoveChip={() => undefined}
-      onReset={() => setState(INITIAL_STUDENT_LIST)}
+      chips={studentChips(groups, page?.total ?? null)}
+      onRemoveChip={(key) => setState((current) => withoutStudentChip(current, key))}
+      onReset={() => setState(withoutStudentFilters)}
       resetLabel={s.toolbar.resetAll}
       doneLabel={s.toolbar.done}
       removeChipLabel={s.toolbar.removeFilter}
@@ -158,20 +166,17 @@ export function StudentConsentsScreen() {
     />
   );
 
-  // «5 из 9» was read as «all» (the site's testers): the page counts the list that is open, as the row that has led here does. Right under the counter,
-  // whose word it is: over the list it said «это избранные» of whoever a search had found.
+  // «5 из 9» was read as «all» (the site's testers): whose list it is the button right under the counter says, with the same nine. The sentence about it
+  // took two lines over every list (round 9); it stands at the row that leads here, and it is spoken with the counter.
+  const counter = head && head.total > 0 ? format(t.counter, { n: head.answered, total: head.total }) : undefined;
   const scopeText = head && head.scope === 'favorites' && head.counts.all > head.total ? format(t.counterScope, { all: head.counts.all }) : null;
-  const scopeLine = scopeText ? (
-    <Text variant="small" color="textMuted" style={switching && !searching ? styles.stale : null} testID="consents-scope">
-      {scopeText}
-    </Text>
-  ) : null;
 
   const placeholder = rows ? (
     <EmptyState
       variant={panels ? 'plain' : 'panel'}
       title={emptyText?.title ?? t.empty}
       hint={hintsOn ? (emptyText?.hint ?? undefined) : undefined}
+      action={state.ai && q === undefined ? <Button label={s.toolbar.resetAll} variant="outline" onPress={() => setState(withoutStudentFilters)} testID="consents-empty-reset" /> : undefined}
       testID="consents-empty"
     />
   ) : isLoadFailed(consents) ? (
@@ -202,7 +207,8 @@ export function StudentConsentsScreen() {
   const header = (
     <DetailAppBar
       title={t.title}
-      subtitle={head && head.total > 0 ? format(t.counter, { n: head.answered, total: head.total }) : undefined}
+      subtitle={counter}
+      subtitleSpoken={counter && scopeText ? `${counter}. ${scopeText}` : undefined}
       backTitle={backTitle}
       testID="consents-app-bar"
     />
@@ -216,7 +222,6 @@ export function StudentConsentsScreen() {
             <Panel edges weight={3} padded={false} scrollRef={scrollRef} refreshing={refreshing} onRefresh={refresh} testID="consents-list">
               <View style={styles.panelHead}>
                 {notice}
-                {scopeLine}
                 {toolbar}
               </View>
               {filled ? (
@@ -241,7 +246,6 @@ export function StudentConsentsScreen() {
       ) : (
         <Screen testID="student-consents-screen" header={header} scrollRef={scrollRef} maxWidth="full" onRefresh={refresh} refreshing={refreshing}>
           {notice}
-          {scopeLine}
           {toolbar}
           {filled ? (
             <>

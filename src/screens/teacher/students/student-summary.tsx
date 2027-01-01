@@ -7,14 +7,14 @@ import { MoreButton } from '@/components/action-sheet';
 import { LessonRowBase, lessonRunning, type LessonRowMark } from '@/components/lesson-row';
 import { useLostPicks } from '@/components/lost-picks';
 import { homeworkAssignmentLabelWithTopics } from '@/domain/homework-label';
-import { factsOf, keepTimes, keepWhen } from '@/domain/keep-together';
+import { factsOf, keepTimes, keepWhen, longestWordWidth } from '@/domain/keep-together';
 import { formatLessonWhen } from '@/domain/lesson-when';
 import { studentRowDetails } from '@/domain/student-row-details';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { useNowTick } from '@/services/clock';
 import { makeStyles, useTheme } from '@/theme';
-import { Avatar, Button, FactLine, ListRow, LoadingState, SectionCaption, Text } from '@/ui';
+import { Avatar, Button, FactLine, ListRow, LoadingState, SectionCaption, Text, useTextScale } from '@/ui';
 
 import { lessonsForSummary } from '../card/lessons-logic';
 import { reviewSummary } from '../card/review-summary';
@@ -168,21 +168,23 @@ export type StudentSummaryHeadProps = {
 /**
  * Over the lists, in the fixed head of the panel: the name with what the lists do not say («не решено: 4 · занимался сегодня»), and under
  * it, on a row of their own, «Открыть» (the student's card) and, at the right edge, «⋯». At the bottom of the panel the button was
- * half a screen away from the name it opens; beside the name the two left it a third of an upright iPad's panel.
+ * half a screen away from the name it opens; beside the name the two left it a third of an upright iPad's panel. A name with a word that has no
+ * room beside the avatar («Крестовоздвиженская-Оболенская» on an upright iPad was torn in the middle of it) stands under it.
  */
 export function StudentSummaryHead({ student, onActions }: StudentSummaryHeadProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
   const { dict, m, locale, zone } = useI18n();
+  const { scale } = useTextScale();
   const now = useNowTick(60_000);
   const details = studentRowDetails({ ...student, nextLessonAt: null, homeworkDueAt: null }, student.name, now, locale, dict.students.row, zone);
   return (
     <View style={styles.header}>
       <View style={styles.head}>
         <Avatar name={student.name} size={theme.sizes.avatarLg} />
-        <View style={styles.titles}>
-          <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={2}>
+        <View style={[styles.titles, { flexBasis: longestWordWidth(student.name, theme.typography.sectionTitle.fontSize * scale) }]}>
+          <Text variant="sectionTitle" accessibilityRole="header" numberOfLines={3}>
             {student.name}
           </Text>
           {details ? (
@@ -210,8 +212,8 @@ export function StudentSummaryHead({ student, onActions }: StudentSummaryHeadPro
 const useStyles = makeStyles((t) => ({
   summary: { gap: t.space.lg },
   header: { gap: t.space.lg },
-  head: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
-  titles: { flex: 1, minWidth: 0, gap: t.space.xxxs },
+  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.md },
+  titles: { flexGrow: 1, flexShrink: 1, minWidth: 0, gap: t.space.xxxs },
   // On the left edge of the rows under it.
   caption: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: t.space.xxs },
   other: { paddingTop: t.space.sm },

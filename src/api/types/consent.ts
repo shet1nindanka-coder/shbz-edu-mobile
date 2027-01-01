@@ -56,6 +56,8 @@ export type StudentConsentRow = {
   answers: ConsentAnswerView[];
   /** Who sent the link and when; never the link itself. null — there is none yet. */
   link: { sentAt: IsoDateTime | null; sentByName: string | null; remindedAt: IsoDateTime | null } | null;
+  /** [MOBILE] The parent has answered once, and that answer is over: «ему ещё не писали» would be untrue of a link that was made anew. */
+  answeredBefore?: boolean;
 };
 
 /** `GET /teacher/students/{studentId}/consent`. */
@@ -66,14 +68,18 @@ export type StudentConsentView = StudentConsentRow & {
   parentLink: string;
 };
 
-/** Query of `GET /teacher/consents`; as in «Звонки», without filters and sorts. */
-export type ConsentListQuery = { scope?: StudentListScope; q?: string; show?: number };
+/**
+ * Query of `GET /teacher/consents`; as in «Звонки», without sorts. [MOBILE] `ai: "off"` — only the pupils who work without the AI, whoever is against:
+ * the teacher checks their solutions himself, and there was no list of them (test people, round 9).
+ */
+export type ConsentListQuery = { scope?: StudentListScope; q?: string; show?: number; ai?: "off" };
 
-/** Sorted by `sortByParentState`: remind → not sent → waiting → answered, by name. */
+/** Sorted by `sortConsentRows`: remind → not sent → waiting → answered; the longest wait first, the newest answer first, not sent by name. */
 export type StudentConsentsPage = {
   /** The resolved scope. "favorites" = the viewer's favourites and the pupils of his lessons of the coming week. */
   scope: StudentListScope;
-  counts: StudentScopeCounts;
+  /** [MOBILE] `aiOff` — the pupils of the scope who work without the AI; neither the search nor the filter changes it. */
+  counts: StudentScopeCounts & { aiOff: number };
   /** The normalised query ("" = none). */
   query: string;
   /** Pupils of the selection, and those of them whose parent has answered — «Родители ответили: 5 из 9». */

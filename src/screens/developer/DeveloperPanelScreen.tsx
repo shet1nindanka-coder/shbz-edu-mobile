@@ -186,6 +186,8 @@ export function DeveloperPanelScreen({ tab }: DeveloperPanelScreenProps) {
           pending={form.pending}
           onConfirm={form.confirmRetention}
           onCancel={form.dismissRetention}
+          // The policy the parents read takes its term from this very setting.
+          note={m.developer.settings.retentionPolicy}
           testID="settings-retention-dialog"
         />
       ) : null}

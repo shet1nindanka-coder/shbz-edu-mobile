@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { createContext, use, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -23,11 +23,13 @@ import { SurfaceScope } from './card';
 import { FactLine } from './fact-line';
 import { effectiveFontScale } from './font-scale';
 import { Glass } from './glass';
+import { Icon } from './icon';
 import { IconButton } from './icon-button';
 import { MODAL_ORIENTATIONS, absoluteFill } from './internal/layout';
 import { useDismissKeyboardWhen, useKeyboardCoversHomeIndicator } from './internal/keyboard';
 import { useCloseOnBlur, useNavigationFocused } from './internal/close-on-blur';
 import { easing } from './internal/motion';
+import { PressableScale } from './internal/pressable-scale';
 import { OverlayCoverSlot, coveredAccessibilityProps, useOverlayCovered } from './overlay-cover';
 import { Text } from './text';
 import { useWindowInsets } from './window-insets';
@@ -42,6 +44,16 @@ export type BottomSheetProps = {
   closeLabel: string;
   /** Title row (17 / 700; 20 on a tablet). The name of a lesson that does not fit one line breaks at its dot by itself (`titleLines`). */
   title?: string;
+  /**
+   * The most lines the title may take; default 2, 3 when it breaks at its dot. For a sheet whose title is the only whole copy of a name («Показательные и
+   * логарифмические уравнения и неравенства»): there it is read to its end.
+   */
+  titleLinesMax?: number;
+  /**
+   * The sheet shows something further in, and this leads back in the same window: the link «‹ Назад» over the title, as in the header of a page, always in
+   * sight. Android's own back button does the same; ✕, a tap beside and a drag close the sheet.
+   */
+  back?: { label: string; onPress: () => void; testID?: string };
   /** What the sheet is about, small and muted right under the title and read with it; facts joined by a dot wrap between them. */
   subtitle?: string;
   /** Show the "×" button in the title row. Default: on when there is a title. */
@@ -81,6 +93,15 @@ export type BottomSheetProps = {
   scrollKey?: string;
   /** The scroller of the content, for an owner who brings a part of it into sight. */
   scrollRef?: Ref<ScrollViewInstance>;
+  /** Where the content begins, once it is high enough: the place the sheet was left at (`onScrolled`). Default 0. */
+  scrollStart?: number;
+  /**
+   * How far the content is scrolled now; a new scroller (the sheet has opened again, another `scrollKey`) says where it begins. Keep it in a ref:
+   * nothing may render for it.
+   */
+  onScrolled?: (offset: number) => void;
+  /** The heights of the visible part and of the whole content, whenever one of them changes. Keep them in a ref as well. */
+  onMeasured?: (size: { viewport: number; content: number }) => void;
   /** Horizontal + bottom padding around the content. Default on. */
   padded?: boolean;
   /**
@@ -124,6 +145,8 @@ export function BottomSheet({
   onClose,
   closeLabel,
   title,
+  titleLinesMax,
+  back,
   subtitle,
   showClose,
   titleAction,
@@ -134,6 +157,9 @@ export function BottomSheet({
   scroll = true,
   scrollKey,
   scrollRef,
+  scrollStart,
+  onScrolled,
+  onMeasured,
   padded = true,
   footer,
   maxHeightRatio = 0.88,
@@ -287,7 +313,10 @@ export function BottomSheet({
       statusBarTranslucent
       navigationBarTranslucent
       supportedOrientations={[...MODAL_ORIENTATIONS]}
-      onRequestClose={requestClose}
+      onRequestClose={() => {
+        if (!back) requestClose();
+        else if (dismissible && !covered) back.onPress();
+      }}
     >
       <GestureHandlerRootView style={styles.root}>
         {/*
@@ -339,13 +368,31 @@ export function BottomSheet({
             <GestureDetector gesture={pan}>
               <View style={styles.header}>
                 <View style={styles.grabber} />
+                {back ? (
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityLabel={back.label}
+                    disabled={!dismissible}
+                    onPress={back.onPress}
+                    scaleTo={1}
+                    hitSlop={{ bottom: theme.space.xs, left: theme.space.sm, right: theme.space.sm }}
+                    testID={back.testID}
+                    style={styles.back}
+                    pressedStyle={styles.pressed}
+                  >
+                    <Icon name="chevronLeft" size={theme.sizes.icon.sm} color="textMuted" />
+                    <Text variant="link" color="textMuted">
+                      {back.label}
+                    </Text>
+                  </PressableScale>
+                ) : null}
                 {title || closeVisible || titleAction ? (
                   <View style={[styles.titleRow, { gap: titleGap }]}>
                     <View style={[styles.titleBox, titleAction ? styles.titleBoxWraps : null]}>
                       <View style={[styles.titles, titleBasis]}>
                         <Text
                           variant="dialogTitle"
-                          numberOfLines={heading?.includes('\n') ? 3 : 2}
+                          numberOfLines={titleLinesMax ?? (heading?.includes('\n') ? 3 : 2)}
                           accessibilityRole="header"
                           // One heading for a screen reader: the line under it says what the title is about.
                           accessibilityLabel={subtitle ? accessibilityLabelOf([title, subtitle]) : heading?.includes('\n') ? title : undefined}
@@ -378,6 +425,10 @@ export function BottomSheet({
                 <SheetScroller
                   key={scrollKey}
                   scrollRef={scrollRef}
+                  start={scrollStart}
+                  onScrolled={onScrolled}
+                  onMeasured={onMeasured}
+                  overFooter={Boolean(footer)}
                   style={[styles.scroll, wide && !footer ? styles.scrollWide : null, steady ? styles.scrollSteady : null]}
                 >
                   <SurfaceScope>{body}</SurfaceScope>
@@ -407,10 +458,51 @@ export function BottomSheet({
  * (`Panel`): the tops of letters under the title read as a broken picture and not as a page that is scrolled. The line casts a short shadow on
  * what goes under it: pale as a line of a card it was not seen, and in the dark not at all (Мария, Полина, round 8). Not a haze — the sheet is
  * glass and has no colour of its own to dissolve into. One of its own per `scrollKey`: the next number begins at its top.
+ *
+ * Over a footer the same shadow falls upwards while something goes on below: its line is always there, and a text cut in the middle of a letter right over
+ * two buttons looked like its end (Артём, round 9).
  */
-function SheetScroller({ scrollRef, style, children }: { scrollRef?: Ref<ScrollViewInstance>; style: StyleProp<ViewStyle>; children: ReactNode }) {
+function SheetScroller({
+  scrollRef,
+  start = 0,
+  onScrolled,
+  onMeasured,
+  overFooter,
+  style,
+  children,
+}: {
+  scrollRef?: Ref<ScrollViewInstance>;
+  start?: number;
+  onScrolled?: (offset: number) => void;
+  onMeasured?: BottomSheetProps['onMeasured'];
+  overFooter: boolean;
+  style: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
   const styles = useStyles();
-  const { above, handlers } = useHiddenEdges();
+  const { above, below, handlers } = useHiddenEdges();
+  const own = useRef<ScrollViewInstance>(null);
+  useImperativeHandle(scrollRef, () => own.current as ScrollViewInstance, []);
+  // Until the content is high enough to be scrolled there, once.
+  const wanted = useRef(start);
+  const viewport = useRef(0);
+  const content = useRef(0);
+  const begin = () => {
+    if (wanted.current <= 0 || viewport.current === 0 || content.current - viewport.current < 1) return;
+    const y = Math.min(wanted.current, content.current - viewport.current);
+    wanted.current = 0;
+    own.current?.scrollTo({ y, animated: false });
+  };
+  // No scroll event tells an owner that this one stands at its beginning: he went on with the offset of the scroller before it.
+  useLayoutEffect(() => {
+    onScrolled?.(start);
+    // Once, of a new scroller.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const measured = () => {
+    if (viewport.current > 0 && content.current > 0) onMeasured?.({ viewport: viewport.current, content: content.current });
+    begin();
+  };
   return (
     <>
       {/* Without a height: the line comes and goes, and nothing moves. */}
@@ -421,14 +513,44 @@ function SheetScroller({ scrollRef, style, children }: { scrollRef?: Ref<ScrollV
           </View>
         ) : null}
       </View>
-      <ScrollView {...handlers} ref={scrollRef} style={style} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} bounces={false}>
+      <ScrollView
+        {...handlers}
+        onLayout={(event) => {
+          handlers.onLayout(event);
+          viewport.current = event.nativeEvent.layout.height;
+          measured();
+        }}
+        onContentSizeChange={(width, height) => {
+          handlers.onContentSizeChange(width, height);
+          content.current = height;
+          measured();
+        }}
+        onScroll={(event) => {
+          handlers.onScroll(event);
+          onScrolled?.(event.nativeEvent.contentOffset.y);
+        }}
+        ref={own}
+        style={style}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+      >
         {children}
       </ScrollView>
+      {overFooter ? (
+        <View style={styles.lowerEdge}>
+          {below ? (
+            <View style={styles.lowerShade}>
+              <View style={styles.lowerLine} testID="sheet-shade-footer" />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
     </>
   );
 }
 
-/** How far the shadow under the title of a scrolled sheet reaches. */
+/** How far the shadow under the title of a scrolled sheet, and the one over its footer, reaches. */
 const UPPER_SHADE = 12;
 
 const ROOT_AT = { edge: 'rootPhone', center: 'rootWide', bottom: 'rootBottom', topRight: 'rootTopRight' } as const;
@@ -453,6 +575,18 @@ const useStyles = makeStyles((t) => ({
     borderRadius: t.radii.full,
     backgroundColor: t.colors.line2,
   },
+  // Its own height and the gap over the title make the 44 points of a touch.
+  back: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: t.space.xxs,
+    minHeight: t.sizes.control.sm,
+    marginTop: t.space.xs,
+    marginBottom: -t.space.xs,
+    paddingHorizontal: t.space.card,
+  },
+  pressed: { opacity: 0.6 },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -478,6 +612,18 @@ const useStyles = makeStyles((t) => ({
     top: -UPPER_SHADE,
     height: UPPER_SHADE + t.borders.hairline,
     backgroundColor: t.colors.line2,
+    boxShadow: `0 0 ${UPPER_SHADE}px ${t.colors.edgeShade}`,
+  },
+  lowerEdge: { height: 0, zIndex: 1 },
+  lowerShade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: UPPER_SHADE, overflow: 'hidden', pointerEvents: 'none' },
+  // Wholly cut off: the footer draws its line itself.
+  lowerLine: {
+    position: 'absolute',
+    left: -UPPER_SHADE,
+    right: -UPPER_SHADE,
+    bottom: -UPPER_SHADE,
+    height: UPPER_SHADE,
+    backgroundColor: t.colors.line,
     boxShadow: `0 0 ${UPPER_SHADE}px ${t.colors.edgeShade}`,
   },
   scroll: { flexShrink: 1 },

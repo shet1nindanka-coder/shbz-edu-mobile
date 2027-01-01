@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import type { JournalFeed, ServerMonitorView } from '@/api/types';
+import { DisclosureRow } from '@/components/disclosure-row';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
@@ -19,6 +20,7 @@ import {
   availabilityTone,
   incidentRows,
   metricCeiling,
+  metricsNeedAttention,
   metricTiles,
   sampledAtText,
   sourceLines,
@@ -38,6 +40,8 @@ import { ServerMonitorSheet, type ServerSheet } from './server-monitor-sheet';
 export type ServerMonitorBlockProps = {
   query: UseQueryResult<ServerMonitorView>;
   ai: { enabled: boolean; failures: JournalFeed | null };
+  /** On a phone the tiles with their charts stand under a fold, after the incidents: six of them came before the cost and the students. */
+  folded?: boolean;
 };
 
 /**
@@ -46,17 +50,20 @@ export type ServerMonitorBlockProps = {
  * the Telegram delivery and the video server of the lesson calls as three rows under the one of the AI (a coloured chip only when
  * something is wrong, else the muted status word; [MOBILE] the site has no row of the AI, though its journal knows of every failure); the «Сутки | Неделя» switch, the metric tiles with their sparklines and,
  * when the monitor is on, the strip of external checks; the week's incidents — a part with its caption, or one muted line
- * for a quiet week. Every element opens its details in a sheet — there is no hover on touch. Rendered inside one card (a
+ * for a quiet week. On a phone the switch with the tiles and the strip are folded under it, closed while nothing is wrong (`metricsNeedAttention`). Every
+ * element opens its details in a sheet — there is no hover on touch. Rendered inside one card (a
  * phone) or a panel (a tablet): the rows and the tiles lie on it. Read-only: the query is refreshed on entry, on return and
  * after each action.
  */
-export function ServerMonitorBlock({ query, ai }: ServerMonitorBlockProps) {
+export function ServerMonitorBlock({ query, ai, folded = false }: ServerMonitorBlockProps) {
   const styles = useStyles();
   const navigation = useAppNavigation();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.devPanel.status.server;
   const [period, setPeriod] = useState<MonitorPeriod>('day');
   const [sheet, setSheet] = useState<ServerSheet | null>(null);
+  // As the person has left it on this visit; until then it opens by itself when something is wrong there.
+  const [chartsToggled, setChartsToggled] = useState<boolean | null>(null);
   const view = query.data;
 
   if (!view) {
@@ -86,6 +93,49 @@ export function ServerMonitorBlock({ query, ai }: ServerMonitorBlockProps) {
   const sources = view.availability.latest ? sourceLines(view.availability.latest, t) : [];
   const aiState = aiStateOf(ai, m.developer, { now, locale, days: dict.planner.common.days, zone });
   const telegramNote = telegramCaption(view.telegram, t, now, locale, zone);
+
+  const charts = (
+    <View style={styles.charts} testID="server-charts">
+      <Segmented<MonitorPeriod>
+        options={[
+          { value: 'day', label: t.periodDay },
+          { value: 'week', label: t.periodWeek },
+        ]}
+        value={period}
+        onChange={setPeriod}
+        accessibilityLabel={t.periodAria}
+        fill
+        testID="server-period"
+      />
+      {tiles.length > 0 ? (
+        <View style={styles.grid}>
+          {tiles.map((tile) => (
+            <ServerMetricTile
+              key={tile.key}
+              tile={tile}
+              values={window.series[tile.key]}
+              ceiling={metricCeiling(tile.key, window.series[tile.key])}
+              sparkLabel={sparkAria(tile.key, window.series[tile.key], t, locale)}
+              onPress={() => setSheet({ kind: 'metric', key: tile.key })}
+              style={styles.tile}
+            />
+          ))}
+        </View>
+      ) : (
+        <EmptyState title={t.noSamples} testID="server-no-samples" />
+      )}
+      {view.availability.enabled ? (
+        <ServerAvailabilityStrip
+          slots={window.availability}
+          title={t.stripTitle}
+          accessibilityLabel={stripAria(window.availability, t)}
+          axis={stripAxis(period, window, locale, zone)}
+          onPress={() => setSheet({ kind: 'strip' })}
+        />
+      ) : null}
+    </View>
+  );
+  const chartsOpen = chartsToggled ?? metricsNeedAttention(view);
 
   return (
     <View style={styles.root} testID="server-monitor">
@@ -151,45 +201,7 @@ export function ServerMonitorBlock({ query, ai }: ServerMonitorBlockProps) {
         </ListCard>
       </View>
 
-      <View style={styles.charts} testID="server-charts">
-        <Segmented<MonitorPeriod>
-          options={[
-            { value: 'day', label: t.periodDay },
-            { value: 'week', label: t.periodWeek },
-          ]}
-          value={period}
-          onChange={setPeriod}
-          accessibilityLabel={t.periodAria}
-          fill
-          testID="server-period"
-        />
-        {tiles.length > 0 ? (
-          <View style={styles.grid}>
-            {tiles.map((tile) => (
-              <ServerMetricTile
-                key={tile.key}
-                tile={tile}
-                values={window.series[tile.key]}
-                ceiling={metricCeiling(tile.key, window.series[tile.key])}
-                sparkLabel={sparkAria(tile.key, window.series[tile.key], t, locale)}
-                onPress={() => setSheet({ kind: 'metric', key: tile.key })}
-                style={styles.tile}
-              />
-            ))}
-          </View>
-        ) : (
-          <EmptyState title={t.noSamples} testID="server-no-samples" />
-        )}
-        {view.availability.enabled ? (
-          <ServerAvailabilityStrip
-            slots={window.availability}
-            title={t.stripTitle}
-            accessibilityLabel={stripAria(window.availability, t)}
-            axis={stripAxis(period, window, locale, zone)}
-            onPress={() => setSheet({ kind: 'strip' })}
-          />
-        ) : null}
-      </View>
+      {folded ? null : charts}
 
       {incidents.length > 0 ? (
         <View>
@@ -216,6 +228,13 @@ export function ServerMonitorBlock({ query, ai }: ServerMonitorBlockProps) {
           {t.incidents.none}
         </Text>
       )}
+
+      {folded ? (
+        <View>
+          <DisclosureRow label={m.developer.status.metrics} expanded={chartsOpen} onToggle={() => setChartsToggled(!chartsOpen)} testID="server-charts-toggle" />
+          {chartsOpen ? charts : null}
+        </View>
+      ) : null}
 
       <ServerMonitorSheet view={view} period={period} sheet={sheet} onClose={() => setSheet(null)} />
     </View>

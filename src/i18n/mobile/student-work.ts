@@ -19,11 +19,16 @@ const ru = {
     // teacher has changed the set of numbers or the deadline.
     // `unsent` is of a photo not handed in, on the server or still on the phone; `checked` — a check has ended, and he has not seen it.
     unsent: "фото не сдано",
-    checked: "проверено",
+    // Not «проверено»: it goes after one look, and the row read as if it had been un-checked (Кирилл, round 9).
+    checked: "новый результат",
     // … and has left a red number in it: stays while there is one.
     redo: "перерешать",
     // Before the red «просрочено 9 дней» of a homework that has no other word: it is taken all the same.
     stillOpen: "можно сдать",
+    // … some numbers of which are counted already: one nobody had touched had the same word.
+    stillOpenPart: "можно досдать",
+    // Nothing is left but a number whose statement has the mistake: not his move.
+    broken: "ошибка в условии",
     isNew: "новое",
     changed: "изменено",
     // No homework has ever been given: what will be here, over the button that leads to the teacher.
@@ -41,8 +46,13 @@ const ru = {
     // … with photos on the page that were never handed in: red tiles over ten of them read as the verdict on them (Полина, round 8). Not
     // «с прошлых работ» alone: a teacher sees attached photos and may have marked by them.
     oldMarksUnsent: "Эти фото ещё не проверены. Отметки — с прошлых работ или от учителя",
-    // Under «Учитель проверил решение», in place of the site's «Отметки — у номеров ниже. …»: here they stand above.
-    byTeacherDoneHint: "Исправишь ошибки — сдай новые фото",
+    // … without the AI: that the photos wait, the headline says.
+    oldMarksSent: "Отметки прежние",
+    // Under «Сдано, ждёт проверки» of a large homework: one sheet may be a part of it.
+    unmarkedOf: "без отметки: {n} из {total}",
+    // Under the photos nobody has looked at, when he has switched the AI off himself: it starts the check of them at once, which the site's «Включить
+    // проверку нейросетью» does not say.
+    turnOnForms: ["Включить и проверить нейросетью · {n} фото", "Включить и проверить нейросетью · {n} фото", "Включить и проверить нейросетью · {n} фото"],
     // The site's `overdueStillOpen`; its English says «hand in» where every button here says «submit».
     overdue: "Срок прошёл, но ДЗ ещё можно сдать — учитель увидит, что оно сдано позже.",
     // Under the bar, one of the three: what the teacher has changed («добавлен № 121; убран № 010205»), a homework whose every
@@ -65,7 +75,7 @@ const ru = {
     // The title of the photo card: the shots are of the whole homework, whichever number is open above them.
     titleAll: "Фото ко всему ДЗ",
     titleOne: "Фото решения",
-    // The counter, from 80 % of the limit on, and what to do at the limit.
+    // The counter, from six photos on, and what to do at the limit. Without a place left it stands on the button itself.
     counter: "{count} из {max}",
     limit: "За один раз — до {max} фото. Сдай эти, потом добавишь ещё",
     // One vocabulary: a photo is «загружено» when the server has it, «сдано» when a check has taken it.
@@ -86,9 +96,11 @@ const ru = {
     // The fold of the batches that were checked, in place of the site's «Уже отправлены на проверку · {n}»: it sounded like «still
     // being checked». `handedInAt` — the title of the viewer, open over one batch.
     handedIn: "Сданные фото · {n}",
-    // … while a check runs: the ones over the fold are handed in too.
+    // … while the homework is open: what goes next is newer, and the name of the fold does not change with the press that hands it in.
     handedInBefore: "Сдано раньше · {n}",
     handedInAt: "Сдано {date}",
+    // … of photos that were attached while the AI was on, and have gone to the teacher because it was switched off: he had handed nothing in that day.
+    attachedAt: "Приложено {date}",
     // Over a batch in the fold, in place of the site's «Проверены · отправлены {date}»: the page says «сдано» of the same photos.
     batchChecked: "Проверены · сданы {date}",
     batchFailed: "Проверка не удалась · сданы {date}",
@@ -99,6 +111,9 @@ const ru = {
     removeOne: "Убрать это фото?",
     removeOf: "Убрать фото {index} из {total}?",
     removeNote: "Вернуть его не получится",
+    // … of one the teacher has; the first one — when it is the only one he has not looked at.
+    removeSentLast: "Учитель его уже видит. Без него ДЗ снова будет не сдано",
+    removeSent: "Учитель его уже видит. Вернуть не получится",
     remove: "Убрать",
     removing: "Убираем…",
     // Spoken when they have been attached (`dict.student.photos.successTitle` is «Файлы добавлены»)
@@ -116,6 +131,8 @@ const ru = {
     // on their way it says how far they are.
     submitForms: ["Сдать на проверку · {n} фото", "Сдать на проверку · {n} фото", "Сдать на проверку · {n} фото"],
     uploading: "Загружаем… {percent}%",
+    // Over work that is with the teacher, in place of the site's «Проверить решение»: who will.
+    startAi: "Проверить нейросетью",
     // Over the button until it has come through.
     failed: "ДЗ не сдано, фото на месте",
     // … when the server would not take one of them (a damaged file): it is named over the photos.
@@ -141,6 +158,8 @@ const ru = {
     // under it stands «Осталось 2 из 2», which counts the number to be solved again as well (Даша).
     left: "Ещё сдать: {numbers}",
     more: "ещё {n}",
+    // Over the lines of a check that did not end today: they stand until he closes them. {date} — «25 декабря».
+    checkedOn: "Проверено {date}",
     // The check has read no number of the homework at all, in place of the site's three lines about «история проверок» and «партия».
     noneFound: "На фото не нашли ни одного номера из ДЗ. Сдай другое фото",
     // The verdict on the card of its number; the one of `UNCERTAIN` is the site's «Проверит учитель».
@@ -267,9 +286,11 @@ const en: typeof ru = {
     rowA11y: "{title}. {caption}. Solved {done}",
     refreshFailed: "Could not refresh the list. Showing saved data.",
     unsent: "photo not submitted",
-    checked: "checked",
+    checked: "new result",
     redo: "solve again",
     stillOpen: "still open",
+    stillOpenPart: "can be finished",
+    broken: "mistake in the problem",
     isNew: "new",
     changed: "changed",
     empty: "Homework from your teacher will be here"
@@ -280,7 +301,9 @@ const en: typeof ru = {
     oldMarks: "The marks come from earlier work. New ones come from the AI check; the teacher can adjust them.",
     oldMarksTeacher: "The marks are from earlier work. Your teacher will set the new ones.",
     oldMarksUnsent: "These photos have not been checked. The marks come from earlier work or from your teacher",
-    byTeacherDoneHint: "Once you fix the mistakes, submit new photos",
+    oldMarksSent: "These marks are from before",
+    unmarkedOf: "not marked: {n} of {total}",
+    turnOnForms: ["Turn on and check with AI · {n} photo", "Turn on and check with AI · {n} photos"],
     overdue: "The deadline has passed, but you can still submit this homework — your teacher will see it was submitted late.",
     changed: "The teacher changed the homework: {changes}",
     changedDeadline: "The teacher changed the deadline",
@@ -309,6 +332,7 @@ const en: typeof ru = {
     handedIn: "Submitted photos · {n}",
     handedInBefore: "Submitted earlier · {n}",
     handedInAt: "Submitted {date}",
+    attachedAt: "Attached {date}",
     batchChecked: "Checked · submitted {date}",
     batchFailed: "Check failed · submitted {date}",
     alreadyThere: "This photo is already in the homework",
@@ -316,6 +340,8 @@ const en: typeof ru = {
     removeOne: "Remove this photo?",
     removeOf: "Remove photo {index} of {total}?",
     removeNote: "It cannot be brought back",
+    removeSentLast: "Your teacher can already see it. Without it the homework is not submitted",
+    removeSent: "Your teacher can already see it. It cannot be brought back",
     remove: "Remove",
     removing: "Removing…",
     added: "Photos added",
@@ -327,6 +353,7 @@ const en: typeof ru = {
     pollBroken: "The check status is not updating: no connection to the server.",
     submitForms: ["Submit for checking · {n} photo", "Submit for checking · {n} photos"],
     uploading: "Uploading… {percent}%",
+    startAi: "Check with AI",
     failed: "Not submitted, the photos are still here",
     failedRejected: "Not submitted: not every photo was accepted",
     optional: "Optional: your marks will not get worse",
@@ -341,6 +368,7 @@ const en: typeof ru = {
     missing: "Not found in the photos: {numbers}",
     left: "Still to submit: {numbers}",
     more: "{n} more",
+    checkedOn: "Checked on {date}",
     noneFound: "None of the problems were found in the photos. Submit another photo",
     verdictCorrect: "AI check: correct",
     verdictCorrectLater: "AI check: correct, but not on the first try",

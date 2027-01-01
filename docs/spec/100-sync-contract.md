@@ -50,20 +50,20 @@ Markers: ★ new · ✎ changed · ✗ removed · = unchanged · **[MOBILE]** th
 | R1 | One word of a homework that waits for the teacher | The site's «сдано, ждёт проверки», on every page, list, calendar and bell of the pupil; «у учителя» leaves the state of a homework for good. «{n} у учителя» stays a count of **numbers**. Table: §3 | P Q1, S Q1 |
 | R2 | When it is said | One pure function, ★ `src/domain/homework-wait.ts`, read by every screen (§3.2) | P §2.0 |
 | R3 | English | The site's «Handed in, awaiting a check», lower-cased in a row. No private translation of one badge | P Q2 |
-| R4 | A photo sent after the deadline without the AI [MOBILE] | The word **and** the red deadline: «сдано, ждёт проверки · просрочено 2 дня». Without the word he sends it again | P Q5 |
+| R4 | A photo sent after the deadline without the AI [MOBILE] | The word, and that it was late. CORRECTION (round 9): «сдано, ждёт проверки», and where the page has room for the other fact «после срока» (`student.photos.gallery.late`), muted. It stood beside a red «просрочено 2 дня», which asks for what has been done; four people took it for an error. It is overdue in no count of the pupil until the teacher has looked and something is left unsolved | P Q5 |
 | R5 | The day of a homework that is all with the teacher | A third colour of the diamond, ★ token `calSentMark` (`#1fae7b` / `#36e0a4`), no legend. A state colour the owner has decided, listed in design doc §2. A day **over** keeps it: his work is done, nothing is pale about it | P Q6 |
 | R6 | Members and counts | ★ member `consent` (7), `shell` + 2: **13 members, 145 methods, 44 screens** | C Q1 |
 | R7 | The version of what was read | `setAiConsent({ allow, version })`: the app sends `CONSENT_VERSION` of its own bundle — the words he has seen —, the server records **that**, not its current one. The answer is the fresh `StudentAiConsent`; when `allow` did not give `mode: "on"` (a text too old for `CONSENT_VALID_SINCE`), the window says `st.failed` and stays. So nobody is written down as agreed to words he has not seen, and nobody goes round in a circle | C Q2 |
 | R8 | The full text in the window | From the **bundle** (`@/lib/legal`), not from the API: it must be the version that is sent, and it opens without a connection. `/legal` and `/legal/[slug]` show the **API**'s documents: the policy depends on the panel's settings, an old app must not show an old one. CORRECTION: so does a link of the window to the policy or the rules — read from the server alone, with `LoadFailure` without it; the bundle has the same date and default terms | C Q9 |
-| R9 | Photos of a homework are on the server before the question | In the app a shot goes up **right after it is taken** (`unsentPhotos.add / settle`), the button starts the check. The window therefore stands between «Сдать на проверку» and the check; dismissed, the photos are **attached and not handed in to the AI** («фото не сдано», as today). Without the AI attached = handed in | corrects C §2.4, P §2.2, P Q8 |
+| R9 | Photos of a homework are on the server before the question | In the app a shot goes up **right after it is taken** (`unsentPhotos.add / settle`), the button starts the check. The window therefore stands between «Сдать на проверку» and the check; dismissed, the photos are **attached and not handed in to the AI** («фото не сдано», as today). Without the AI attached = handed in. CORRECTION (round 9): that stays true for the server, so **without the AI the app attaches at the press of «Сдать на проверку»**, not when the shot is taken: a wrong page went to the teacher before anybody had pressed anything. The shot waits on the phone (`unsentPhotos.add / settle`, `hold`), can be taken off there, and goes with that press | corrects C §2.4, P §2.2, P Q8 |
 | R10 | Where the consent window may stand | A `BottomSheet`: §5.2. Dismissible, as on the site: ✕, a tap beside it after 400 ms, drag, back — each is «не ответил», nothing is sent | – |
 | R11 | `409 noConsent` of a start, a check that ended `FAILED` / `noConsent` | The homework is read again and the text is said **once** over the button, as a `neutral` notice **without** «ДЗ не сдано…» and without «Повторить»: the photos are with the teacher, nothing has failed. He has pressed, and must hear what became of it. The code is not repeatable (`canSendAgain`) | P over C; the look is ★ here |
 | R12 | `aiMode` on the wire | In every answer that needs it, not in `/me`: it depends on the kind of work and is as fresh as the data it explains. `AiMode`, `AiOff` are declared once, `types/primitives.ts` | P Q3, Q4 |
-| R13 | Place of the teacher's line | «Сводка» **only**, first on the page; the actions are in the «⋯» of the header, on all four tabs. The other tabs are worked in every day, and whom to write to is said by the counter and the page | C Q3 over S §2.3 |
-| R14 | Two rows of the «⋯» | Both **always** there (99 §6.1: a menu is set by the place, not by the state): «Выключить нейросеть» / «Включить нейросеть» and «Отменить ответ родителя», grey with their reason (§6.2) | corrects C §2.7, C Q4 |
-| R15 | The button of the line | Opens the system's share sheet (`send` / `remind`); only where there is none (web) it copies and is called so (`copyLink` / `copyReminder`). The link is marked as sent **after** it was shared or copied, never on a dismissed sheet | C over S |
-| R16 | The message to the parent | Whole and selectable, never cut or folded: a legal text. Its button is pinned, so it is seen without scrolling | C over S §2.7 |
-| R17 | The counter | One row of one card, `counterScope` **visible** as its caption when it applies (O10: «5 из 7» was read as «all») | S over C §2.8 |
+| R13 | Place of the teacher's line | «Сводка» **only**, first on the page; the actions are in the «⋯» of the header, on all four tabs. The other tabs are worked in every day, and whom to write to is said by the counter and the page. CORRECTION (round 9): while nobody lets the AI look at his work the header of the card says so on every tab, «без нейросети · проверяете вы» (`m.teacher.consents.head`): a teacher waited for a check that never came. The line with who and when stays on «Сводка» | C Q3 over S §2.3 |
+| R14 | Two rows of the «⋯» | Both **always** there (99 §6.1: a menu is set by the place, not by the state): «Выключить нейросеть» / «Включить нейросеть» and «Отменить ответ родителя», grey with their reason (§6.2; CORRECTION of round 9 there: where they stand, and the name of the first over the pupil's own «no») | corrects C §2.7, C Q4 |
+| R15 | The button of the line | Opens the system's share sheet (`send` / `remind`); only where there is none (web) it copies and is called so (`copyLink` / `copyReminder`). The link is marked as sent **after** it was shared or copied, never on a dismissed sheet. CORRECTION (round 9): that is the button of the **window**. The one of the line on «Сводка» is «Сообщение родителю» and opens that window: who only wanted to read the letter had «подготовила» it | C over S |
+| R16 | The message to the parent | Whole and selectable, never cut or folded: a legal text. Its button is pinned, so it is seen without scrolling. CORRECTION (round 9): of a parent who **has answered** the message and its button stand under the fold «Отправить ссылку ещё раз», closed each time; opened, it is whole | C over S §2.7 |
+| R17 | The counter | One row of one card, `counterScope` **visible** as its caption when it applies (O10: «5 из 7» was read as «all»). CORRECTION (round 9): it is called what it opens, «Согласия родителей», with the figure «5/9» on the right; «Родители ответили: 5 из 9» did not say to what, and is its spoken name | S over C §2.8 |
 | R18 | A row of «Согласия родителей» | No button of its own (design §1.2); it opens a panel with the message and the button. The chip stands in the line of the **name**, the caption runs under both: beside it a state of 60 letters would be five lines on a phone. ★ `ListRow.titleRight` | C Q5; adds the kit |
 | R19 | «с нейросетью» / «без нейросети» | Both chips `muted`: green is «решено». `ask` has none | C Q6 |
 | R20 | `AiByNoteOnly` | One place everywhere: right **over** the wish field, page and sheet alike — under it the keyboard covers it, and it says what not to write. Never a hint. Not together with `aiUnavailable` | C over S §2.4 |
@@ -98,7 +98,7 @@ Markers: ★ new · ✎ changed · ✗ removed · = unchanged · **[MOBILE]** th
 | Some *numbers* of a homework or a lesson wait for him, the rest is the pupil's | «{n} у учителя» (`m.studentWork.lesson.withTeacher`), the outlined tile, `WaitingGlyph` — the legend of outlined tiles: where none is, it is not drawn (CORRECTION) | the same chip with its own N |
 | One number | «Проверит учитель» on its card | «не запускалась, отметьте номер сами» (`planner.lessonBoard.review.skipped`) on a lesson |
 | Its photos | card title «Решение проверит учитель» (`student.check.byTeacher`) | «Ждут проверки» (`student.photos.gallery.pending`) |
-| The teacher has looked | «Учитель проверил решение» (`byTeacherDone`), bell «Учитель проверил ДЗ», in the row «проверено» while unread, «перерешать» while a red number is left | «Проверены учителем · …» (`gallery.reviewed`) |
+| The teacher has looked | «Учитель проверил решение» (`byTeacherDone`), bell «Учитель проверил ДЗ», in the row «новый результат» while unread (CORRECTION, round 9: «проверено» went after one look, and the row read as if it had been un-checked), «перерешать» while a red number is left; an overdue one some numbers of which are counted is «можно досдать», an untouched one «можно сдать» | «Проверены учителем · …» (`gallery.reviewed`) |
 | Photo on the phone alone, or attached and not given to the AI that would check it — but not one the teacher has marked, nor one sent while the AI was not allowed (CORRECTION, §3.2) | «фото не сдано» | nothing |
 | The AI is at it | «Проверяется…» | as now |
 | Calendar of the pupil | red — something is his to do; `calSentMark` — all that is open is with the teacher; grey — done | the staff's calendar has no homework |
@@ -108,7 +108,8 @@ Markers: ★ new · ✎ changed · ✗ removed · = unchanged · **[MOBILE]** th
 
 CORRECTION (the review of 27.12.2026). **Order of the words in a row** (`homeworkRowState`): the check runs → a photo on the phone alone → «сдано, ждёт проверки» of what was sent → «фото не
 сдано» of attached photos the AI would check, **unless a teacher has marked them all** (`photosReviewed`) → new → changed → «сдано, ждёт проверки» of what the AI left to him → «перерешать» → «проверено» → «можно сдать». Without the exception a pupil with
-the AI on read «фото не сдано» right after the bell «Учитель проверил ДЗ». **The teacher's words stand on every list**: the panel beside «Ученики» (tablet) says «до 26 декабря, 20:00 · на проверку · 3 номера» too.
+the AI on read «фото не сдано» right after the bell «Учитель проверил ДЗ». («проверено» of this order is «новый результат» since round 9; and after «сдано, ждёт проверки» of what the AI left to him comes «ошибка в условии», muted: every number that is left has the mistake in its statement, by the check the phone
+remembers — it stands with those that wait, and is overdue nowhere.) **The teacher's words stand on every list**: the panel beside «Ученики» (tablet) says «до 26 декабря, 20:00 · на проверку · 3 номера» too.
 
 ### 3.2 ★ `src/domain/homework-wait.ts` (pure, tested; SHARED)
 
@@ -116,7 +117,7 @@ the AI on read «фото не сдано» right after the bell «Учител�
 /** null — nothing of it waits as a whole. `deadline`: what may stand beside the word. */
 homeworkWait(h: { completed: boolean; handedIn: boolean; photosCount: number; photosReviewed: boolean; sentWithoutAi?: boolean; deadlineAt: IsoDateTime | null },
   known: { aiChecks: boolean; allLeftToTeacher: boolean; onPhone: boolean; running: boolean }, now: number):
-  { deadline: "none" | "muted" | "red" } | null
+  { deadline: "none" | "muted" | "late" } | null
 ```
 
 | First that applies | Result |
@@ -125,15 +126,16 @@ homeworkWait(h: { completed: boolean; handedIn: boolean; photosCount: number; ph
 | every unsolved number was left to the teacher by the AI (`leftToTeacher.all`) | `none` |
 | `showsHandedIn(h, aiChecks, now)`, the deadline has passed | `none` |
 | `showsHandedIn(…)`, ahead or without a deadline (only with the AI off: more photos may still go by it) | `muted` («сдано, ждёт проверки · до пятницы, 20:00») |
-| the AI is off, `photosCount > 0`, not reviewed, not `handedIn` = sent late (R4) | `red` |
+| the AI is off, `photosCount > 0`, not reviewed, not `handedIn` = sent late (R4) | `late` (CORRECTION, round 9; it was `red`) |
+| … the same with the deadline ahead or none: a list that was read before the hand-in (round 9) | `muted` |
 | else | null |
 
 CORRECTION (the review of 27.12.2026). ★ `HomeworkSummaryDto.sentWithoutAi` [MOBILE]: every attached photo was there while somebody was against the AI (`lastRefusedAt`, by the answers; the switches of the panel have no history). In this table
 such a homework is one «without the AI», **whatever is allowed now**: allowed in the profile, by a parent or by the school, the AI took a homework back that the pupil had read as handed in — «сдано, ждёт проверки» became «фото не сдано» in every list, and
 the teacher had the photos all the while. One more photo attached with the AI on ends it: that one is his to hand in. The site drops its badge there until the deadline has passed.
 
-`aiChecks = aiMode !== "off"`. The word is muted and never bold: bold is what waits for the pupil. A homework with the word and no red
-deadline is overdue in no count («Просрочено: N» of «дз», «Обзор», «Ближайшее»). Staff: `handedIn` alone is asked, of any pupil.
+`aiChecks = aiMode !== "off"`. The word is muted and never bold: bold is what waits for the pupil. A homework with the word, late or not (CORRECTION, round 9),
+is overdue in no count («Просрочено: N» of «дз», «Обзор», «Ближайшее»). Staff: `handedIn` alone is asked, of any pupil.
 
 ---
 
@@ -219,7 +221,7 @@ Nothing of it is a `<Hint>`, shortened, or set smaller for the look: on a low ph
 
 | Place | Phone | Tablet |
 |---|---|---|
-| everywhere | a sheet from the bottom edge, at most 88 % of the window | the usual card of 520 in the middle; a turn or a split keeps it open (the state is the page's) |
+| everywhere | a sheet from the bottom edge, at most 97 % of the window (CORRECTION, round 9: at 88 % its last line was cut in half by the buttons on 375 × 667; on a higher phone it is as high as its text, and what still does not fit is cut by a shadow over the buttons) | the usual card of 520 in the middle; a turn or a split keeps it open (the state is the page's) |
 | homework | sibling of `<Screen>`; never while another sheet of the page is open | the same over the two panels |
 | lesson | **inside** the open «Решение № 402» (`LessonSubmitSheet.overlay`; iOS presents a modal only from the window on top), else — «Отправить ещё раз» — beside the page | the same |
 | whiteboard | over the board; the frame stays drawn under it. Asked at the first press of «Сдать» **or** «Выбрать номер», before the sheet of numbers: two sheets never meet | the same |
@@ -265,12 +267,16 @@ server `on`: he is asked once more, which harms nothing. So no page needs a poll
 | | `on` / `ask` | `off` |
 |---|---|---|
 | no photo | «Сдать фото» | «Сдать фото» |
-| photos on the phone alone | «Сдать на проверку · 2 фото» | the same words → upload only, then spoken «Сдано» |
+| photos on the phone alone | «Сдать на проверку · 2 фото» | the same words → upload only, then spoken «Сдано». CORRECTION (round 9): with the AI off every new shot is such a one, until this press (R9) |
 | photos attached | «Сдать на проверку · 2 фото»; CORRECTION: while the page says «сдано, ждёт проверки» — `outline` «Проверить решение» (`student.check.start`, `sparkles`), and when it does not start `student.check.startFailed`, never «ДЗ не сдано» | `outline` «Добавить фото» |
-| reviewed, red or unmarked numbers left | «Сдать на проверку …» | «Сдать фото», mint |
+| reviewed, red or unmarked numbers left | «Сдать на проверку …»; CORRECTION (round 9): «Сдать фото» here too — the photos that lie there are those the teacher has judged | «Сдать фото», mint |
 
-First lines of the photo card with `off` (`bodyStrong` + `small` muted, never hints but the first): `byTeacher` + `<Hint>` `byTeacherHint` (nothing attached) · `byTeacher` + `byTeacherSent` · `byTeacherDone` + ★ `m.studentWork.homework.byTeacherDoneHint`. Under them why, only when `aiOff` is not
+First lines of the photo card with `off` (`bodyStrong` + `small` muted, never hints but the first): `byTeacher` + `<Hint>` `byTeacherHint` (nothing attached) · `byTeacher` + `byTeacherSent` · `byTeacherDone`. Under them why, only when `aiOff` is not
 null: `whyOwn` + `TextButton` `turnOn` · `whyParent` · `whyUnderAge`. CORRECTION: `turnOn` → «Разрешаю» starts the check of the photos that lie there and nobody has marked — it is what he has pressed it for (O2); with none there, or from the profile, nothing starts. `previousCheck` has no reader: an old verdict stands on its number as «Прошлая проверка: …».
+CORRECTION (round 9). **One line in every state**: handed in — `byTeacher` alone (`byTeacherSent` is spoken; the headline and «Сдано сегодня, 16:42» say it). Why there is no AI is said only while nothing is handed in; over work that is with the teacher it
+read as a reproach. `byTeacherDone` stands **with the AI on as well**, and under it what is left, in the words of a check — «Перерешать: 211», «Ещё сдать: 161002» (`reviewLines`), pressed: the number comes into sight and its card is lit for a moment. The hint
+`byTeacherDoneHint` is gone: it spoke of mistakes where nothing was red. **His own «no»** has no sentence; the link stands only over photos nobody has looked at and names what it does, «Включить и проверить нейросетью · 2 фото» (`turnOnForms`) — and not while a
+shot waits beside photos that were sent: two numbers of photos stood one over the other. Over photos that lay there unsent when the AI was switched off stands «Приложено 26 декабря» (`attachedAt`, `wereLeftUnsent`), not «Сдано».
 
 ### 5.7 Profile (`SettingsScreen.tsx`)
 
@@ -286,7 +292,7 @@ A card under the list of links (tablet: the same column): the sentence `set.<sta
 | | Phone = tablet (over the columns, full width) |
 |---|---|
 | The parent has answered | one muted `small` line, no card, no button: «Согласие: Ольга Смирнова, 17 сент. Нейросеть: можно» |
-| He has not | a `Card`: the line (`small`, `label`), under it one `outline` button at its own width — `tc.send` / `tc.remind`, icon `send`; web: `tc.copyLink` / `tc.copyReminder`, icon `copy`, after it `tc.copied` in place |
+| He has not | a `Card`: the line (`small`, `label`), under it one `outline` button at its own width — CORRECTION (round 9): «Сообщение родителю» (`tc.messageTitle`), which opens the window of §6.4 with the message and its button; `tc.send` / `tc.remind` / `tc.copyLink` / `tc.copyReminder` are the button of that window |
 
 The text is `consentStateText(…, chip: false)`, at most three lines at 390. Pressed: `shareText(parentMessage(…))` → `markConsentLinkSent` → the line changes for every teacher. Not marked → `tc.markFailed` under it. A summary, a newcomer's page and the page of a pupil without facts have
 the same first block. Its place is kept while it is read; not read → no line.
@@ -301,15 +307,23 @@ the same first block. Its place is kept while it is read; not read → no line.
 Until the state is read both are grey without a reason; the opened menu asks again. The three dialogs (`Dialog` neutral, file C §2.7) open after the menu has gone. **Turn off**: `StatusOptionGroup` of one column, neutral, **nothing chosen**, the button off until one is; `eraseNote` + `offNote`. **Turn on**:
 `turnOnNotes[reason]`. **Cancel**: `cancelNote` · `cancelRestores[…]` · `eraseNote` only when `cancelErases`. The pupil's name stands first in each. Done → the banner of the card with the new line. `409 consentChanged` → read again, ★ `m.teacher.consents.changed`.
 
+CORRECTION (round 9). «Отменить ответ родителя» stands apart from the other row about the AI, last but the deletion: two alike in the middle of the menu were one miss apart. Over the pupil's **own** «no» the first
+row and its question are called «Запретить нейросеть» (`m.teacher.consents.forbid`): it is off already, and what is done is that he cannot turn it on. The question of «Выключить» has «Почему?» over its two reasons, rows with a
+circle, and its button is never grey: pressed without a reason it says «Выберите причину».
+
 ### 6.3 The counter — «Ученики», «Аккаунты» → pupils
 
-First under the toolbar one `ListCard` with one row (★ `ConsentCounterRow`, `src/components/consent-counter`): `tc.counter` «Родители ответили: 5 из 9», caption `tc.counterScope` when there are more pupils than are counted (`counts.all`, of the accounts `counts.students`), chevron → `teacher.consents`. Counted: the viewer's favourites and the pupils of his lessons of the week,
+First under the toolbar one `ListCard` with one row (★ `ConsentCounterRow`, `src/components/consent-counter`): `tc.title` with «5/9» on the right, `tc.counter` «Родители ответили: 5 из 9» spoken (CORRECTION, round 9), caption `tc.counterScope` when there are more pupils than are counted (`counts.all`, of the accounts `counts.students`), chevron → `teacher.consents`. Counted: the viewer's favourites and the pupils of his lessons of the week,
 without any — everybody (`ctx.q.callsFocusIds`). Not drawn when everybody has answered, during a search, with a filter; an empty «★ Избранные» keeps it (CORRECTION). A tablet: the top of the list panel.
 
 ### 6.4 ★ «Согласия родителей» — `teacher.consents`, `/teacher|developer/students/consents`
 
 `DetailAppBar`: `tc.title`, subtitle `tc.counter`; `counterScope` is the one muted line right under it, over the search (CORRECTION: over the list it said «это избранные» of whoever a search had found). **A search changes neither**: they count the list that is open without it — «1 из 1» of the one who was found
 read as «everybody has answered», and with nobody found the field jumped under the finger. The site counts what was found. Search and «★ Избранные и занятия недели / Все ученики» as in «Звонки» (`useListPage`, portions of 30), no filter, no sort: `sortByParentState` — remind → not sent → waiting → answered, by name; a row stays where it was until the page is left (`useSeenRows`).
+
+CORRECTION (round 9), a school that is a year old. **The order inside a state is by time** (`sortConsentRows`): whose parent has been silent longest comes first, those nobody has written to go by name, and the newest answer stands first of the
+answered, right under those who have not — who has answered since yesterday is looked for first. A date of today or yesterday is «сегодня» / «вчера» in every sentence of the staff; the pupil's own keeps its date. «Без нейросети» is a filter
+of the page (`ConsentListQuery.ai = "off"`, its figure `counts.aiOff`), the list of those whose work the teacher checks himself. The line `counterScope` is gone from the page — the button over the list says whose it is, with the same figure — and is spoken with the counter. A developer begins with «Все ученики».
 
 | Row | |
 |---|---|
@@ -333,6 +347,9 @@ Five places (file S §2.4): `AiByNoteOnly` over the field (R20), the speed is go
 | Body, block 1 | as now — title, «пароль больше не показать», the three lines; right under them in one row «Скопировать» `primary` · «Поделиться» `outline` |
 | Body, block 2 | the part `tc.messageTitle` · the message, whole, selectable · «Поделиться» as a `TextButton` · `tc.underAgeNote`, muted, not a hint |
 | Pinned foot, two rows | `tc.copyMessage` «Скопировать для родителя» `outline` · «Готово» `outline` |
+
+CORRECTION (round 9): the first button is «Скопировать вход», the bare «Скопировать» was taken for the one of the letter; and under `tc.underAgeNote` stands the button that does what the note says: the AI is turned off for a pupil
+under fourteen right here, before he has signed in.
 
 Both copies are in sight on 375 × 667 without scrolling. They never merge: the password is the pupil's, the message the parent's. Copying and sharing the message mark the link as sent. A teacher's account and a new password: the sheet as it is.
 
@@ -429,7 +446,7 @@ each once. `personal-text`, `planner-student` are the server's; the mock copies 
 | | |
 |---|---|
 | When | `me.legal.gate === "accept"`: the screen stands **instead of** the role's tree — no dock, no bell, no profile, no search, no board, no call. After a sign-in, at a cold start, and in the middle of work on any `403 legalRequired` (what `kept-forms` holds is there afterwards). A pupil never sees it |
-| What | file C §2.2: `Logo` · `gate.title` · one card (lead, four points, note with the link) · the check row, **off at the start**, its link does not tick it · «Продолжить», off until ticked · «Выйти» · RU / EN · `LegalLinks`. Tablet: the same column of 520, as the sign-in: an exception of «never half empty» |
+| What | file C §2.2: `Logo` · `gate.title` · one card (lead, four points, note with the link) · the check row, **off at the start**, its link does not tick it · «Продолжить», off until ticked (CORRECTION, round 9: never grey — pressed without the tick it sends nothing, says the site's `gate.missing` in a place kept for it, and the box has a ring and the focus) · «Выйти» · RU / EN · `LegalLinks short` (©, «Документы», the phrase word for word; CORRECTION, round 9: the text above has its own links to the other two). Tablet: the same column of 520, as the sign-in: an exception of «never half empty» |
 | Open before it | `getMeta`, `login`, `logout`, `getMe`, `getLegalDocuments`, `acceptTerms`, `suggestNumbers`, `subscribeRealtime`. A new method has to be put on one side in `tests/mock-legal-gate.test.ts` |
 | After it | the tree is mounted, `SignInLanding` runs — also for a restored session —: a call he had come for by a link, else the weak password. The keeper of a call link (`use-pending-link`) keeps it while the gate is up, as while signed out |
 | Unknown | an older cache or no connection: let in; the first `403` shows the screen. `session-cache` keeps `legal` beside the user |
@@ -442,7 +459,9 @@ each once. `personal-text`, `planner-student` are the server's; the mock copies 
 | a pupil | profile → row «Документы» (`file`); the full consent also from the window |
 | teacher, developer | profile → the same row, where the rules say `termsAcceptedAt`; and from `auth.terms` |
 
-`legal.index`, `legal.document`: file C §2.3. A requisite that is `null` has no row and no mark. Text ≤ 720 wide, selectable, `accessibilityLanguage="ru"`, no `<Hint>`, no cut. Without a connection and never read — `LoadFailure`; the consent alone opens from the bundle (R8).
+`legal.index`, `legal.document`: file C §2.3. A requisite that is `null` has no row and no mark. Text ≤ 720 wide, selectable, `accessibilityLanguage="ru"`, no `<Hint>`, no cut. CORRECTION (round 9, nine people): **the header of a document stands** and the text scrolls under it, so «‹ Назад» is always in sight, and a button beside the title opens
+«Разделы», the document's own sections; in the window over the consent «‹ Назад» is in the fixed head, and every document keeps its place while another lies over it. A label stands beside its text only where the document itself is ≥ 560 wide. Lines break as on paper (`legalTypography`: «г. Москва»,
+«152-ФЗ», the phone), only while drawn. In the list one date of all four is said once, under it; the row of the rules says «приняты 28 декабря», the whole sentence is spoken; «ШБЗ Школа» is the subtitle of «Документы». Without a connection and never read — `LoadFailure`; the consent alone opens from the bundle (R8).
 
 ### 8.3 Routes
 
@@ -515,7 +534,7 @@ never claim `/s/*` as its link: a parent's page is the web's. Shared 12, pupil 8
 | `apiStudent.lessonSubmissions.disabled` | nothing: the refusal is gone |
 | `common.noDate`, `fileSize`, `students.accounts.notices.rateLimited`, statistics `risk.created*`, monitor `incidents.at` | file C §4.3, file S §2.11, §4.2 |
 
-★ `m.*`, ru and en: `common.actions.writeWish` · `common.nothingFound` · `content.importPanel.*` · `teacher.students.deleteStudent` · `teacher.consents.{changed, open}` (file C §4.2) · `studentWork.homework.{oldMarksTeacher, byTeacherDoneHint}` (file P §4.4).
+★ `m.*`, ru and en: `common.actions.writeWish` · `common.nothingFound` · `content.importPanel.*` · `teacher.students.deleteStudent` · `teacher.consents.{changed, open}` (file C §4.2) · `studentWork.homework.oldMarksTeacher` (file P §4.4; `byTeacherDoneHint` of that file is gone since round 9, §5.6).
 ✗ `m.*`: `studentWork.list.withTeacher` · `studentWork.lesson.skippedToday` · `teacher.home.notSolvedForms` · `teacher.cancelHomework.keep` · `planner.lessonBoard.checkSkipped` · `calls.list.rule` · `calls.form.attemptHint` · `content.number.latexHint`. English of `m.*` follows the site's (file P §2.10, file S §4.4): «problem», «Sign out», «Join», straight apostrophes.
 
 **Legal texts** come only from `dict.consent.*`, `dict.legal.*` and `@/lib/legal`: no `m.*` string repeats, shortens or explains one. The text diet (design §1a) does not apply to them.
@@ -632,7 +651,7 @@ pupil (`0e986c2e`; SHARED) · the refusal of a hand-in without the AI (`3b03a57d
 3. The phrase on recommendation technologies stands on every page of the site. *Default: the sign-in, the rules screen, «Документы».*
 4. The import of problems into an existing topic is gone from the site's panel. *Default: the app keeps it — it has no other way to fill a topic from a file.*
 
-What he will meet on his phone, in case he wants it otherwise: the line about consent is on «Сводка» only (R13) · «с нейросетью» is grey, not green (R19) · a photo sent late without the AI says both words (R4) · «Сдано» is counted out of «просрочено» in two places where the site still counts it in (R22).
+What he will meet on his phone, in case he wants it otherwise: the line about consent is on «Сводка» only (R13) · «с нейросетью» is grey, not green (R19) · a photo sent late without the AI waits for the teacher and is no debt (R4, round 9) · «Сдано» is counted out of «просрочено» in two places where the site still counts it in (R22).
 
 ---
 
@@ -641,7 +660,9 @@ What he will meet on his phone, in case he wants it otherwise: the line about co
 **`CLAUDE.md`** (the orchestrator): precedence `100-sync-contract` first, item 0 = this file («the sync to the site of 27.12.2026, `f8b186bc..353c6d2b`: consent to the AI, work without it, the teacher's side of the consent, legal documents»); 12 → 13 members, 136 → 145 methods, 40 → 44 screens; `FIXTURES_REVISION` 11 · mock: `ctx.ai` is the only «may the AI» of a pupil, `ctx.consent` the only writer of
 answers, `ctx.q.isHandedIn` the only «сдано» · a new place that gives a solution to the AI opens `useAiConsent` · legal texts are never shortened, hinted or repeated in `m.*` · the parent's link is never logged, never on the disk · `legalRequired` never signs out · generated: + `src/lib/legal/**`.
 
-**The server**: `POST /student/ai-consent` takes `version` and answers `StudentAiConsent` (R7); the six other methods of `consent`, `GET /legal`, `POST /legal/terms`, `legal` in the sign-in and `/me` do not exist as requests yet; the fields of R29 have to be sent; `sentWithoutAi` of a homework (§3.2) — without it the app does what the site does; question 2.
+**The server**: `POST /student/ai-consent` takes `version` and answers `StudentAiConsent` (R7); the six other methods of `consent`, `GET /legal`, `POST /legal/terms`, `legal` in the sign-in and `/me` do not exist as requests yet; the fields of R29 have to be sent; `sentWithoutAi` of a homework (§3.2) — without it the app does what the site does; question 2. ★ Of round 9, each [MOBILE] and read as optional: `StudentAttentionItem.lessonReview {lessonId, count} | null` (solutions of a lesson wait, also beside a homework; `reviewLessonId` keeps its rule) ·
+`namesakeLogin: string | null` of `StudentAttentionItem`, `StudentPulseRow` and the student of `GET /teacher/students/{id}`, `isNamesake` of the rows of «Ученики», «Аккаунты» and «Звонки»: another pupil of the **school** has the same name (`personNameKey`), not only of the portion · `StudentPulseRow.nextLessonAt` also when the last
+activity is more than 7 days ago · `StudentConsentRow.answeredBefore`: an earlier answer of the parent is over · `GET /teacher/consents?ai=off`, `counts.aiOff` of the scope without the search, and the order of `sortConsentRows`.
 
 **The site**: `buildStudentOverview` and `loadOverdueHomework` still count a homework sent in time as overdue; a pupil's page may show the consent recorded with the version of a text he has not seen (R7);
 a homework that was handed in loses «Сдано, ждёт проверки» the moment the AI is allowed (§3.2); the head of «Согласия родителей» counts what a search has found (§6.4).
@@ -665,3 +686,7 @@ a homework that was handed in loses «Сдано, ждёт проверки» th
 | 8.2 | a tablet shows the chosen document beside the list; its header is the Russian name in English too | «never half empty» |
 | R30 | the seats of a call are also in the sheet of somebody else's lesson in the staff's schedule | the site says it in every row of a schedule |
 | §3.1 | a number of a homework that was sent in time says «Уже в ДЗ до …, ждёт проверки» in the bank and on «Выдать» | O8: overdue nowhere |
+| R9, 5.6 | without the AI a shot is attached by «Сдать на проверку», not when it is taken (round 9) | attached is handed in there: a wrong page was with the teacher before anything was pressed |
+| 3.2 | «late» in place of «red» (round 9) | nothing of it is the pupil's to do until the teacher has looked |
+| 6.4 | the order inside a state is by time, the page has the filter «Без нейросети» (round 9) | thirty rows by name: who has answered since yesterday could not be found |
+| 8.2 | the header of a document stands, «Разделы» lead into it (round 9) | the way back was gone for nine screens |

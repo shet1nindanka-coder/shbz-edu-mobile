@@ -61,13 +61,22 @@ test("without the AI the deadline that is ahead stays beside the word: more phot
   assert.equal(wait(sent({ deadlineAt: null }), known()), null);
 });
 
-test("sent late without the AI: the word and the red deadline — without the word he sends it again (100 R4)", () => {
+test("sent late without the AI: the word, and that it was late — never a debt (100 R4, CORRECTION of round 9)", () => {
   const late = homework({ photosCount: 1, deadlineAt: at(-30) });
 
-  assert.equal(wait(late, teacher), "red");
+  assert.equal(wait(late, teacher), "late");
   assert.equal(wait(late, known()), null, "with the AI it is not handed in yet");
   assert.equal(wait({ ...late, photosReviewed: true }, teacher), null, "the teacher has seen it: his again");
   assert.equal(wait(homework({ deadlineAt: at(-30) }), teacher), null, "nothing was sent");
+});
+
+// Саша, round 9: the photo was up, and the list had not been read again. «сдано, ждёт проверки · после срока» of a homework due on Friday.
+test("a photo that came before the deadline is never late, whatever the list read before it says", () => {
+  const stale = homework({ photosCount: 1, handedIn: false });
+
+  assert.equal(wait(stale, teacher), "muted");
+  assert.equal(wait({ ...stale, deadlineAt: null }, teacher), "muted");
+  assert.equal(wait(stale, known()), null, "with the AI on he still has to start the check");
 });
 
 test("sent while the AI was not allowed: it stays handed in when the AI is allowed later (100 §3.2, CORRECTION)", () => {
@@ -76,7 +85,7 @@ test("sent while the AI was not allowed: it stays handed in when the AI is allow
   assert.equal(wait(sent(withoutAi), known()), "muted");
   assert.equal(wait(sent({ ...withoutAi, deadlineAt: null }), known()), "muted");
   assert.equal(wait(sent({ ...withoutAi, deadlineAt: at(-1) }), known()), "none");
-  assert.equal(wait(homework({ ...withoutAi, photosCount: 1, deadlineAt: at(-30) }), known()), "red", "sent late");
+  assert.equal(wait(homework({ ...withoutAi, photosCount: 1, deadlineAt: at(-30) }), known()), "late", "sent late");
   // Checked by the teacher, checked by the AI, or with a photo more on the phone it is as ever.
   assert.equal(wait(homework({ ...withoutAi, photosCount: 2, photosReviewed: true }), known()), null);
   assert.equal(wait(sent(withoutAi), known({ running: true })), null);
@@ -84,12 +93,15 @@ test("sent while the AI was not allowed: it stays handed in when the AI is allow
   assert.equal(wait(sent({ sentWithoutAi: false }), known()), null);
 });
 
-test("it is overdue for the pupil only without the word, or with the word and a red deadline", () => {
+test("it is overdue for the pupil only without the word: what the teacher has to look at is no debt of his", () => {
   const overdue = (input: HomeworkWaitInput, state: HomeworkWaitKnown) => isOverdueForStudent(input, homeworkWait(input, state, NOW), NOW);
   const past = { deadlineAt: at(-30) };
 
   assert.equal(overdue(homework(past), known()), true);
-  assert.equal(overdue(homework({ ...past, photosCount: 1 }), teacher), true, "sent late");
+  // Two days late, one photo today: it waits for the teacher (Софья, Кирилл, Лев, round 9) …
+  assert.equal(overdue(homework({ ...past, photosCount: 1 }), teacher), false, "sent late");
+  // … and once he has looked and a number is red, it is the pupil's again.
+  assert.equal(overdue(homework({ ...past, photosCount: 1, photosReviewed: true }), teacher), true, "reviewed, not all solved");
   assert.equal(overdue(sent(past), known()), false);
   assert.equal(overdue(sent(past), teacher), false);
   assert.equal(overdue(homework(past), known({ allLeftToTeacher: true })), false);

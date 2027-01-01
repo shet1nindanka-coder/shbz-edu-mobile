@@ -1,13 +1,12 @@
 import { Linking } from 'react-native';
 
-import { keepTogether } from '@/domain/keep-together';
-import { OPERATOR } from '@/lib/legal/operator';
 import { legalTarget } from '@/navigation/targets';
 import type { LegalDocumentSlug } from '@/lib/legal/types';
 import type { TextVariant, ColorToken } from '@/theme';
 import { Text } from '@/ui';
 
 import { inlineParts } from './inline-links';
+import { legalTypography } from './legal-typography';
 
 export type LegalTextProps = {
   children: string;
@@ -19,12 +18,9 @@ export type LegalTextProps = {
   color?: ColorToken;
 };
 
-/** The phone of the operator does not break in the middle («+7 905» / «252-47-60»); its characters are the same. */
-const wholePhone = (text: string) => (OPERATOR.phone ? text.replaceAll(OPERATOR.phone, keepTogether(OPERATOR.phone)) : text);
-
 /**
  * One paragraph of a legal text with its links: a document opens here, `mailto:`, `tel:` and `https:` — outside the app. It can be selected and copied.
- * Never cut to a number of lines, never a hint.
+ * Never cut to a number of lines, never a hint. It breaks where a printed page would (`legalTypography`).
  */
 export function LegalText({ children, onOpenDocument, number, variant = 'body', color = 'label' }: LegalTextProps) {
   const open = (href: string) => {
@@ -38,10 +34,10 @@ export function LegalText({ children, onOpenDocument, number, variant = 'body', 
       {number ? `${number} ` : null}
       {inlineParts(children).map((part, index) =>
         typeof part === 'string' ? (
-          wholePhone(part)
+          legalTypography(part)
         ) : (
           <Text key={index} variant={variant} color="accentSolid" accessibilityRole="link" onPress={() => open(part.href)}>
-            {part.label}
+            {legalTypography(part.label)}
           </Text>
         ),
       )}

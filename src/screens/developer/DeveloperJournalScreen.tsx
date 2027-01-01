@@ -6,7 +6,7 @@ import { Platform, RefreshControl, View } from 'react-native';
 import { errorText, failedActionText, qk, useApi } from '@/api';
 import type { JournalEntry, JournalExportFormat } from '@/api/types';
 import { ActionSheet } from '@/components/action-sheet';
-import { LIST_PAGE, ListPageHeader, useListPageStyle } from '@/components/list-page';
+import { LIST_PAGE, ListPageHeader, useKeepsPlace, useListPageStyle } from '@/components/list-page';
 import { ListToolbar } from '@/components/list-toolbar';
 import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { ProgressHistorySheet } from '@/components/progress-history';
@@ -120,6 +120,7 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
   const { refreshing, refresh } = usePullRefresh([journal]);
   const refreshFailure = refreshFailureOf(journal);
   const listStyle = useListPageStyle();
+  const keepsPlace = useKeepsPlace(JSON.stringify(query), switching);
 
   const exporter = useMutation({
     mutationFn: async (kind: JournalExportFormat) => {
@@ -297,6 +298,7 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
 
   const list = (
     <FlashList
+      maintainVisibleContentPosition={keepsPlace}
       data={entries}
       keyExtractor={(entry) => entry.id}
       renderItem={({ item, index }) => {
@@ -304,14 +306,14 @@ export function DeveloperJournalScreen({ outcome, days, section, actor }: Develo
         return (
           <View style={switching ? styles.stale : null} testID={`journal-entry-${item.id}`}>
             <ListSlice first={index === 0} last={last} inCard={theme.tablet}>
-              <JournalEntryCard entry={item} now={now} divider={!last} selected={shownEntry?.id === item.id} onOpen={openDetail} />
+              <JournalEntryCard entry={item} now={now} divider={!last} selected={shownEntry?.id === item.id} onlyActor={state.actor !== null} onOpen={openDetail} />
             </ListSlice>
           </View>
         );
       }}
       // The selected row and the dimming live outside the entries; at the device's midnight a bare time becomes «вчера, …»,
       // and a longer feed makes a row of the one that was the last.
-      extraData={[switching, shownEntry?.id, entries.length, zonedDayKey(now, zone), locale, zone]}
+      extraData={[switching, shownEntry?.id, state.actor, entries.length, zonedDayKey(now, zone), locale, zone]}
       ListHeaderComponent={
         theme.tablet ? (
           header

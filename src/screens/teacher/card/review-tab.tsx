@@ -12,6 +12,7 @@ import { LostMarksToast } from '@/components/lost-marks';
 import { ProgressHistorySheet } from '@/components/progress-history';
 import { useRetryWait } from '@/components/retry-wait';
 import { useStableGroups } from '@/components/stable-list';
+import { FOLDED_LIST_STEP } from '@/domain/folded-list';
 import { homeworkAssignmentLabel } from '@/domain/homework-label';
 import { factsOf, keepTimes } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
@@ -29,6 +30,7 @@ import { usePanelRow } from '../students/use-panel-row';
 import { useNoticeScroll } from '../students/use-notice-scroll';
 import { CancelHomeworkDialog } from './cancel-homework-dialog';
 import { CardScreen, type CardChrome, type CardMenuRow } from './card-screen';
+import { MoreRows } from './more-rows';
 import { ReviewAssignmentCard } from './review-assignment-card';
 import { ReviewAssignmentPanel } from './review-assignment-panel';
 import { HomeworkArrived, HomeworkAside } from './homework-head';
@@ -40,15 +42,17 @@ import {
   isFreshHomework,
   lostHere,
   lostMarkKey,
-  missingNumbers,
   NO_DOUBTS,
   NOTHING_LOST,
   NOTHING_MARKED,
   NOTHING_SEEN,
+  NOTHING_UNFOUND,
+  portionWith,
   rememberHomeworks,
   reviewAssignmentGroup,
   reviewOrder,
   reviewRowIndex,
+  unfoundNumbers,
   type ReviewOrder,
   type ReviewRow,
   type SeenHomework,
@@ -63,6 +67,7 @@ import { useReadQuestions } from './use-read-questions';
 import { useReview } from './use-review';
 import { useStudentDrafts } from './use-student-drafts';
 import { useStudentGone } from './use-student-gone';
+import { listToTop, useToTop } from './use-to-top';
 import { useWaitingLesson } from './use-waiting-lesson';
 import { viewerPhotos } from './viewer-photos';
 
@@ -81,7 +86,6 @@ type ListNotice = { tone: 'success' | 'error'; text: string };
 
 const NO_ROWS: readonly ReviewRow[] = [];
 const NO_ASSIGNMENTS: readonly TeacherHomeworkAssignment[] = [];
-const NO_NUMBERS: readonly string[] = [];
 const NOT_SEEN: SeenHomework = { rows: [], oldMarks: false, unseen: false };
 /** The marks of this visit are one round: what was opened, and the numbers that are done with — marked, or gone past by «Дальше». */
 type Round = { visit: number; homeworks: SeenHomeworks; done: ReadonlySet<string> };
@@ -134,6 +138,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const { read } = questions;
   const drafts = useStudentDrafts(studentId);
   const waitingLesson = useWaitingLesson(studentId);
+  const { toTop } = chrome;
   // The drafts stand over the list: it waits for their first answer, or it would jump down under the finger.
   const data = drafts.data === undefined && loadFailureOf(drafts) === null ? undefined : review.data;
   useStudentGone(studentId, homeworks.error);
@@ -149,6 +154,8 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const [lessonMode, setLessonMode] = useState(false);
   const [expandedIds, setExpandedIds] = useState<readonly string[]>(assignmentId ? [assignmentId] : []);
   const [completedToggled, setCompletedToggled] = useState<boolean | null>(null);
+  // How many of the completed ones are shown, by portions.
+  const [doneShown, setDoneShown] = useState(FOLDED_LIST_STEP);
   const [notice, setNotice] = useState<ListNotice | null>(null);
   const [cancelFor, setCancelFor] = useState<TeacherHomeworkAssignment | null>(null);
   // Cancelling has its own bucket (shared with issuing, 120 / 60 s), separate from the status marks.
@@ -211,10 +218,16 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   // A tablet with nothing current opens the completed ones by itself, as the past lessons (`LessonsTab`): the panel beside them must not be empty.
   const completedOpen = completedToggled ?? ((focus !== null && order.done.includes(focus.id)) || (tablet && order.active.length === 0));
   const ready = data !== undefined;
+  // What a link leads to and what he has opened is in the portion, however old it is.
+  const portion = portionWith(order.done, doneShown, [focus?.id, pickedId]);
   const rows = useMemo(
-    () => (ready && assignments ? buildReviewRows(assignments, order, completedOpen) : NO_ROWS),
-    [ready, assignments, order, completedOpen],
+    () => (ready && assignments ? buildReviewRows(assignments, order, completedOpen, portion) : NO_ROWS),
+    [ready, assignments, order, completedOpen, portion],
   );
+  // Opened by a link, the page begins with that homework: the list waits for its rows and is mounted there. It used to open at its top and to
+  // move a moment later past nine other cards.
+  const [openedAt, setOpenedAt] = useState<number | null>(assignmentId ? null : -1);
+  if (openedAt === null && (ready || homeworksFailure)) setOpenedAt(reviewRowIndex(rows, assignmentId ?? ''));
 
   useEffect(() => {
     const pending = timers.current;
@@ -228,10 +241,12 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     if (index < 0) return;
     handledFocus.current = focus.seq;
     const id = focus.id;
+    // The list was mounted at it.
+    const isThere = focus.seq === 0 && openedAt !== null && openedAt >= 0;
     timers.current.push(
       setTimeout(() => {
-        void listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0 });
-        panelRef.current?.scrollTo({ y: Math.max(0, (rowTops.current.get(id) ?? 0) - rowHeight), animated: true });
+        if (!isThere) void listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0 });
+        panelRef.current?.scrollTo({ y: Math.max(0, (rowTops.current.get(id) ?? 0) - rowHeight), animated: !isThere });
         setFlashId(id);
       }, SCROLL_DELAY_MS),
       setTimeout(() => {
@@ -239,7 +254,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
         setFollowedId(id);
       }, SCROLL_DELAY_MS + HIGHLIGHT_FLASH_MS),
     );
-  }, [focus, rows, rowHeight]);
+  }, [focus, rows, rowHeight, openedAt]);
 
   useLanding({
     openId: numbersFor?.assignmentId ?? openId,
@@ -249,6 +264,11 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
       void listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0 });
       panelRef.current?.scrollTo({ y: Math.max(0, (rowTops.current.get(id) ?? 0) - rowHeight), animated: false });
     },
+  });
+
+  useToTop(toTop, (animated) => {
+    listToTop(listRef.current, animated);
+    panelRef.current?.scrollTo({ y: 0, animated });
   });
 
   // The followed link leaves the address: asked for again, it is a new one. Only from the front — the params of the page
@@ -313,6 +333,8 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const selectedRow: Extract<ReviewRow, { kind: 'assignment' }> | null =
     selected?.kind === 'assignment' ? selected : underFold ? { kind: 'assignment', key: underFold.id, assignment: underFold, folded: true } : null;
 
+  const unfoundOf = (assignment: TeacherHomeworkAssignment) => unfoundNumbers(assignment, review.checked.get(assignment.id) ?? null, now);
+
   // The homeworks that are open now join what this visit remembers; a new visit begins with nothing.
   const kept = round.visit === visit ? round : { visit, homeworks: NOTHING_SEEN, done: NOTHING_MARKED };
   const openNow = rows.flatMap((row) =>
@@ -320,7 +342,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   );
   const seen = rememberHomeworks(
     kept.homeworks,
-    openNow.map((assignment) => ({ assignment, doubts: review.doubts.get(assignment.id) ?? NO_DOUBTS, touched: review.touchedIds.includes(assignment.id) })),
+    openNow.map((assignment) => ({ assignment, doubts: review.doubts.get(assignment.id) ?? NO_DOUBTS, notSent: unfoundOf(assignment).notSent, touched: review.touchedIds.includes(assignment.id) })),
   );
   if (kept !== round || seen !== kept.homeworks) setRound({ ...kept, homeworks: seen });
   const doneWith = (...ids: readonly string[]) => setRound((current) => ({ ...current, done: new Set([...current.done, ...ids]) }));
@@ -379,13 +401,16 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   const inPanel = tablet && rows.length > 0;
   const draftsUnread = drafts.data === undefined;
   const hasDrafts = drafts.data !== undefined && drafts.data.length > 0;
+  const lessonWaits = (count: number) => (count === 1 ? m.teacher.review.lessonWaitsOne : m.teacher.review.lessonWaits);
   const lessonRow = waitingLesson ? (
     <ListRow
-      title={m.teacher.review.lessonWaits}
+      title={lessonWaits(waitingLesson.count)}
       titleLines={2}
+      meta={String(waitingLesson.count)}
       chevron
+      accessibilityLabel={`${lessonWaits(waitingLesson.count)}: ${waitingLesson.count}`}
       {...(inPanel ? panelRow(false, hasDrafts) : { divider: false })}
-      onPress={() => navigation.open({ screen: 'planner.lessonBoard', lessonId: waitingLesson, studentId })}
+      onPress={() => navigation.open({ screen: 'planner.lessonBoard', lessonId: waitingLesson.lessonId, studentId })}
       testID="review-lesson-waits"
     />
   ) : null;
@@ -416,8 +441,6 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     <LoadingState variant="list" count={3} accessibilityLabel={m.common.a11y.loading} testID="review-loading" />
   );
 
-  const missingOf = (assignment: TeacherHomeworkAssignment) => missingNumbers(assignment, review.checked.get(assignment.id) ?? null);
-
   /** What every view of a homework's review needs besides the homework itself. */
   const reviewProps = (assignment: TeacherHomeworkAssignment) => ({
     studentId,
@@ -428,7 +451,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     onShowAllRows: () => setAllRowsOf((current) => [...current, assignment.id]),
     marked: review.markedHere,
     read,
-    missing: missingOf(assignment),
+    unfound: unfoundOf(assignment),
     lessonMode,
     now,
     savingIds: review.savingIds,
@@ -465,12 +488,15 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     />
   );
 
+  const completedMore = (row: Extract<ReviewRow, { kind: 'completedMore' }>) => <MoreRows onPress={() => setDoneShown(row.next)} testID="review-completed-more" />;
+
   const renderRow = ({ item: row }: { item: ReviewRow }) => {
     if (row.kind === 'completedToggle') return <View style={styles.completed}>{completedToggle(row)}</View>;
+    if (row.kind === 'completedMore') return completedMore(row);
     const { assignment } = row;
     return (
       // Keyed by the homework: a recycled cell must not carry another card's open rows.
-      <View key={assignment.id} style={styles.item}>
+      <View key={assignment.id} style={row.folded && !expandedIds.includes(assignment.id) ? styles.thinItem : styles.item}>
         <ReviewAssignmentCard
           {...reviewProps(assignment)}
           expanded={expandedIds.includes(assignment.id)}
@@ -483,11 +509,18 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
   };
 
   let content;
-  if (!tablet) {
+  if (!tablet && openedAt === null) {
+    content = (
+      <View style={listStyle}>
+        {placeholder}
+      </View>
+    );
+  } else if (!tablet) {
     content = (
       <FlashList
         ref={listRef}
         data={rows}
+        initialScrollIndex={openedAt !== null && openedAt > 0 && openedAt < rows.length ? openedAt : undefined}
         keyExtractor={(row) => row.key}
         getItemType={(row) => row.kind}
         renderItem={renderRow}
@@ -544,7 +577,14 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
                     </View>
                   );
                 }
-                const summary = reviewSummary(row.assignment, now, locale, dict, m, zone, { doubts: review.doubts.get(row.assignment.id), marked: review.markedHere, read, lost: lostHere(review.lost, row.assignment.id).size, missing: missingOf(row.assignment), aiConsent: data?.aiConsent });
+                if (row.kind === 'completedMore') {
+                  return (
+                    <View key={row.key} style={styles.panelMore}>
+                      {completedMore(row)}
+                    </View>
+                  );
+                }
+                const summary = reviewSummary(row.assignment, now, locale, dict, m, zone, { doubts: review.doubts.get(row.assignment.id), marked: review.markedHere, read, lost: lostHere(review.lost, row.assignment.id).size, notSent: unfoundOf(row.assignment).notSent, aiConsent: data?.aiConsent });
                 return (
                   <View key={row.key} onLayout={(event) => rowTops.current.set(row.assignment.id, event.nativeEvent.layout.y)}>
                     <ListRow
@@ -594,6 +634,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
         <CancelHomeworkDialog
           studentId={studentId}
           assignment={cancelFor}
+          others={data?.assignments ?? NO_ASSIGNMENTS}
           wait={cancelWait}
           onClose={() => setCancelFor(null)}
           onCancelled={() => {
@@ -610,8 +651,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
           visible={numbersFor !== null}
           assignment={numbersAssignment}
           doubts={(numbersAssignment && review.doubts.get(numbersAssignment.id)) ?? NO_DOUBTS}
-          missing={numbersAssignment ? missingOf(numbersAssignment) : NO_NUMBERS}
-          now={now}
+          unfound={numbersAssignment ? unfoundOf(numbersAssignment) : NOTHING_UNFOUND}
           marked={review.markedHere}
           numberId={shownNumbers?.numberId ?? null}
           viaAll={shownNumbers?.viaAll ?? false}
@@ -690,10 +730,13 @@ const useStyles = makeStyles((t) => ({
   // On the page, a little inside the edge of the cards.
   hint: { paddingHorizontal: t.space.xxs },
   item: { paddingBottom: t.space.block },
+  // Thin rows of what is done stand closer, as one list.
+  thinItem: { paddingBottom: t.space.xs },
   completed: { paddingHorizontal: t.space.xxs, paddingBottom: t.space.sm },
   // Rows bring their own height and hairlines; the panel adds the card's top and bottom room.
   listPanel: { gap: 0, paddingVertical: t.space.sm },
   panelToggle: { paddingHorizontal: t.space.card },
+  panelMore: { paddingHorizontal: t.space.card, paddingTop: t.space.sm },
   // As wide as the hairline of a row (`usePanelRow`).
   panelLine: { height: t.borders.hairline, marginHorizontal: t.space.sm, backgroundColor: t.colors.rowBorder },
   rowTexts: { alignItems: 'flex-start', gap: t.space.xxs },

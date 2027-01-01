@@ -10,7 +10,7 @@ const UPCOMING_LIMIT = 4;
 
 /**
  * The homework rows of the overview: the first four of «Активные», in the same order — what is to be handed in next first, the
- * overdue ones last: four old overdue ones used to push tomorrow's off the home screen. `more` — the row «Все ДЗ» under a list
+ * overdue ones after it, those that are with the teacher last: four old overdue ones used to push tomorrow's off the home screen. `more` — the row «Все ДЗ» under a list
  * that does not hold every unfinished one, with how many of them ALL are overdue; null when every one fits. One that is wholly with the
  * teacher (`useWaitingHomeworks`) is not counted: he has nothing to do in it. `asks` — something is left to hand in at all: «Сдай ДЗ на
  * проверку» under the week is said while there is.
@@ -21,7 +21,7 @@ export function upcomingHomeworks<T extends Parameters<typeof splitHomeworks>[0]
   waiting: ReadonlySet<string>,
   limit: number = UPCOMING_LIMIT,
 ): { upcoming: T[]; more: { overdue: number } | null; asks: boolean } {
-  const { active } = splitHomeworks(assignments, now);
+  const { active } = splitHomeworks(assignments, now, waiting);
   return {
     upcoming: active.slice(0, limit),
     more: active.length > limit ? { overdue: active.filter((homework) => isHomeworkOverdue(homework.deadlineAt, false, now) && !waiting.has(homework.id)).length } : null,
@@ -40,6 +40,29 @@ export function progressBarParts(counts: StudentProgressCountsDto): ProgressBarP
   const shares = progressBarShares(counts);
   const none = Math.max(0, 100 - shares.green - shares.yellow - shares.red);
   return { ...shares, none };
+}
+
+/** «Мой прогресс» of a phone: more topics than this are not shown at once … */
+const TOPICS_WHOLE = 8;
+/** … but so many of them. */
+const TOPICS_SHOWN = 6;
+
+/**
+ * The topics «Мой прогресс» shows on a phone: after a year there are twenty, three screens of them, and the two or three with red were lost
+ * (Артём, round 9). Chosen first — the topics with a red number, then those of homeworks that are not done, then by the book; drawn they always
+ * stand in the order of the book, as they come. `hidden` — how many are behind «Показать ещё {n}».
+ */
+export function shownTopics<T extends Pick<StudentProgressTopicDto, "counts" | "numbers">>(
+  topics: readonly T[],
+  homeworks: GetHomeworksResponse["assignments"],
+  now: number,
+): { shown: readonly T[]; hidden: number } {
+  if (topics.length <= TOPICS_WHOLE) return { shown: topics, hidden: 0 };
+  const set = new Set(splitHomeworks(homeworks, now).active.flatMap(({ numbers }) => numbers.map((number) => number.homeworkNumberId)));
+  const rank = (topic: T) => (topic.counts.red > 0 ? 0 : topic.numbers.some(({ id }) => set.has(id)) ? 1 : 2);
+  // A stable sort keeps the book within each of the three.
+  const chosen = new Set([...topics].sort((left, right) => rank(left) - rank(right)).slice(0, TOPICS_SHOWN));
+  return { shown: topics.filter((topic) => chosen.has(topic)), hidden: topics.length - TOPICS_SHOWN };
 }
 
 /**

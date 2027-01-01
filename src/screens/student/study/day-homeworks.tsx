@@ -29,7 +29,7 @@ export type DayHomeworksProps = {
 /**
  * The homework deadlines of one calendar day as rows (the day panel of the schedule), after its lessons and without a
  * caption over them: the title — under it, small, the topics of one the teacher has named himself —, «до 23:59» — or «просрочено …» in red, «выполнено» —, before it what the row says in «дз», «фото не
- * сдано», and «1/3» on the right, grey as there: what is wrong is said by the caption. The day itself is the title above the rows. A row opens its homework.
+ * сдано»; of one that is with the teacher nothing is red: «сдано, ждёт проверки · после срока»; and «1/3» on the right, grey as there: what is wrong is said by the caption. The day itself is the title above the rows. A row opens its homework.
  */
 export function DayHomeworks({ items, states, now, onOpenHomework, divided = false, inset }: DayHomeworksProps) {
   const styles = useStyles();
@@ -40,14 +40,15 @@ export function DayHomeworks({ items, states, now, onOpenHomework, divided = fal
         const tone = markToneOf(item, now);
         const state = tone === 'done' ? undefined : states?.get(item.assignmentId);
         const deadline =
-          tone === 'due'
+          state?.deadline ??
+          (tone === 'due'
             ? format(m.common.deadline.date, { date: formatClockTime(item.deadlineAt, locale, zone) })
-            : deadlineCaption(item.deadlineAt, tone === 'done', now, locale, m.common.deadline, zone).text;
+            : deadlineCaption(item.deadlineAt, tone === 'done', now, locale, m.common.deadline, zone).text);
         const caption = state?.running ? state.text : [state?.text, deadline].filter(Boolean).join(', ');
-        const late = tone === 'late' && !state?.running;
+        const late = tone === 'late' && !state?.running && !state?.settled;
         const captionNode =
           state && !state.running ? (
-            <HomeworkStateCaption state={state.text} calm={state.waits !== null} deadline={deadline} tone={tone === 'late' ? 'attention' : 'muted'} />
+            <HomeworkStateCaption state={state.text} calm={state.settled} deadline={deadline} tone={late ? 'attention' : 'muted'} />
           ) : (
             <Text variant="small" color={late ? 'redText' : 'textMuted'}>
               {caption}

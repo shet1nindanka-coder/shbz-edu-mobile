@@ -22,6 +22,7 @@ const PARTS: Record<string, string> = {
   "screens/lesson-call/call-menus.tsx": "who was removed from the call: under the check before it and in its «⋯»",
   "screens/stats/parts/block-head.tsx": "a block of the statistics: «Тема», «Учитель», «Требуют внимания · 5»",
   "screens/stats/parts/journey-body.tsx": "the sheet of a student's way: the details under his name",
+  "screens/teacher/card/review-homework.tsx": "a homework of the student card: «Ещё не сдано · 29» under its name and the numbers that wait",
   "screens/teacher/consents/consent-body.tsx": "a student of «Согласия родителей»: the message his parent gets, under his name and state",
   "screens/teacher/home/later-lessons.tsx": "the card of the next lesson: the rest of the day under it",
   "screens/teacher/students/credentials-sheet.tsx": "a new student's account: his sign-in, then «Сообщение родителю» under it",

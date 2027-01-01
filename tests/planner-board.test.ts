@@ -67,6 +67,7 @@ import {
   unseenSolution,
   withPendingMarks,
   withSeen,
+  isSolvedBefore,
 } from "@/screens/planner/lessons/board-logic";
 import { topicOfSet } from "@/domain/topic-of-set";
 import { handoutFileId, handoutFileName } from "@/components/lessons/handout-file";
@@ -915,4 +916,11 @@ test("topicOfSet: «Добавить номер» opens on the topic of the set,
   assert.equal(topicOfSet(bank, ["1"], ["8", "9"]), "first");
   assert.equal(topicOfSet(bank, ["gone"]), null);
   assert.equal(topicOfSet(bank, []), null);
+});
+
+test("isSolvedBefore: a check before the lesson alone — then the colours are its results (Анна, round 9)", () => {
+  const at = (studentStatus: LessonBoardItem["studentStatus"], status: "PLANNED" | "ACTIVE" | "FINISHED" = "PLANNED", patch: Partial<LessonBoardItem> = {}) =>
+    isSolvedBefore(item("218", { studentStatus, ...patch }), status);
+  assert.deepEqual([at("GREEN"), at("YELLOW"), at("RED"), at(null)], [true, true, false, false]);
+  assert.deepEqual([at("GREEN", "ACTIVE"), at("GREEN", "FINISHED"), at("GREEN", "PLANNED", { result: "SOLVED" })], [false, false, false]);
 });

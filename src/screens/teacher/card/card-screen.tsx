@@ -18,9 +18,9 @@ export type CardMenuRow = {
 /**
  * The parts of the student card every segment shares: the header (the student's name, the "⋯" menu and
  * the segments) and the banners under it (`null` when there is nothing to say). The header takes the row the segment adds to
- * the menu.
+ * the menu. `toTop` grows when the tab that is open is pressed once more (`useToTop`).
  */
-export type CardChrome = { header: (menuRow?: CardMenuRow) => ReactNode; top: ReactNode | null };
+export type CardChrome = { header: (menuRow?: CardMenuRow) => ReactNode; top: ReactNode | null; toTop: number };
 
 export type CardScreenProps = {
   chrome: CardChrome;

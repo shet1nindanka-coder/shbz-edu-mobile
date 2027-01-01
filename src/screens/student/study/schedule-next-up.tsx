@@ -223,6 +223,9 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
     // The words of the homework's own page: «до среды, 20:00», «завтра до 20:00», «просрочено 3 дня». That it is the nearest is seen
     // by its place, and said. How many days are left is spoken from two on: beside «завтра» and «сегодня» it is the same word twice.
     const due = deadlineCaption(item.deadlineAt, false, now, locale, m.common.deadline, zone, { withTime: true });
+    const state = homeworkStates?.get(item.assignmentId) ?? null;
+    // Sent after it: «после срока», not «просрочено».
+    const dueText = state?.deadline ?? due.text;
     const daysLeft = dayOffset(new Date(item.deadlineAt), nowDate, zone);
     const leftLabel = overdue || daysLeft < 2 ? null : format(plural(locale, daysLeft, t.deadlineLeftForms), { n: daysLeft });
     // How long ago is seen; the day it was due is said besides.
@@ -231,7 +234,6 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
     // row and no word what the second one counts (Кирилл).
     const also = alsoPending(asking, item, overdue, now, zone);
     const more = also === 0 ? null : format(copy.deadlineMore, { n: also });
-    const state = homeworkStates?.get(item.assignmentId) ?? null;
     const running = state?.running === true;
     const progress = format(t.deadlineProgress, { solved: item.solvedNumbers, total: item.totalNumbers });
 
@@ -256,7 +258,7 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
                       {state.text}
                     </Text>
                   ),
-                  running ? null : keepTimes(due.text),
+                  running ? null : keepTimes(dueText),
                   more,
                 ]}
                 testID="schedule-next-deadline-due"
@@ -273,7 +275,7 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
           onPress={onOpenHomework ? () => onOpenHomework(item) : undefined}
           accessibilityLabel={accessibilityLabelOf(
             // All of it is with the teacher: no «просрочено» is said of it, and it is not what comes next.
-            state?.waits === 'alone' ? [item.label, state.text, progress, more] : [item.label, state?.text, overdue ? null : copy.nextDeadline, due.text, dueDate, leftLabel, progress, more],
+            state?.waits === 'alone' || state?.deadline ? [item.label, state.text, state.deadline, progress, more] : [item.label, state?.text, overdue ? null : copy.nextDeadline, due.text, dueDate, leftLabel, progress, more],
           )}
           testID="schedule-next-deadline"
         />

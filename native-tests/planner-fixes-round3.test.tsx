@@ -157,10 +157,11 @@ describe('screen readers reach the planner cards and hear their signals (#236)',
   });
 });
 
-describe('parent-call rows at a large text size (#240)', () => {
+describe('parent-call rows: a name is not cut by the reminder chip (#240)', () => {
   // A row is a `ListRow` now: the name and one caption on the left, the «пора позвонить» chip — only on the
-  // rows that need a call — on the right. The chip cannot move under the name any more; a long name next
-  // to it takes a second line at a large text size instead of being cut.
+  // rows that need a call — on the right. The chip cannot move under the name any more, so a long name next to it
+  // takes the lines it needs — at every text size since round 9, as the same name does on «Ученики» and «Согласия родителей».
+  const LINES_OF_A_NAME = 3;
   const names = (app: AppHandle) =>
     (app.screen.queryAllByTestId(/^call-record-usr_/) as unknown as HostNode[]).map((row) => {
       const title = all(row, (node) => node.type === 'Text' && node.children.some((child) => typeof child === 'string') && !hiddenFromReaders(node, row))[0];
@@ -168,17 +169,10 @@ describe('parent-call rows at a large text size (#240)', () => {
       return title;
     });
 
-  it('a long name wraps to a second line instead of being cut by the reminder chip', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/calls', arrange: withFontScale(1.3) });
+  it.each([1, 1.3])('at text size ×%s', async (scale) => {
+    const app = await visit({ as: ANNA, url: '/teacher/calls', arrange: withFontScale(scale) });
     const titles = names(app);
     expect(titles.length).toBeGreaterThan(0);
-    for (const title of titles) expect(title?.props.numberOfLines).toBe(2);
-  });
-
-  it('keeps the one-line name at the default size', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/calls', arrange: withFontScale(1) });
-    const titles = names(app);
-    expect(titles.length).toBeGreaterThan(0);
-    for (const title of titles) expect(title?.props.numberOfLines).toBe(1);
+    for (const title of titles) expect(title?.props.numberOfLines).toBe(LINES_OF_A_NAME);
   });
 });

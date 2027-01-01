@@ -151,12 +151,31 @@ describe("number search: the typed number and the others", () => {
   it("finds by the last digits, as a tile of a large topic shows a number; a single digit ends too many", () => {
     assert.deepEqual(seen("207"), [null, "207", "010207"]);
     assert.equal(opens("207"), "207");
-    assert.deepEqual(seen("15"), ["№ 15 нет. Похожие:", "215"]);
+    // Nothing begins with 15, and that it ends so is why it is there.
+    assert.deepEqual(seen("15"), ["Номера, которые кончаются на\u00a015:", "215"]);
     assert.equal(opens("15"), null, "it is not the typed one, and it does not go on from it");
     assert.deepEqual(endingNumbers(bank, "7", []), []);
     const long = [topic("long", "Длинная", ...Array.from({ length: 9 }, (_, index) => `${index + 1}077`))];
     assert.equal(endingNumbers(long, "77", []).length, 4);
     assert.equal(endingNumbers([...bank, ...bank], "207", []).length, 1, "a number that stands in two topics is one row");
+  });
+
+  // Игорь, round 9: for 2009 of 022009 … 162009 the neighbours 204 and 207 stood first, then four of fifteen, and no word of the others.
+  it("when nothing begins with the digits, what ends with them stands alone, and says when there are more", () => {
+    const level = (n: number) => topic(`t${n}`, `Тема ${n}`, `${String(n).padStart(2, "0")}2009`, `${String(n).padStart(2, "0")}2010`);
+    const near = [item("204"), item("207")];
+    const view = (count: number, extra: Partial<SuggestAnswer> = {}) => suggestView(answer({ query: "2009", near, ...extra }), Array.from({ length: count }, (_, index) => level(index + 2)), false, t, copy);
+    const all = view(15);
+    assert.deepEqual([all.note, all.rows.length, all.rows[0]?.number, all.rows.at(-1)?.number, all.near, all.more], ["Номера, которые кончаются на\u00a02009:", 15, "022009", "162009", false, null]);
+    const long = view(40);
+    assert.deepEqual([long.rows.length, long.more], [30, "Есть и другие: добавь цифры спереди"]);
+    // Nothing ends with them either: the neighbours, as before.
+    assert.deepEqual(suggestView(answer({ query: "2009", near: [item("2001")] }), [], false, t, copy).rows.map((row) => row.number), ["2001"]);
+    // Something begins with them: four of the endings under it, and the word is said for them too.
+    const beside = view(15, { items: [item("2009")], near: [] });
+    assert.deepEqual([beside.note, beside.rows.length, beside.more], [null, 5, "Есть и другие: добавь цифры спереди"]);
+    assert.equal(view(15, { items: [item("2009")], near: [], more: true }).more, t.more);
+    assert.equal(view(4, { items: [item("2009")], near: [] }).more, null);
   });
 
   it("the last search is of this run of the app alone: it never goes to the disk, and a sign-out takes it with the cache", () => {

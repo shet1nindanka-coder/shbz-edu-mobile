@@ -3,9 +3,12 @@
 // events): the list state ⇄ query, the groups and chips of the «что показано» sheet (period, sections — several at
 // once —, outcome; the person, the legacy category and action as chips) and the texts of a row, of the feed's end and
 // of an entry's detail. No React, no RN — covered by tests/developer-panel-journal.test.ts.
-import type { AuditCategory, JournalEntry, JournalExportFormat, JournalOutcome, JournalQuery, Locale, UserRole } from '@/api/types';
+import type { AttendanceStatus, AuditCategory, JournalEntry, JournalExportFormat, JournalOutcome, JournalQuery, Locale, UserRole } from '@/api/types';
 import { journalSubline } from '@/domain/audit-target';
-import { resolveAuditText } from '@/domain/audit-text';
+import { attendanceLabelFor } from '@/domain/attendance';
+import { resolveAuditText, type AuditTextKey } from '@/domain/audit-text';
+import { formatInZone } from '@/domain/dates';
+import { yearMatters } from '@/domain/time-zone';
 import {
   JOURNAL_DEFAULT_DAYS,
   JOURNAL_MAX,
@@ -17,6 +20,9 @@ import {
   type JournalSection,
 } from '@/domain/journal-query';
 import { factsOf } from '@/domain/keep-together';
+import { formatPastMoment } from '@/domain/lesson-when';
+import { uncapitalized } from '@/domain/text';
+import { zonedDayNumber, type DisplayZone } from '@/domain/time-zone';
 import type { MobileDictionary } from '@/i18n';
 import { format, plural, type Dictionary } from '@/lib/i18n';
 
@@ -281,18 +287,55 @@ export function entrySubline(entry: SublineFields, m: MobileDictionary['develope
   return subline ? `${subline} · ${error}` : error;
 }
 
-type StatusTexts = MobileDictionary['common']['statuses'];
+const textOf = (entry: Pick<JournalEntry, 'action' | 'meta'>, key: AuditTextKey): Record<string, unknown> | null => {
+  const text = entry.action === key ? resolveAuditText(entry.meta) : null;
+  return text?.key === key ? (text.params ?? {}) : null;
+};
+
+/** «Математика, четверг 15:00» → «Математика»: the time of the row stands beside it, and the lesson was called by another one. */
+const lessonWithoutTime = (title: string) => title.replace(/,\s\p{L}+\s\d{1,2}:\d{2}$/u, '');
+
+/**
+ * Which numbers the AI has put into a homework and taken out of it, «добавлены № 161004, 162012; убран № 151022», from what the row has kept (`meta`): the
+ * sentence of the site says how many, and a parent asks which (разработчик, round 9). Null — another row, or an old one that has kept nothing.
+ */
+export function editedNumbers(entry: Pick<JournalEntry, 'action' | 'meta'>, script: MobileDictionary['teacher']['aiEditScript']): string | null {
+  if (entry.action !== 'homework.ai_edit') return null;
+  const numbersOf = (key: string) => {
+    const value = entry.meta?.[key];
+    return typeof value === 'string' && value !== '' ? value : null;
+  };
+  const many = (numbers: string) => numbers.includes(',');
+  const added = numbersOf('addedNumbers');
+  const removed = numbersOf('removedNumbers');
+  const parts = [
+    added && format(many(added) ? script.addedMany : script.addedOne, { numbers: added }),
+    removed && format(many(removed) ? script.removedMany : script.removedOne, { numbers: removed }),
+  ];
+  return parts.filter((part) => part !== null).map(uncapitalized).join('; ') || null;
+}
 
 /**
  * The same line for the eye. Of a mark it is the one thing the row is opened for — «Кирилл Зайцев · № 312 · отметка не изменилась», «…
  * · не решено → решено»: with the topic and the whole sentence of the site it was cut before it said so, and six rows of one
- * lesson looked alike. Both stand in the detail and are spoken.
+ * lesson looked alike. So it is of an attendance, «Мария Волкова: по уважительной · Математика», and of an edit of the AI, «Варвара Соловьёва: убран №
+ * 151022». The sentence stands in the detail and is spoken.
  */
-export function entryRowLine(entry: SublineFields, m: { developer: MobileDictionary['developer']; common: { statuses: StatusTexts } }, numberSign: string): string {
-  const full = entrySubline(entry, m.developer, numberSign);
-  const text = entry.action === 'progress.status' ? resolveAuditText(entry.meta) : null;
-  const params: Record<string, unknown> = text?.key === 'progress.status' ? (text.params ?? {}) : {};
-  if (entry.error || !entry.progressTarget || !('previousStatus' in params) || !('status' in params)) return full;
+export function entryRowLine(entry: SublineFields, m: MobileDictionary, dict: Dictionary): string {
+  const full = entrySubline(entry, m.developer, dict.common.numberSign);
+  if (entry.error) return full;
+
+  const attendance = textOf(entry, 'lesson.attendance');
+  if (attendance && typeof attendance.name === 'string' && typeof attendance.status === 'string' && attendance.status in dict.planner.attendance.labels) {
+    const label = attendanceLabelFor(dict.planner.attendance.labels[attendance.status as AttendanceStatus], attendance.name);
+    return [`${attendance.name}: ${label}`, entry.targetLabel ? lessonWithoutTime(entry.targetLabel) : null].filter(Boolean).join(' · ');
+  }
+
+  const edited = editedNumbers(entry, m.teacher.aiEditScript);
+  if (edited !== null) return entry.targetLabel ? `${entry.targetLabel}: ${edited}` : edited;
+
+  const params = textOf(entry, 'progress.status');
+  if (!params || !entry.progressTarget || !('previousStatus' in params) || !('status' in params)) return full;
   const [student, number] = factsOf(entry.progressTarget);
   const target = [student, number].filter(Boolean).join(' · ');
   const { statuses } = m.common;
@@ -300,6 +343,25 @@ export function entryRowLine(entry: SublineFields, m: { developer: MobileDiction
   const t = m.developer.journal;
   return params.previousStatus === params.status ? format(t.markSame, { target }) : format(t.markChanged, { target, from: word(params.previousStatus), to: word(params.status) });
 }
+
+/**
+ * When, at the right of a row: «16:37», «вчера, 15:30» and, of an older day, with its weekday — «чт, 24 дек., 20:05»: a lesson is remembered by it, and no
+ * names of days stand over the rows (owner 23.12.2026).
+ */
+export function journalMoment(at: string, now: number, locale: Locale, days: Dictionary['planner']['common']['days'], zone: DisplayZone): string {
+  const near = zonedDayNumber(now, zone) - zonedDayNumber(at, zone) <= 1;
+  if (near || yearMatters(at, now)) return formatPastMoment(at, now, locale, days, zone);
+  const day = formatInZone(at, 'weekdayDayMonthShort', locale, zone) ?? '';
+  // “Thu 24 Dec” of the tables, with the comma that parts it in a row.
+  return `${locale === 'en' ? day.replace(' ', ', ') : day}, ${formatInZone(at, 'time', locale, zone) ?? ''}`;
+}
+
+/** The same as it stands in a row: of an older day the time goes under it — in one line it took a third of a phone from the words beside it. */
+export function momentLines(moment: string): string {
+  return moment.length > MOMENT_MAX ? moment.replace(/, (?=\d{1,2}:\d{2}$)/, ',\n') : moment;
+}
+/** «вчера, 15:30», “yesterday, 15:30”. */
+const MOMENT_MAX = 16;
 
 /** The "who" field of the detail: the name snapshot (or «Система»), then ` · role` when the role is known. */
 export function whoText(entry: Pick<JournalEntry, 'actorName' | 'actorRole'>, t: JournalDict): string {

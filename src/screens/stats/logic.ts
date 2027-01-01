@@ -31,10 +31,11 @@ import {
   type StatisticsTexts,
   type TeacherStatsRow,
 } from '@/domain/platform-statistics';
-import { formatDayRange, journalDaysFor, rangeLastMoment, trendOf, type StatsRanges, type TimeRange } from '@/domain/stats-period';
+import { dayKeyOf, formatDayRange, journalDaysFor, rangeLastMoment, trendOf, type StatsRanges, type TimeRange } from '@/domain/stats-period';
 import { completionPercent } from '@/domain/statuses';
 import { relativeDay } from '@/domain/student-row-details';
 import { mskParts } from '@/domain/moscow-time';
+import { academicYearStart } from '@/domain/report-period';
 import { formatDuration } from '@/domain/teacher-hours';
 import type { DisplayZone } from '@/domain/time-zone';
 import { MAX_NUMBER_LEVEL, TROUBLE_MIN_RED, solvedCount } from '@/domain/topic-progress';
@@ -81,6 +82,20 @@ export function statsLink(selection: StatsSelection, sort: TeacherSort): AppLink
   return selection.preset === 'month' ? { screen: 'stats.main', ...sorted } : { screen: 'stats.main', period: selection.preset, ...sorted };
 }
 
+/**
+ * «Учебный год»: from the 1st of September to today, asked of the server as «Свои даты» — nothing longer than a month was one press away, and the year is
+ * what is counted for a report (разработчик, round 9).
+ */
+export function schoolYearDays(now: Date): Extract<StatsSelection, { preset: 'custom' }> {
+  return { preset: 'custom', from: dayKeyOf(academicYearStart(now)), to: dayKeyOf(now) };
+}
+
+/** Exactly these dates are chosen: then they are called by their name. */
+export function isSchoolYear(selection: StatsSelection, now: Date): boolean {
+  const year = schoolYearDays(now);
+  return selection.preset === 'custom' && selection.from === year.from && selection.to === year.to;
+}
+
 /** The journal's own default period: it needs no param. */
 const JOURNAL_DEFAULT_DAYS = 7;
 
@@ -97,14 +112,16 @@ export function statsJournalTarget(ranges: StatsRanges, now: Date, filters: { ac
 
 /**
  * «1–21 дек. · сравнение с 1–21 нояб.» — said once for the page. The days are those that set the bounds (Moscow), not the
- * reader's; the year is written only when one of the ends is outside the current one.
+ * reader's; the year is written only when one of the ends is outside the current one. `compared: false` — of the school year the stretch before it is the
+ * summer: the days alone, and no arrows on the cards.
  */
-export function rangeCaption(ranges: StatsRanges, now: Date, texts: StatisticsTexts, locale: Locale): string {
+export function rangeCaption(ranges: StatsRanges, now: Date, texts: StatisticsTexts, locale: Locale, compared = true): string {
   const year = mskParts(now).year;
   const span = (range: TimeRange) => {
     const inYear = mskParts(range.from).year === year && mskParts(rangeLastMoment(range)).year === year;
     return formatDayRange(range, inYear ? 'short' : 'shortYear', locale);
   };
+  if (!compared) return span(ranges.current);
   return collapseFinalDot(format(texts.range, { range: span(ranges.current), previous: span(ranges.previous) }));
 }
 
@@ -153,17 +170,18 @@ export type HoursCardView = {
   label: string;
   hours: string;
   lessons: string;
-  trend: TrendView;
+  /** null — the period is compared with nothing. */
+  trend: TrendView | null;
   accessibilityLabel: string;
 };
 
 /** The three figures of the period: всего, групповые, индивидуальные. */
-export function hoursCards(hours: TeacherHoursSummary, texts: StatisticsTexts, locale: Locale): HoursCardView[] {
+export function hoursCards(hours: TeacherHoursSummary, texts: StatisticsTexts, locale: Locale, compared = true): HoursCardView[] {
   const t = texts.hours;
   const card = (key: HoursCardKey, bucket: HoursBucket, previous: HoursBucket): HoursCardView => {
-    const trend = trendView(trendOf(bucket.minutes, previous.minutes), texts, (minutes) => hoursText(minutes, t));
+    const trend = compared ? trendView(trendOf(bucket.minutes, previous.minutes), texts, (minutes) => hoursText(minutes, t)) : null;
     const view = { label: t.cards[key], hours: hoursText(bucket.minutes, t), lessons: lessonsText(bucket.lessons, t, locale) };
-    return { key, ...view, trend, accessibilityLabel: `${view.label}: ${view.hours}, ${view.lessons}. ${trend.spoken}` };
+    return { key, ...view, trend, accessibilityLabel: [`${view.label}: ${view.hours}, ${view.lessons}`, trend?.spoken].filter(Boolean).join('. ') };
   };
   return [
     card('total', hours.total.all, hours.previous.all),
@@ -257,15 +275,15 @@ export function hoursFootnotes(
 /* ── «Прогресс учеников» ────────────────────────────────────────────────── */
 
 export type ProgressCardKey = 'active' | 'started' | 'leveled';
-export type ProgressCardView = { key: ProgressCardKey; label: string; value: number; suffix: string | null; trend: TrendView; accessibilityLabel: string };
+export type ProgressCardView = { key: ProgressCardKey; label: string; value: number; suffix: string | null; trend: TrendView | null; accessibilityLabel: string };
 
-export function progressCards(progress: PlatformStatisticsResponse['progress'], texts: StatisticsTexts, locale: Locale): ProgressCardView[] {
+export function progressCards(progress: PlatformStatisticsResponse['progress'], texts: StatisticsTexts, locale: Locale, compared = true): ProgressCardView[] {
   const t = texts.progress;
   const card = (key: ProgressCardKey, trend: StatsTrend, suffix: string | null): ProgressCardView => {
-    const view = trendView(trend, texts);
+    const view = compared ? trendView(trend, texts) : null;
     const count = suffix ? `${trend.current} ${suffix}` : `${trend.current} ${plural(locale, trend.current, t.studentsWordForms)}`;
     const { label } = t.cards[key];
-    return { key, label, value: trend.current, suffix, trend: view, accessibilityLabel: `${label}: ${count}. ${view.spoken}` };
+    return { key, label, value: trend.current, suffix, trend: view, accessibilityLabel: [`${label}: ${count}`, view?.spoken].filter(Boolean).join('. ') };
   };
   return [
     card('active', progress.active, format(t.cards.active.of, { total: progress.studentsTotal })),

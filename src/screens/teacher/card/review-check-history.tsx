@@ -20,7 +20,7 @@ export type ReviewCheckHistoryProps = {
   gallery: HomeworkPhotoGallery;
   /** Id of the latest finished check — it carries the «Текущая» mark. */
   currentId: string | null;
-  /** The unsolved numbers no check has found: said in the row of the latest finished one, to the student in the same words. */
+  /** The unsolved numbers no check has found, once the deadline is over (`UnfoundNumbers.ofCheck`): said in the row of the latest finished one. */
   missing: readonly string[];
   /** «Сейчас» of «сегодня, 16:37»: the words that stand over the photos. */
   now: number;
@@ -29,6 +29,9 @@ export type ReviewCheckHistoryProps = {
 };
 
 const VERDICT_ORDER: readonly SolutionVerdict[] = ['CORRECT', 'INCORRECT', 'UNCERTAIN'];
+
+/** More numbers than this do not make a line: thirty-one of them were a column (Игорь, round 9). All are spoken. */
+const NUMBERS_NAMED = 6;
 
 /** The glyph of a verdict count: the status marks' check and cross, a dashed circle for «ИИ не уверен». */
 const VERDICT_ICONS: Record<SolutionVerdict, IconName> = { CORRECT: 'check', INCORRECT: 'close', UNCERTAIN: 'circleDashed' };
@@ -83,7 +86,10 @@ export function ReviewCheckHistory({ checks, gallery, currentId, missing, now, o
             const countsLine = VERDICT_ORDER.filter((verdict) => counts[verdict] > 0)
               .map((verdict) => format(countLabel[verdict], { n: counts[verdict] }))
               .join(' · ');
-            const notFound = check.id === currentId && missing.length > 0 ? format(m.teacher.review.notOnPhotoOf, { numbers: missing.join(', ') }) : null;
+            const notFoundOf = (numbers: string) => (check.id === currentId && missing.length > 0 ? format(m.teacher.review.notOnPhotoOf, { numbers }) : null);
+            const named = missing.slice(0, NUMBERS_NAMED).join(', ');
+            const notFound = notFoundOf(missing.length > NUMBERS_NAMED ? format(m.teacher.review.questionsMore, { numbers: named, n: missing.length - NUMBERS_NAMED }) : named);
+            const spokenNotFound = notFoundOf(missing.join(', '));
             const state = check.id === currentId ? t.current : running ? t.running : null;
             const header = (
               <>
@@ -121,7 +127,7 @@ export function ReviewCheckHistory({ checks, gallery, currentId, missing, now, o
                   <PressableScale
                     accessibilityRole="button"
                     // One element for screen readers: the state and the verdict counts are spoken too.
-                    accessibilityLabel={accessibilityLabelOf([when, check.status === 'FAILED' ? t.failed : state, countsLine, notFound, t.showVerdicts])}
+                    accessibilityLabel={accessibilityLabelOf([when, check.status === 'FAILED' ? t.failed : state, countsLine, spokenNotFound, t.showVerdicts])}
                     accessibilityState={{ expanded }}
                     scaleTo={1}
                     onPress={() => toggleRun(check.id)}
@@ -132,7 +138,7 @@ export function ReviewCheckHistory({ checks, gallery, currentId, missing, now, o
                     {header}
                   </PressableScale>
                 ) : (
-                  <View accessibilityLabel={accessibilityLabelOf([when, check.status === 'FAILED' ? t.failed : state, countsLine, notFound])} style={styles.run}>
+                  <View accessibilityLabel={accessibilityLabelOf([when, check.status === 'FAILED' ? t.failed : state, countsLine, spokenNotFound])} style={styles.run}>
                     {header}
                   </View>
                 )}

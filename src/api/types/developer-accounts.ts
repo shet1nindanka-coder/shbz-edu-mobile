@@ -55,6 +55,8 @@ export type AccountStudentRow = {
   redCount: number;
   /** Last `ProgressStatusEvent`. */
   lastActiveAt: IsoDateTime | null;
+  /** [MOBILE] Another student of the school has the same name (`q.namesakeLogin`). Absent in an answer kept from an earlier build. */
+  isNamesake?: boolean;
 };
 
 export type AccountTeacherRow = {

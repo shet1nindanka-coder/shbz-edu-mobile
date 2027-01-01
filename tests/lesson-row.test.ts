@@ -175,16 +175,20 @@ test("an edit that was refused does not make a ready lesson of one student look 
 });
 
 // Игорь, round 7: the lesson of this evening was still empty, and its row read like the one of a ready lesson.
-test("a lesson of today that is ahead and has no numbers says so", () => {
+// Анна and Игорь, round 9: so was the one of tomorrow, and the evening before is when it is prepared.
+test("a lesson of today or tomorrow that is ahead and has no numbers says so", () => {
   const empty = { readyCount: 0, manage: { ...lesson().manage, hasNumbers: false } };
   const tonight = { ...empty, startsAt: at(16, 18, 30) };
   assert.deepEqual(shown(tonight), ["Илья Смирнов", "сегодня, 18:30 · номеров пока нет", null, null]);
   assert.deepEqual(view(tonight).spoken, ["сегодня, 18:30", "60 мин", "Илья Смирнов", "номеров пока нет"]);
   assert.deepEqual(shown({ ...tonight, isOpen: true, soloStudentName: null, participantsCount: 3 }), ["Математика", "сегодня, 18:30 · номеров пока нет", null, "3 ученика"]);
-  // Nobody is there to give numbers to; the set is there; tomorrow; begun; over; without a time.
+  assert.equal(shown({ ...empty, startsAt: at(17, 8) })[1], "завтра, 08:00 · номеров пока нет");
+  assert.equal(shown({ ...empty, startsAt: at(17, 18), isOpen: true, soloStudentName: null, participantsCount: 0 })[1], "завтра, 18:00 · пока никто не записался");
+  // Nobody is there to give numbers to; the set is there; the day after tomorrow; begun; over; without a time.
   assert.equal(shown({ ...tonight, isOpen: true, soloStudentName: null, participantsCount: 0 })[1], "сегодня, 18:30 · пока никто не записался");
   assert.equal(shown({ startsAt: at(16, 18, 30) })[1], "сегодня, 18:30");
-  assert.equal(shown({ ...empty, startsAt: at(17, 8) })[1], "завтра, 08:00");
+  assert.equal(shown({ startsAt: at(17, 8) })[1], "завтра, 08:00");
+  assert.equal(shown({ ...empty, startsAt: at(18, 8) })[1], "ср, 18 ноября, 08:00");
   assert.deepEqual(shown({ ...empty, status: "ACTIVE", startsAt: at(16, 11, 30) }).slice(1, 3), ["сегодня, 11:30", "status"]);
   assert.equal(shown({ ...tonight, status: "FINISHED" }, true)[1], "сегодня, 18:30");
   assert.equal(shown({ ...empty, startsAt: null })[1], "время не назначено");
@@ -193,9 +197,9 @@ test("a lesson of today that is ahead and has no numbers says so", () => {
   assert.equal(shown({ ...tonight, failedCount: 1 })[1], "сегодня, 18:30");
   const lost = lessonRowView(lesson({ ...tonight, pendingCount: 1 }), { now, lost: 1, locale: "ru", t: getDictionary("ru").planner, noNumbers, zone });
   assert.equal(lost.caption.includes("номеров"), false);
-  // «Сегодня» is a day of the device: at 23:30 of a zone six hours ahead it is tomorrow already.
-  const east = lessonRowView(lesson(tonight), { now, locale: "ru", t: getDictionary("ru").planner, noNumbers, zone: fixedOffsetZone(540) });
-  assert.equal(east.caption.replace(/\u00a0/g, " "), "завтра, 00:30");
+  // «Завтра» is a day of the device: at 18:30 of tomorrow a zone six hours ahead is in the day after it already.
+  const east = lessonRowView(lesson({ ...empty, startsAt: at(17, 18, 30) }), { now, locale: "ru", t: getDictionary("ru").planner, noNumbers, zone: fixedOffsetZone(540) });
+  assert.equal(east.caption.replace(/\u00a0/g, " "), "ср, 18 ноября, 00:30");
 });
 
 // The developer, round 7: «чьё это?» was asked of every row, and the answer stood in the panel of the picked one alone.

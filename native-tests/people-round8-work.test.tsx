@@ -159,7 +159,7 @@ describe('a homework that waits for the teacher alone (Вера)', () => {
     const app = await visit({ as: SOFIA, url: '/student/homeworks/hw_sofia_1', arrange: verdicts('CORRECT', 'UNCERTAIN') });
     await showHomeworkNumber(app, '308');
     await handIn(app, 2);
-    expect(textIn(app, 'homework-overview')).toMatch(/^Осталось 1 из 2сдано, ждёт проверки/);
+    expect(textIn(app, 'homework-overview')).toMatch(/^Сдано, ждёт проверки308/);
     expect(textIn(app, 'homework-hand-in')).toBe('Сдать другое фото');
     // Which one it is, the row of tiles says too: grey like an untouched one it was looked for number by number.
     expect(labelOf(app, 'homework-overview-tile-310')).toBe('310, проверит учитель');

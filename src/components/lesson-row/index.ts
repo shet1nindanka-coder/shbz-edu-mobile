@@ -7,6 +7,7 @@ export {
   lessonRowMark,
   lessonRowView,
   lessonRunning,
+  waitsForNumbers,
   type LessonChips,
   type LessonLeadersTexts,
   type LessonRowMark,

@@ -9,7 +9,6 @@ import { ConsentCounterRow } from '@/components/consent-counter';
 import { useListPage } from '@/components/list-portions';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { UndoToast } from '@/components/undo-toast';
-import { namesakeIds } from '@/domain/student-list';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, useTabAgain } from '@/navigation';
 import { useHintsEnabled } from '@/providers';
@@ -24,7 +23,7 @@ import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Scre
 import { CreateStudentSheet } from './students/create-student-sheet';
 import { CredentialsSheet, type CreatedCredentials } from './students/credentials-sheet';
 import { invalidateStudents } from './students/invalidate-students';
-import { askedOf } from './students/asked-fact';
+import { askedOf, namesakesOf } from './students/asked-fact';
 import { ListFooter } from './students/list-footer';
 import { useStudentListState } from './students/list-memory';
 import {
@@ -43,6 +42,7 @@ import {
   studentTriggerCount,
   withoutStudentFilters,
 } from './students/list-state';
+import { OpenStudent } from './students/open-student';
 import { ResetPasswordSheet } from './students/reset-password-sheet';
 import { StudentActionsSheet, type StudentActionsTarget } from './students/student-actions-sheet';
 import { StudentRow } from './students/student-row';
@@ -55,7 +55,8 @@ import { useOtherTeachers } from './students/use-other-teachers';
 import { useStarRefusal, type StarPress, type StarRefusal } from './students/use-star-refusal';
 import { useUnstarred } from './students/use-unstarred';
 
-type ListNotice = { tone: 'success' | 'error'; text: string };
+/** `open` — the student it is about: «Открыть» leads to his card. */
+type ListNotice = { tone: 'success' | 'error'; text: string; open?: { id: string; name: string } };
 
 type StudentTarget = { id: string; name: string; login: string };
 
@@ -148,7 +149,7 @@ export function TeacherStudentsScreen() {
     return favorite === undefined ? student : { ...student, favorite };
   });
   // Two students of one name are told apart by the login only.
-  const namesakes = new Set(namesakeIds(list ?? []));
+  const namesakes = namesakesOf(list ?? []);
   const withOther = useOtherTeachers(list, now);
   useRefetchOnFocus([students]);
   const studentsFailure = loadFailureOf(students);
@@ -414,7 +415,14 @@ export function TeacherStudentsScreen() {
         refreshing={refreshing}
       >
         {notice ? (
-          <Notice tone={notice.tone} text={notice.text} onDismiss={() => setNotice(null)} dismissLabel={m.common.actions.close} testID="students-notice" />
+          <Notice
+            tone={notice.tone}
+            text={notice.text}
+            action={notice.open ? <OpenStudent student={notice.open} onPress={openStudent} testID="students-notice-open" /> : undefined}
+            onDismiss={() => setNotice(null)}
+            dismissLabel={m.common.actions.close}
+            testID="students-notice"
+          />
         ) : null}
         {refreshFailure ? <Notice tone="error" text={errorText(refreshFailure.error, m.common.errors.generic)} testID="students-refresh-error" /> : null}
 
@@ -470,7 +478,12 @@ export function TeacherStudentsScreen() {
       <CreateStudentSheet
         visible={overlay?.kind === 'create'}
         onClose={closeOverlay}
-        onCreated={showCredentials}
+        onCreated={(credentials) => {
+          // He gets a star from the server: with the first one the list would go over to the favourites, and the forty-five others were gone.
+          const favorites = page?.counts.favorites;
+          setState((current) => withFirstStar(current, favorites));
+          showCredentials(credentials);
+        }}
         onClosed={openQueued}
       />
       <CredentialsSheet
@@ -479,13 +492,17 @@ export function TeacherStudentsScreen() {
           const shown = overlay?.kind === 'credentials' ? overlay.credentials : null;
           release();
           closeOverlay();
-          announce({ tone: 'success', text: format(shown?.changed ? mt.passwordChanged : mt.created, { name: shown?.name ?? '' }) });
+          announce({
+            tone: 'success',
+            text: format(shown?.changed ? mt.passwordChanged : mt.created, { name: shown?.name ?? '' }),
+            ...(shown?.studentId ? { open: { id: shown.studentId, name: shown.name } } : null),
+          });
         }}
       />
       <ResetPasswordSheet
         student={overlay?.kind === 'reset' ? overlay.student : null}
         onClose={closeOverlay}
-        onDone={({ name, login = '' }, password) => showCredentials({ name, login, password, changed: true })}
+        onDone={({ id, name, login = '' }, password) => showCredentials({ name, login, password, changed: true, studentId: id })}
         onClosed={openQueued}
         onMissing={(message) => {
           closeOverlay();

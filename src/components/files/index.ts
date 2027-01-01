@@ -4,7 +4,7 @@
 export { FileCard, type FileCardProps } from './file-card';
 export { FilePane, type FilePaneProps } from './file-pane';
 export { createPicturePlace, type PicturePlaceStore } from './picture-place';
-export { FileViewer, type FileViewerProps } from './file-viewer';
+export { FileViewer, useViewerArrowRoom, type FileViewerProps } from './file-viewer';
 export { FileViewerModal, type FileViewerModalProps } from './file-viewer-modal';
 export { PhotoGrid, type PhotoGridItem, type PhotoGridProps } from './photo-grid';
 export { PHOTO_THUMB_SIZE, PhotoThumb, type PhotoThumbProps } from './photo-thumb';

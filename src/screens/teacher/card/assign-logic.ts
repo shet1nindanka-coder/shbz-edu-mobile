@@ -2,11 +2,12 @@
 // §3.4). No React, no RN imports — unit-tested in tests/teacher-card.test.ts.
 import type { AssignBoardTopic, IssueHomeworkRequest } from '@/api/types';
 import { LIMITS } from '@/api/types/limits';
+import { pickerRows, type PickerView } from '@/components/lesson-number-picker/logic';
 import { isCountedAsSolved } from '@/domain/homework-solved';
 import { DEVICE_ZONE, parseLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
 
 /** The rules every sheet «Добавить номер» goes by as well. */
-export { factsInLine, numberNote, openingTopicId, unfinishedHomeworkNumbers, unmarkedLessonNumbers } from '@/components/student-number-facts/logic';
+export { factsInLine, numberNote, numbersOnLessons, openingTopicId, unfinishedHomeworkNumbers, unmarkedLessonNumbers } from '@/components/student-number-facts/logic';
 /** The deadline in the answer to «Выдать», here and in a draft. */
 export { issuedDeadline } from '@/domain/dates';
 
@@ -68,25 +69,34 @@ export type AssignRow =
   | { kind: 'number'; key: string; number: AssignNumber; counted: boolean; column: number }
   /** «Все номера темы уже засчитаны»: there is nothing to choose. */
   | { kind: 'allCounted'; key: string }
-  /** «Уже засчитаны (5)»: the fold over the numbers that cannot be issued. */
-  | { kind: 'countedToggle'; key: string; count: number; open: boolean };
+  /** «Уже заданы (7)», «Уже засчитаны (5)»: the folds over what he has been given already and over what cannot be issued. */
+  | { kind: 'givenToggle' | 'countedToggle'; key: string; count: number; open: boolean };
 
 /**
- * The rows of a topic: first the numbers that can be issued, then — folded — those that already count as done and only say
- * why they cannot. Mixed with the others in the order of the bank they put the first number to choose a screen and a half
- * down. The order of the bank is kept in both parts.
+ * The rows of a topic, in the order of every list a number is chosen from (`pickerRows`): first what there is to give, then — folded — what the
+ * student has to solve already, which can be chosen all the same, then what counts as done and only says why it cannot. Mixed with the others
+ * in the order of the bank they put the first number to choose a screen and a half down, and one that was given yesterday was given once more (round 9).
  */
-export function assignRows(numbers: readonly AssignNumber[], countedOpen: boolean, columns: number): AssignRow[] {
-  const rowsOf = (part: readonly AssignNumber[], counted: boolean): AssignRow[] =>
-    part.map((number, index) => ({ kind: 'number', key: number.id, number, counted, column: index % columns }));
-  const free = numbers.filter((number) => !isCountedAsSolved(number.status));
-  const counted = numbers.filter((number) => isCountedAsSolved(number.status));
-  if (counted.length === 0) return rowsOf(free, false);
-  return [
-    ...(free.length > 0 ? rowsOf(free, false) : [{ kind: 'allCounted' as const, key: 'all-counted' }]),
-    { kind: 'countedToggle', key: 'counted-toggle', count: counted.length, open: countedOpen },
-    ...(countedOpen ? rowsOf(counted, true) : []),
-  ];
+export function assignRows(
+  numbers: readonly AssignNumber[],
+  { isGiven, selected, open }: { isGiven: (homeworkNumberId: string) => boolean; selected: readonly string[]; open: PickerView['open'] },
+  columns: number,
+): AssignRow[] {
+  const byId = new Map(numbers.map((number) => [number.id, number] as const));
+  const rows = pickerRows(
+    numbers.map(({ id, number, status }) => ({ id, number, counted: isCountedAsSolved(status), given: isGiven(id) })),
+    new Set(selected),
+    { open },
+  );
+  let column = 0;
+  return rows.flatMap((row): AssignRow[] => {
+    if (row.kind !== 'number') {
+      column = 0;
+      return row.kind === 'more' ? [] : [row];
+    }
+    const number = byId.get(row.key);
+    return number ? [{ kind: 'number', key: row.key, number, counted: isCountedAsSolved(number.status), column: column++ % columns }] : [];
+  });
 }
 
 /** The assign button is live only with at least one number and a deadline. */

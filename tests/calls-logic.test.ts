@@ -157,10 +157,10 @@ test("callRowCaption: an empty caption hides nothing — never called, not reach
   assert.equal(callRowCaption(reached(28), en, callsStrings.en.row, "en"), "28 days ago");
 });
 
-test("callRowCaption: a full namesake has the login there, whatever the state (95 §2.1 item 5)", () => {
+test("callRowCaption: a full namesake begins with the login, whatever the state (95 §2.1 item 5), and says what the others say (round 9)", () => {
   const due = student({ reminder: { state: "due", daysSinceAnchor: 35, daysUntilDue: 0, hasReachedCall: false } });
-  assert.equal(callRowCaption(due, ru, texts, "ru", { namesake: true }), "kirill@example.com");
-  assert.equal(callRowCaption(student(), ru, texts, "ru", { namesake: true }), "kirill@example.com");
+  assert.equal(callRowCaption(due, ru, texts, "ru", { namesake: true }), "kirill@example.com · родителям не звонили");
+  assert.equal(callRowCaption(student(), ru, texts, "ru", { namesake: true }), "kirill@example.com · родителям не звонили");
   assert.equal(callRowCaption(due, ru, texts, "ru", { namesake: false }), "родителям не звонили");
 });
 
@@ -173,6 +173,8 @@ test("callNamesakes: names that look the same among all the rows shown", () => {
   ];
   assert.deepEqual([...callNamesakes(rows)].sort(), ["a", "c"]);
   assert.equal(callNamesakes(rows.slice(0, 2)).size, 0);
+  // The server knows of one who is not in the list.
+  assert.deepEqual([...callNamesakes([{ ...rows[0]!, isNamesake: true }, rows[1]!])], ["a"]);
 });
 
 // ───────────────────────────── history ─────────────────────────────
@@ -297,7 +299,7 @@ test("callRowCaption: an unanswered try of today or yesterday stands instead of 
 
 test("callRowCaption: a call that is typed and not logged goes before the days, after the login of a namesake", () => {
   assert.equal(callRowCaption(student(), ru, texts, "ru", { unsaved: true }), "звонок не записан");
-  assert.equal(callRowCaption(student(), ru, texts, "ru", { unsaved: true, namesake: true }), "kirill@example.com");
+  assert.equal(callRowCaption(student(), ru, texts, "ru", { unsaved: true, namesake: true }), "kirill@example.com · звонок не записан");
 });
 
 // ───────────────────────────── what is typed and not logged ─────────────────────────────
@@ -356,7 +358,7 @@ test("the caption ends with «согласия ещё нет» while the parent 
   const calm = { state: "ok", daysSinceAnchor: 10, daysUntilDue: 20, hasReachedCall: true } as const;
   const due = student({ consentPending: true, lastReachedAt: "2026-10-25T10:00:00.000Z", reminder: { state: "due", daysSinceAnchor: 30, daysUntilDue: 0, hasReachedCall: true } });
   assert.equal(caption(due), `30 дней назад · ${consentNote}`);
-  assert.equal(caption(due, { namesake: true }), `kirill@example.com · ${consentNote}`);
+  assert.equal(caption(due, { namesake: true }), `kirill@example.com · 30 дней назад · ${consentNote}`);
   assert.equal(caption(due, { unsaved: true }), `звонок не записан · ${consentNote}`);
   // A calm row has nothing else to say: the note stands alone. The parent has answered — as before.
   assert.equal(caption(student({ consentPending: true, lastReachedAt: "2026-11-14T10:00:00.000Z", reminder: calm })), consentNote);

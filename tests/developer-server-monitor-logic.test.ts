@@ -27,6 +27,7 @@ import {
   lastPoint,
   metricCeiling,
   metricTiles,
+  metricsNeedAttention,
   metricValueText,
   sampledAtText,
   sourceLines,
@@ -321,6 +322,19 @@ test("telegramCaption: the failure while failing, else the last delivery and its
     telegramCaption(telegram({ lastSuccess: ok, lastFailure: { at: "2026-12-21T10:30:00.000Z", error: "ETIMEDOUT" } }), ru, now, "ru", MOSCOW),
     "сбой 21 дек., 13:30: ETIMEDOUT",
   );
+});
+
+test("the metrics of a phone are open by themselves only while something is wrong", async () => {
+  const mock = createTestMock();
+  await mock.signIn("dev@example.com");
+  const view = await mock.api.developer.getServerMonitor();
+  const calm = { latest: { ...view.latest!, dbLatencyMs: 4 }, incidents: view.incidents };
+  // A restart has no end: it is a moment.
+  assert.ok(view.incidents.some((incident) => incident.kind === "restart" && incident.to === null));
+  assert.equal(metricsNeedAttention(calm), false);
+  assert.equal(metricsNeedAttention({ ...calm, latest: null }), false);
+  assert.equal(metricsNeedAttention({ ...calm, latest: { ...calm.latest, dbLatencyMs: null } }), true);
+  assert.equal(metricsNeedAttention({ ...calm, incidents: [{ ...view.incidents[0]!, kind: "unreachable", to: null }] }), true);
 });
 
 test("incidents: an ongoing one, a closed range, a point event; the length on the right, the site's line in full", () => {

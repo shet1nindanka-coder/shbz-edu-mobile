@@ -2,8 +2,8 @@
 // size="reading"`). Whole pictures from the file itself — a cropped thumbnail the size of a stamp sent the teacher to the full
 // screen and back at every number.
 import { Image } from 'expo-image';
-import { useState } from 'react';
-import { View, type StyleProp, type ViewStyle } from 'react-native';
+import { useState, type Ref } from 'react';
+import { View, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
 
 import { useI18n } from '@/i18n';
 import { useFileService } from '@/services/files/file-service-context';
@@ -24,6 +24,9 @@ export type ReadingPhotosProps = {
   compact?: boolean;
   /** Opens photo `index` full screen. */
   onOpen?: (index: number) => void;
+  /** The photo that was open last (`PhotoGridItem.key`): an ink ring, and `markedRef` for an owner who brings it into sight. */
+  markedKey?: string | null;
+  markedRef?: Ref<ViewInstance>;
   testID?: string;
   style?: StyleProp<ViewStyle>;
 };
@@ -38,7 +41,7 @@ function columnsOf(count: number, large: boolean): number {
   return large ? 2 : Math.min(count, 3);
 }
 
-export function ReadingPhotos({ photos, columns, compact = false, onOpen, testID, style }: ReadingPhotosProps) {
+export function ReadingPhotos({ photos, columns, compact = false, onOpen, markedKey = null, markedRef, testID, style }: ReadingPhotosProps) {
   const theme = useTheme();
   const styles = useStyles();
   const large = theme.tablet && !compact;
@@ -54,6 +57,8 @@ export function ReadingPhotos({ photos, columns, compact = false, onOpen, testID
       photo={photo}
       position={positions[index]}
       height={single ? height : undefined}
+      // One photo alone needs no mark.
+      marked={!single && photo.key === markedKey}
       onPress={onOpen ? () => onOpen(index) : undefined}
     />
   ));
@@ -67,7 +72,7 @@ export function ReadingPhotos({ photos, columns, compact = false, onOpen, testID
   return (
     <View testID={testID} style={[styles.row, style]}>
       {frames.map((frame) => (
-        <View key={frame.key} style={[styles.cell, cell]}>
+        <View key={frame.key} ref={frame.key === markedKey ? markedRef : undefined} collapsable={false} style={[styles.cell, cell]}>
           {frame}
         </View>
       ))}
@@ -80,10 +85,11 @@ type ReadingPhotoProps = {
   position?: { index: number; total: number };
   /** One photo alone has a height, and its width follows the picture; of several each is a page as wide as its cell. */
   height?: number;
+  marked?: boolean;
   onPress?: () => void;
 };
 
-function ReadingPhoto({ photo, position, height, onPress }: ReadingPhotoProps) {
+function ReadingPhoto({ photo, position, height, marked = false, onPress }: ReadingPhotoProps) {
   const styles = useStyles();
   const files = useFileService();
   const onSheet = useOnSheet();
@@ -117,8 +123,9 @@ function ReadingPhoto({ photo, position, height, onPress }: ReadingPhotoProps) {
     );
   }
   return (
-    <PressableScale accessibilityRole="imagebutton" accessibilityLabel={label(words.openPhotoOf)} onPress={onPress} style={box}>
+    <PressableScale accessibilityRole="imagebutton" accessibilityLabel={label(words.openPhotoOf)} accessibilityState={{ selected: marked }} onPress={onPress} style={box}>
       {picture}
+      {marked ? <View pointerEvents="none" style={styles.ring} /> : null}
     </PressableScale>
   );
 }
@@ -132,4 +139,5 @@ const useStyles = makeStyles((t) => ({
   frameOnSheet: { backgroundColor: t.colors.cardBg },
   page: { aspectRatio: PAGE },
   picture: { flex: 1 },
+  ring: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: t.radii.md, borderWidth: t.borders.strong, borderColor: t.colors.textStrong },
 }));

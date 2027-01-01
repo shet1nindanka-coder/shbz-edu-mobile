@@ -1,4 +1,4 @@
-import { useRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -53,6 +53,24 @@ export function useListTop<T extends ScrollableList>(list?: RefObject<T | null>)
   const reducedMotion = useReducedMotion();
   useTabAgain(() => void ref.current?.scrollToOffset({ offset: 0, animated: !reducedMotion }));
   return ref;
+}
+
+/** The cards of another filter are laid out by then. */
+const LAID_OUT_MS = 300;
+
+/**
+ * `maintainVisibleContentPosition` of a list with its own filter in the header. A `FlashList` keeps the row that is seen first in its place when the rows
+ * change: right while new ones come on top, wrong when he asks for others — the ✕ of a search carried the journal to where that one entry stands among
+ * hundreds, and the field was gone (round 9). `filter` — the filter as one key, `pending` — its rows are on their way.
+ */
+export function useKeepsPlace(filter: string, pending: boolean): { disabled: boolean } {
+  const [drawn, setDrawn] = useState(filter);
+  useEffect(() => {
+    if (pending || drawn === filter) return;
+    const timer = setTimeout(() => setDrawn(filter), LAID_OUT_MS);
+    return () => clearTimeout(timer);
+  }, [drawn, filter, pending]);
+  return { disabled: drawn !== filter };
 }
 
 /**

@@ -30,8 +30,11 @@ export type HomeworkWaitKnown = {
   running: boolean;
 };
 
-/** What may stand beside «сдано, ждёт проверки»: nothing, the deadline that is ahead (muted), or the one that has passed (red). */
-export type HomeworkWait = { deadline: "none" | "muted" | "red" };
+/**
+ * What may stand beside «сдано, ждёт проверки»: nothing, the deadline that is ahead (muted), or — `late` — that the photos came after the
+ * deadline and nobody has looked at them yet: «после срока» (`dict.student.photos.gallery.late`), muted, never red and never «просрочено».
+ */
+export type HomeworkWait = { deadline: "none" | "muted" | "late" };
 
 /**
  * null — nothing of it waits as a whole. The first that applies (100 §3.2):
@@ -40,13 +43,14 @@ export type HomeworkWait = { deadline: "none" | "muted" | "red" };
  * - all that is open was left to the teacher by the AI → the word alone;
  * - handed in, and the deadline has passed → the word alone: he was in time, nothing of it is red;
  * - handed in without the AI, the deadline ahead or none → the word and the deadline, muted: more photos may still go by it;
- * - sent late without the AI → the word AND the red deadline (R4): without the word he sends it again;
+ * - sent late without the AI → the word, and that it was late (R4). CORRECTION (test people, round 9): beside the word stood a red
+ *   «просрочено 1 день», which asks for what has been done. Both facts stay, the red goes;
  * - else null. With the AI on and the deadline ahead attached photos are «фото не сдано»: he still has to start the check.
  *
  * «Without the AI» is also what was sent while it was not allowed, whatever is allowed now (`sentWithoutAi`): he had read «сдано, ждёт проверки», the
  * teacher has the photos, and nobody has taken them back. The AI may still look at them, when he asks it to.
  *
- * A homework with the word and no red deadline is overdue in no count of the pupil. The staff ask `handedIn` alone.
+ * A homework with the word is overdue in no count of the pupil: nothing of it is his to do until the teacher has looked. The staff ask `handedIn` alone.
  */
 export function homeworkWait(homework: HomeworkWaitInput, known: HomeworkWaitKnown, now: number = Date.now()): HomeworkWait | null {
   if (homework.completed || known.running || known.onPhone) {
@@ -65,11 +69,12 @@ export function homeworkWait(homework: HomeworkWaitInput, known: HomeworkWaitKno
     return { deadline: passed ? "none" : "muted" };
   }
 
-  // Not `handedIn` with photos nobody has looked at: every one of them came after the deadline.
-  return !aiChecks && homework.photosCount > 0 && !homework.photosReviewed && !homework.handedIn ? { deadline: "red" } : null;
+  // Not `handedIn` with photos nobody has looked at: every one of them came after the deadline. While it is ahead they are in time, whatever a list
+  // read before the hand-in says: «после срока» stood for a second over a homework sent a week too early (Саша, round 9).
+  return !aiChecks && homework.photosCount > 0 && !homework.photosReviewed && !homework.handedIn ? { deadline: passed ? "late" : "muted" } : null;
 }
 
-/** It counts as overdue for the pupil: its deadline has passed, it is not done, and nothing in time waits for the teacher. */
+/** It counts as overdue for the pupil: its deadline has passed, it is not done, and nothing of it waits for the teacher — sent late or in time. */
 export function isOverdueForStudent(
   homework: Pick<HomeworkWaitInput, "completed" | "deadlineAt">,
   wait: HomeworkWait | null,
@@ -79,5 +84,5 @@ export function isOverdueForStudent(
     return false;
   }
 
-  return wait === null || wait.deadline === "red";
+  return wait === null;
 }

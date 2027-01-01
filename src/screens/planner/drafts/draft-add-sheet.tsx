@@ -5,7 +5,8 @@ import { View } from 'react-native';
 import { errorText, qk, useApi } from '@/api';
 import type { HomeworkPlanParticipant, LessonBankTopic } from '@/api/types';
 import { LIMITS } from '@/api/types/limits';
-import { LessonNumberPicker, countSelectedTopics, togglePickedId } from '@/components/lesson-number-picker';
+import { LessonNumberPicker, togglePickedId } from '@/components/lesson-number-picker';
+import { pickedNumbersOf } from '@/components/picked-numbers';
 import { useStudentNumberFacts } from '@/components/student-number-facts';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
@@ -63,7 +64,7 @@ export function DraftAddSheet({ visible, participant: asked, topicIds, topicOf, 
   });
   const bankTopics = bank.data?.topics;
   const facts = useStudentNumberFacts(participant?.studentId ?? null, visible);
-  const { noteOf } = facts;
+  const { noteOf, isGiven } = facts;
   // The topic is chosen once, and a line must not come under a card that is being read; while the sheet slides away nothing is asked.
   const settled = facts.settled || !visible;
   const topics = useMemo(
@@ -71,11 +72,11 @@ export function DraftAddSheet({ visible, participant: asked, topicIds, topicOf, 
       bankTopics && participant && settled
         ? draftPickerTopics(
             bankTopics,
-            { topicIds, existingIds: setNumberIds(participant.items), statuses: participant.statuses, inHomeworkUntil: participant.inHomeworkUntil, noteOf },
+            { topicIds, existingIds: setNumberIds(participant.items), statuses: participant.statuses, inHomeworkUntil: participant.inHomeworkUntil, noteOf, isGiven },
             solvedBlocked,
           )
         : null,
-    [bankTopics, participant, settled, topicIds, noteOf, solvedBlocked],
+    [bankTopics, participant, settled, topicIds, noteOf, isGiven, solvedBlocked],
   );
 
   const [pickedIds, setPickedIds] = useState<string[]>([]);
@@ -130,8 +131,8 @@ export function DraftAddSheet({ visible, participant: asked, topicIds, topicOf, 
         <View style={styles.footer}>
           <QuestionRefusal error={refusal} seconds={waitSeconds} testID="draft-add-refusal" />
           <PickedSummary
-            count={picked.length}
-            topics={topics ? countSelectedTopics(topics, picked) : 0}
+            numbers={pickedNumbersOf(topics ?? [], picked)}
+            onRemove={(id) => choose((current) => current.filter((entry) => entry !== id))}
             limits={picked.length >= room ? [format(dict.planner.lessonCompose.limitReached, { max: LIMITS.maxItemsPerPart })] : []}
             disabled={saving}
             onClear={() => choose(() => [])}
@@ -147,6 +148,7 @@ export function DraftAddSheet({ visible, participant: asked, topicIds, topicOf, 
           topics={topics}
           initialTopicId={(bankTopics ? topicOf(bankTopics) : null) ?? (topicIds.length === 0 ? facts.openingTopicId : null)}
           selectedIds={picked}
+          taken={participant ? pickedNumbersOf(bankTopics ?? [], setNumberIds(participant.items)).map(({ number }) => number) : undefined}
           onToggle={(id) => choose((current) => togglePickedId(current, id))}
           remaining={room - picked.length}
           disabled={saving}

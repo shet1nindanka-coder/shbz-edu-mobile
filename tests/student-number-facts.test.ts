@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { AssignBoardTopic, HomeworkNumberStatus, TeacherHomeworkAssignment, TeacherStudentLesson } from "@/api/types";
-import { factsInLine, numberNote, openingTopicId, unfinishedHomeworkNumbers, unmarkedLessonNumbers, type NumberFacts } from "@/components/student-number-facts/logic";
+import { factsInLine, numberNote, openingTopicId, numbersOnLessons, unfinishedHomeworkNumbers, unmarkedLessonNumbers, type NumberFacts } from "@/components/student-number-facts/logic";
 import { fixedOffsetZone } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
 
@@ -60,6 +60,13 @@ describe("where a number stands already", () => {
     for (const rows of [lessons, [...lessons].reverse()]) {
       assert.deepEqual([...unmarkedLessonNumbers(rows, NOW)].sort(), [["ahead", "2026-12-28T16:00:00.000Z"], ["both", "2026-12-27T13:00:00.000Z"]]);
     }
+  });
+
+  // «Уже заданы»: a number of tomorrow's lesson is his to solve, one left unsolved yesterday is the first to be given home.
+  it("a lesson that is ahead, on or without a time holds its numbers without a result; one that is over does not", () => {
+    const of = (status: TeacherStudentLesson["status"], items: Record<string, string | null>) => ({ ...lesson(null, items), status });
+    const held = numbersOnLessons([of("PLANNED", { a: null, done: "SOLVED" }), of("ACTIVE", { b: null }), of("FINISHED", { c: null })]);
+    assert.deepEqual([...held], ["a", "b"]);
   });
 
   it("a homework that is over and not done; one that is ahead or done is not of this list", () => {

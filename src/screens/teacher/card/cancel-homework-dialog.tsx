@@ -12,11 +12,14 @@ import { Dialog, Notice, Text } from '@/ui';
 
 import { useLatched } from '../students/use-latched';
 import { dropHomework, invalidateStudentData } from './invalidate';
+import { orderRange, renumberedByCancel } from './review-logic';
 
 export type CancelHomeworkDialogProps = {
   studentId: string;
   /** The homework to cancel; `null` keeps the dialog closed. */
   assignment: TeacherHomeworkAssignment | null;
+  /** The homeworks of the page: some of them may change their «ДЗ N» with it. */
+  others: readonly TeacherHomeworkAssignment[];
   onClose: () => void;
   onCancelled: (assignment: TeacherHomeworkAssignment) => void;
   /** `404 homeworkNotFound`: it was already cancelled elsewhere; `message` is localised. */
@@ -32,9 +35,10 @@ export type CancelHomeworkDialogProps = {
  * "Cancel this homework?" (docs/spec/04-teacher-students.md S4, §3.5). The question names the homework and its deadline — two
  * cards of one topic look alike — and its buttons are «Не отменять» and «Отменить ДЗ»: «Отмена» beside «Да, отменить» were two
  * cancels. The text names what goes with it: the deadline and — when the student has sent anything — the solution photos and
- * the AI check results, which cannot be downloaded afterwards. Statuses already set are kept.
+ * the AI check results, which cannot be downloaded afterwards. Statuses already set are kept. Last, which of the others will be called by another
+ * number (`renumberedByCancel`): a consequence, never a hint.
  */
-export function CancelHomeworkDialog({ studentId, assignment, onClose, onCancelled, onMissing, wait }: CancelHomeworkDialogProps) {
+export function CancelHomeworkDialog({ studentId, assignment, others, onClose, onCancelled, onMissing, wait }: CancelHomeworkDialogProps) {
   const api = useApi();
   const queryClient = useQueryClient();
   const { dict, m, locale, zone } = useI18n();
@@ -77,6 +81,7 @@ export function CancelHomeworkDialog({ studentId, assignment, onClose, onCancell
   // Cancelling wipes every photo of the homework: the attached ones and the checked batches.
   const photos = shown?.photoGallery.total ?? 0;
   const checks = shown?.checks.length ?? 0;
+  const orders = shown ? renumberedByCancel(others, shown) : [];
   const deadline = shown?.deadlineAt ? formatDayMonthTime(shown.deadlineAt, locale, zone) : null;
 
   return (
@@ -121,6 +126,11 @@ export function CancelHomeworkDialog({ studentId, assignment, onClose, onCancell
       <Text variant="body" color="label">
         {mt.kept}
       </Text>
+      {orders.length > 0 ? (
+        <Text variant="body" color="label" testID="cancel-homework-renumber">
+          {format(orders.length > 1 ? mt.renumberMany : mt.renumberOne, { from: orderRange(orders), to: orderRange(orders.map((order) => order - 1)) })}
+        </Text>
+      ) : null}
       {error ? <Notice tone="error" text={error} testID="cancel-homework-error" /> : null}
       <RetryWaitLine wait={wait} testID="cancel-homework-wait" />
     </Dialog>

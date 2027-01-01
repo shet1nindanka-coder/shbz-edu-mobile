@@ -60,6 +60,27 @@ export function useShowUnder(
 }
 
 /**
+ * For a press on a line that is about something higher on the page: when the beginning of `part` has gone over the upper edge, `over` — the card that
+ * leads to it — comes to the top of the page. In sight already, nothing moves.
+ */
+export function useBackIntoSight(
+  scrollRef: RefObject<ScrollViewInstance | null>,
+  { underStatusBar }: { underStatusBar: boolean },
+): (part: ViewInstance | null, over: ViewInstance | null) => void {
+  const margin = useTopMargin(underStatusBar);
+  const scrollTo = useScrollTo(scrollRef, { underStatusBar });
+  return (part, over) => {
+    const scroll = scrollRef.current;
+    if (!scroll || !part || !over) return;
+    part.measureInWindow((_px, partY, _pw, partHeight) =>
+      scroll.measureInWindow((_sx, pageY) => {
+        if (partHeight > 0 && partY < pageY + margin) scrollTo(over);
+      }),
+    );
+  };
+}
+
+/**
  * For a page that opens on something in particular: when `part` ends below the edge of what is seen, the page goes down by as much as
  * is missing, and by `gap` more — never past `over`, the card that leads to it. What stands above scrolls away first: it is read first.
  * `covered` may ask where `part` stands: a window of a call covers the page from its own upper edge on, if it lies on the part at all.

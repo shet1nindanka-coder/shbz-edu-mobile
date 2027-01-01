@@ -43,6 +43,8 @@ describe('lesson board «add a problem»: a bank refetch that reorders the topic
     const shown = topicSelect();
     expect(shown).toBe('Логарифмические уравнения');
     expect(shown).not.toBe(bank!.topics[0].topicTitle);
+    // Every number of it may be one he has already: then the cards are behind the fold.
+    if (app.screen.queryAllByTestId(/^lesson-add-number-/).length === 0) await app.rntl.fireEvent.press(app.screen.getAllByTestId(/^lesson-add-(given|counted)-toggle$/)[0]);
     await app.rntl.fireEvent.press(app.screen.getAllByTestId(/^lesson-add-number-/)[0]);
     await app.settle();
     const pickedBefore = pickedCards();

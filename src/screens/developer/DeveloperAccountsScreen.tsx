@@ -4,13 +4,12 @@ import { useRef, useState } from 'react';
 import { Platform, RefreshControl, View, type TextInputInstance } from 'react-native';
 
 import { errorText, isNetworkError, qk, useApi } from '@/api';
-import type { AccountStudentRow, AccountTeacherRow } from '@/api/types';
+import type { AccountStudentRow, AccountTeacherRow, ConsentListQuery } from '@/api/types';
 import { ConsentCounterRow } from '@/components/consent-counter';
 import { LIST_PAGE, ListPageHeader, useListPageStyle, useListTop } from '@/components/list-page';
 import { ListToolbar } from '@/components/list-toolbar';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { UndoToast } from '@/components/undo-toast';
-import { namesakeIds } from '@/domain/student-list';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useScreenFocused, type ScreenParams } from '@/navigation';
 import { useHintsEnabled } from '@/providers';
@@ -27,7 +26,8 @@ import {
   type StarPress,
   type StarRefusal,
 } from '@/screens/teacher/students';
-import { askedOf } from '@/screens/teacher/students/asked-fact';
+import { askedOf, namesakesOf } from '@/screens/teacher/students/asked-fact';
+import { OpenStudent } from '@/screens/teacher/students/open-student';
 import { useHeldCredentials } from '@/screens/teacher/students/use-held-credentials';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
@@ -64,7 +64,8 @@ import { TeacherRow } from './accounts/teacher-row';
 import { useCreateAccountForm } from './accounts/use-create-account-form';
 import { ListSlice } from './list-slice';
 
-type PageNotice = { tone: 'success' | 'error'; text: string };
+/** `open` — the student it is about: «Открыть» leads to his card. */
+type PageNotice = { tone: 'success' | 'error'; text: string; open?: { id: string; name: string } };
 
 type Target = { id: string; name: string; login: string };
 
@@ -80,6 +81,8 @@ type Overlay =
   | { kind: 'deleteTeacher'; teacher: AccountTeacherRow };
 
 const credentialsOverlay = (credentials: CreatedCredentials): Overlay => ({ kind: 'credentials', credentials, role: credentials.role ?? 'STUDENT' });
+
+const EVERYBODY: ConsentListQuery = { scope: 'all' };
 
 type Row = { kind: 'teacher'; teacher: AccountTeacherRow } | { kind: 'student'; student: AccountStudentRow };
 
@@ -145,12 +148,22 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
     // The previous rows stay (dimmed) while the new selection loads, like the site's `.shbz-list-results`.
     placeholderData: keepPreviousData,
   });
-  const page = accounts.data;
+  // How many parents of the whole school have answered: of the developer's own stars it was five of seven (round 9). The same read opens «Согласия
+  // родителей», which he sees in full.
+  const consents = useQuery({
+    queryKey: qk('consent', 'listStudentConsents', EVERYBODY),
+    queryFn: () => api.consent.listStudentConsents(EVERYBODY),
+    enabled: state.role === 'students',
+  });
+  // That row stands over the list: the first time the two come together, or it would push the rows down under the finger.
+  const [isCounted, setIsCounted] = useState(false);
+  if (!isCounted && (state.role !== 'students' || consents.data !== undefined || loadFailureOf(consents) !== null)) setIsCounted(true);
+  const page = isCounted ? accounts.data : undefined;
   const failure = loadFailureOf(accounts);
   const refreshFailure = refreshFailureOf(accounts);
   const listStyle = useListPageStyle();
   const switching = accounts.isPlaceholderData;
-  useRefetchOnFocus([accounts]);
+  useRefetchOnFocus(state.role === 'students' ? [accounts, consents] : [accounts]);
 
   /** Accounts changed: this list and every staff read that lists students or teachers' work. */
   const invalidate = () => {
@@ -163,7 +176,7 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
   const unstarred = useUnstarred<AccountStudentRow>([state.role, resolvedScope ?? '', state.q.trim(), state.activity ?? '', state.hw ?? '', state.sort].join('|'));
   const refused = useStarRefusal();
   useOnLeave(() => setNotice(null));
-  const { refreshing, refresh: reread } = usePullRefresh([accounts]);
+  const { refreshing, refresh: reread } = usePullRefresh([accounts, state.role === 'students' && consents]);
   const refresh = () => {
     unstarred.clear();
     reread();
@@ -280,7 +293,7 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
   };
 
   // Two accounts of one name on the screen are told apart by the login.
-  const namesakes = new Set(namesakeIds(rows.map((row) => (row.kind === 'teacher' ? row.teacher : row.student))));
+  const namesakes = namesakesOf(rows.map((row) => (row.kind === 'teacher' ? row.teacher : row.student)));
 
   const chips = accountChips(state, dict.students, page && page.role === state.role ? page.found : null);
   const openCreate = () => {
@@ -294,6 +307,7 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
           <Notice
             tone={notice.tone}
             text={notice.text}
+            action={notice.open ? <OpenStudent student={notice.open} onPress={({ id }) => navigation.open({ screen: 'teacher.student.about', studentId: id })} testID="accounts-notice-open" /> : undefined}
             onDismiss={() => setNotice(null)}
             dismissLabel={m.common.actions.close}
             testID="accounts-notice"
@@ -337,7 +351,7 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
 
     // How many parents have answered, over the students alone; a search and a filter are about other people (100 §6.3).
     const counter =
-      page?.role === 'students' && state.role === 'students' && !state.q.trim() && !filtered ? <ConsentCounterRow consents={page.consents} all={page.counts.students} /> : null;
+      page?.role === 'students' && state.role === 'students' && !state.q.trim() && !filtered ? <ConsentCounterRow consents={consents.data} all={page.counts.students} /> : null;
 
     // The head of the list: on a phone the banners scroll with it, on a tablet they stand above the panels.
     const listHeader = (
@@ -514,7 +528,11 @@ export function DeveloperAccountsScreen({ activity }: DeveloperAccountsScreenPro
           }
           // The new account must be on screen with the banner: its tab opens.
           setState((current) => withRole(current, role === 'TEACHER' ? 'teachers' : 'students'));
-          announce({ tone: 'success', text: format(m.teacher.students.accountOf, { name: shown?.name ?? '' }) });
+          announce({
+            tone: 'success',
+            text: format(m.teacher.students.accountOf, { name: shown?.name ?? '' }),
+            ...(shown?.studentId ? { open: { id: shown.studentId, name: shown.name } } : null),
+          });
           // The site returns the focus to the form's first field (the next account is typed right away). On a
           // phone the form's sheet is closed by now; on a tablet the panel's field takes it once the sheet is gone.
           if (theme.tablet) setTimeout(() => nameRef.current?.focus(), motion.duration.sheetOut);

@@ -1,16 +1,17 @@
 // Pure rules of the rows of the bell (97-sync-student-shell §2.12). No React: unit-tested in tests/shell-logic.test.ts.
-import type { NotificationItem, ScheduleLessonDto } from '@/api/types';
+import type { HomeworkDeadlineSummary, NotificationItem, ScheduleLessonDto } from '@/api/types';
 import { lessonNameNearTime } from '@/domain/auto-title';
 import { checkedHomeworkIds, recordOfRow, type CheckRecord } from '@/domain/check-record';
 import { checkSummary, type CheckSummaryTexts } from '@/domain/check-summary';
 import { formatInZone, formatNotificationTime } from '@/domain/dates';
+import { homeworkAssignmentLabelWithTopics } from '@/domain/homework-label';
 import { breakQuotes, factsOf, keepDashes, keepDots, keepTimes, keepTogether } from '@/domain/keep-together';
 import { leftLessonOfNotice, lessonOfNotice, rowsOfLesson, startBefore, type LessonMove } from '@/domain/lesson-move';
 import { pastMomentInWords, type NearDayTexts } from '@/domain/lesson-when';
 import { DAY_MS, HOUR_MS } from '@/domain/moscow-time';
 import { NOTIFICATION_TYPES, renderNotificationText } from '@/domain/notification-text';
 import { studentLessonName, topicFact, type TopicFactTexts } from '@/domain/student-lesson-name';
-import { capitalized } from '@/domain/text';
+import { capitalized, uncapitalized } from '@/domain/text';
 import { zonedDayKey, type DisplayZone } from '@/domain/time-zone';
 import { getDictionary } from '@/i18n/get-dictionary';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
@@ -22,6 +23,20 @@ import type { AppLink } from '@/navigation/routes';
  */
 export function newsKey(item: Pick<NotificationItem, 'id' | 'createdAt'>): string {
   return `${item.id} ${item.createdAt}`;
+}
+
+/**
+ * The rows as the sheet draws them: what has not been read first, then the rest, each newest first — an unread row of the 24th lay under nine
+ * read ones while the bell said «1» (Игорь, round 9). That is made when the sheet opens (`seen` null); from then on nothing jumps: `seen` — the
+ * `newsKey` of its rows as they stand — keeps every row in its place, read or not, and what has arrived, a row raised again too, comes on top.
+ */
+export function bellOrder<T extends Pick<NotificationItem, 'id' | 'createdAt' | 'readAt'>>(items: readonly T[], seen: readonly string[] | null): T[] {
+  const newest = [...items].sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
+  if (seen === null) return [...newest.filter((item) => item.readAt === null), ...newest.filter((item) => item.readAt !== null)];
+  const place = new Map(seen.map((key, index) => [key, index]));
+  const placeOf = (item: T) => place.get(newsKey(item)) ?? -1;
+  // A stable sort: what has arrived keeps the newest first.
+  return newest.sort((left, right) => placeOf(left) - placeOf(right));
 }
 
 /**
@@ -78,7 +93,7 @@ export type StudentRowTexts = {
   checked: string;
   checkedNothing: string;
   numberForms: readonly string[];
-  correct: string;
+  correctForms: readonly string[];
   redo: string;
   teacher: string;
   done: string;
@@ -102,6 +117,8 @@ export type StudentRowTexts = {
   pickAnother: string;
   /** «Индивидуальное», `m.student.schedule.individual`. */
   individual: string;
+  /** «Осталось {left} из {total}», `m.common.numbers.leftOf`. */
+  leftOf: string;
 } & TopicFactTexts;
 
 /** A homework as the student knows it: «ДЗ 1 · Квадратные функции», or the teacher's own name of it. */
@@ -110,8 +127,35 @@ export type HomeworkName = { label: string; named: boolean };
 /** The end of a check. `summary` — the line of the homework's page («Верно: 113 · …»), null when the check found nothing to name. */
 export type BellCheck = { at: string; summary: string | null; completed: boolean };
 
-/** What the app knows of a homework: its name and the ends of its checks. */
-export type BellHomework = HomeworkName & { checks?: readonly BellCheck[] };
+/** What the app knows of a homework: its name, the ends of its checks and how many of its numbers are not done yet. */
+export type BellHomework = HomeworkName & { checks?: readonly BellCheck[]; left?: { left: number; total: number } };
+
+/**
+ * A homework in a row of the bell: «ДЗ 1 · Квадратные функции», or the teacher's own name with a topic after it — alone it did not say which
+ * homework it was. One topic and how many more: the six of «Большое повторение: 40 номеров» took four lines (Артём, round 9). `topicMore` — «{topic}
+ * и ещё {n}».
+ */
+export function bellHomeworkName(item: Pick<HomeworkDeadlineSummary, 'title' | 'orderInTopic' | 'mainTopicTitle' | 'topicTitle'>, topicMore: string, locale: Locale): HomeworkName {
+  const named = Boolean(item.title?.trim());
+  const main = item.mainTopicTitle.trim();
+  const all = item.topicTitle.trim();
+  // The main one stands first in the line of all of them.
+  const more = named && main !== '' && all.startsWith(`${main}, `) ? all.slice(main.length + 2).split(', ').length : 0;
+  const topicTitle = more > 0 ? format(topicMore, { topic: main, n: more }) : all;
+  return { label: homeworkAssignmentLabelWithTopics({ ...item, topicTitle }, locale), named };
+}
+
+/**
+ * The same of a row whose homework is named by its params, «Учитель проверил ДЗ», «Полина Морозова прислала решение»: two whole topics after the
+ * teacher's own name stood in them next to «Совместная работа и ещё 1» of the row above, five lines of one homework (Софья, Анна, round 9). The params
+ * hold the topics in one line, the main one first; a comma inside a title goes on with a small letter. Null — there is nothing to shorten.
+ */
+function withTopicsCounted(params: NotificationItem['params'], topicMore: string): NonNullable<NotificationItem['params']> | null {
+  const { title, topics } = params ?? {};
+  if (typeof title !== 'string' || title.trim() === '' || typeof topics !== 'string') return null;
+  const [topic, ...rest] = topics.split(/, (?=[^\p{Ll}])/u);
+  return rest.length > 0 ? { ...params, topics: format(topicMore, { topic, n: rest.length }) } : null;
+}
 
 type StudentRow = Pick<NotificationItem, 'type' | 'title' | 'body' | 'params' | 'target' | 'createdAt'>;
 
@@ -159,12 +203,36 @@ export function bellMoment(value: unknown, locale: Locale, zone: DisplayZone): s
   return day ? `${day}, ${formatInZone(at, 'time', locale, zone) ?? ''}` : null;
 }
 
-/** «Номера 204, 207 · до ср, 30 декабря, 20:00» of a homework that has been set, or has got its deadline; null — an old row without them. */
+/** So many numbers a row names; of more it says how many they are: forty of them were eight lines (Артём, Мария, round 9). */
+const NUMBERS_NAMED = 6;
+
+/** How many numbers a list of the server has, «204, 207»; 0 — none. */
+function numbersIn(list: unknown): number {
+  return typeof list === 'string' ? list.split(',').filter((number) => number.trim() !== '').length : 0;
+}
+
+/**
+ * «Номера 204, 207 · до ср, 30 декабря, 20:00» of a homework that has been set, or has got its deadline, «40 номеров · до …» of a long one; null
+ * — an old row without them.
+ */
 function setText(params: NotificationItem['params'], t: StudentRowTexts, locale: Locale, zone: DisplayZone): string | null {
-  const numbers = typeof params?.numbers === 'string' ? params.numbers.trim() : '';
-  if (numbers === '') return null;
+  const count = numbersIn(params?.numbers);
+  if (count === 0) return null;
+  const numbers = String(params?.numbers).trim();
   const until = bellMoment(params?.deadlineAt, locale, zone);
-  return [format(Number(params?.count) > 1 ? t.numbersMany : t.numberOne, { numbers }), until && format(t.until, { when: until })].filter(Boolean).join(' · ');
+  const what = count > NUMBERS_NAMED ? format(plural(locale, count, t.numberForms), { n: count }) : format(count > 1 ? t.numbersMany : t.numberOne, { numbers });
+  return [what, until && format(t.until, { when: until })].filter(Boolean).join(' · ');
+}
+
+/** The params of a change with its long lists counted: without the numbers themselves the server's own words say how many («добавлено: 12»). */
+function withLongCounted(params: NotificationItem['params']): NotificationItem['params'] {
+  const added = numbersIn(params?.addedNumbers);
+  const removed = numbersIn(params?.removedNumbers);
+  return {
+    ...params,
+    ...(added > NUMBERS_NAMED ? { addedNumbers: null, added } : null),
+    ...(removed > NUMBERS_NAMED ? { removedNumbers: null, removed } : null),
+  };
 }
 
 /**
@@ -176,7 +244,7 @@ function changeText(item: StudentRow, { rows, texts: t, locale, zone }: StudentR
   const before = newestRow(rows, id, (row) => typeof row.params?.deadlineAt === 'string', Date.parse(item.createdAt));
   const sameDeadline = before !== null && Date.parse(String(before.params?.deadlineAt)) === Date.parse(String(item.params?.deadlineAt));
   const until = sameDeadline ? null : bellMoment(item.params?.deadlineAt, locale, zone);
-  const numbers = renderNotificationText(item.type, { ...item.params, deadlineAt: null }, locale, zone)?.body ?? null;
+  const numbers = renderNotificationText(item.type, { ...withLongCounted(item.params), deadlineAt: null }, locale, zone)?.body ?? null;
   const parts = [numbers, until && format(before === null ? t.until : t.newDeadline, { when: until })].filter(Boolean);
   return parts.length > 0 ? capitalized(parts.join(' · ')) : null;
 }
@@ -306,7 +374,8 @@ function lessonText(item: StudentRow, context: StudentRowContext): { title: stri
  * names neither the homework nor what to do; the app has its name (`homeworks`, the deadlines it has read) and drops the zeros.
  * A result names the numbers, as the homework's page does («Верно: 113 · …»), and goes on naming them after the next one: what has
  * been read does not become another text. Of a check this device knows nothing of the server's figures are said: «Проверено: 1
- * номер верно, 1 перерешать» — «верно 1» was read as «№ 1» and as «only one is right». A changed homework says what has been
+ * номер засчитан, 1 перерешать» — «верно 1» was read as «№ 1» and as «only one is right». What the teacher has found says what is left, while
+ * something is: «с ошибками — 1 · осталось 1 из 2» (`leftText`). A changed homework says what has been
  * added and taken away, a deadline is written as in the lists. A lesson is told by `lessonText`. Everything else, and a homework the
  * app does not know, stays as the server has written it. `over` — a homework that has been cancelled since: the row is no news, and is
  * drawn like one that has been read.
@@ -338,23 +407,34 @@ export function studentRowText(item: StudentRow, context: StudentRowContext): { 
   if (isChangedHomework(item)) {
     return { title: format(homework.named ? t.changedNamed : t.changedNumbered, { homework: homework.label }), body: changeText(item, context, id) ?? item.body };
   }
+  if (item.type === NOTIFICATION_TYPES.homeworkReviewed) {
+    const short = withTopicsCounted(item.params, t.topicMore);
+    const body = short ? renderNotificationText(item.type, short, locale)?.body : item.body;
+    return { title: item.title, body: [body, leftText(item, context, id, homework)].filter(Boolean).join(' · ') || null };
+  }
   if (item.type !== NOTIFICATION_TYPES.homeworkChecked || !item.params) return asWritten;
 
   const check = recordOfRow(item, rows, id, homework.checks ?? []);
   if (check?.summary) return { title: homework.label, body: [check.summary, check.completed ? t.done : null].filter(Boolean).join(' · ') };
 
   const { params } = item;
-  const parts = (
-    [
-      [params.correct, t.correct],
-      [params.incorrect, t.redo],
-      [params.uncertain, t.teacher],
-    ] as const
-  )
+  const correct = Number(params.correct);
+  const counted = correct > 0 ? format(plural(locale, correct, t.correctForms), { n: correct }) : null;
+  const rest = ([[params.incorrect, t.redo], [params.uncertain, t.teacher]] as const)
     .filter(([value]) => Number(value) > 0)
     // The first figure says what is counted, the others go on from it.
-    .map(([value, text], index) => format(text, { n: index === 0 ? format(plural(locale, Number(value), t.numberForms), { n: Number(value) }) : Number(value) }));
+    .map(([value, text], index) => format(text, { n: counted === null && index === 0 ? format(plural(locale, Number(value), t.numberForms), { n: Number(value) }) : Number(value) }));
+  const parts = counted === null ? rest : [counted, ...rest];
   return { title: homework.label, body: parts.length > 0 ? format(t.checked, { summary: parts.join(', ') }) : t.checkedNothing };
+}
+
+/**
+ * «осталось 1 из 2» of a homework the teacher has checked: «с ошибками — 1» is counted as done, and the row was silent about the number that is not
+ * (Софья, round 9). Of its newest row alone, and by homeworks that were read after it had been written; null — nothing is left, or it is not known.
+ */
+function leftText(item: StudentRow, { rows, homeworksAsOf, texts: t }: StudentRowContext, id: string, { left }: BellHomework): string | null {
+  const isNewest = newestRow(rows, id, (row) => row.type === NOTIFICATION_TYPES.homeworkReviewed)?.createdAt === item.createdAt;
+  return left && left.left > 0 && isNewest && isWrittenBefore(item, homeworksAsOf) ? uncapitalized(format(t.leftOf, left)) : null;
 }
 
 /** When the lesson of a row begins; null — the row names none. */
@@ -397,18 +477,21 @@ export function unreadOfSameLesson<R extends Pick<NotificationItem, 'type' | 'pa
 // ───────────────────────────── the rows of the staff ─────────────────────────────
 
 /** `m.shell.notifications`: what a check has left in the homework of a teacher's row. */
-export type StaffRowTexts = { staffChecked: string; staffCredited: string; staffNotSolved: string; staffToReview: string };
+export type StaffRowTexts = { staffChecked: string; staffCredited: string; staffNotSolved: string; staffToReview: string } & Pick<TopicFactTexts, 'topicMore'>;
 
 /**
  * «ДЗ 3 · Логарифмы · автопроверка: засчитано — 3» of the row «Софья Орлова прислала решение». The server counts the verdicts, «верно —
  * 3», and the homework the row opens has 2 green and 1 yellow: a number that was red is «с ошибками» after a right answer (Анна, Игорь,
  * round 7). So the row says what the card there says, «засчитано» and «на проверку». Photos that wait, a check that has found nothing and
- * every other row stay as the server has written them. [MOBILE]: the bell of the site keeps «верно».
+ * every other row stay as the server has written them, but for the topics after the teacher's own name of a homework (`withTopicsCounted`).
+ * [MOBILE]: the bell of the site keeps «верно».
  */
 export function staffRowText(item: Pick<NotificationItem, 'type' | 'title' | 'body' | 'params'>, texts: StaffRowTexts, locale: Locale): { title: string; body: string | null } {
-  const asWritten = { title: item.title, body: item.body };
-  const { params } = item;
-  if (item.type !== NOTIFICATION_TYPES.homeworkSubmitted || !params || Number(params.photos) > 0 || params.nothingFound === true) return asWritten;
+  if (item.type !== NOTIFICATION_TYPES.homeworkSubmitted || !item.params) return { title: item.title, body: item.body };
+  const short = withTopicsCounted(item.params, texts.topicMore);
+  const params = short ?? item.params;
+  const asWritten = { title: item.title, body: short ? (renderNotificationText(item.type, short, locale)?.body ?? item.body) : item.body };
+  if (Number(params.photos) > 0 || params.nothingFound === true) return asWritten;
   const summary = (
     [
       [params.correct, texts.staffCredited],

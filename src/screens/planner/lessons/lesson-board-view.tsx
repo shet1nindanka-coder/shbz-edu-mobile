@@ -64,6 +64,7 @@ import {
   canMove,
   classTopic,
   homeworkTooEarly,
+  isSolvedBefore,
   joinRequestRows,
   leadersLine,
   lessonStateAction,
@@ -496,6 +497,7 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
         spentMinutes={spentByItem(participant, lesson.startsAt)[current.id]}
         now={now}
         live={lesson.status === 'ACTIVE'}
+        solvedBefore={isSolvedBefore(current, lesson.status)}
         unseen={isUnseen(current)}
         answerShown={answersShown}
         onToggleAnswer={() => setAnswersShown((shown) => !shown)}

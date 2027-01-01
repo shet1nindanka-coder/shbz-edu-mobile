@@ -10,6 +10,7 @@ import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Button, Enter, Icon, Notice, PressableScale, SectionCaption, Text, TextButton, useCopyFeedback, useEventAnnouncement, useTextScale } from '@/ui';
 
 import { buildCredentialLines, credentialsMessage, type CredentialLine } from './credentials-message';
+import { UnderAge } from './under-age';
 import { useLatched } from './use-latched';
 
 /**
@@ -23,6 +24,8 @@ export type CreatedCredentials = {
   password: string;
   changed?: boolean;
   role?: 'STUDENT' | 'TEACHER';
+  /** Of a student: the way to his card after «Готово». */
+  studentId?: string;
   parent?: { studentId: string; link: string };
 };
 
@@ -41,6 +44,8 @@ const FOR_PARENT = 'parent';
 
 /** «Скопировать» with its icon at the default text size: two such buttons stand in one row where both fit whole. */
 const BUTTON_WIDTH = 140;
+/** «Скопировать вход» with its icon. */
+const COPY_WIDTH = 184;
 
 const ignoreClose = () => undefined;
 
@@ -55,8 +60,10 @@ const ignoreClose = () => undefined;
  * §1a).
  *
  * A new student has a second message, to his parent, with the link to the consent (100 §6.6): under the first, whole — a LEGAL TEXT, never folded —,
- * with a button of its own that is in sight at once. The two never merge: the password is the student's, the link the parent's. Copied or shared, the link
- * counts as sent, for every teacher.
+ * with a button of its own that is in sight at once. The two never merge: the password is the student's, the link the parent's — and the first button is
+ * «Скопировать вход», the bare «Скопировать» was taken for the one of the letter (Светлана, round 9). Copied or shared, the link
+ * counts as sent, for every teacher. Between them stands what nobody but the teacher knows: he is under fourteen, and the AI is turned off right here
+ * (`UnderAge`).
  */
 export function CredentialsSheet({ credentials, onDone }: CredentialsSheetProps) {
   const styles = useStyles();
@@ -116,12 +123,12 @@ export function CredentialsSheet({ credentials, onDone }: CredentialsSheetProps)
 
   const copyButton = (
     <Button
-      label={copied === WHOLE_MESSAGE ? t.copied : t.copy}
+      label={copied === WHOLE_MESSAGE ? t.copied : parent ? m.teacher.students.copyAccess : t.copy}
       size={parent ? 'md' : 'lg'}
       leftIcon={copied === WHOLE_MESSAGE ? 'check' : 'copy'}
       onPress={copyMessage}
       // The main action takes its own row («Скопировано» is long); «Поделиться» and «Готово» share the next.
-      style={parent ? [styles.beside, { flexBasis: BUTTON_WIDTH * scale }] : [styles.action, styles.actionWide]}
+      style={parent ? [styles.beside, { flexBasis: COPY_WIDTH * scale }] : [styles.action, styles.actionWide]}
       testID="credentials-copy"
     />
   );
@@ -208,6 +215,7 @@ export function CredentialsSheet({ credentials, onDone }: CredentialsSheetProps)
                 {copyButton}
                 {shareButton}
               </View>
+              <UnderAge key={parent.studentId} studentId={parent.studentId} />
               <View style={styles.parent}>
                 <SectionCaption style={styles.parentCaption}>{tc.messageTitle}</SectionCaption>
                 <View style={[styles.message, styles.parentMessage]}>
@@ -224,10 +232,6 @@ export function CredentialsSheet({ credentials, onDone }: CredentialsSheetProps)
                     testID="credentials-parent-share"
                   />
                 ) : null}
-                {/* Not a hint: nobody but the teacher knows the age, and nobody but him can turn it off. */}
-                <Text variant="small" color="textMuted" testID="credentials-under-age">
-                  {tc.underAgeNote}
-                </Text>
               </View>
             </>
           ) : null}

@@ -383,3 +383,16 @@ test("describeAttentionItem: подписи по-английски, звонк�
 test("shortStudentNames: first word, the full name when the first word repeats", () => {
   assert.deepEqual(shortStudentNames(["Кирилл Тестовый", "Даша А", "Даша Б", " Глеб "]), ["Кирилл", "Даша А", "Даша Б", "Глеб"]);
 });
+
+// [MOBILE] Round 9: «на проверку · 4 номера» led to a homework with three of them, and the lesson with the fourth was named nowhere.
+test("lessonReview: the lesson that waits is named also while a homework waits beside it", () => {
+  const atLesson = { count: 1, lessonId: "lesson-1" };
+  const sent = homework("Логарифмы", "2026-11-12T20:00:00+03:00", [GREEN, null, null, null], { handedIn: true });
+  const both = summarizeStudentAttention(student("s", "Полина", { lessonReview: atLesson, homeworks: [sent] }), NOW);
+  const lesson = summarizeStudentAttention(student("s", "Полина", { lessonReview: atLesson }), NOW);
+  const none = summarizeStudentAttention(student("s", "Полина", { lessonReview: { count: 0, lessonId: "lesson-1" }, redCount: 1 }), NOW);
+
+  assert.deepEqual([both?.review, both?.reviewLessonId, both?.lessonReview], [4, null, atLesson]);
+  assert.deepEqual([lesson?.review, lesson?.reviewLessonId, lesson?.lessonReview], [1, "lesson-1", atLesson]);
+  assert.deepEqual([none?.reviewLessonId, none?.lessonReview], [null, null]);
+});

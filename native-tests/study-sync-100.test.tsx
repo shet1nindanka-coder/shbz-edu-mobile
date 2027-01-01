@@ -21,20 +21,20 @@ const colourOf = (app: AppHandle, testID: string, words: string) => {
 const WAITS = 'сдано, ждёт проверки';
 
 describe('a pupil without the AI (Лев)', () => {
-  it('has one word for what he has sent, on the overview and in «Расписание», and the red deadline only beside what came late', async () => {
+  it('has one word for what he has sent, on the overview and in «Расписание», and of what came late only that it did', async () => {
     const app = await as('lev@example.com', '/student');
     const sent = spoken(app, 'home-upcoming-card-hw_orphan_sent');
     expect(sent).toContain(`${WAITS}, до `);
     expect(sent).not.toContain('просрочено');
-    expect(spoken(app, 'home-upcoming-card-hw_orphan_late')).toContain(`${WAITS}, просрочено `);
+    // CORRECTION of the ninth walk: «просрочено 9 дней» beside the word asked for what had been done.
+    expect(spoken(app, 'home-upcoming-card-hw_orphan_late')).toContain(`${WAITS}, после срока`);
 
     await app.open('/student/deadlines');
     await wait(app, 2_000, 'the schedule');
-    // The nearest one stands on top with the word and its deadline: more photos may still go by it.
-    const next = spoken(app, 'schedule-next-deadline');
-    expect(next).toMatch(/просрочено|до /);
-    // Red: the late one and the one that is to be done again; green: the day of what was sent.
-    expect(count(app, 'calendar-mark-sent')).toBe(1);
+    // On top stands one that is his to do; what was sent gives its place to it.
+    expect(spoken(app, 'schedule-next-deadline')).not.toContain(WAITS);
+    // Green: the days of what was sent, in time and late.
+    expect(count(app, 'calendar-mark-sent')).toBe(2);
     const day = all(root(app), (node) => node.props.testID === 'calendar-mark-sent')[0]!;
     let cell: HostNode | null = day;
     while (cell && !String(cell.props.testID).startsWith('calendar-day-')) cell = cell.parent;
@@ -58,9 +58,9 @@ describe('a pupil without the AI (Лев)', () => {
     await app.open(`/student/numbers/${untouched.number}`);
     await wait(app, 2_000, 'the number');
     expect(textIn(app, 'number-card-hint')).toBe('Отметки ставит учитель.');
-    expect(spoken(app, 'number-homework')).toMatch(new RegExp(`${WAITS}, просрочено`));
-    // The word waits for the teacher: muted. The deadline is red.
-    expect(colourOf(app, 'number-homework', WAITS)).not.toBe(colourOf(app, 'number-homework', plain(spoken(app, 'number-homework').split(`${WAITS}, `)[1]!)));
+    expect(spoken(app, 'number-homework')).toMatch(new RegExp(`${WAITS}, после срока$`));
+    // All of it waits for the teacher: muted, nothing red.
+    expect(colourOf(app, 'number-homework', WAITS)).toBe(colourOf(app, 'number-homework', 'после срока'));
   });
 });
 

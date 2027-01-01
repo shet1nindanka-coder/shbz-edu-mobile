@@ -3,7 +3,7 @@ import { View } from 'react-native';
 
 import type { ScheduleLessonDto, TheoryLibraryResponse } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
-import { keepDots, keepTimes, keepTogether } from '@/domain/keep-together';
+import { keepDots, keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
 import { formatLessonWhen } from '@/domain/lesson-when';
 import { lessonPhase } from '@/domain/schedule-view';
 import { studentLessonName } from '@/domain/student-lesson-name';
@@ -35,9 +35,12 @@ import {
   lessonMeta,
   lessonRange,
   lessonWhen,
+  namedTopics,
   opensInTab,
   opensInsteadOf,
   placeOfOthers,
+  teachersLine,
+  titleBesideSame,
   topicsLine,
   type ScheduleMutation,
 } from './schedule-model';
@@ -90,7 +93,8 @@ const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
  * к занятию» while an own lesson can be entered. An own lesson that is ahead says where and from when one goes in, and whether the
  * phone will remind of it; one he is not in — that it takes place in the app, and in which tab: nobody had told a newcomer (Марк, round 8). One the teacher has moved says where it stood. Another lesson of his at the same time, or one he waits to be
  * let into, is named over the button: nothing is forbidden. Under its topics — the theory of each that has a file, as on «Занятие»: the only
- * thing to press in the window of a lesson the teacher had set was a grey «Отменить запись» (Вера).
+ * thing to press in the window of a lesson the teacher had set was a grey «Отменить запись» (Вера). One of others that is over has the theory
+ * of the topic its name says, word for word.
  *
  * What the press will come to is said before it (test people, round 4; consequences, not hints: 98 O10): a sign-up can be cancelled
  * until the start, a full lesson gets its button back when a place becomes free, of two lessons at one hour it says which one «Занятие»
@@ -229,12 +233,15 @@ export function ScheduleLessonSheet({
       announce(kind === 'signUp' ? t.enrolledBadge : kind === 'requestJoin' ? t.requestedBadge : copy.withdrawn);
     };
     const askCancel = () => {
+      const leaders = teachersLine(lesson, { ...t, noTeacher: '' });
       setConfirm({
         id: lesson.id,
         text: [
           // Each in a line of its own: after the name the line broke inside «17:00–18:00», and that is what the question is about.
           keepTimes(keepDots(lesson.nameNearTime)),
           `${keepTogether(lessonWhen(lesson, now, locale, zone, next))}.`,
+          // Of two «Математика» at one hour the name and the time are the same (Вера, round 9).
+          leaders && `${keepNames(leaders, lesson.teacherNames)}.`,
           // Without a limit there is a place for everybody.
           lesson.capacity === null ? null : copy.cancelSeat,
           // An open lesson has topics only from the set that was made for him.
@@ -334,8 +341,10 @@ export function ScheduleLessonSheet({
   const body = (() => {
     if (!lesson) return null;
     const isAhead = lesson.enrolled && lesson.status !== 'FINISHED';
-    const theory = isAhead ? theoryOfLesson(lesson.topicTitles, library ?? []) : [];
-    const theoryReading = isAhead && libraryReading;
+    // Of a lesson of others that is over there was nothing to read: a topic its very name has is the one thing known of it (Вера, round 9).
+    const theoryTopics = isAhead ? lesson.topicTitles : namedTopics(lesson);
+    const theory = theoryOfLesson(theoryTopics, library ?? []);
+    const theoryReading = libraryReading && theoryTopics.length > 0;
     // Each of them is named in a row of its own then.
     const topics = theoryReading || lesson.topicTitles.every((title) => theory.some((topic) => topic.title === title)) ? null : topicsLine(lesson, next);
     const move = moveOf(lesson);
@@ -356,7 +365,9 @@ export function ScheduleLessonSheet({
       const name = studentLessonName(clash, copy.individual);
       // After his own request «ты уже ждёшь ответа» stood beside «Ждём ответа учителя» and was read as said twice.
       const sentence = clash.enrolled ? copy.busy : lesson.signup === 'requested' ? copy.askedToo : copy.busyAsked;
-      const one = clashLine(format(sentence, { title: name, time: lessonRange(clash, locale, zone) }), name);
+      // With the same name as the title of this very window it is told apart by who leads it.
+      const title = titleBesideSame(name, studentLessonName(lesson, copy.individual), clash.teacherNames);
+      const one = clashLine(format(sentence, { title, time: lessonRange(clash, locale, zone) }), name);
       const all = more.length > 0 ? format(copy.busyMore, { busy: one, n: more.length }) : one;
       const asks = offers?.mutation === 'requestJoin' || lesson.signup === 'requested';
       // Two of his own at one hour: said where this one never comes up in «Занятие».
@@ -422,7 +433,7 @@ export function ScheduleLessonSheet({
           </Text>
         ) : null}
         {theoryReading
-          ? lesson.topicTitles.map((title, index) => (
+          ? theoryTopics.map((title, index) => (
               <View key={title} style={styles.theoryReading} testID="schedule-sheet-theory-reading">
                 <Skeleton width="55%" index={index} />
               </View>

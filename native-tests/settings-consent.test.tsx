@@ -3,6 +3,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { ApiError } from '@/api/errors';
+import { shell } from '@/i18n/mobile/shell';
 import { ru } from '@/lib/i18n/dictionaries/ru';
 import { CONSENT_VERSION } from '@/lib/legal/documents/consent';
 
@@ -84,6 +85,64 @@ describe('he changes his mind', () => {
     expect(textAt(app, 'settings-ai-state')).toMatch(sentence(set.ownNo));
     expect(button(app)).toBe('on');
     expect(own(app, 'kirill@example.com')).toMatchObject([{ aiAllowed: false }]);
+  });
+
+  // Полина, round 9: nothing said that the photos she had attached would wait for the teacher.
+  it('the question names the homeworks whose photos the teacher will check, apart from the legal text', async () => {
+    const copy = shell.ru.settings;
+    const photo = (app: Pick<AppHandle, 'mock'>, assignmentId: string) => {
+      const { store } = app.mock.backend;
+      const [known] = store.homeworkPhotos.all();
+      if (!known) throw new Error('a photo is needed');
+      store.homeworkPhotos.insert({ ...known, id: `pht_${assignmentId}`, assignmentId });
+    };
+    const app = await visit({
+      as: 'maria@example.com',
+      url: '/settings',
+      consents: 'fixtures',
+      arrange: (launched) => {
+        const { store } = launched.mock.backend;
+        for (const row of store.homeworkPhotos.all()) if (store.homeworks.get(row.assignmentId)?.studentId === 'usr_maria') store.homeworkPhotos.delete(row.id);
+      },
+    });
+    await tap(app, '#settings-ai-off');
+    await slide(app);
+    expect(hasTestId(app, 'settings-ai-photos')).toBe(false);
+    await tap(app, '#settings-ai-keep');
+    await slide(app);
+    const { store } = app.mock.backend;
+    const [homework] = store.homeworks.filter((row) => row.studentId === 'usr_maria');
+    if (!homework) throw new Error('a homework of hers is needed');
+    store.homeworks.update(homework.id, { title: 'Контрольная', deadlineAt: new Date(Date.now() + 86_400_000).toISOString() });
+    for (const link of store.homeworkNumbers.by('assignmentId', homework.id)) store.statuses.deleteWhere((row) => row.studentId === 'usr_maria' && row.homeworkNumberId === link.homeworkNumberId);
+    photo(app, homework.id);
+    await app.rntl.act(async () => void app.queryClient.refetchQueries({ queryKey: ['studentWork', 'listHomeworks'] }));
+    await slide(app);
+    await tap(app, '#settings-ai-off');
+    await slide(app);
+    expect(textAt(app, 'settings-ai-photos')).toBe(copy.aiOffPhotos.replace('{homeworks}', 'Контрольная'));
+    for (const text of [t.turnOffEffect, t.turnOffErased, t.turnOffSent]) expect(textAt(app, 'settings-ai-off-confirm')).toContain(text);
+
+    // Off, the photo is with the teacher; on again it stays there, and the card says so until the page is left.
+    await tap(app, '#settings-ai-off-confirmed');
+    await slide(app);
+    expect(hasTestId(app, 'settings-ai-waiting')).toBe(false);
+    for (const row of store.homeworkPhotos.by('assignmentId', homework.id)) store.homeworkPhotos.update(row.id, { createdAt: new Date().toISOString() });
+    await tap(app, '#settings-ai-on');
+    await slide(app);
+    await app.rntl.fireEvent.press(byTestId(app, 'ai-consent-allow') as never);
+    // Мария: the sentence and the button are one answer, also while the window is on its way out.
+    for (let step = 0; step < 12; step += 1) {
+      await app.advance(100);
+      const isOn = button(app) === 'off';
+      expect(sentence(isOn ? set.ownYes : set.ownNo).test(textAt(app, 'settings-ai-state'))).toBe(true);
+    }
+    await slide(app);
+    expect(textAt(app, 'settings-ai-waiting')).toBe(`${copy.aiOnWaiting}${shell.ru.tabs.homeworks}`);
+    await tap(app, '#settings-ai-homeworks');
+    expect(app.path()).toBe('/student/homeworks');
+    await app.open('/settings');
+    expect([button(app), hasTestId(app, 'settings-ai-waiting')]).toEqual(['off', false]);
   });
 
   it('closed without an answer nothing has changed', async () => {

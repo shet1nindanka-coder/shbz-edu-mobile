@@ -26,6 +26,8 @@ export type SegmentedProps<T extends string> = {
   /** Selected value; `null` = nothing selected (the indicator fades out). */
   value: T | null;
   onChange: (value: T) => void;
+  /** A press on the value that is chosen already, where it means something: the tab of a page brings it to its top. Default: nothing happens. */
+  onPressSelected?: () => void;
   /** Accessible name of the group. */
   accessibilityLabel?: string;
   /** Full width with equal segments (`--fill`): settings blocks, in-page tabs on phones. */
@@ -62,6 +64,7 @@ export function Segmented<T extends string>({
   options,
   value,
   onChange,
+  onPressSelected,
   accessibilityLabel,
   fill = false,
   plain = false,
@@ -132,7 +135,8 @@ export function Segmented<T extends string>({
                 accessibilityState={role === 'tab' ? { selected, disabled: inactive } : { checked: selected, disabled: inactive }}
                 disabled={inactive}
                 onPress={() => {
-                  if (!selected) onChange(option.value);
+                  if (selected) onPressSelected?.();
+                  else onChange(option.value);
                 }}
                 onLayout={(event) => {
                   onSpanLayout(index, event);

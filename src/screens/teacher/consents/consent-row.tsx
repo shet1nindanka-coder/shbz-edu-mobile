@@ -7,7 +7,8 @@ import { makeStyles } from '@/theme';
 import { Avatar, Chip, ListRow, Text, accessibilityLabelOf } from '@/ui';
 
 import { usePanelRow } from '../students/use-panel-row';
-import { aiChip, consentLine, waitsForTeacher } from './words';
+import { useConsentLine } from './use-consent-line';
+import { aiChip } from './words';
 
 export type ConsentRowProps = {
   row: StudentConsentRow;
@@ -24,21 +25,23 @@ export type ConsentRowProps = {
 
 /**
  * One student of «Согласия родителей» (100 §6.4 R18): the name with «с нейросетью» / «без нейросети» in its line — grey both, green is «решено» —,
- * and under it the whole state, up to three lines: it is what the page is opened for. It is darker while the next move is the teacher's.
+ * and under it the whole state, up to three lines: it is what the page is opened for. At the right «пора», when a parent has been waited for long
+ * enough to be reminded.
  * No button of its own: the row opens the message.
  */
 export function ConsentRow({ row, now, selected, panel, divider, onPress, rowRef }: ConsentRowProps) {
   const styles = useStyles();
   const panelRow = usePanelRow();
-  const { dict, locale, zone } = useI18n();
-  const t = dict.consent.teacher;
-  const chip = aiChip(row.ai, t.chips);
-  const line = consentLine(row, { texts: t, locale, zone, now, chip: true });
+  const { dict, m } = useI18n();
+  const chip = aiChip(row.ai, dict.consent.teacher.chips);
+  const line = useConsentLine()(row, now, { list: true });
+  // By a shade of grey whose move it is was not seen (four people, round 9): the word of «Звонки», in its colour.
+  const due = row.parent === 'remind' ? m.teacher.consents.due : null;
   return (
     <View ref={rowRef} collapsable={false}>
       <ListRow
         title={row.name}
-        titleLines={2}
+        titleLines={3}
         titleRight={chip ? <Chip label={chip} tone="muted" testID={`consent-chip-${row.id}`} /> : undefined}
         subtitleNode={
           <View style={styles.texts}>
@@ -48,16 +51,17 @@ export function ConsentRow({ row, now, selected, panel, divider, onPress, rowRef
                 {row.login}
               </Text>
             ) : null}
-            <Text variant="small" color={waitsForTeacher(row.parent) ? 'label' : 'textMuted'} numberOfLines={3}>
+            <Text variant="small" color="textMuted" numberOfLines={3}>
               {line}
             </Text>
           </View>
         }
         left={<Avatar name={row.name} tone="neutral" />}
+        right={due ? <Chip label={due} tone="yellow" testID={`consent-due-${row.id}`} /> : undefined}
         selected={selected}
         {...(panel ? panelRow(selected, divider) : { divider })}
         onPress={() => onPress(row)}
-        accessibilityLabel={accessibilityLabelOf([row.name, row.login ? `${dict.students.credentials.login}: ${row.login}` : null, chip, line], '. ')}
+        accessibilityLabel={accessibilityLabelOf([row.name, row.login ? `${dict.students.credentials.login}: ${row.login}` : null, due, chip, line], '. ')}
         testID={`consent-row-${row.id}`}
       />
     </View>

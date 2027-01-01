@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { Share } from 'react-native';
 
-import { byTestId, hasTestId, locate, tap, visibleText, visit } from './support/drive';
+import { byTestId, hasTestId, tap, visibleText, visit } from './support/drive';
 import type { AppHandle } from './support/launch';
 import { textOf } from './support/tree';
 
@@ -21,9 +21,17 @@ afterEach(() => {
 });
 
 describe('the line about the AI and the parent', () => {
-  it('sends the message through the share sheet and marks it only once it has gone; 45 seconds later the open card has the answer', async () => {
+  it('opens the message, which is read before it is sent: shared it is marked, and 45 seconds later the open card has the answer', async () => {
     const app = await open(card('usr_kirill'));
     expect(text(app, 'consent-line')).toMatch(/^Нейросеть ученик разрешит сам, когда впервые отдаст ей решение\. Сообщение родителю подготовил Игорь Соколов .+, ответа нет$/);
+    // The button sent at once, and a teacher who wanted to read it first wrote to a mother (round 9): now it opens the message whole.
+    expect(text(app, 'consent-message')).toBe('Сообщение родителю');
+    expect(hasTestId(app, 'consent-send')).toBe(false);
+    await tap(app, '#consent-message');
+    await app.settle();
+    expect(text(app, 'consent-panel-message')).toMatch(/^Здравствуйте! Кирилл занимается на учебной платформе нашей школы\./);
+    expect(hasTestId(app, 'consent-open-summary')).toBe(false);
+    expect(text(app, 'consent-line')).toContain('Игорь Соколов');
     expect(text(app, 'consent-send')).toBe('Отправить ссылку');
 
     // Closed without a choice: nobody has been written to.
@@ -37,12 +45,14 @@ describe('the line about the AI and the parent', () => {
 
     answerShare(Share.sharedAction);
     await tap(app, '#consent-send');
-    expect(text(app, 'consent-line')).toContain('Сообщение родителю подготовила Анна Петрова');
+    expect(text(app, 'consent-line')).toContain('Сообщение родителю подготовили вы');
     expect(hasTestId(app, 'consent-send-error')).toBe(false);
 
     await app.advance(50_000);
     await app.settle();
-    // One muted line, and nothing to press.
+    // The answer stands in the open window, the request is folded; on the page — one muted line, and nothing to press.
+    expect(hasTestId(app, 'consent-panel-message')).toBe(false);
+    expect(hasTestId(app, 'consent-again')).toBe(true);
     expect(text(app, 'consent-line')).toMatch(/^Согласие: Наталья Зайцева, .+ Нейросеть: можно$/);
     expect(hasTestId(app, 'consent-card')).toBe(false);
     expect(hasTestId(app, 'consent-send')).toBe(false);
@@ -52,6 +62,8 @@ describe('the line about the AI and the parent', () => {
     const app = await open(card('usr_kirill'));
     answerShare(Share.sharedAction);
     app.mock.controls.set('forceNextError', { method: 'consent.markConsentLinkSent', error: 'serviceUnavailable', times: 1 });
+    await tap(app, '#consent-message');
+    await app.settle();
     await tap(app, '#consent-send');
     expect(hasTestId(app, 'consent-send-error')).toBe(true);
     expect(text(app, 'consent-line')).toContain('Игорь Соколов');
@@ -59,9 +71,9 @@ describe('the line about the AI and the parent', () => {
 
   it('stands on «Сводка» alone and first; a newcomer has it too', async () => {
     const app = await open(card('usr_timur'));
-    expect(text(app, 'consent-line')).toMatch(/Родитель ещё не ответил$/);
+    expect(text(app, 'consent-line')).toMatch(/Родителю ещё не писали$/);
     const page = plain(visibleText(app));
-    expect(page.indexOf('Родитель ещё не ответил')).toBeLessThan(page.indexOf('ещё не занимался'));
+    expect(page.indexOf('Родителю ещё не писали')).toBeLessThan(page.indexOf('ещё не занимался'));
     for (const tab of ['/review', '/lessons'] as const) {
       const other = await open(card('usr_timur', tab));
       expect(hasTestId(other, 'consent-line')).toBe(false);
@@ -84,9 +96,13 @@ describe('the two rows of the «⋯»', () => {
     const dialog = text(app, 'consent-off-dialog');
     expect(dialog).toMatch(/^Выключить нейросеть\?Полина Морозова/);
     expect(dialog).toContain('Резюме от ИИ, пояснения к наборам');
-    // Without a reason the button takes no press.
-    expect(locate(app, 'button:Выключить')).toBeNull();
+    // Without a reason the button turns nothing off and says what is missing.
+    expect(dialog).toContain('Почему?');
+    await tap(app, 'button:Выключить');
+    expect(text(app, 'consent-off-reason-missing')).toBe('Выберите причину');
+    expect(hasTestId(app, 'consent-off-dialog')).toBe(true);
     await tap(app, '#consent-off-reason-under-age');
+    expect(hasTestId(app, 'consent-off-reason-missing')).toBe(false);
     await tap(app, 'button:Выключить');
     await app.settle();
     expect(hasTestId(app, 'consent-off-dialog')).toBe(false);
@@ -120,6 +136,19 @@ describe('the two rows of the «⋯»', () => {
     await tap(app, 'button:Отменить ответ');
     await app.settle();
     expect(text(app, 'student-card-notice')).toMatch(/Нейросеть: можно$/);
+  });
+
+  it('he has turned it off himself: the row forbids it, and every tab says under his name who checks (round 9)', async () => {
+    const app = await open(card('usr_nikita', '/review'));
+    expect(plain(visibleText(app))).toMatch(/Никита Орехов без нейросети (· )?проверяете вы/);
+    await tap(app, '#student-card-menu');
+    expect(text(app, 'student-menu-ai')).toBe('Запретить нейросеть');
+    await tap(app, '#student-menu-ai');
+    await app.settle();
+    expect(text(app, 'consent-off-dialog')).toMatch(/^Запретить нейросеть\?/);
+    // The button does what the title says: «Выключить» was asked of what is off already (Светлана, round 9).
+    expect(text(app, 'consent-off-dialog')).toMatch(/Запретить$|Запретить[А-Я]/);
+    expect(text(app, 'consent-off-dialog')).not.toContain('Выключить');
   });
 
   it('without a parent’s answer there is nothing to cancel, and the row says so', async () => {

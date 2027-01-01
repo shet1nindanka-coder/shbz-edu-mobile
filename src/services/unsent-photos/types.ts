@@ -17,7 +17,7 @@ export type UnsentPhoto = {
   key: string;
   file: PhotoUpload;
   status: UnsentStatus;
-  /** It was on its way once: the server may have it. */
+  /** It was on its way once: the server may have it. False of one that waits: it is held for the press of the student (`hold`). */
   tried: boolean;
 };
 

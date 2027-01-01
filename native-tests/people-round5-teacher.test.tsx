@@ -77,6 +77,9 @@ afterEach(() => {
 describe('a homework that was begun', () => {
   /** Two numbers that can be given, and a title. */
   const begin = async (app: AppHandle): Promise<void> => {
+    // Most of this topic he is solving already: they stand under their fold (round 9).
+    await tap(app, '#assign-given-toggle');
+    await app.settle();
     const shown = idsOf(app, /^assign-number-\d+$/).filter((id) => !stateOf(app, id).disabled).slice(0, 2);
     for (const id of shown) await tap(app, `#${id}`);
     await tap(app, '#assign-title-open');

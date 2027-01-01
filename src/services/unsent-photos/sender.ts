@@ -3,9 +3,11 @@
  * several requests, one after another; a file that does not fit is named and does not cancel the others, and one that is attached
  * already is told of: the server passes over it without a word.
  *
- * WHO SENDS. A press of the student, always: a shot goes up once right after it is taken or picked (`add`, `settle` — that press is
- * his), and what has not gone goes with his next press (`send`: «Загрузить», «Сдать на проверку»). Nothing is sent again because the
- * connection is back (96 R38). To send a homework photo twice is safe: the server knows it by its bytes.
+ * WHO SENDS. A press of the student, always. Where attaching a photo hands nothing in (the AI modes), a shot goes up once right after it
+ * is taken or picked (`add`, `settle` — that press is his). Where an attached photo IS handed in — the AI is off, the teacher gets it the
+ * moment it is up — the page asks to `hold` it (test people, round 9): the shot waits here, untried, until he presses «Сдать на проверку»,
+ * and a wrong page can still be taken out. What has not gone goes with his next press (`send`). Nothing is sent, or sent again, because
+ * the connection is back (96 R38). To send a homework photo twice is safe: the server knows it by its bytes.
  *
  * The answers are written into the pages the app keeps, whichever page is open: he may be on «обзор» by then.
  * No React: the client, the cache and the words are injected. Tests: tests/unsent-photos.test.ts.
@@ -34,14 +36,17 @@ export type UnsentPhotoTexts = {
   alreadyThere: (n: number) => string;
 };
 
+/** `hold`: no request leaves, the shot waits for the student's press. `UnsentPhoto.tried` stays false: it was never on its way. */
+export type UnsentHold = { hold?: boolean };
+
 export type UnsentPhotoSender = {
   /**
    * Writes the shots down. `cropping` — the crop window is about to open: each goes on with its own `settle`. Without it a photo of a
-   * homework goes up at once. Returns the keys, in the order of the files.
+   * homework goes up at once, or — `hold` — waits for `send`. Returns the keys, in the order of the files.
    */
-  add(place: UnsentPlace, files: readonly PhotoUpload[], options?: { cropping?: boolean }): string[];
-  /** The crop window has given the photo, or null: the student has left it out. A photo of a homework goes up. */
-  settle(key: string, file: PhotoUpload | null): void;
+  add(place: UnsentPlace, files: readonly PhotoUpload[], options?: { cropping?: boolean } & UnsentHold): string[];
+  /** The crop window has given the photo, or null: the student has left it out. A photo of a homework goes up, unless it is held. */
+  settle(key: string, file: PhotoUpload | null, options?: UnsentHold): void;
   /**
    * The press of the student: everything of the homework that has not gone. `left` — how many the server still has not got; `rejected` —
    * how many files it will not take at all: they have left the phone, and whoever hands the homework in after this does it without them.
@@ -126,7 +131,8 @@ export function createUnsentPhotoSender(deps: {
     for (const part of batchParts(batch)) {
       const partKeys = part.map((photo) => photo.key);
       if (stopped) {
-        store.mark(partKeys, { status: stopped });
+        // Its turn did not come, but he has pressed for it as well: it has not gone up, and that is said of each (`notUploaded` of the page).
+        store.mark(partKeys, { status: stopped, tried: true, before: attachedNow(id)?.map((photo) => photo.id) ?? null });
         continue;
       }
       if (isTooHeavy(part)) {
@@ -208,14 +214,14 @@ export function createUnsentPhotoSender(deps: {
   };
 
   return {
-    add(place, files, { cropping = false } = {}) {
+    add(place, files, { cropping = false, hold = false } = {}) {
       const keys = store.add(place, files, cropping ? 'cropping' : 'waiting');
-      if (!cropping && place.kind === 'homework' && keys.length > 0) void enqueue(place.id, keys);
+      if (!cropping && !hold && place.kind === 'homework' && keys.length > 0) void enqueue(place.id, keys);
       return keys;
     },
-    settle(key, file) {
+    settle(key, file, { hold = false } = {}) {
       const place = store.settle(key, file);
-      if (file && place?.kind === 'homework') void enqueue(place.id, [key]);
+      if (file && !hold && place?.kind === 'homework') void enqueue(place.id, [key]);
     },
     async send(assignmentId) {
       const keys = store.entries(homework(assignmentId)).flatMap(({ key, status }) => (status === 'waiting' || status === 'failed' ? [key] : []));

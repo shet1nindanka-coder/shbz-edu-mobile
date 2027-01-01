@@ -3,7 +3,7 @@ import { View, type ViewInstance } from 'react-native';
 
 import type { DerivedLessonStatus, LessonBoardItem, LessonBoardParticipant } from '@/api/types';
 import type { LessonResultNames } from '@/components/lessons';
-import { TileGrid } from '@/components/numbers';
+import { TileGrid, statusLabel } from '@/components/numbers';
 import { capitalized } from '@/domain/text';
 import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
@@ -16,7 +16,7 @@ import { RevealTile, type TileReveal } from '../shared/reveal-tile';
 import { SetActions } from '../shared/set-actions';
 import { SetSummary } from '../shared/set-summary';
 import { useTileColumns } from '../shared/use-tile-columns';
-import { awaitsMark, boardTileStatus, splitParts } from './board-logic';
+import { awaitsMark, boardTileStatus, isSolvedBefore, splitParts } from './board-logic';
 import type { SignalView } from './use-board-signal';
 import type { ParticipantBusy } from './use-lesson-board';
 
@@ -71,8 +71,8 @@ export type ParticipantDetailProps = {
  * One student of the lesson (docs/spec/05-teacher-lessons-plans.md §1.3 "Participant cards"; layout: mockups `PT-board` — a
  * sheet, `T-board` — the panel next to the class). Test people, 26.12.2026: what comes and goes stands in one row — the attendance
  * chip and beside it «в классе с 17:02» with the signal of the class row under it — and the tiles are right under it, coloured by
- * the lesson result, a handed-in one without a mark outlined, one nobody handed in with a dash; the extra part stands apart under
- * its word. Then ONE card, of the picked number, the two buttons that change the set, and at the very end the AI's summary folded
+ * the lesson result, a handed-in one without a mark outlined, one nobody handed in with a dash, before the lesson one he has solved already
+ * with a grey check; the extra part stands apart under its word. Then ONE card, of the picked number, the two buttons that change the set, and at the very end the AI's summary folded
  * to a line. What the AI answers to an edit is the first thing over the numbers (`PlanEditAnswer`): the sheet comes back scrolled to
  * its top. The result buttons are the footer of the sheet / panel (`ItemResultBar`).
  */
@@ -112,6 +112,12 @@ export function ParticipantDetail({
   const cardRef = useRef<ViewInstance>(null);
   const { columns, dense, onLayout } = useTileColumns();
 
+  /** In the words of the card of such a number (`BoardItemCard`). */
+  const beforeText = (item: LessonBoardItem) => {
+    if (item.inHomeworkUntil === null) return statusLabel(item.studentStatus, m.common.statuses);
+    return item.studentStatus === 'GREEN' ? m.planner.lessonBoard.solvedInHomework : m.planner.lessonBoard.countedInHomework;
+  };
+
   const tile = (item: LessonBoardItem) => (
     <RevealTile key={item.homeworkNumberId} homeworkNumberId={item.homeworkNumberId} reveal={reveal} cardRef={cardRef}>
       <NumberTile
@@ -121,14 +127,16 @@ export function ParticipantDetail({
         waiting={awaitsMark(item)}
         unseen={isUnseen(item)}
         skipped={item.result === 'SKIPPED'}
+        solvedBefore={isSolvedBefore(item, lessonStatus)}
         onPress={() => onSelect(item)}
         // The full number, what the lesson says about it and whether it is an extra one: «051004, решил, дополнительный»,
-        // «010206, ждёт отметки».
+        // «010206, ждёт отметки», «218, в ДЗ уже решено».
         accessibilityLabel={accessibilityLabelOf([
           item.number,
-          item.result ? names[item.result] : awaitsMark(item) ? t.overview.segmentAwaiting : m.common.statuses.none.label,
+          item.result ? names[item.result] : awaitsMark(item) ? t.overview.segmentAwaiting : isSolvedBefore(item, lessonStatus) ? null : m.common.statuses.none.label,
           item.isExtra ? t.extraChip : null,
           isUnseen(item) ? m.planner.lessonBoard.unseenAria : null,
+          isSolvedBefore(item, lessonStatus) ? beforeText(item) : null,
         ])}
         testID={`lesson-tile-${item.id}`}
       />

@@ -30,8 +30,10 @@ export type ParentCallEntry = {
 export type ParentCallStudentOverview = {
   studentId: string;
   studentName: string;
-  /** Shown only for full namesakes (`namesakeIds` over the rows on screen). */
+  /** Shown only for a full namesake (`isNamesake`). */
   studentLogin: string;
+  /** [MOBILE] Another student of the school has the same name, among these rows or not (`q.namesakeLogin`). Absent in an answer kept from an earlier build. */
+  isNamesake?: boolean;
   reminder: ParentCallReminder;
   studentCreatedAt: IsoDateTime;
   lastReachedAt: IsoDateTime | null;

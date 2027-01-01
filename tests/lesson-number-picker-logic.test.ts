@@ -18,7 +18,10 @@ import {
   topicStatementsOf,
   type PickerNumber,
   type PickerTopic,
+  type PickerView,
 } from '../src/components/lesson-number-picker/logic';
+import { filterTopicNumbers, takenByDigits, topicLevels, topicOfDigits, withLevel } from '../src/components/lesson-number-picker/topic-filter';
+import { pickedNumbersOf } from '../src/components/picked-numbers/logic';
 import { fixedOffsetZone, SCHOOL_ZONE } from '../src/domain/time-zone';
 import { getDictionary } from '../src/i18n/get-dictionary';
 
@@ -199,7 +202,9 @@ describe('numbers that already count as done', () => {
   const counted = (id: string): PickerNumber => ({ id, number: id, blockedReason: 'Уже засчитан' });
   const topic = [counted('1'), free('2'), counted('3'), free('4')];
   const view = (numbers: PickerNumber[], selected: string[], open: boolean) =>
-    pickerRows(numbers, new Set(selected), open).map((row) => (row.kind === 'number' ? row.number.id : row.kind === 'countedToggle' ? `fold ${row.count}` : row.kind));
+    pickerRows(numbers, new Set(selected), { open: { given: false, counted: open } }).map((row) =>
+      row.kind === 'number' ? row.number.id : row.kind === 'countedToggle' ? `fold ${row.count}` : row.kind,
+    );
 
   it('stand folded after the ones that can be picked, both parts in the order of the bank', () => {
     assert.deepEqual(view(topic, [], false), ['2', '4', 'fold 2']);
@@ -228,5 +233,107 @@ describe('numbers that already count as done', () => {
     assert.deepEqual(view([counted('1')], [], false), ['allCounted', 'fold 1']);
     assert.deepEqual(view([free('2'), free('1')], ['1'], false), ['2', '1']);
     assert.deepEqual(view([], [], false), []);
+  });
+});
+
+// Round 9: a teacher gave the same number twice — the remark under the card was read after the press.
+describe('numbers the student has been given already', () => {
+  const free = (id: string): PickerNumber => ({ id, number: id });
+  const inHomework = (id: string): PickerNumber => ({ id, number: id, inHomeworkUntil: '2026-12-30T17:00:00.000Z' });
+  const view = (numbers: PickerNumber[], selected: string[] = [], open: Partial<PickerView['open']> = {}) =>
+    pickerRows(numbers, new Set(selected), { open: { given: false, counted: false, ...open } }).map((row) =>
+      row.kind === 'number' ? row.number.id : row.kind === 'givenToggle' ? `given ${row.count}` : row.kind === 'countedToggle' ? `counted ${row.count}` : row.kind,
+    );
+  const planned: PickerNumber = { id: 'p', number: 'p', lessonMark: 'planned' };
+  const past: PickerNumber = { id: 'past', number: 'past', lessonMark: 'past' };
+  // What only the caller knows: a homework that is over and not done; a note that has taken the place of the mark of a lesson.
+  const known: PickerNumber = { ...free('k'), given: true };
+  const solved: PickerNumber = { ...inHomework('s'), counted: true };
+
+  it('stand between the free ones and the counted ones, the past of a lesson is no reason', () => {
+    assert.deepEqual(view([inHomework('h'), free('1'), planned, past, known, solved]), ['1', 'past', 'given 3', 'counted 1']);
+    assert.deepEqual(view([inHomework('h'), free('1'), planned, known, solved], [], { given: true }), ['1', 'given 3', 'h', 'p', 'k', 'counted 1']);
+    assert.deepEqual(view([{ ...planned, given: false }, free('1')]), ['1', 'given 1'], 'the caller has not read his lessons yet');
+  });
+
+  it('a picked one is free: it stays under the finger while the fold is open and goes up when it is closed', () => {
+    assert.deepEqual(view([inHomework('h'), free('1'), known], ['h'], { given: true }), ['1', 'given 2', 'h', 'k']);
+    assert.deepEqual(view([inHomework('h'), free('1'), known], ['h']), ['h', '1', 'given 1']);
+  });
+
+  it('«все уже засчитаны» is not said of a topic that has numbers to solve', () => {
+    assert.deepEqual(view([inHomework('h'), solved]), ['given 1', 'counted 1']);
+    assert.deepEqual(view([solved]), ['allCounted', 'counted 1']);
+  });
+});
+
+describe('a topic of a hundred numbers in portions', () => {
+  const numbers = (count: number, more: Partial<PickerNumber> = {}) => Array.from({ length: count }, (_, index): PickerNumber => ({ id: `${more.counted ? 'c' : 'n'}${index}`, number: String(index), ...more }));
+  const portions = { free: 30, given: 30, counted: 30 };
+  const rows = (all: PickerNumber[], show = portions, counted = false) => pickerRows(all, new Set(), { open: { given: false, counted }, show });
+  const kinds = (list: ReturnType<typeof rows>) => list.filter((row) => row.kind !== 'number');
+
+  it('30 cards, «Показать ещё» — 30 more, then the rest; every part has its own', () => {
+    const topic = [...numbers(74), ...numbers(40, { counted: true })];
+    const first = rows(topic);
+    assert.equal(first.filter((row) => row.kind === 'number').length, 30);
+    assert.deepEqual(kinds(first), [
+      { kind: 'more', key: 'more-free', part: 'free', next: 60 },
+      { kind: 'countedToggle', key: 'counted-toggle', count: 40, open: false },
+    ]);
+    assert.deepEqual(kinds(rows(topic, { ...portions, free: 60 }, true)).map((row) => row.key), ['more-free', 'counted-toggle', 'more-counted']);
+    assert.deepEqual(kinds(rows(topic, { ...portions, free: 90 })).map((row) => row.key), ['counted-toggle']);
+    // A recycled list draws what is seen.
+    assert.equal(pickerRows(topic, new Set(), { open: { given: false, counted: false } }).length, 75);
+  });
+});
+
+describe('the level and the number under the select of a topic', () => {
+  const bank = (id: string, ...codes: string[]) => ({ id, numbers: codes.map((number) => ({ id: `${id}:${number}`, number })) });
+  const quadratic = bank('quadratic', '013001', '013205', '012001', '011001', '011002');
+  const old = bank('old', '131', '132', '133');
+  const functions = bank('functions', '021001', '021132');
+  const topics = [quadratic, old, functions];
+  const numbersOf = (list: readonly { number: string }[]) => list.map(({ number }) => number);
+
+  it('levels stand in their order, and only when there is a choice', () => {
+    assert.deepEqual(topicLevels(quadratic.numbers), [1, 2, 3]);
+    assert.deepEqual(topicLevels(functions.numbers), []);
+    assert.deepEqual(topicLevels(old.numbers), []);
+  });
+
+  it('a level leaves its numbers, the digits those that hold them; one digit is not a search yet', () => {
+    assert.deepEqual(numbersOf(filterTopicNumbers(quadratic.numbers, { level: 1, digits: '' })), ['011001', '011002']);
+    assert.deepEqual(numbersOf(filterTopicNumbers(quadratic.numbers, { level: null, digits: '001' })), ['013001', '012001', '011001']);
+    assert.deepEqual(numbersOf(filterTopicNumbers(quadratic.numbers, { level: 2, digits: '001' })), ['012001']);
+    assert.equal(filterTopicNumbers(quadratic.numbers, { level: null, digits: '9' }), quadratic.numbers);
+  });
+
+  it('digits the topic has not lead to the first one that has; the very name of a number comes before the middle of another', () => {
+    const to = (digits: string, open = 'quadratic') => topicOfDigits(topics, open, { level: null, digits });
+    assert.equal(to('1'), 'quadratic');
+    assert.equal(to('205'), 'quadratic');
+    assert.equal(to('132'), 'old', '013205 only holds it');
+    assert.equal(to('132', 'functions'), 'functions', 'its tail is what a tile shows');
+    assert.equal(to('1132'), 'functions');
+    assert.equal(to('999'), null);
+  });
+
+  // «№ 204 нет» stood over a lesson that had it (the review of round 9).
+  it('a number the set has already is known by its digits, the nearest one first', () => {
+    const taken = ['012040', '010204', '204'];
+    assert.equal(takenByDigits(taken, '204'), '204');
+    assert.equal(takenByDigits(taken.slice(0, 2), '204'), '010204');
+    assert.equal(takenByDigits(taken, '2040'), '012040');
+    assert.equal(takenByDigits(taken, '777'), null);
+  });
+
+  it('a level that has none of the typed digits drops them', () => {
+    assert.deepEqual(withLevel(quadratic.numbers, { level: null, digits: '001' }, 2), { level: 2, digits: '001' });
+    assert.deepEqual(withLevel(quadratic.numbers, { level: null, digits: '205' }, 1), { level: 1, digits: '' });
+  });
+
+  it('what is picked is named in the order of picking, across the topics', () => {
+    assert.deepEqual(numbersOf(pickedNumbersOf(topics, ['old:133', 'quadratic:011001', 'gone', 'old:132'])), ['133', '011001', '132']);
   });
 });

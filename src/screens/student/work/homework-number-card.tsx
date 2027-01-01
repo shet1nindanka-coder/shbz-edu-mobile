@@ -24,6 +24,8 @@ import { conditionInPdf } from './sync-model';
 import { useHearLessonWord, useHasLessonSpoken, useLessonWord } from './use-lesson-word';
 
 export type HomeworkNumberCardProps = {
+  /** A line of a result has just led here: the ring of a chosen card, for a moment. */
+  lit?: boolean;
   number: StudentHomeworkNumberDto;
   /** false only when the server has no notes column. */
   notesEnabled: boolean;
@@ -85,7 +87,7 @@ export type HomeworkNumberCardProps = {
  * the only one of the page, was taken for the place of the answer by every newcomer of round 8, whatever its placeholder said. Where the
  * answer goes stands in its place — «Реши в тетради и сфотографируй, можно по одному номеру».
  */
-export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, kept, earlier = false, looked = false, missing = null, newPhotos = false, seenAll = false, ofOtherWork = false, lessonItem = null, statementRef, onStatementLayout, topicTitle, nowMs, onNoteFocus, noteOpen, onOpenNote, notebook, oneByOne }: HomeworkNumberCardProps) {
+export function HomeworkNumberCard({ lit = false, number, notesEnabled, noteMaxLength, kept, earlier = false, looked = false, missing = null, newPhotos = false, seenAll = false, ofOtherWork = false, lessonItem = null, statementRef, onStatementLayout, topicTitle, nowMs, onNoteFocus, noteOpen, onOpenNote, notebook, oneByOne }: HomeworkNumberCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const navigation = useAppNavigation();
@@ -126,7 +128,7 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, kept, 
   const writes = noteOpen || !isUntouchedNote(note);
 
   return (
-    <Card style={styles.card} testID={`number-card-${number.number}`}>
+    <Card selected={lit} style={styles.card} testID={`number-card-${number.number}`}>
       {note.error ? (
         // The notice holds the server's text only, so its live region speaks it once; the countdown is a
         // plain line under it (a live region around a countdown makes TalkBack read every tick).
@@ -153,23 +155,17 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, kept, 
       <View ref={statementRef} onLayout={onStatementLayout} collapsable={false} style={styles.statement}>
         <View style={styles.heading}>
           <View style={styles.head}>
-            <View style={styles.title}>
-              <Text
-                variant="sectionTitle"
-                tabular
-                accessibilityRole="header"
-                accessibilityLabel={[format(dict.common.numberSign, { n: number.number }), homeworkStatusLabel(number.status, dict), topicTitle]
-                  .filter(Boolean)
-                  .join(', ')}
-              >
-                {number.number}
-              </Text>
-              {topicTitle ? (
-                <Text variant="small" color="textMuted" numberOfLines={1} importantForAccessibility="no" accessibilityElementsHidden testID={`number-topic-${number.number}`}>
-                  {topicTitle}
-                </Text>
-              ) : null}
-            </View>
+            <Text
+              variant="sectionTitle"
+              tabular
+              accessibilityRole="header"
+              accessibilityLabel={[format(dict.common.numberSign, { n: number.number }), homeworkStatusLabel(number.status, dict), topicTitle]
+                .filter(Boolean)
+                .join(', ')}
+              style={styles.title}
+            >
+              {number.number}
+            </Text>
             {/* The status is read-only for a student: it is set by the check or by the teacher. */}
             <View style={styles.status}>
               {markSaid ? null : <NumberStatusMark status={number.status} />}
@@ -181,6 +177,12 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, kept, 
               )}
             </View>
           </View>
+          {/* On the whole width of the card: beside the mark «Производная и исследова…» was all there was of it (Полина, round 9). */}
+          {topicTitle ? (
+            <Text variant="small" color="textMuted" numberOfLines={2} importantForAccessibility="no" accessibilityElementsHidden style={styles.topic} testID={`number-topic-${number.number}`}>
+              {topicTitle}
+            </Text>
+          ) : null}
           {/* The verdict under the statement says it better: «верно, но не с первого раза». */}
           {number.status === 'YELLOW' && verdict !== 'correctLater' ? (
             <Text variant="small" color="textMuted" testID={`number-mistakes-${number.number}`}>
@@ -216,7 +218,8 @@ export function HomeworkNumberCard({ number, notesEnabled, noteMaxLength, kept, 
           verdict={said}
           result={kept?.result}
           earlier={earlier}
-          missing={newPhotos ? null : (missing?.kind ?? null)}
+          // «Ошибка в условии, не у тебя. Спроси учителя» is all that is to be said of a broken one.
+          missing={newPhotos || broken ? null : (missing?.kind ?? null)}
           markIsOlder={isOlderMark({ ofOtherWork, notFound: missing !== null, kept, spoken, seenAll })}
           wrong={broken ? undefined : kept?.wrong}
         />
@@ -268,6 +271,8 @@ const useStyles = makeStyles((t) => ({
   heading: { gap: t.space.xs },
   head: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   title: { flex: 1, minWidth: 0 },
+  // Of the number over it, not of the remark under it.
+  topic: { marginTop: -t.space.xs },
   status: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
   pdf: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, minHeight: t.sizes.minTouch, alignSelf: 'flex-start' },
   pdfText: { flexShrink: 1 },

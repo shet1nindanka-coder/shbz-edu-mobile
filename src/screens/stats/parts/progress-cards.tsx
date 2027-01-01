@@ -44,7 +44,7 @@ export function ProgressCards({ cards }: ProgressCardsProps) {
               </Text>
             ) : null}
           </Text>
-          <TrendLine trend={card.trend} />
+          {card.trend ? <TrendLine trend={card.trend} /> : null}
         </Card>
       ))}
     </View>

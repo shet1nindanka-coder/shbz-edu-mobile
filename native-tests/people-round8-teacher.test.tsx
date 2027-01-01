@@ -197,13 +197,15 @@ describe('a homework that is half sent', () => {
     expect(textAt(over, 'review-unmarked-hw_ilya_overdue')).toBe('без отметки · 2 номера');
 
     const app = await visit({ as: ANNA, url: review, arrange: ({ mock }) => void mock.backend.store.homeworks.update('hw_ilya_overdue', { deadlineAt: '2026-11-18T17:00:00.000Z' }) });
-    expect(textAt(app, 'review-number-open-num_124')).toBe('124ещё не сдано');
-    expect(labelOf(app, 'review-number-open-num_124')).toContain('ещё не сдано');
+    // Since round 9 a tile of its own group: of a homework of forty numbers they were thirty rows.
+    expect(hasTestId(app, 'review-number-open-num_124')).toBe(false);
+    expect(textAt(app, 'review-not-sent-hw_ilya_overdue')).toMatch(/^Ещё не сдано · \d$/);
+    expect(labelOf(app, 'review-tile-num_124')).toContain('ещё не сдано');
     expect(hasTestId(app, 'review-unmarked-hw_ilya_overdue')).toBe(false);
     expect(textAt(app, 'review-photos-state-hw_ilya_overdue')).toMatch(/^фото /);
-    await tap(app, '#review-number-open-num_124');
+    await tap(app, '#review-tile-num_124');
     await slide(app);
-    expect(textAt(app, 'review-number-said-num_124')).toBe('Ещё не сдано');
+    expect(textAt(app, 'review-number-missing-num_124')).toBe('Ещё не сдано');
     expect(hasTestId(app, 'review-number-footer-next')).toBe(false);
     expect(textAt(app, 'review-number-footer-done')).toBe('Готово');
   });

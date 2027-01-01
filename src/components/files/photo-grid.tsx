@@ -1,8 +1,8 @@
 // Row of solution photos with an optional "add" tile (docs/design/glass-over-paper.md, `.pt` / `.pt.add`):
 // small square thumbnails — the photos are proof that something is attached, a tap opens one full screen —
 // and a dashed tile with a plus that opens camera / gallery. The row wraps; it never takes over the screen.
-import { useState } from 'react';
-import { View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { useState, type Ref } from 'react';
+import { View, type LayoutChangeEvent, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
 
 import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
@@ -33,7 +33,7 @@ export type PhotoGridProps = {
   photos: PhotoGridItem[];
   /**
    * `reading` — whole and large, where a teacher reads the solution to mark it (`ReadingPhotos`): only `photos`, `columns`, `compact`,
-   * `onOpen`, `testID` and `style` apply there. Default `tile`: small cropped squares that prove that something is attached.
+   * `onOpen`, `markedKey`, `markedRef`, `testID` and `style` apply there. Default `tile`: small cropped squares that prove that something is attached.
    */
   size?: 'tile' | 'reading';
   /** Tiles per row: the tiles then share the width. Default: fixed 52-point tiles that wrap. `reading` — whole pages per row. */
@@ -42,6 +42,9 @@ export type PhotoGridProps = {
   compact?: boolean;
   /** Opens photo `index` full screen. */
   onOpen?: (index: number) => void;
+  /** `reading`: the photo that was open last, in a ring, and where it stands (`ReadingPhotosProps`). */
+  markedKey?: string | null;
+  markedRef?: Ref<ViewInstance>;
   /** Shows a remove button on every tile that is not `locked`. */
   onRemove?: (photo: PhotoGridItem, index: number) => void;
   /** Key of the photo whose removal is in flight. */
@@ -62,8 +65,8 @@ const GAP = 8;
 
 export function PhotoGrid({ size = 'tile', ...props }: PhotoGridProps) {
   if (size === 'reading') {
-    const { photos, columns, compact, onOpen, testID, style } = props;
-    return <ReadingPhotos photos={photos} columns={columns} compact={compact} onOpen={onOpen} testID={testID} style={style} />;
+    const { photos, columns, compact, onOpen, markedKey, markedRef, testID, style } = props;
+    return <ReadingPhotos photos={photos} columns={columns} compact={compact} onOpen={onOpen} markedKey={markedKey} markedRef={markedRef} testID={testID} style={style} />;
   }
   return <PhotoTiles {...props} />;
 }
@@ -80,7 +83,7 @@ function PhotoTiles({
   addBusy = false,
   testID,
   style,
-}: Omit<PhotoGridProps, 'size' | 'compact'>) {
+}: Omit<PhotoGridProps, 'size' | 'compact' | 'markedKey' | 'markedRef'>) {
   const theme = useTheme();
   const styles = useStyles();
   const { m } = useI18n();

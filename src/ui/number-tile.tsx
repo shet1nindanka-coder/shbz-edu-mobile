@@ -47,6 +47,11 @@ export type NumberTileProps = {
    */
   skipped?: boolean;
   /**
+   * The student had solved it before this set («решён раньше», on a lesson): a muted check in the place of the mark, and the tile stays neutral —
+   * a colour is what was done here. Drawn only without a status. The caller says it in `accessibilityLabel`.
+   */
+  solvedBefore?: boolean;
+  /**
    * A check of the number runs («проверяется»): a ring in the place of the mark, and no colour — the old mark may be about to
    * change. The caller says it in `accessibilityLabel`.
    */
@@ -72,7 +77,7 @@ export type NumberTileProps = {
  * The ink tile keeps the mark of the status: a selected number says how it was solved like any other, and a tile is as wide
  * selected as not, so its neighbours stay where they are under the finger.
  *
- * One tile shows one thing, the first that applies: `busy`, the status, `skipped`, `waiting`. Only `unseen` is drawn over a status, and
+ * One tile shows one thing, the first that applies: `busy`, the status, `skipped`, `solvedBefore`, `waiting`. Only `unseen` is drawn over a status, and
  * `unsent` in the place of any mark.
  */
 export function NumberTile({
@@ -82,6 +87,7 @@ export function NumberTile({
   waiting: awaited = false,
   unseen = false,
   skipped: left = false,
+  solvedBefore = false,
   busy = false,
   unsent = false,
   icon = true,
@@ -95,7 +101,8 @@ export function NumberTile({
   const dense = use(DenseContext);
   const status = busy ? null : marking;
   const skipped = left && !busy && status === null;
-  const waiting = (awaited && !busy && !skipped && status === null) || (unseen && !busy);
+  const before = solvedBefore && !busy && !skipped && status === null;
+  const waiting = (awaited && !busy && !skipped && !before && status === null) || (unseen && !busy);
   const palette = current
     ? { bg: theme.colors.tabActiveBg, text: theme.colors.tabActiveText }
     : status
@@ -103,7 +110,7 @@ export function NumberTile({
       : skipped
         ? { bg: theme.status.none.bg, text: theme.colors.textMuted }
         : theme.status.none;
-  const mark = unsent && !busy ? 'cloudOff' : status ? STATUS_ICONS[status] : skipped ? 'minus' : null;
+  const mark = unsent && !busy ? 'cloudOff' : status ? STATUS_ICONS[status] : skipped ? 'minus' : before ? STATUS_ICONS.GREEN : null;
   const marked = icon && (busy || mark !== null);
   const content = (
     <>
@@ -113,7 +120,7 @@ export function NumberTile({
           <Spinner size={SPINNER_SIZE} tint={palette.text} />
         </View>
       ) : null}
-      {marked && mark ? <Icon name={mark} size={theme.sizes.icon.sm} tint={palette.text} /> : null}
+      {marked && mark ? <Icon name={mark} size={theme.sizes.icon.sm} tint={before && !current ? theme.colors.textMuted : palette.text} /> : null}
       {/* In a tight cell the digits stand as wide as they are: equal ones take six points more. */}
       <Text variant="tile" tabular={!dense} numberOfLines={1} style={{ color: palette.text }}>
         {label}

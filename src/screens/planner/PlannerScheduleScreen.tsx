@@ -68,7 +68,7 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
   const calendar = useStaffSchedule(role);
   const { query, now } = calendar;
   useRefetchOnFocus([query]);
-  const { refreshing, refresh } = usePullRefresh([query]);
+  const { refreshing, refresh } = usePullRefresh([query, calendar.older]);
   const reveal = useDayPanelReveal({ inPanel: theme.tablet });
   const scroll = useDayScroll(reveal);
 
@@ -158,7 +158,6 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
   const header = <ShellAppBar title={screenTitle('planner.schedule', m.shell.tabs)} />;
 
   const stale = calendar.ready ? calendar.refreshFailure : null;
-  const retry = () => void query.refetch();
   const notices = (
     <>
       {stale ? <Notice tone="error" text={errorText(stale.error, m.common.errors.generic)} testID="schedule-refresh-error" /> : null}
@@ -183,20 +182,23 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
           <StaffDayPanel
             dayKey={calendar.selectedKey}
             lessons={calendar.dayLessons}
+            older={calendar.olderDay}
             loading={calendar.dayLoading}
             failure={calendar.dayFailure}
-            onRetry={retry}
+            onRetry={calendar.retry}
             role={role}
             clashes={calendar.clashes}
             ownTime={calendar.ownTime}
             nearestKey={calendar.nearestKey}
             now={now}
             onJump={(dayKey) => showDay(() => calendar.jumpTo(dayKey))}
+            onStep={calendar.stepDay}
             onOpenLesson={openLesson}
+            onOpenOlder={(lesson) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id })}
             onUnfold={theme.tablet ? reveal.reveal : scroll.showRest}
           />
         ) : calendar.dayFailure ? (
-          <StaffMonthFailure failure={calendar.dayFailure} onRetry={retry} />
+          <StaffMonthFailure failure={calendar.dayFailure} onRetry={calendar.retry} />
         ) : bare ? (
           // The soft floor of the panel stays under the grid, empty until a day of this month is picked.
           <View testID="staff-schedule-no-day" />
@@ -223,7 +225,7 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
         onMore={calendar.showMore}
         loadingMore={calendar.loadingMore}
         moreFailure={calendar.moreFailure}
-        onRetry={retry}
+        onRetry={calendar.retry}
         onOpenLesson={openLesson}
         now={now}
       />

@@ -5,23 +5,26 @@ import { BackHandler, View, type ScrollViewInstance } from 'react-native';
 import { qk, useApi } from '@/api';
 import { FilePane, createPicturePlace, useFileActions, type ViewerFile } from '@/components/files';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
+import { TopicSearchField } from '@/components/topic-search-field';
 import { formatInZone } from '@/domain/dates';
 import { keepTogether } from '@/domain/keep-together';
-import { dayOffset, pickNextLesson } from '@/domain/schedule-view';
+import { dayOffset } from '@/domain/schedule-view';
 import { correctedNow } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
-import { useAppNavigation, useRefetchOnFocus, useScreenFocused, useTabAgain, type ScreenParams } from '@/navigation';
+import { useAppNavigation, useRefetchOnFocus, useScreenFocused, useSectionOpened, useTabAgain, type ScreenParams } from '@/navigation';
 import { DetailAppBar, ShellAppBar } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { SHARE_IS_DOWNLOAD } from '@/services/files';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Card, EmptyState, Icon, IconButton, ListCard, LoadingState, Notice, Panel, Panels, Screen, Text, TextField, type IconButtonProps } from '@/ui';
+import { Card, EmptyState, IconButton, ListCard, LoadingState, Notice, Panel, Panels, Screen, Text, type IconButtonProps } from '@/ui';
 
 import { RefreshError, staleDataFailure } from './study/refresh-error';
 import { asOfNow } from './study/schedule-model';
 import { TheoryCard, isPreviewableTheory, type TheoryTopic } from './study/theory-card';
 import { shouldDropTheoryLink, theoryLinkStep } from './study/theory-link';
+import { missesOwnTopic, theoryLesson } from './study/theory-model';
+import { useLastTheory } from './study/use-last-theory';
 
 function viewerFileOf(topic: TheoryTopic): ViewerFile {
   const { id, originalName, mimeType, size } = topic.theoryFile;
@@ -40,14 +43,16 @@ export type StudentTheoryScreenProps = NonNullable<ScreenParams['student.theory'
 
 /**
  * `student.theory` — «Теория» (docs/spec/02-student-study.md S2; layout: docs/design/glass-over-paper.md
- * §8, §1a): the topics that have a theory file as rows of one card — titles only, and of the topics of his nearest lesson when it is: «к
- * занятию: ср, 30 декабря»; the page does not wait for the schedule — and a field that narrows
+ * §8, §1a): the topics that have a theory file as rows of one card — titles only, and of the topics of his nearest lesson that has any when it is: «к
+ * занятию: ср, 30 декабря»; the page does not wait for the schedule —, under the last one, when a topic of his own is not among them, that there
+ * is no theory for the others yet, and a field that narrows
  * the list by title. A PDF or an image opens in the full-screen viewer titled with the topic; a DOCX is
  * downloaded and handed to another app. Nothing is fetched from the file service until a row is pressed.
  *
  * A tablet shows the list in the left panel and the file of the selected topic in the right one, whole (`FilePane`): one press on a topic,
  * as on a phone, and only the selected one is downloaded. Its two buttons — the full-screen viewer, download or share — stand beside its
- * title. In a window that has become narrow the topic he has picked himself stands in the place of the list, with «‹ Теория» back to it.
+ * title. In a window that has become narrow the topic he has picked himself stands in the place of the list, with «‹ Теория» back to it. It opens with
+ * the topic he picked last, also after a restart (`useLastTheory`).
  *
  * `?topic={id}` (a homework's «Теория по теме», the site's `#topic-{id}` anchor; 93-sync-student §3.8): the
  * list scrolls to that topic and its row has the soft fill for a moment; a tablet selects it and scrolls
@@ -59,15 +64,17 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
   const api = useApi();
   const { dict, m } = useI18n();
   const t = dict.student.theory;
-  // Tablet: the topic shown in the right panel; null = the first of the list.
+  // Tablet: the topic shown in the right panel; null = the one he picked last, else the first of the list.
   const [pickedId, setPickedId] = useState<string | null>(null);
   // He has pressed it himself on a tablet: only then a narrow window goes on with its file. A phone never comes to it.
   const [byHand, setByHand] = useState(false);
+  const last = useLastTheory();
   const navigation = useAppNavigation();
   const fileActions = useFileActions();
   // Read on through a turn and a split: the pane of the file is another one then.
   const [filePlace] = useState(createPicturePlace);
   const [filter, setFilter] = useState('');
+  useSectionOpened('student.theory', () => setFilter(''));
 
   const library = useQuery({
     queryKey: qk('studentStudy', 'getTheoryLibrary'),
@@ -76,7 +83,8 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
   const { refreshing, refresh } = usePullRefresh([library]);
   useRefetchOnFocus([library]);
   const topics = library.data?.topics;
-  const lessonCaption = useLessonTopics();
+  const lessonCaption = useLessonTopics(topics);
+  const misses = useMissesTopic(topics);
   const refreshFailure = staleDataFailure([library]);
 
   const shown = useMemo(() => {
@@ -137,27 +145,26 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
 
   const pick = (topic: TheoryTopic) => {
     setPickedId(topic.id);
+    last.remember(topic.id);
     setByHand(true);
   };
   const open = (topic: TheoryTopic) => {
     // The wide window and the narrow one have one memory: back in the wide one the panel shows what was opened last.
     setPickedId(topic.id);
+    last.remember(topic.id);
     navigation.openFiles([viewerFileOf(topic)], { title: topic.title });
   };
   const download = (topic: TheoryTopic) => void fileActions.openExternally(viewerFileOf(topic));
 
-  const filterField = (
-    <TextField
-      value={filter}
-      onChangeText={setFilter}
-      placeholder={m.student.theory.filter}
-      accessibilityLabel={m.student.theory.filter}
-      left={<Icon name="search" size={20} color="textMuted" />}
-      autoCorrect={false}
-      returnKeyType="search"
-      testID="theory-filter"
-    />
-  );
+  const filterField = <TopicSearchField value={filter} onChange={setFilter} testID="theory-filter" />;
+
+  // Not a hint: the list has only what has a file, and ended without a word (Полина). Not under a search: there it would be about what is found.
+  const restNone =
+    misses && filter.trim() === '' ? (
+      <Text variant="small" color="textMuted" style={theme.tablet ? styles.restNonePanel : styles.restNone} testID="theory-rest-none">
+        {m.student.theory.restNone}
+      </Text>
+    ) : null;
 
   const fileError = fileActions.error ? (
     <Notice tone="error" text={fileActions.error} onDismiss={fileActions.dismissError} dismissLabel={m.common.actions.close} testID="theory-file-error" />
@@ -196,7 +203,8 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
 
   if (theme.tablet && topics && topics.length > 0) {
     // Of all the topics, not of the found ones: every letter of the search would download another file.
-    const selected = topics.find((topic) => topic.id === pickedId) ?? topics[0] ?? null;
+    const byId = (id: string | null) => topics.find((topic) => topic.id === id);
+    const selected = byId(pickedId) ?? byId(last.topicId) ?? topics[0] ?? null;
     return (
       <Screen testID="student-theory-screen" header={<ShellAppBar title={m.shell.tabs.theory} />} scroll={false} maxWidth="full">
         {refreshFailure ? <RefreshError error={refreshFailure.error} testID="theory-refresh-error" /> : null}
@@ -236,6 +244,7 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
                 );
               })
             )}
+            {restNone}
           </Panel>
           <Panel
             weight={3}
@@ -309,6 +318,7 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
                   })}
                 </ListCard>
               )}
+              {restNone}
             </>
           )}
         </>
@@ -321,8 +331,8 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
   );
 }
 
-/** «к занятию: ср, 30 декабря» for a topic of the student's nearest lesson that is not over; nothing for the others. */
-function useLessonTopics(): (topicTitle: string) => string | undefined {
+/** «к занятию: ср, 30 декабря» for a topic of the student's nearest lesson that has any with theory (`theoryLesson`); nothing for the others. */
+function useLessonTopics(library: readonly TheoryTopic[] | undefined): (topicTitle: string) => string | undefined {
   const api = useApi();
   const { dict, m, locale, zone } = useI18n();
   const { data, dataUpdatedAt } = useQuery({
@@ -330,8 +340,7 @@ function useLessonTopics(): (topicTitle: string) => string | undefined {
     queryFn: ({ signal }) => api.studentStudy.getSchedule({ signal }),
   });
   const now = correctedNow(data?.serverNow, dataUpdatedAt, useNowTick(TICK_MS));
-  const own = asOfNow(data?.lessons ?? [], now).filter((lesson) => lesson.enrolled && lesson.status !== 'FINISHED');
-  const next = pickNextLesson(own, now)?.lesson;
+  const next = theoryLesson(asOfNow(data?.lessons ?? [], now), library ?? []);
   if (!next) return () => undefined;
   const { today, tomorrow } = dict.planner.common.days;
   const offset = dayOffset(new Date(next.startsAt), new Date(now), zone);
@@ -340,8 +349,26 @@ function useLessonTopics(): (topicTitle: string) => string | undefined {
   return (topicTitle) => (next.topicTitles.includes(topicTitle) ? caption : undefined);
 }
 
+/** A topic of his progress or of a homework is not in the list. Both reads are those of «Обзор»; nothing waits for them. */
+function useMissesTopic(library: readonly TheoryTopic[] | undefined): boolean {
+  const api = useApi();
+  const progress = useQuery({
+    queryKey: qk('studentStudy', 'getProgressTopics'),
+    queryFn: ({ signal }) => api.studentStudy.getProgressTopics({ signal }),
+  });
+  const homeworks = useQuery({
+    queryKey: qk('studentWork', 'listHomeworks'),
+    queryFn: ({ signal }) => api.studentWork.listHomeworks({ signal }),
+  });
+  const met = [...(progress.data?.topics ?? []).map((topic) => topic.id), ...(homeworks.data?.assignments ?? []).map((homework) => homework.topicId)];
+  return library !== undefined && missesOwnTopic(met, library);
+}
+
 const useStyles = makeStyles((t) => ({
   filter: { paddingHorizontal: t.space.card, paddingTop: t.space.card },
+  // Level with the texts of the rows over it.
+  restNone: { paddingHorizontal: t.space.card },
+  restNonePanel: { paddingHorizontal: t.space.card, paddingVertical: t.space.sm },
   listPanel: { gap: 0, paddingVertical: t.space.sm },
   // The buttons stand level with a title of one line; a longer one grows down.
   fileHead: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.sm },

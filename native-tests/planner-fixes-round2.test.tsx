@@ -179,6 +179,8 @@ describe('homework-draft "add a problem": the one number picker (#121; 97-sync-s
     expect(isDisabled(byTestId(app, 'draft-add-number-010203'))).toBe(true);
     expect(String(byTestId(app, 'draft-add-number-010203')?.props.accessibilityLabel)).toContain('Уже засчитан ученику');
     expect(isDisabled(byTestId(app, 'draft-add-submit'))).toBe(true);
+    // Two he has at a lesson ahead: folded as well, and they can be added.
+    await tap(app, '#draft-add-given-toggle');
     await tap(app, '#draft-add-number-010210');
     await tap(app, '#draft-add-number-010211');
     expect(isDisabled(byTestId(app, 'draft-add-submit'))).toBe(false);

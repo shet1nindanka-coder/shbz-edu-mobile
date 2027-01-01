@@ -1,7 +1,8 @@
 // Ported 1:1 from the site (lib/teacher-attention.ts) — only the imports differ. Re-port instead of hand-editing;
 // anything the app changes on purpose is marked [MOBILE]:
 // - the zone is a `DisplayZone` (Moscow by default, as the site's DEFAULT_TIME_ZONE);
-// - `shortStudentNames` lives here: the site keeps it in lib/teacher-home.ts, which is not ported.
+// - `shortStudentNames` lives here: the site keeps it in lib/teacher-home.ts, which is not ported;
+// - `StudentAttention.lessonReview`: the lesson whose solutions wait, also while a homework waits beside it.
 import { HomeworkNumberStatus, LessonStatus, SolutionCheckStatus, SolutionVerdict } from "@/domain/enums";
 import type { Dictionary } from "@/lib/i18n/dictionary";
 import { format, plural } from "@/lib/i18n/format";
@@ -79,6 +80,8 @@ export type StudentAttention = {
    * «с урока», а если сомнения — главная причина, строка ведёт на доску.
    */
   reviewLessonId: string | null;
+  /** [MOBILE] Сдачи урока, которые ждут отметки, — всегда, когда они есть: при ДЗ рядом `reviewLessonId` пуст, и про урок было нигде не сказано. В ответе с диска прежней сборки поля нет. */
+  lessonReview?: { lessonId: string; count: number } | null;
   red: number;
   inProgress: number;
 };
@@ -154,7 +157,8 @@ export function summarizeStudentAttention(
   const overdue = ranked.filter((homework) => homeworkAttentionRank(homework, now) === 0);
   const pending = ranked.filter((homework) => homeworkAttentionRank(homework, now) < 5);
   const homeworkReview = pending.reduce((sum, homework) => sum + awaitingCount(homework), 0);
-  const lessonReview = student.lessonReview?.count ?? 0;
+  const ofLesson = student.lessonReview && student.lessonReview.count > 0 ? student.lessonReview : null;
+  const lessonReview = ofLesson?.count ?? 0;
   const review = homeworkReview + lessonReview;
   const [top] = overdue;
   const reason = top ? "overdue" : review > 0 ? "review" : student.redCount > 0 ? "red" : null;
@@ -179,7 +183,8 @@ export function summarizeStudentAttention(
         }
       : null,
     review,
-    reviewLessonId: homeworkReview === 0 && lessonReview > 0 ? (student.lessonReview?.lessonId ?? null) : null,
+    reviewLessonId: homeworkReview === 0 ? (ofLesson?.lessonId ?? null) : null,
+    lessonReview: ofLesson && { lessonId: ofLesson.lessonId, count: ofLesson.count },
     red: student.redCount,
     inProgress: pending.length - overdue.length
   };

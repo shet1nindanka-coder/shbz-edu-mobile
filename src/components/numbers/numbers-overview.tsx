@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, View, type ScrollViewInstance } from 'react-native';
+import { ScrollView, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
-import { centredOffset, countByStatus, keepStrip, leftCount, shortNumber, tilePrefixLength, type FocusNumber } from '@/domain/number-focus';
+import { STRIP_HOLDS_ALL, centredOffset, countByStatus, keepStrip, leftCount, shortNumber, tilePrefixLength, type FocusNumber } from '@/domain/number-focus';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { Icon, NumberTile, PressableScale, StatusBar, Text } from '@/ui';
+import { Icon, NumberTile, PressableScale, StatusBar, Text, widthForText } from '@/ui';
 
 import { AllNumbersSheet } from './all-numbers-sheet';
 import { statusBreakdown } from './status-labels';
+import { FOUR_TILES_WIDTH, FittedGrid, TileGrid } from './tile-grid';
 import { useNumberTile } from './use-number-tile';
 import { WaitingGlyph } from './waiting-glyph';
 
@@ -26,6 +27,8 @@ export type NumbersOverviewProps = {
    * tiles: without one of them it is not drawn — before «сдано, ждёт проверки» of a whole homework it was read as a box nobody had ticked.
    */
   waitingSaid?: 'aside' | 'caption' | null;
+  /** In place of «Осталось 2 из 2»: the whole homework is in one state, and that is what it is opened for («Сдано, ждёт проверки»). */
+  headline?: string;
   /** Short fact on the right of the summary line: the deadline («завтра до 23:59»). */
   aside?: string;
   /**
@@ -49,13 +52,14 @@ export type NumbersOverviewProps = {
 /**
  * The numbers of a homework without growing the screen (docs/design/glass-over-paper.md §7, principle 5):
  * «Осталось 13 из 50» («Все номера решены» when all are green, «засчитаны» when one is yellow), the bar by status, ONE row of tiles — up to six numbers all of them, in the order of the homework, of
- * more the ones that still need work (those that need help first, then the unmarked) with the way to «Все номера». The owner
- * shows one card — of the selected number — under it. Fifty numbers take as much room as five.
+ * more the ones that still need work (those that need help first, then the unmarked) with the way to «Все номера», which is always there: with everything
+ * solved the row held all forty, and the link was gone; a solved number joined it, and the page jumped under the finger (round 9). Four numbers on a
+ * phone are four equal cells from edge to edge. The owner shows one card — of the selected number — under it. Fifty numbers take as much room as five.
  *
  * The row is the one the page was opened with (`keepStrip`): a number solved on it turns green in its place. The selected tile
  * comes to the middle of the row by itself: at once when the page opens, with a slide after a press.
  */
-export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, waitingIds, waitingSaid = null, aside, asideTone = 'muted', caption, captionTone = 'muted', grid = false, testID }: NumbersOverviewProps) {
+export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, waitingIds, waitingSaid = null, headline, aside, asideTone = 'muted', caption, captionTone = 'muted', grid = false, testID }: NumbersOverviewProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { m } = useI18n();
@@ -70,14 +74,31 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, waiti
   const { rowRef, measureRow, measureContent, measureTile } = useCentredTile(selectedId);
   const prefix = grid ? tilePrefixLength(numbers) : 0;
   const tileOf = useNumberTile(waitingIds);
+  const window = useWindowDimensions();
+  // The card of a phone is as wide as the page; until it is measured its width is known from the window.
+  const [measured, setMeasured] = useState<number | null>(null);
+  const room = measured ?? window.width - 2 * (theme.space.gutter + theme.space.card);
+  // Four whole numbers stuck out six points past the bar, and the last one was cut for the sake of a row that scrolls.
+  const four = !grid && numbers.length === 4 && room >= widthForText(FOUR_TILES_WIDTH, window.fontScale);
+  const tile = (entry: FocusNumber) => (
+    <NumberTile
+      key={entry.id}
+      label={shortNumber(entry.number, prefix)}
+      {...tileOf(entry)}
+      current={entry.id === selectedId}
+      onPress={() => onSelect(entry.id)}
+      testID={testID ? `${testID}-tile-${entry.number}` : undefined}
+      style={grid ? styles.gridTile : undefined}
+    />
+  );
   const legendAt = numbers.some((entry) => waitingIds?.has(entry.id)) ? waitingSaid : null;
 
   return (
-    <View style={styles.block} testID={testID}>
+    <View style={styles.block} onLayout={(event) => setMeasured(Math.round(event.nativeEvent.layout.width))} testID={testID}>
       <View style={styles.head}>
         <Text variant="bodyBold" accessibilityRole="header" style={styles.left} testID={testID ? `${testID}-left` : undefined}>
           {/* «Решено» is the word of the green mark: over a yellow tile nothing else on the page called it so. */}
-          {left > 0 ? format(m.common.numbers.leftOf, { left, total: numbers.length }) : counts.yellow > 0 ? m.common.numbers.allDone : m.common.numbers.allSolved}
+          {headline ?? (left > 0 ? format(m.common.numbers.leftOf, { left, total: numbers.length }) : counts.yellow > 0 ? m.common.numbers.allDone : m.common.numbers.allSolved)}
         </Text>
         {aside ? (
           <View style={styles.aside}>
@@ -105,19 +126,9 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, waiti
       ) : null}
 
       {grid ? (
-        <View style={styles.grid}>
-          {numbers.map((entry) => (
-            <NumberTile
-              key={entry.id}
-              label={shortNumber(entry.number, prefix)}
-              {...tileOf(entry)}
-              current={entry.id === selectedId}
-              onPress={() => onSelect(entry.id)}
-              testID={testID ? `${testID}-tile-${entry.number}` : undefined}
-              style={styles.gridTile}
-            />
-          ))}
-        </View>
+        <FittedGrid least={GRID_TILE_WIDTH}>{numbers.map(tile)}</FittedGrid>
+      ) : four ? (
+        <TileGrid columns={4}>{numbers.map(tile)}</TileGrid>
       ) : (
         <>
           {/* One row, scrolled sideways; the card's padding is cancelled so the tiles run to its edges. */}
@@ -135,19 +146,13 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, waiti
                 key={entry.id}
                 onLayout={(event) => measureTile(entry.id, event.nativeEvent.layout)}
               >
-                <NumberTile
-                  label={entry.number}
-                  {...tileOf(entry)}
-                  current={entry.id === selectedId}
-                  onPress={() => onSelect(entry.id)}
-                  testID={testID ? `${testID}-tile-${entry.number}` : undefined}
-                />
+                {tile(entry)}
               </View>
             ))}
           </ScrollView>
 
-          {/* With every number in the row there is nothing more behind the link. */}
-          {strip.length < numbers.length ? (
+          {/* Up to six are all in the row, and there is nothing more behind the link. */}
+          {numbers.length > STRIP_HOLDS_ALL ? (
             <PressableScale
               accessibilityRole="button"
               accessibilityLabel={m.common.numbers.all}
@@ -182,6 +187,9 @@ export function NumbersOverview({ numbers, selectedId, onSelect, namedIds, waiti
     </View>
   );
 }
+
+/** Up to ten to a row of a tablet panel, like the map of a homework in the mockups. */
+const GRID_TILE_WIDTH = 88;
 
 /**
  * Brings the tile of the selected number to the middle of the row, once per selection: afterwards the row is the finger's. The
@@ -246,11 +254,10 @@ const useStyles = makeStyles((t) => ({
   aside: { flexShrink: 0, maxWidth: '55%', flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
   caption: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
   shrink: { flexShrink: 1, minWidth: 0 },
-  strip: { marginHorizontal: -t.space.card, flexGrow: 0 },
-  stripContent: { gap: t.space.sm, paddingHorizontal: t.space.card },
+  // The padding of a card on a phone and of a soft one in the panel of a tablet (`Card`): with the 24 of a tablet's own card the row stuck out of its edges.
+  strip: { marginHorizontal: -t.space.lg, flexGrow: 0 },
+  stripContent: { gap: t.space.sm, paddingHorizontal: t.space.lg },
   all: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: t.space.xxs, minHeight: t.sizes.control.sm },
   pressed: { opacity: 0.6 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm },
-  // Ten to a row of a tablet panel, like the map of a homework in the mockups.
-  gridTile: { flexBasis: 88, flexGrow: 1, maxWidth: 120, paddingHorizontal: t.space.sm },
+  gridTile: { paddingHorizontal: t.space.sm },
 }));

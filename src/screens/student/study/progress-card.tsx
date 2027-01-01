@@ -1,6 +1,7 @@
 import { View } from 'react-native';
 
 import type { StudentProgressTopicDto } from '@/api/types';
+import { ShowMoreRow } from '@/components/show-more-row';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
@@ -10,6 +11,9 @@ import { progressBarParts } from './home-model';
 
 export type ProgressCardProps = {
   topics: readonly StudentProgressTopicDto[];
+  /** So many more are behind «Показать ещё {n}» (`shownTopics`). */
+  hidden?: number;
+  onShowAll?: () => void;
   /** A row was pressed: its numbers open in a sheet of the page (`useTopicSheet`). */
   onOpenTopic: (topicId: string) => void;
   testID?: string;
@@ -23,9 +27,9 @@ export type ProgressCardProps = {
  * not the other. What the fractions count is the one word over their column, «засчитано»: «5/8» under the «решено 1» of the week card was
  * read as «решено 5» (nine of ten, round 7). The bar still tells the two apart. The row opens
  * the topic's numbers in a sheet grouped by status (design §1 rule 5; the site unfolds the row in place). There is no legend: the status names are in the accessible names,
- * what the colours and the grey mean is the hint.
+ * what the colours and the grey mean is the hint. On a phone a long list begins with a few topics, the red ones among them, and unfolds in place.
  */
-export function ProgressCard({ topics, onOpenTopic, testID }: ProgressCardProps) {
+export function ProgressCard({ topics, hidden = 0, onShowAll, onOpenTopic, testID }: ProgressCardProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.studentHome.progress;
@@ -74,7 +78,7 @@ export function ProgressCard({ topics, onOpenTopic, testID }: ProgressCardProps)
                     {format(m.common.numbers.doneOf, { done, total: counts.total })}
                   </Text>
                 }
-                divider={index < topics.length - 1}
+                divider={index < topics.length - 1 || hidden > 0}
                 inset={inset}
                 onPress={() => onOpenTopic(topic.id)}
                 accessibilityLabel={[
@@ -87,6 +91,11 @@ export function ProgressCard({ topics, onOpenTopic, testID }: ProgressCardProps)
             );
           })
         )}
+        {hidden > 0 && onShowAll ? (
+          <View key="more" style={[styles.more, flat]}>
+            <ShowMoreRow count={hidden} onPress={onShowAll} testID={testID ? `${testID}-more` : undefined} />
+          </View>
+        ) : null}
       </ListCard>
     </View>
   );
@@ -98,5 +107,6 @@ const useStyles = makeStyles((t) => ({
   count: { minWidth: t.sizes.control.md, textAlign: 'right' },
   // The second line of the card, on the edge of its title and its rows.
   hint: { paddingHorizontal: t.space.card, paddingBottom: t.space.xxs },
+  more: { paddingHorizontal: t.space.card },
   flat: { paddingHorizontal: 0 },
 }));

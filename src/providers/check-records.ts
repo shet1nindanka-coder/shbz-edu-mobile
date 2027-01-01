@@ -70,11 +70,14 @@ export function useReadCheckRecords(assignmentId: string, homework: GetHomeworkR
   return { records, asking: pages.some((page) => page.isLoading) };
 }
 
-/** The numbers the last check has judged wrong and whose statement cannot be read: the student has not made that mistake. */
+/**
+ * The unsolved numbers whose statement cannot be read: the student has not made that mistake, and there is nothing of it to hand in. All of the homework, not
+ * those the check has judged wrong alone: one the photos had nothing about was asked for in «Ещё сдать: 220» (Илья, round 9).
+ */
 function brokenStatements(homework: GetHomeworkResponse['assignment'] | undefined): ReadonlySet<string> {
-  const wrong = new Set(homework?.latestCheck?.results.filter((result) => result.verdict === 'INCORRECT').map((result) => result.homeworkNumberId));
-  const numbers = homework?.numbers.filter((number) => wrong.has(number.homeworkNumberId) && findBrokenFormulas(number.conditionLatex ?? '').length > 0) ?? [];
-  return new Set(numbers.map((number) => number.homeworkNumberId));
+  if (homework?.latestCheck?.status !== 'DONE') return new Set();
+  const unsolved = homework.numbers.filter((number) => number.status !== 'GREEN' && number.status !== 'YELLOW');
+  return new Set(unsolved.filter((number) => findBrokenFormulas(number.conditionLatex ?? '').length > 0).map((number) => number.homeworkNumberId));
 }
 
 /** The records of several homeworks, as they are kept: for the rows of the bell. */

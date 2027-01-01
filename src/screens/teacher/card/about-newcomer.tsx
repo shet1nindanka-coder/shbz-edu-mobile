@@ -3,7 +3,6 @@ import { View } from 'react-native';
 
 import type { TeacherHomeworkAssignment, TeacherStudentLesson } from '@/api/types';
 import { shortDay } from '@/domain/dates';
-import { guessNameGender } from '@/domain/person-name';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { Hint } from '@/providers';
@@ -11,7 +10,7 @@ import { makeStyles } from '@/theme';
 import { Button, Card, LoadingState, Text } from '@/ui';
 
 import { joinFacts, keepTail } from '../facts-line';
-import { newcomerHomeworks } from './about-logic';
+import { newcomerHomeworks, newcomerState } from './about-logic';
 import { AboutRow, FactValue, Facts, Muted } from './about-parts';
 import { useComingLesson } from './use-coming-lesson';
 
@@ -20,6 +19,8 @@ export type AboutNewcomerProps = {
   studentName: string;
   /** Since when he is at the school (the head of the card). */
   createdAt: string | undefined;
+  /** When he was at work last, however long ago (`isNewcomer` looks at two months); null — never. */
+  lastActivityAt: string | null;
   /** The teacher's own lessons with him; null — they could not be read, undefined — not yet. */
   lessons: readonly TeacherStudentLesson[] | null | undefined;
   /** What he has been given; null and undefined as above. */
@@ -33,7 +34,8 @@ export type AboutNewcomerProps = {
 const READS_WAIT_MS = 2000;
 
 /**
- * «Сводка» of a student nobody has worked with yet (`isNewcomer`): since when he is here, his first lesson, what he has been given, and
+ * «Сводка» of a student nobody has worked with yet, or not for two months (`isNewcomer`): since when he is here, whether he was ever at work
+ * (`newcomerState`), his first lesson, what he has been given, and
  * what is still missing (owner 09.12.2026) — a homework or a lesson; that one is the main button. «Об ученике пока нечего рассказать»
  * did not tell a teacher who had been given him today whether the lesson of Wednesday was set (Игорь), and the first homework turned the
  * card into four blocks of zeros, where nothing asked for the lesson any more (Анна).
@@ -41,7 +43,7 @@ const READS_WAIT_MS = 2000;
  * It is drawn once all of that is known: the first lesson came a moment later and moved «Выдать ДЗ» to where «Составить занятие» had been,
  * under the finger (Софья's card of Вера).
  */
-export function AboutNewcomer({ studentId, studentName, createdAt, lessons, assignments, now, tail }: AboutNewcomerProps) {
+export function AboutNewcomer({ studentId, studentName, createdAt, lastActivityAt, lessons, assignments, now, tail }: AboutNewcomerProps) {
   const styles = useStyles();
   const navigation = useAppNavigation();
   const i18n = useI18n();
@@ -92,7 +94,7 @@ export function AboutNewcomer({ studentId, studentName, createdAt, lessons, assi
             <Text variant="emptyTitle" accessibilityRole="header">
               {createdAt ? format(mt.since, { date: shortDay(createdAt, locale, zone, now) }) : t.emptyTitle}
             </Text>
-            {createdAt ? <Muted testID="about-not-started">{mt.notStarted[guessNameGender(studentName) ?? 'unknown']}</Muted> : null}
+            {createdAt ? <Muted testID="about-not-started">{newcomerState(lastActivityAt, studentName, now, locale, zone, i18n)}</Muted> : null}
           </View>
           {lesson ? (
             <AboutRow

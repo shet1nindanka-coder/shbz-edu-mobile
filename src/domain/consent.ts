@@ -252,6 +252,36 @@ export function sortByParentState<T extends { name: string; parent: ParentState 
   );
 }
 
+/**
+ * [MOBILE] What the order inside one state reads: when the parent was written to last — the day his row says — and when he answered.
+ */
+export type ConsentOrder = { name: string; parent: ParentState; writtenAt: Date | null; answeredAt: Date | null };
+
+const byName = (left: { name: string }, right: { name: string }) => left.name.localeCompare(right.name, "ru");
+const timeOf = (date: Date | null, unknown: number) => date?.getTime() ?? unknown;
+
+/**
+ * [MOBILE] «Согласия родителей» of a school that is a year old (test people, round 9): the states go as in `sortByParentState`, and inside one of them
+ * who was written to in October stands over who was written to yesterday; those nobody has written to go by name; of those who have answered the
+ * newest answer is first, right under the ones who have not — what has changed since yesterday is not looked for among thirty.
+ */
+export function sortConsentRows<T extends ConsentOrder>(rows: readonly T[]): T[] {
+  return [...rows].sort((left, right) => {
+    const byState = URGENCY.indexOf(left.parent) - URGENCY.indexOf(right.parent);
+
+    if (byState !== 0) {
+      return byState;
+    }
+
+    if (left.parent === "answered") {
+      return timeOf(right.answeredAt, 0) - timeOf(left.answeredAt, 0) || byName(left, right);
+    }
+
+    // The unknown day of a link somebody has sent long ago (`sentUnknown`) is the oldest there is.
+    return left.parent === "not-sent" ? byName(left, right) : timeOf(left.writtenAt, 0) - timeOf(right.writtenAt, 0) || byName(left, right);
+  });
+}
+
 /** Повтор того же нажатия — двойное касание или потерянный ответ сервера: вторая запись ничего не добавит. */
 const SAME_PRESS_MS = 60_000;
 

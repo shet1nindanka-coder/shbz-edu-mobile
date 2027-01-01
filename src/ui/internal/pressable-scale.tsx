@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type ReactNode, type Ref } from 'react';
 import {
   Platform,
   Pressable,
@@ -6,6 +6,7 @@ import {
   type Insets,
   type PressableProps,
   type StyleProp,
+  type ViewInstance,
   type ViewStyle,
 } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -19,6 +20,7 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 export type PressableState = { pressed: boolean; focused: boolean };
 
 export type PressableScaleProps = Omit<PressableProps, 'style' | 'children'> & {
+  ref?: Ref<ViewInstance>;
   style?: StyleProp<ViewStyle>;
   /** Extra style while the finger is down (the web `:active` state). */
   pressedStyle?: StyleProp<ViewStyle>;

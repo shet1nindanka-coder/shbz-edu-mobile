@@ -16,7 +16,7 @@ import { zonedDayNumber, type DisplayZone } from '@/domain/time-zone';
 import type { MobileDictionary } from '@/i18n';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 
-import { hasQuestion, homeworkWaits, isAssignmentCompleted, isFreshHomework, lastPhotoAt, NO_DOUBTS, notSentYet, unmarkedCount, type OpenDoubts, type QuestionView } from './review-logic';
+import { hasQuestion, homeworkWaits, isAssignmentCompleted, isFreshHomework, lastPhotoAt, latestDoneCheck, NO_DOUBTS, unmarkedCount, type OpenDoubts, type QuestionView } from './review-logic';
 
 type ReviewDict = Dictionary['students']['review'];
 
@@ -34,12 +34,13 @@ export type ReviewDeadline = {
  * - `waiting` — «на проверку · 1 номер», in the words of the overview, or «ИИ не проверил · фото 22 дек.»: it waits for the teacher. Of a
  *   student whose work the AI may not look at it is «ждут проверки · фото 22 дек.»: nothing has gone wrong;
  * - `checking` — «ИИ проверяет»: photos are there, and nothing is asked of him yet;
- * - `unmarked` — «без отметки · 1 номер»: he has marked a part of it, or the check has not found a number — but not one the student may
- *   still send (`notSentYet`): a homework half done two days before its deadline asked for something;
+ * - `unmarked` — «без отметки · 1 номер»: he has marked a part of it, or the check has not found a number — but not one that is not handed
+ *   in yet (`UnfoundNumbers.notSent`): a homework half done two days before its deadline asked for something. `begun` — he has looked at these very
+ *   photos and marked a part: two numbers of 19 December stood in grey and were forgotten (Анна, round 9);
  * - `photos` — «фото сегодня, 16:39» or «фото нет»: whether the student has sent anything; of a completed homework «сдано после
  *   срока», else only what came today.
  */
-export type ReviewAside = { kind: 'lost' | 'waiting' | 'checking' | 'unmarked' | 'photos'; text: string };
+export type ReviewAside = { kind: 'lost' | 'waiting' | 'checking' | 'unmarked' | 'photos'; text: string; begun?: true };
 
 export type ReviewSummary = {
   /** «ДЗ 2 · Логарифмические уравнения», or the teacher's own title. */
@@ -119,6 +120,15 @@ export function sentLate(assignment: SentHomework & Pick<TeacherHomeworkAssignme
   return late.length === sent.length ? 'all' : 'last';
 }
 
+/**
+ * In the place of the photos when there are none: «пока» only while some may still come; the photos of a finished check were there, and the school
+ * has removed them since.
+ */
+export function noPhotosText(assignment: Pick<TeacherHomeworkAssignment, 'checks' | 'totalNumbers' | 'solvedCount'>, m: MobileDictionary): string {
+  if (latestDoneCheck(assignment.checks) !== null) return m.teacher.review.photosRemoved;
+  return isAssignmentCompleted(assignment) ? m.common.photos.noneHere : m.teacher.review.noPhotosYet;
+}
+
 /** More numbers than this do not make a line. */
 const QUESTIONS_NAMED = 3;
 
@@ -160,32 +170,35 @@ export function reviewSummary(
     marked,
     read,
     lost = 0,
-    missing = [],
+    notSent = [],
     aiConsent = true,
-  }: { doubts?: OpenDoubts; lost?: number; missing?: readonly string[]; /** The AI may look at his solutions. */ aiConsent?: boolean } & Omit<QuestionView, 'fresh'> = {},
+  }: { doubts?: OpenDoubts; lost?: number; /** «Ещё не сдано» (`unfoundNumbers`). */ notSent?: readonly string[]; /** The AI may look at his solutions. */ aiConsent?: boolean } & Omit<QuestionView, 'fresh'> = {},
 ): ReviewSummary {
   const t = dict.students.review;
+  const mt = m.teacher.review;
   const completed = isAssignmentCompleted(assignment);
+  const waits = homeworkWaits(assignment, doubts, now);
+  const late = sentLate(assignment);
+  const lateText = late === null ? null : late === 'all' ? mt.sentLate : mt.sentLateLast;
   let deadline: ReviewDeadline | null = null;
   if (assignment.deadlineAt) {
     const state = homeworkDeadlineState(new Date(assignment.deadlineAt), new Date(now), zone, completed || assignment.handedIn);
+    // [MOBILE] Sent after the deadline, and nobody has looked at it yet: a red «просрочено» that grows by a day while the photos wait for the
+    // teacher is his delay, not the student's. Once he has marked and something is still to be solved, it is overdue again.
+    const lateAndWaits = state.tone === 'overdue' && waits.photos !== null ? lateText : null;
     deadline = {
       date: formatDayMonthTime(assignment.deadlineAt, locale, zone, now),
-      relative: state.tone === 'done' ? null : homeworkDeadlineText(state, t, locale),
-      tone: state.tone,
+      relative: state.tone === 'done' ? null : (lateAndWaits ?? homeworkDeadlineText(state, t, locale)),
+      tone: lateAndWaits ? 'later' : state.tone,
     };
   }
   // «3 дек.» — day numeric + month short in the device zone (93 §2.8.1).
   const issued = shortDay(assignment.createdAt, locale, zone, now);
-  const waits = homeworkWaits(assignment, doubts, now);
   const unmarked = unmarkedCount(assignment);
-  const notSent = notSentYet(assignment, missing, now);
   const left = unmarked - assignment.numbers.filter((number) => number.status === null && notSent.includes(number.number)).length;
   const photoAt = lastPhotoAt(assignment.photoGallery);
-  const mt = m.teacher.review;
   const photosAt = photoAt ? format(mt.photosAt, { when: pastMomentInWords(photoAt, now, locale, dict.planner.common.days, zone) }) : null;
   const today = photoAt !== null && isToday(photoAt, now, zone);
-  const late = completed ? sentLate(assignment) : null;
   let aside: ReviewAside | null = null;
   if (lost > 0) aside = { kind: 'lost', text: format(mt.notSavedCount, { n: lost }) };
   else if (waits.numbers > 0) aside = { kind: 'waiting', text: plural(locale, waits.numbers, mt.toReviewForms) };
@@ -195,9 +208,10 @@ export function reviewSummary(
     aside = { kind: 'waiting', text: aiConsent ? format(mt.aiNotChecked, { when }) : `${uncapitalized(dict.student.photos.gallery.pending)} · ${format(mt.photosAt, { when })}` };
   }
   // Nothing to mark by — and a number without a mark is no news: the student has not sent it.
-  else if (photoAt && assignment.markedCount > 0 && left > 0) aside = { kind: 'unmarked', text: plural(locale, left, mt.unmarkedForms) };
-  else if (!completed) aside = { kind: 'photos', text: photosAt ?? mt.noPhotos };
-  else if (late) aside = { kind: 'photos', text: late === 'all' ? mt.sentLate : mt.sentLateLast };
+  else if (photoAt && assignment.markedCount > 0 && left > 0) {
+    aside = { kind: 'unmarked', text: plural(locale, left, mt.unmarkedForms), ...(assignment.photoGallery.reviewedAt !== null ? { begun: true as const } : null) };
+  } else if (!completed) aside = { kind: 'photos', text: photosAt ?? mt.noPhotos };
+  else if (lateText) aside = { kind: 'photos', text: lateText };
   else if (photosAt && today) aside = { kind: 'photos', text: photosAt };
   const saysDay = aside?.text === photosAt || (aside?.kind === 'waiting' && waits.numbers === 0);
   const until = deadline && format(t.deadlineUntil, { date: deadline.date });

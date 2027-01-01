@@ -15,6 +15,7 @@ import {
   draftAddTopic,
   draftCreatedAt,
   draftDeadlineCaption,
+  draftMade,
   draftChoice,
   draftFormReady,
   draftFormStart,
@@ -121,8 +122,22 @@ test("draftRowName: one student is the title and the topic goes to the caption; 
   assert.deepEqual(draftRowName(plan({ soloStudentName: "Илья Смирнов", participantsCount: 1 }), students), { title: "Илья Смирнов", fact: "Логарифмы" });
   // Before the first pick there is no topic: the caption keeps what the title was.
   assert.deepEqual(draftRowName(plan({ soloStudentName: "Илья Смирнов", participantsCount: 1, topicTitle: null, title: "ДЗ" }), students), { title: "Илья Смирнов", fact: "ДЗ" });
+  // A title of its own is what the page of the draft is called; an automatic one in the other language is one too.
+  const factOf = (title: string) => draftRowName(plan({ soloStudentName: "Мария Волкова", participantsCount: 1, title }), students).fact;
+  assert.deepEqual(["Добор по теме", "Homework · Logarithms", "Homework", "ДЗ на каникулы"].map(factOf), ["Добор по теме", "Логарифмы", "Логарифмы", "ДЗ на каникулы"]);
   assert.deepEqual(draftRowName(plan(), students), { title: "ДЗ · Логарифмы", fact: "3 уч." });
   assert.deepEqual(draftRowName(plan({ participantsCount: 0 }), students), { title: "ДЗ · Логарифмы", fact: null });
+});
+
+test("draftMade: when a draft was made, in the row of one that has waited for two weeks (Игорь, round 9)", () => {
+  const now = Date.parse("2026-12-28T12:00:00.000Z");
+  const made = (createdAt: string, issuedCount = 0) => draftMade({ createdAt, issuedCount, participantsCount: 1 }, now, "собран {date}", "ru", MSK);
+  assert.deepEqual(made("2026-11-27T10:00:00.000Z"), { text: "собран 27 ноября", shown: true });
+  assert.equal(made("2026-12-14T12:00:00.000Z")?.shown, true);
+  assert.deepEqual(made("2026-12-14T12:00:01.000Z"), { text: "собран 14 декабря", shown: false });
+  assert.equal(made("2025-12-20T10:00:00.000Z")?.text, "собран 20 декабря 2025");
+  // Issued to everybody it is no draft any more.
+  assert.equal(made("2026-11-27T10:00:00.000Z", 1), null);
 });
 
 test("draftRowMark: the first of errors, the pick, «1/3», the size of the only student's set; a zero is not written", () => {

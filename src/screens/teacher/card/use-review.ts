@@ -12,8 +12,7 @@ import { invalidateStudentData } from './invalidate';
 import {
   applyStatuses,
   claimWrites,
-  doubtKey,
-  latestDoneCheck,
+  doubtsAnswered,
   lostMarkKey,
   lostMarkOf,
   markSeenOf,
@@ -187,11 +186,7 @@ export function useReview(studentId: string) {
       mark.mutate({ homeworkNumberId, number, status, seen: { assignmentId: assignment.id, photosSeenAt: pressed.photosSeenAt }, answers: pressed.answers });
       return;
     }
-    const answers = (data?.assignments ?? []).flatMap((entry) => {
-      const check = latestDoneCheck(entry.checks);
-      return check && entry.numbers.some((other) => other.homeworkNumberId === homeworkNumberId) ? [doubtKey({ checkId: check.id, homeworkNumberId })] : [];
-    });
-    mark.mutate({ homeworkNumberId, number, status, seen: markSeenOf(assignment), answers });
+    mark.mutate({ homeworkNumberId, number, status, seen: markSeenOf(assignment), answers: doubtsAnswered(data?.assignments ?? NO_ASSIGNMENTS, homeworkNumberId) });
   };
 
   return {

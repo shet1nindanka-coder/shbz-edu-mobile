@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { useState, type ReactNode, type Ref } from 'react';
+import { View, type ViewInstance } from 'react-native';
 
 import type { HomeworkPhotoRef, TeacherHomeworkCheckResult, TeacherHomeworkNumber } from '@/api/types';
 import { DisclosureRow } from '@/components/disclosure-row';
@@ -8,6 +8,7 @@ import { MathContent, MathInlineText } from '@/components/math';
 import { statusLabel } from '@/components/numbers';
 import { quoteIn } from '@/domain/checker-note';
 import { shortenRecognizedAnswer } from '@/domain/latex-inline';
+import { capitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { Card, Chip, Divider, Notice, PressableScale, SheetSplit, Text, TextButton } from '@/ui';
@@ -25,6 +26,11 @@ export type ReviewNumberCardProps = {
   missing: MissingWord;
   /** What it is judged by (`numberPhotos`). */
   photos: readonly HomeworkPhotoRef[];
+  /** Said in their place when there are none (`noPhotosText`). */
+  noPhotos: string;
+  /** The photo that was open last, in a ring, and its place (`PhotoGrid`). */
+  lastPhotoId: string | null;
+  lastPhotoRef: Ref<ViewInstance>;
   /** Lesson mode: the phone is turned towards the student, staff-only diagnostics are hidden. */
   lessonMode: boolean;
   onOpenPhoto: (index: number) => void;
@@ -39,16 +45,20 @@ export type ReviewNumberCardProps = {
  * phone turned to the student it is at the end. The marks stand under it all, always in sight (`ReviewNumberFooter`). What was
  * written on the photo for the checker («засчитай верно») stands right over the photos, in the words of the lesson's window: in the
  * fold at the end it was under the edge just where the mark is set. Only the suspicion of a copy stays folded there: it is not about
- * the solution. On an iPad that lies on its side it is two columns (`SheetSplit`): the words on the left, the photos beside them — its
+ * the solution. A number no check has found says so right under its statement, over the photos; while it is not handed in yet, they are all the photos
+ * of the homework and stand folded — the work of other numbers under «ещё не сдано» was looked through for this one (Игорь, round 9) —, not gone:
+ * the AI may have missed it. On an iPad that lies on its side it is two columns (`SheetSplit`): the words on the left, the photos beside them — its
  * window is the lowest of all, and either the AI's words or the second photo were under the edge.
  */
-export function ReviewNumberCard({ number, result, doubt, missing, photos, lessonMode, onOpenPhoto, onHistory }: ReviewNumberCardProps) {
+export function ReviewNumberCard({ number, result, doubt, missing, photos, noPhotos: noPhotosWord, lastPhotoId, lastPhotoRef, lessonMode, onOpenPhoto, onHistory }: ReviewNumberCardProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.students.review;
   const mt = m.teacher.review;
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [fullAnswer, setFullAnswer] = useState(false);
+  const folded = missing === 'notSentYet' && photos.length > 0;
+  const [photosOpen, setPhotosOpen] = useState(false);
 
   const recognized = result && result.verdict !== 'UNCERTAIN' ? (result.recognizedAnswer ?? '').trim() : '';
   const shortRecognized = recognized ? shortenRecognizedAnswer(recognized) : '';
@@ -67,18 +77,34 @@ export function ReviewNumberCard({ number, result, doubt, missing, photos, lesso
     </Field>
   );
   const unsure = result?.verdict === 'UNCERTAIN';
-  const verdict = unsure ? (doubt ? mt.aiUnsure : mt.aiUnsureYours) : result ? t.verdict[result.verdict].chip : missing ? mt[missing] : '';
+  const verdict = unsure ? (doubt ? mt.aiUnsure : mt.aiUnsureYours) : result ? t.verdict[result.verdict].chip : '';
   // The mark is his answer: «ИИ не уверен» and the comment of a check that could not decide («Верно.») would only argue with it. Answered
   // in this very window, they leave their place empty: what stands under them does not move.
   const answered = unsure && !doubt && number.status !== null;
   const [answeredBefore] = useState(answered);
 
   const noPhotos =
-    photos.length === 0 ? (
+    photos.length === 0 && missing === null ? (
       <Text variant="small" color="textMuted" testID={`review-number-no-photos-${number.homeworkNumberId}`}>
-        {mt.noPhotosYet}
+        {noPhotosWord}
       </Text>
     ) : null;
+  const unfound = missing ? (
+    <View>
+      <Text color="label" testID={`review-number-missing-${number.homeworkNumberId}`}>
+        {capitalized(mt[missing])}
+      </Text>
+      {folded ? (
+        <DisclosureRow
+          label={mt.allPhotos}
+          meta={`· ${photos.length}`}
+          expanded={photosOpen}
+          onToggle={() => setPhotosOpen((open) => !open)}
+          testID={`review-number-all-photos-${number.homeworkNumberId}`}
+        />
+      ) : null}
+    </View>
+  ) : null;
 
   return (
     <SheetSplit
@@ -122,14 +148,17 @@ export function ReviewNumberCard({ number, result, doubt, missing, photos, lesso
             />
           ) : null}
           {noPhotos}
+          {unfound}
         </View>
       }
       // A column of its own only for something to look at: one line would leave it empty.
       aside={
-        photos.length > 0 ? (
+        photos.length > 0 && (!folded || photosOpen) ? (
           <PhotoGrid
             photos={photos.map((photo) => ({ key: photo.fileId, fileId: photo.fileId, name: photo.originalName }))}
             size="reading"
+            markedKey={lastPhotoId}
+            markedRef={lastPhotoRef}
             onOpen={onOpenPhoto}
             testID={`review-number-photos-${number.homeworkNumberId}`}
           />
@@ -150,7 +179,7 @@ export function ReviewNumberCard({ number, result, doubt, missing, photos, lesso
                 <Chip tone="red" label={verdict} style={styles.verdict} />
               ) : verdict ? (
                 <Text variant="small" color="textMuted">
-                  {doubt ? format(mt.doubtWas, { verdict, status: statusLabel(number.status, m.common.statuses) }) : verdict.charAt(0).toUpperCase() + verdict.slice(1)}
+                  {doubt ? format(mt.doubtWas, { verdict, status: statusLabel(number.status, m.common.statuses) }) : capitalized(verdict)}
                 </Text>
               ) : null}
 

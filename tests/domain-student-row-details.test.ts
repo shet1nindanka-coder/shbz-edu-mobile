@@ -126,3 +126,24 @@ test("relativeDay: календарные дни пользователя, а н
   assert.equal(relativeDay(new Date("2026-12-08T23:50:00+03:00"), NOW, "ru", MSK, t), t.yesterday);
   assert.equal(relativeDay(new Date("2026-12-07T12:00:00+03:00"), NOW, "en", MSK, en.students.row), "2 days ago");
 });
+
+// Round 9: «занимался 278 дней назад» — nobody counts back that far.
+test("relativeDay: up to 30 days they are counted, then the date, with the year beyond 300 days", () => {
+  const t = ru.students.row;
+  const at = (day: string) => new Date(`${day}T12:00:00+03:00`);
+
+  assert.equal(relativeDay(at("2026-11-09"), NOW, "ru", MSK, t), "30 дней назад");
+  assert.equal(relativeDay(at("2026-11-08"), NOW, "ru", MSK, t), "8 ноября");
+  assert.equal(relativeDay(at("2026-03-25"), NOW, "ru", MSK, t), "25 марта");
+  assert.equal(relativeDay(at("2025-06-22"), NOW, "ru", MSK, t), "22 июня 2025");
+  assert.equal(relativeDay(at("2026-03-25"), NOW, "en", MSK, en.students.row), "25 March");
+});
+
+test("describeLastActive: the same of a student, in his gender and with its preposition in English", () => {
+  const old = (name: string, locale: "ru" | "en") => studentRowDetails({ ...NO_FACTS, lastActiveAt: "2026-03-25T09:00:00.000Z" }, name, NOW, locale, (locale === "ru" ? ru : en).students.row, MSK).replaceAll("\u00a0", " ");
+
+  assert.equal(old("Владислав Рожков", "ru"), "занимался 25 марта");
+  assert.equal(old("Алина Котова", "ru"), "занималась 25 марта");
+  assert.equal(old("Саша Ким", "ru"), "активность: 25 марта");
+  assert.equal(old("Алина Котова", "en"), "active on 25 March");
+});

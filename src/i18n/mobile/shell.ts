@@ -109,6 +109,12 @@ const ru = {
     passwordSame: "Новый пароль совпадает с текущим, нужен другой",
     // The refusal after five attempts; {time} counts down.
     passwordWait: "Слишком много попыток. Сменить пароль можно через {time}",
+    // The last line of «Выключить проверку нейросетью», apart from its legal text and only while such homeworks exist: nothing said that photos
+    // that are attached and not handed in become «сдано, ждёт проверки» (Полина). Up to three names, then how many more.
+    aiOffPhotos: "Приложенные фото проверит учитель: {homeworks}",
+    aiOffPhotosMore: "{homeworks} и ещё {n}",
+    // In the card after it was turned on there, while a homework sent without the AI waits for the teacher; its button is «Домашние задания».
+    aiOnWaiting: "Сданное раньше ждёт учителя. Проверить нейросетью можно в самом ДЗ",
     passwordUpdated: "Пароль обновлён",
     // A save that did not go through; what is typed stays.
     nameNotSaved: "Имя не сохранено",
@@ -181,7 +187,12 @@ const ru = {
     digitsOnly: "Только цифры: ищем по номеру задачи",
     // In place of the site's «Номеров, которые начинаются на 210, нет. Похожие:»: 021001… under 210 were taken for it.
     notThere: "№ {query} нет",
-    notThereNear: "№ {query} нет. Похожие:"
+    notThereNear: "№ {query} нет. Похожие:",
+    // … and when nothing begins with the digits, but something ends with them: those are what was looked for (Игорь, round 9).
+    ending: "Номера, которые кончаются на\u00a0{query}:",
+    // Under them, when there are more than are shown; of a student and of the staff.
+    moreEnding: "Есть и другие: добавь цифры спереди",
+    moreEndingStaff: "Есть и другие: добавьте цифры спереди"
   },
   // Rows of the student's bell in the app's own words (`studentRowText`): which homework it is and what to do with it. `homework`
   // is its label — «ДЗ 1 · Квадратные функции» or the teacher's own name.
@@ -190,11 +201,12 @@ const ru = {
     newNamed: "Новое ДЗ: {homework}",
     changedNumbered: "Изменено: {homework}",
     changedNamed: "Изменено ДЗ: {homework}",
-    // «Проверено: 1 номер верно, 2 перерешать»: the first figure takes `numberForms` — «верно 1» was read as «№ 1».
+    // «Проверено: 1 номер засчитан, 2 перерешать»: the first figure says what is counted — «верно 1» was read as «№ 1». Not «верно»: of a
+    // right answer to a red number the page says «с ошибками» (Софья, round 9).
     checked: "Проверено: {summary}",
     checkedNothing: "На фото не нашлось номеров из этого ДЗ",
     numberForms: ["{n} номер", "{n} номера", "{n} номеров"],
-    correct: "{n} верно",
+    correctForms: ["{n} номер засчитан", "{n} номера засчитано", "{n} номеров засчитано"],
     redo: "{n} перерешать",
     teacher: "{n} проверит учитель",
     // After the line of the last check («Верно: 121 · ДЗ выполнено»): every number of the homework is solved.
@@ -229,6 +241,8 @@ const ru = {
     // What a lesson is about beside a name that says one of its topics («Открытое занятие · Системы уравнений»): one other, several.
     topicAlso: "Ещё тема: {topics}",
     topicsAlso: "Ещё темы: {topics}",
+    // Under the last row, when the server has sent as many as it does: the list just ended (Мария).
+    older: "Более ранние здесь не показаны",
     // The check in a row of the teacher (`staffRowText`), in the words of the homework it opens: «верно — 3» stood over 2 green and 1
     // yellow, and «вам на проверку» was the third name of «на проверку».
     staffChecked: "автопроверка: {summary}",
@@ -350,6 +364,9 @@ const en: typeof ru = {
     passwordEdgeSpace: "There is a space at the start or end of the password",
     passwordSame: "The new password is the same as the current one",
     passwordWait: "Too many attempts. You can change the password in {time}",
+    aiOffPhotos: "Your teacher will check the attached photos: {homeworks}",
+    aiOffPhotosMore: "{homeworks} and {n} more",
+    aiOnWaiting: "What you submitted earlier is with your teacher. AI can check it from the homework itself",
     passwordUpdated: "Password updated",
     nameNotSaved: "Name not saved",
     passwordNotChanged: "Password not changed",
@@ -405,7 +422,10 @@ const en: typeof ru = {
     start: "Type the first digits, for example 2",
     digitsOnly: "Digits only: the search goes by problem number",
     notThere: "There is no No. {query}",
-    notThereNear: "There is no No. {query}. Similar:"
+    notThereNear: "There is no No. {query}. Similar:",
+    ending: "Numbers ending in\u00a0{query}:",
+    moreEnding: "There are more: add the first digits",
+    moreEndingStaff: "There are more: add the first digits"
   },
   notifications: {
     newNumbered: "New: {homework}",
@@ -415,7 +435,7 @@ const en: typeof ru = {
     checked: "Checked: {summary}",
     checkedNothing: "None of this homework's problems were found in the photos",
     numberForms: ["{n} problem", "{n} problems"],
-    correct: "{n} correct",
+    correctForms: ["{n} problem done", "{n} problems done"],
     redo: "{n} to redo",
     teacher: "{n} for the teacher",
     done: "homework done",
@@ -440,6 +460,7 @@ const en: typeof ru = {
     pickAnother: "Pick another lesson",
     topicAlso: "One more topic: {topics}",
     topicsAlso: "More topics: {topics}",
+    older: "Earlier ones are not shown here",
     staffChecked: "AI check: {summary}",
     staffCredited: "counted — {n}",
     staffNotSolved: "not solved — {n}",

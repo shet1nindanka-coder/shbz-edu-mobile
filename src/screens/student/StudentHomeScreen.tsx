@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
@@ -10,7 +11,7 @@ import { correctedNow } from '@/domain/server-clock';
 import { showStudentStarter } from '@/domain/student-starter';
 import { zonedDayKey } from '@/domain/time-zone';
 import { format, useI18n } from '@/i18n';
-import { useAppNavigation, useRefetchOnFocus } from '@/navigation';
+import { useAppNavigation, useCurrentTab, useRefetchOnFocus } from '@/navigation';
 import { useCurrentUser } from '@/providers';
 import { ShellAppBar, useHomeworkNews, useStreakToday, useStudentStreak } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
@@ -18,7 +19,7 @@ import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, EmptyState, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, Text, TextButton } from '@/ui';
 
-import { upcomingHomeworks } from './study/home-model';
+import { HOME_TAB, shownTopics, upcomingHomeworks } from './study/home-model';
 import { IgniteCard } from './study/ignite-card';
 import { ProgressCard } from './study/progress-card';
 import { RefreshError, staleDataFailure } from './study/refresh-error';
@@ -44,7 +45,8 @@ const NO_TOPICS: readonly StudentProgressTopicDto[] = [];
  * within a week under a hairline) — a press on either opens the lesson's window over this page; then either «С чего
  * начать» for a newcomer — no homework, no marks, no streak — or the nearest homeworks, the very rows of «дз» (`HomeworkCard`:
  * «фото не отправлено · до вторника», «Проверяется…», «1/3»; what is to be handed in next stands first, the overdue ones last),
- * «Все ДЗ» with the number of overdue ones when not every homework fits, the week and «Мой прогресс» by topic (`IgniteCard` until there is a mark). Nothing stands
+ * «Все ДЗ» with the number of overdue ones when not every homework fits, the week and «Мой прогресс» by topic, on a phone six of them first
+ * (`shownTopics`; `IgniteCard` until there is a mark). Nothing stands
  * above a card (98 §3.7): the lesson and the homeworks explain themselves, the week and the progress have their titles inside.
  *
  * Reads the list of homeworks — one cache entry with «дз», so the two pages cannot disagree —, the shell's streak query, the
@@ -91,6 +93,10 @@ export function StudentHomeScreen() {
     onOpenNumber: (number) => navigation.open({ screen: 'student.number', number }),
     testID: 'home-progress-sheet',
   });
+  // «Показать ещё» of «Мой прогресс» is for the visit: a number opened from a topic lies over the overview, another tab ends it.
+  const [allTopics, setAllTopics] = useState(false);
+  const tab = useCurrentTab();
+  if (allTopics && tab !== null && tab !== HOME_TAB) setAllTopics(false);
   const news = useHomeworkNews();
   const streak = useStudentStreak();
   // The same day the streak is counted on everywhere in the shell.
@@ -226,8 +232,11 @@ export function StudentHomeScreen() {
     />
   ) : null;
   const weekCard = streak.data ? <WeekCard streak={streak.data} today={streakToday} flame={flame} testID="home-streak" /> : streakFailure;
+  // A phone alone: the panel of a tablet is high.
+  const topics = progress.data?.topics ?? NO_TOPICS;
+  const few = theme.tablet || allTopics ? { shown: topics, hidden: 0 } : shownTopics(topics, assignments, now);
   const progressCard = progress.data ? (
-    <ProgressCard topics={progress.data.topics} onOpenTopic={topicSheet.open} testID="home-progress" />
+    <ProgressCard topics={few.shown} hidden={few.hidden} onShowAll={() => setAllTopics(true)} onOpenTopic={topicSheet.open} testID="home-progress" />
   ) : isLoadFailed(progress) ? (
     <Notice
       tone="error"

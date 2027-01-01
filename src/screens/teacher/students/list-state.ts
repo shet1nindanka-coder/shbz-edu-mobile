@@ -17,6 +17,8 @@ export type StudentListState = {
   q: string;
   activity: 'active' | 'inactive' | null;
   hw: 'has' | 'none' | null;
+  /** «Согласия родителей» alone: who works without the AI. */
+  ai?: 'off' | null;
   sort: 'name' | 'new';
   show: number;
 };
@@ -37,7 +39,7 @@ export function toStudentListQuery(state: StudentListState): StudentListQuery {
 }
 
 /** Keys of the sheet's groups (= the site's address parameters). */
-export type StudentGroupKey = 'scope' | 'activity' | 'hw' | 'sort';
+export type StudentGroupKey = 'scope' | 'activity' | 'hw' | 'ai' | 'sort';
 
 /** One choice of the sheet; "" is a filter's default. Every change starts from the first portion. */
 export function withStudentChoice(state: StudentListState, key: string, value: string): StudentListState {
@@ -50,6 +52,8 @@ export function withStudentChoice(state: StudentListState, key: string, value: s
       return { ...base, activity: value === 'active' || value === 'inactive' ? value : null };
     case 'hw':
       return { ...base, hw: value === 'has' || value === 'none' ? value : null };
+    case 'ai':
+      return { ...base, ai: value === 'off' ? value : null };
     case 'sort':
       return { ...base, sort: value === 'new' ? 'new' : 'name' };
     default:
@@ -79,7 +83,7 @@ export function withMoreStudents(state: StudentListState, nextShow: number | nul
 
 /** Every filter back to its default; the tab and the search stay. */
 export function withoutStudentFilters(state: StudentListState): StudentListState {
-  return { ...state, activity: null, hw: null, sort: 'name', show: STUDENT_LIST_STEP };
+  return { ...state, activity: null, hw: null, ...(state.ai ? { ai: null } : null), sort: 'name', show: STUDENT_LIST_STEP };
 }
 
 /** The chip's × resets its one filter. */
@@ -155,6 +159,29 @@ export function studentGroups(
   return groups;
 }
 
+/** The groups of «Согласия родителей»: whom, and who of them works without the AI, with their number. The order is by whose move it is. */
+export function consentGroups(
+  state: StudentListState,
+  resolvedScope: StudentListScope | null,
+  counts: { favorites: number; all: number; aiOff: number } | null,
+  t: StudentsDict,
+  own: { legend: string; any: string; off: string },
+  options: Omit<StudentGroupsOptions, 'sort'>,
+): ToolbarGroup[] {
+  return [
+    ...studentGroups(state, resolvedScope, counts, t, { ...options, sort: false }).filter((group) => group.key === 'scope'),
+    {
+      key: 'ai',
+      legend: own.legend,
+      value: state.ai ?? '',
+      options: [
+        { value: '', label: own.any },
+        { value: 'off', label: own.off, count: counts?.aiOff },
+      ],
+    },
+  ];
+}
+
 /**
  * How many rows were found stands on the chip of the filter that has found them — of two on the last one, it is of both. On the button it
  * read «Все ученики 9», while the sheet under it said «Все ученики 15» (Игорь). The order filters nothing.
@@ -197,7 +224,7 @@ export type EmptyText = { title: string; hint: string | null };
  */
 export function studentListEmpty(state: StudentListState, resolvedScope: StudentListScope | null, t: StudentsDict): EmptyText | null {
   if (state.q.trim()) return { title: t.scope.notFoundTitle, hint: t.scope.notFoundHint };
-  if (state.activity || state.hw) return { title: t.toolbar.emptyTitle, hint: t.toolbar.emptyHint };
+  if (state.activity || state.hw || state.ai) return { title: t.toolbar.emptyTitle, hint: t.toolbar.emptyHint };
   if (resolvedScope === 'favorites') return { title: t.scope.favoritesEmptyTitle, hint: t.scope.favoritesEmptyHint };
   return null;
 }
@@ -205,6 +232,6 @@ export function studentListEmpty(state: StudentListState, resolvedScope: Student
 /** «Найдено: N» under the toolbar while a search or a filter is on. */
 export function studentFoundLabel(state: StudentListState, total: number | null, t: StudentsDict): string | null {
   if (total === null) return null;
-  if (!state.q.trim() && !state.activity && !state.hw) return null;
+  if (!state.q.trim() && !state.activity && !state.hw && !state.ai) return null;
   return format(t.toolbar.found, { n: total });
 }

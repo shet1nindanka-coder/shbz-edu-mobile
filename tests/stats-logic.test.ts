@@ -16,6 +16,7 @@ import {
   countedCaption,
   footerView,
   hoursCards,
+  isSchoolYear,
   hoursFootnotes,
   hoursRows,
   howToText,
@@ -25,6 +26,7 @@ import {
   notCreditedLines,
   progressCards,
   rangeCaption,
+  schoolYearDays,
   rangesFromDto,
   reasonTexts,
   statsJournalTarget,
@@ -130,6 +132,19 @@ describe("statistics: links and the period", () => {
     assert.match(plain(rangeCaption(statsRanges({ preset: "prev-month" }, january), january, ru, "ru")), /1–31 дек\. 2026 г\. · сравнение с 1–30 нояб\. 2026 г/);
   });
 
+  it("the school year is asked for as two dates, called by its name and compared with nothing (round 9)", () => {
+    const year = schoolYearDays(NOW);
+    assert.deepEqual(year, { preset: "custom", from: "2026-09-01", to: "2026-12-21" });
+    assert.equal(isSchoolYear(year, NOW), true);
+    assert.equal(isSchoolYear({ ...year, to: "2026-12-20" }, NOW), false);
+    assert.equal(isSchoolYear({ preset: "month" }, NOW), false);
+    assert.equal(schoolYearDays(new Date("2027-05-10T09:00:00.000Z")).from, "2026-09-01");
+    assert.equal(plain(rangeCaption(statsRanges(year, NOW), NOW, ru, "ru", false)), "1 сент. – 21 дек.");
+    const [total] = hoursCards(hours(), ru, "ru", false);
+    assert.equal(total!.trend, null);
+    assert.doesNotMatch(total!.accessibilityLabel, /было/);
+  });
+
   it("the ranges come back from the wire as they were sent", () => {
     const ranges = statsRanges({ preset: "prev-week" }, NOW);
     const dto = {
@@ -160,10 +175,10 @@ describe("statistics: «Часы занятий»", () => {
     assert.equal(total.label, "Всего");
     assert.equal(total.hours, "10 ч 20 мин");
     assert.equal(total.lessons, "12 занятий");
-    assert.equal(total.trend.text, "+1 ч 30 мин");
+    assert.equal(total.trend?.text, "+1 ч 30 мин");
     assert.equal(total.accessibilityLabel, "Всего: 10 ч 20 мин, 12 занятий. +1 ч 30 мин · было 8 ч 50 мин");
-    assert.deepEqual([group.hours, group.trend.tone, group.trend.text], ["6 ч", "down", "−1 ч"]);
-    assert.deepEqual([individual.hours, individual.trend.tone, individual.trend.text], ["4 ч 20 мин", "up", "+2 ч 30 мин"]);
+    assert.deepEqual([group.hours, group.trend?.tone, group.trend?.text], ["6 ч", "down", "−1 ч"]);
+    assert.deepEqual([individual.hours, individual.trend?.tone, individual.trend?.text], ["4 ч 20 мин", "up", "+2 ч 30 мин"]);
   });
 
   it("a row is measured against the longest one; a short one is still visible; a developer is named", () => {
@@ -228,7 +243,7 @@ describe("statistics: «Прогресс учеников»", () => {
   it("a topic row draws «Застряли» only when somebody is, a dash for nobody, and speaks all four figures", () => {
     const row = topicRowView(topic, ru, mobile);
     assert.deepEqual([row.stuck, row.current], ["Застряли: 2", "3"]);
-    assert.equal(row.accessibilityLabel, "Ученики темы «Квадратные функции». Учеников: 7. Решают: 3. До 3 уровня: 0. Застряли: 2");
+    assert.equal(row.accessibilityLabel, "Ученики темы «Квадратные функции». Учеников: 7. Сейчас, за 30\u00a0дней: 3. До 3 уровня: 0. Застряли: 2");
     const quiet = topicRowView({ ...topic, stuck: 0, current: 0 }, ru, mobile);
     assert.deepEqual([quiet.stuck, quiet.current], [null, "—"]);
     assert.deepEqual(topicFigures(topic, ru, mobile.topicCurrent).map((figure) => figure.value), [7, 3, 0, 2]);
@@ -329,6 +344,9 @@ describe("statistics: «Работа учителей»", () => {
       ["3", "1", "5", "10", "3 дня назад"],
     );
     assert.equal(teacherFigure({ ...domain, lastActiveAt: null }, "active", figures), "не было");
+    // Beyond a month the day is named, not counted (round 9).
+    const longAgo = new Date(figures.now.getTime() - 40 * DAY);
+    assert.match(teacherFigure({ ...domain, lastActiveAt: longAgo }, "active", figures), /^\d{1,2} [а-я]+$/);
   });
 
   it("a new order is applied at once, without a request", () => {

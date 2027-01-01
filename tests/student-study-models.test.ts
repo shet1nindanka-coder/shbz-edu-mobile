@@ -7,10 +7,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { ActiveLessonDto, GetHomeworksResponse, HomeworkDeadlineSummary, HomeworkSummaryDto, LessonItemDto, StudentStreak } from "../src/api/types";
+import type { ActiveLessonDto, GetHomeworksResponse, HomeworkDeadlineSummary, HomeworkSummaryDto, LessonItemDto, StudentProgressTopicDto, StudentStreak } from "../src/api/types";
 import { getDictionary } from "../src/i18n/get-dictionary";
 import { markToneOf, toDeadlineItems } from "../src/screens/student/study/deadline-model";
-import { unsetNumberIds, upcomingHomeworks } from "../src/screens/student/study/home-model";
+import { shownTopics, unsetNumberIds, upcomingHomeworks } from "../src/screens/student/study/home-model";
 import { homeworksWithNumber, lessonWord, numberInHomeworks, numberPlace, outcomeSaysMark, type LessonWordTexts } from "../src/screens/student/study/number-model";
 import { correctedNow } from "@/domain/server-clock";
 import {
@@ -110,12 +110,51 @@ describe("homeworks of the overview (S1)", () => {
     assert.deepEqual(more(items, now, undefined, ["late"]), { overdue: 0 });
   });
 
+  // Софья, round 9: the overdue one she had handed in stood before what was still to be done.
+  it("one that waits for the teacher stands last, in time or late", () => {
+    const order = (...waiting: string[]) => upcomingHomeworks(items, now, new Set(waiting), 10).upcoming.map((item) => item.id);
+    assert.deepEqual(order("a"), ["b", "c", "d", "e", "late", "a"]);
+    assert.deepEqual(order("a", "late"), ["b", "c", "d", "e", "a", "late"]);
+    // With four rows it gives its place to another.
+    assert.deepEqual(upcomingHomeworks(items, now, new Set(["a"])).upcoming.map((item) => item.id), ["b", "c", "d", "e"]);
+  });
+
   it("something is left to hand in while one homework of all does not wait for the teacher", () => {
     const asks = (...waiting: string[]) => upcomingHomeworks(items, now, new Set(waiting)).asks;
     assert.equal(asks(), true);
     assert.equal(asks("a", "b", "c", "d", "late"), true);
     assert.equal(asks("a", "b", "c", "d", "e", "late"), false);
     assert.equal(upcomingHomeworks([summary({ id: "done", solvedCount: 8 })], now, new Set()).asks, false);
+  });
+});
+
+// Артём, round 9: eighteen topics, three screens, and the two with red lost among them.
+describe("«Мой прогресс» of a phone", () => {
+  const now = Date.parse("2026-11-16T09:00:00.000Z");
+  const topic = (n: number, red = 0): Pick<StudentProgressTopicDto, "counts" | "numbers"> & { id: string } => ({
+    id: `t${n}`,
+    counts: { green: 1, yellow: 0, red, none: 3, total: 4 + red },
+    numbers: [{ id: `n${n}`, number: String(n), status: null }],
+  });
+  const book = (length: number, ...red: number[]) => Array.from({ length }, (_, index) => topic(index + 1, red.includes(index + 1) ? 1 : 0));
+  const inHomework = (...ids: string[]) => summary({ id: "hw", numbers: ids.map((id) => ({ homeworkNumberId: id, number: id, status: null })) });
+  const shown = (...args: Parameters<typeof shownTopics<ReturnType<typeof topic>>>) => {
+    const { shown: rows, hidden } = shownTopics(...args);
+    return [rows.map((row) => row.id).join(" "), hidden];
+  };
+
+  it("up to eight are all there", () => {
+    assert.deepEqual(shown(book(8, 7), [], now), ["t1 t2 t3 t4 t5 t6 t7 t8", 0]);
+    assert.deepEqual(shown([], [], now), ["", 0]);
+  });
+
+  it("of more six: those with red, then those of homeworks that are not done, then by the book — and drawn in its order", () => {
+    assert.deepEqual(shown(book(9), [], now), ["t1 t2 t3 t4 t5 t6", 3]);
+    assert.deepEqual(shown(book(18, 15, 9), [inHomework("n18", "n12")], now), ["t1 t2 t9 t12 t15 t18", 12]);
+    // More red ones than rows: the first of them.
+    assert.deepEqual(shown(book(12, 2, 4, 6, 7, 8, 9, 10), [], now), ["t2 t4 t6 t7 t8 t9", 6]);
+    // A homework that is done asks for nothing.
+    assert.deepEqual(shown(book(9), [{ ...inHomework("n9"), solvedCount: 8 }], now), ["t1 t2 t3 t4 t5 t6", 3]);
   });
 });
 
@@ -127,7 +166,8 @@ describe("where a number is set", () => {
   const near = summary({ id: "near", deadlineAt: "2026-11-18T17:00:00.000Z", numbers: holds("113") });
   const far = summary({ id: "far", deadlineAt: "2026-11-25T17:00:00.000Z", numbers: holds("113") }, 5);
   const done = summary({ id: "done", solvedCount: 8, numbers: holds("113", "121") }, 2);
-  const doneLater = summary({ id: "doneLater", solvedCount: 8, numbers: holds("121") }, 9);
+  // The day its row in «дз» names: the newest of them first, as there.
+  const doneLater = summary({ id: "doneLater", deadlineAt: "2026-11-27T17:00:00.000Z", solvedCount: 8, numbers: holds("121") }, 9);
   const item = (patch: Partial<LessonItemDto>): LessonItemDto => ({
     id: "li_1", order: 1, isExtra: false, number: "207", homeworkNumberId: "207", topicId: "top", topicTitle: "Тема", conditionLatex: null,
     result: null, submission: null, closed: false, canSubmit: true, passed: false, ...patch,

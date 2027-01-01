@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import type { NotificationItem } from '@/api/types';
+import { LIMITS, type NotificationItem } from '@/api/types';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { navigateTo, useAppNavigation, type AppLink } from '@/navigation';
@@ -9,21 +9,24 @@ import { useRole } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, EmptyState, FactLine, LoadingState, PressableScale, Text, TextButton, accessibilityLabelOf } from '@/ui';
 
-import { bodyFacts, heldTitle, newsKey, rowTime, staffRowText, studentRowTarget, studentRowText, unreadOfSameLesson } from './notification-row';
+import { bellOrder, bodyFacts, heldTitle, newsKey, rowTime, staffRowText, studentRowTarget, studentRowText, unreadOfSameLesson } from './notification-row';
 import { useBellHomeworks, useBellLessons, useMarkNotificationsRead, useNotifications } from './use-shell-data';
 
 /**
  * `shell.notifications` (docs/spec/01-shell-auth.md §1.4): the bell panel as a bottom sheet. Opening it
  * re-fetches the list; a tap on a row closes the sheet, marks the row read (optimistically — failures are
  * ignored, as on the site) and opens its target. A row whose target the current role cannot open, or
- * that has none (a broadcast), is only marked read.
+ * that has none (a broadcast), is only marked read, and the sheet stays: it had closed over nothing, and the next row had to be looked for
+ * again (Даша, round 9). It is text, not a button.
  *
  * A student's row names the homework and what came of it, or the lesson, when it is and who leads it, and leads to that result or to
  * the window of that lesson (`studentRowText`, `studentRowTarget`); the other unread rows about the same lesson are read with it. What
  * has been read is grey: bold beside semibold was told apart only by the dot. So is a homework the teacher has cancelled since.
  *
+ * What has not been read stands first, and nothing jumps while the sheet is open (`bellOrder`).
+ *
  * The list is the newest 20 and every older unread row (97-sync-student-shell §2.12), 120 at most: plain rows of the sheet's
- * scroll. Without a connection a tap still opens the target, which shows what is saved or says that there is no connection; the
+ * scroll; its last line says that there may be more. Without a connection a tap still opens the target, which shows what is saved or says that there is no connection; the
  * row is unread again after the reconnect (the site stays where it is: a browser would leave the page).
  */
 export function NotificationsScreen() {
@@ -48,6 +51,11 @@ export function NotificationsScreen() {
   const known = useRef<Set<string> | null>(null);
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   const items = notifications.data?.notifications;
+  // The rows as they stand: kept by their place from the first frame on.
+  const [order, setOrder] = useState<readonly string[] | null>(null);
+  const shown = useMemo(() => bellOrder(items ?? [], order), [items, order]);
+  const keys = shown.map(newsKey);
+  if (items && (order === null || keys.join() !== order.join())) setOrder(keys);
   useEffect(() => {
     if (!items) return;
     if (known.current === null) {
@@ -74,13 +82,18 @@ export function NotificationsScreen() {
   const homeworks = useBellHomeworks(student ? (items ?? []) : []);
 
   const lessons = useBellLessons();
-  const texts = { ...m.shell.notifications, individual: m.student.schedule.individual, topicMore: dict.planner.lessonBoard.topicMore };
+  const texts = { ...m.shell.notifications, individual: m.student.schedule.individual, leftOf: m.common.numbers.leftOf, topicMore: dict.planner.lessonBoard.topicMore };
 
+  const targetOf = (item: NotificationItem): AppLink | null => {
+    const target = student ? studentRowTarget(item, items ?? [], lessons, zone) : item.target;
+    return navigation.canOpen(target) ? target : null;
+  };
   const openRow = (item: NotificationItem) => {
     const rows = items ?? [];
     for (const row of [item, ...(student ? unreadOfSameLesson(item, rows, lessons) : [])]) if (row.readAt === null) markRead.mutate(row.id);
-    const target = student ? studentRowTarget(item, rows, lessons, zone) : item.target;
-    pendingTarget.current = navigation.canOpen(target) ? target : null;
+    const target = targetOf(item);
+    if (target === null) return;
+    pendingTarget.current = target;
     setVisible(false);
   };
 
@@ -92,6 +105,8 @@ export function NotificationsScreen() {
     navigation.back();
   };
 
+  // As many as the server sends of read ones: there may be more of them, and the list ended without a word (Мария).
+  const cut = shown.length >= LIMITS.notificationsReturned;
   const unreadCount = notifications.data?.unreadCount ?? 0;
 
   return (
@@ -121,45 +136,54 @@ export function NotificationsScreen() {
       ) : items.length === 0 ? (
         <EmptyState variant="plain" inset={theme.space.card} title={t.empty} testID="notifications-empty" />
       ) : (
-        items.map((item, index) => {
-          const unread = item.readAt === null;
-          const row = student ? studentRowText(item, { rows: items, ...homeworks, ...lessons, texts, locale, zone }) : null;
-          const { title, body } = row ?? staffRowText(item, texts, locale);
-          const news = unread && row?.over !== true;
-          // «Новое: ДЗ 1 …» says it by itself.
-          const isNew = unread && !title.startsWith(texts.unread) ? texts.unread : null;
-          return (
-            <PressableScale
-              key={item.id}
-              accessibilityRole="button"
-              accessibilityLabel={accessibilityLabelOf([isNew, title, body], '. ')}
-              accessibilityState={{ selected: unread }}
-              onPress={() => openRow(item)}
-              scaleTo={1}
-              testID={`notification-${item.id}`}
-              style={[
-                styles.row,
-                index < items.length - 1 ? styles.rowDivider : null,
-                fresh.has(newsKey(item)) ? styles.rowFresh : null,
-              ]}
-              pressedStyle={{ opacity: 0.6 }}
-            >
-              <View style={[styles.dot, unread ? styles.dotUnread : null]} />
-              <View style={styles.texts}>
-                {/* As on the site's bell: the title, the whole text and, under it, when. A broadcast opens
-                    nothing, and a cancelled lesson's target no longer shows it: the row is the only place
-                    where the message can be read. */}
-                <Text variant={news ? 'bodyBold' : 'bodyMedium'} color={news ? 'textStrong' : 'textMuted'}>
-                  {heldTitle(title, !theme.tablet)}
-                </Text>
-                {body ? <FactLine facts={bodyFacts(body)} /> : null}
-                <Text variant="statLabel" color="textMuted" style={styles.time}>
-                  {rowTime(item.createdAt, lessons.now, t, dict.planner.common.days, locale, zone)}
-                </Text>
-              </View>
-            </PressableScale>
-          );
-        })
+        <>
+          {shown.map((item, index) => {
+            const unread = item.readAt === null;
+            const opens = targetOf(item) !== null;
+            const row = student ? studentRowText(item, { rows: items, ...homeworks, ...lessons, texts, locale, zone }) : null;
+            const { title, body } = row ?? staffRowText(item, texts, locale);
+            const news = unread && row?.over !== true;
+            // «Новое: ДЗ 1 …» says it by itself.
+            const isNew = unread && !title.startsWith(texts.unread) ? texts.unread : null;
+            return (
+              <PressableScale
+                key={item.id}
+                accessibilityRole={opens ? 'button' : 'text'}
+                accessibilityLabel={accessibilityLabelOf([isNew, title, body], '. ')}
+                accessibilityState={{ selected: unread }}
+                onPress={() => openRow(item)}
+                scaleTo={1}
+                testID={`notification-${item.id}`}
+                style={[
+                  styles.row,
+                  index < shown.length - 1 || cut ? styles.rowDivider : null,
+                  fresh.has(newsKey(item)) ? styles.rowFresh : null,
+                ]}
+                // A broadcast that has been read answers a press with nothing.
+                pressedStyle={opens || unread ? { opacity: 0.6 } : undefined}
+              >
+                <View style={[styles.dot, unread ? styles.dotUnread : null]} />
+                <View style={styles.texts}>
+                  {/* As on the site's bell: the title, the whole text and, under it, when. A broadcast opens
+                      nothing, and a cancelled lesson's target no longer shows it: the row is the only place
+                      where the message can be read. */}
+                  <Text variant={news ? 'bodyBold' : 'bodyMedium'} color={news ? 'textStrong' : 'textMuted'}>
+                    {heldTitle(title, !theme.tablet)}
+                  </Text>
+                  {body ? <FactLine facts={bodyFacts(body)} /> : null}
+                  <Text variant="statLabel" color="textMuted" style={styles.time}>
+                    {rowTime(item.createdAt, lessons.now, t, dict.planner.common.days, locale, zone)}
+                  </Text>
+                </View>
+              </PressableScale>
+            );
+          })}
+          {cut ? (
+            <Text variant="small" color="textMuted" style={styles.older} testID="notifications-older">
+              {texts.older}
+            </Text>
+          ) : null}
+        </>
       )}
     </BottomSheet>
   );
@@ -183,5 +207,7 @@ const useStyles = makeStyles((t) => ({
   dot: { width: t.space.sm, height: t.space.sm, borderRadius: t.radii.full, marginTop: t.space.sm, backgroundColor: 'transparent' },
   dotUnread: { backgroundColor: t.colors.textStrong },
   texts: { flex: 1, minWidth: 0, gap: t.space.xxxs },
+  // Level with the texts of the rows over it.
+  older: { paddingVertical: t.space.md, paddingRight: t.space.card, paddingLeft: t.space.card + t.space.sm + t.space.md },
   time: { marginTop: t.space.xxxs },
 }));

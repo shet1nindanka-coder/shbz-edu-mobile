@@ -5,9 +5,9 @@
  * No journal rows and no notifications: the record of an answer is its own journal. The parent's link never leaves `parentLink`.
  */
 import type { ConsentApi } from "@/api/client";
-import type { StudentListScope } from "@/api/types";
-import { sortByParentState } from "@/domain/consent";
-import { matchesUserSearch, namesakeIds, nextStudentListShow, parseStudentListParams } from "@/domain/student-list";
+import type { StudentConsentRow, StudentListScope } from "@/api/types";
+import { sortConsentRows, type ConsentOrder } from "@/domain/consent";
+import { matchesUserSearch, nextStudentListShow, parseStudentListParams } from "@/domain/student-list";
 
 import type { MockContext } from "../context";
 import { retryAfterSeconds } from "../rules/rate-limit";
@@ -15,6 +15,19 @@ import type { MockUser } from "../store/schema";
 
 /** `CONSENT_VERSION` of some build of the app: a day. */
 const VERSION = /^\d{4}-\d{2}-\d{2}$/;
+
+const later = (left: string | null, right: string | null): Date | null => {
+  const latest = [left, right].filter((iso) => iso !== null).sort().at(-1);
+  return latest === undefined ? null : new Date(latest);
+};
+
+/** What the order of the list reads of a row. */
+const orderOf = ({ name, parent, answers, link }: StudentConsentRow): ConsentOrder => ({
+  name,
+  parent,
+  writtenAt: link && later(link.sentAt, link.remindedAt),
+  answeredAt: later(answers.find((answer) => answer.givenBy === "parent")?.createdAt ?? null, null),
+});
 
 export function createConsentMember(ctx: MockContext): ConsentApi {
   const { auth, consent, errors, limits, q } = ctx;
@@ -56,19 +69,22 @@ export function createConsentMember(ctx: MockContext): ConsentApi {
       const focus = q.callsFocusIds(user);
       const requested: StudentListScope | null = query?.scope === "favorites" || query?.scope === "all" ? query.scope : null;
       const scope: StudentListScope = params.query ? "all" : (requested ?? (focus.size > 0 ? "favorites" : "all"));
-      const selection = all
+      const inScope = all
         .filter((student) => scope === "all" || focus.has(student.id))
-        .filter((student) => matchesUserSearch(student, params.query))
-        .map((student) => ({ student, name: student.name, parent: consent.parentStateOf(student.id) }));
-      const page = sortByParentState(selection).slice(0, params.show);
-      const namesakes = new Set(namesakeIds(page.map(({ student }) => student)));
+        .map((student) => ({ student, row: consent.row(student) }));
+      const selection = inScope
+        .filter(({ row }) => query?.ai !== "off" || row.ai === "off")
+        .filter(({ student }) => matchesUserSearch(student, params.query))
+        .map(({ row }) => ({ ...orderOf(row), row }));
       return {
         scope,
-        counts: { favorites: focus.size, all: all.length },
+        counts: { favorites: focus.size, all: all.length, aiOff: inScope.filter(({ row }) => row.ai === "off").length },
         query: params.query,
         total: selection.length,
-        answered: selection.filter((row) => row.parent === "answered").length,
-        students: page.map(({ student }) => consent.row(student, namesakes.has(student.id) ? student.email : null)),
+        answered: selection.filter((entry) => entry.parent === "answered").length,
+        students: sortConsentRows(selection)
+          .slice(0, params.show)
+          .map(({ row }) => row),
         nextShow: nextStudentListShow(params.show, selection.length),
       };
     },

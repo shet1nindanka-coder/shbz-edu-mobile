@@ -38,6 +38,11 @@ export type ClassRowView = {
    * Null — he has numbers, or the signal says it.
    */
   noNumbers: string | null;
+  /**
+   * Of a lesson that is over and had no numbers, in their place: «опоздала», «не был, по уважительной». `toMark` — «посещаемость не
+   * отмечена», which is left for the teacher to do. Null — there were numbers: «4/9» says it.
+   */
+  attendance: { text: string; toMark: boolean } | null;
   /** The figure on the right: marked / counted of all; null — no numbers, or the lesson is still ahead. */
   figure: string | null;
   /** The figure counts what counts as done (a finished lesson), and there is something: the check stands before it. «✓ 0/2» read as done. */
@@ -118,6 +123,15 @@ export function useBoardSignals() {
     }
   };
 
+  // The words of a lesson without a result on the student's card (`attendanceOutcome`). «Не был» of who came in after it is out of date, and the
+  // mark itself does not change by that: when he came is said.
+  const attendanceText = (row: Pick<ClassRow, 'attendance' | 'studentName' | 'joinedAt'>): NonNullable<ClassRowView['attendance']> => {
+    if (row.attendance === 'ABSENT' && row.joinedAt) return { text: format(overview.joinedFinished, { time: formatClockTime(row.joinedAt, locale, zone) }), toMark: false };
+    const word = (status: ClassRow['attendance']) => attendanceLabelFor(dict.planner.attendance.labels[status], row.studentName);
+    if (row.attendance === 'UNKNOWN') return { text: m.teacher.card.notMarked, toMark: true };
+    return { text: row.attendance === 'EXCUSED' ? `${word('ABSENT')}, ${word('EXCUSED')}` : word(row.attendance), toMark: false };
+  };
+
   const presenceText = (line: PresenceLine): string | null => {
     if (!line) return null;
     if (line.kind === 'notOpened') return t.notOpened;
@@ -138,8 +152,9 @@ export function useBoardSignals() {
     // было». «Не был» of who came in after it is out of date (`markedAway` of the class overview).
     const away = row.attendance === 'EXCUSED' || (row.attendance === 'ABSENT' && row.joinedAt === null) ? row.attendance : null;
     const absentNote = !finished ? null : away ? attendanceLabelFor(dict.planner.attendance.labels[away], row.studentName) : row.present ? null : overview.notOpenedFinished;
+    const attendance = finished && row.total === 0 ? attendanceText(row) : null;
     const size = row.total > 0 ? plural(locale, row.total, dict.planner.homeworkPlans.list.numberForms) : null;
-    const beside = live || finished ? [absentNote, topics] : [topics, size];
+    const beside = attendance ? [] : live || finished ? [absentNote, topics] : [topics, size];
     const facts = beside.flatMap((fact) => (fact === null ? [] : [typeof fact === 'string' ? fact : [fact.topic, fact.more].filter(Boolean).join(' ')]));
     // The topic alone is a line that is cut; with something beside it nothing is.
     const alone = topics !== null && facts.length === 1;
@@ -168,6 +183,7 @@ export function useBoardSignals() {
       topic: alone ? topics : null,
       facts: alone ? [] : facts,
       noNumbers,
+      attendance,
       figure,
       counted: finished && figure !== null && done > 0,
       signal: lost ?? view,
@@ -176,8 +192,8 @@ export function useBoardSignals() {
         lost?.text ?? null,
         view?.urgent && view.drawn ? overview.urgent : null,
         view?.text ?? null,
-        presence,
-        absentNote ? [absentNote, ...row.topics].join(', ') : row.topics.join(', ') || null,
+        presence === attendance?.text ? null : presence,
+        attendance?.text ?? [absentNote, ...row.topics].filter(Boolean).join(', '),
         noNumbers,
         figureText,
         (live || finished) && row.total > 0 ? describeSegments(row, (segment) => segmentLabel(segment, namesOf(row.studentName))) : null,

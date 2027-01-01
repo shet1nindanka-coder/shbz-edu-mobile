@@ -28,10 +28,12 @@ function setWindow(width: number, height: number) {
 }
 const onTablet = () => setWindow(1180, 820);
 
-describe('«Родители ответили: 5 из 9» leads to the page', () => {
+describe('«Согласия родителей  5/9» leads to the page', () => {
   it('is gone during a search and with a filter; the page counts the same', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students', consents: 'fixtures' });
-    const counted = /Родители ответили: \d+ из \d+/.exec(text(app, 'consent-counter-row'))![0];
+    // Called what it opens; the figure beside it is spoken whole (round 9).
+    const counted = /Родители ответили: (\d+) из (\d+)/.exec(label(app, 'consent-counter-row'))!;
+    expect(text(app, 'consent-counter-row')).toMatch(new RegExp(`^Согласия родителей.*${counted[1]}/${counted[2]}$`));
     expect(text(app, 'consent-counter-row')).toContain('Это избранные и ученики занятий на неделе');
     await typeTestId(app, 'students-toolbar-search', 'мар');
     await app.advance(1000);
@@ -42,8 +44,9 @@ describe('«Родители ответили: 5 из 9» leads to the page', ()
     await app.settle();
     await tap(app, '#consent-counter-row');
     expect(app.path()).toBe('/teacher/students/consents');
-    expect(plain(visibleText(app))).toContain(counted);
-    expect(text(app, 'consents-scope')).toContain('Это избранные и ученики занятий на неделе');
+    expect(plain(visibleText(app))).toContain(counted[0]);
+    // Whose list it is the button under the counter says; the sentence stays in the row that leads here and is spoken with the counter.
+    expect(plain(visibleText(app))).not.toContain('Это избранные и ученики занятий на неделе');
   });
 
   // «★ Избранные» of a teacher who has none: the site draws the counter whatever the list holds, and here it is the only way to the page.
@@ -70,7 +73,7 @@ describe('the page', () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/consents', consents: 'fixtures' });
     const order = idsOf(app, /^consent-row-usr_/);
     expect(order[0]).toBe('consent-row-usr_maria');
-    expect(label(app, 'consent-row-usr_maria')).toMatch(/^Мария Волкова\. с нейросетью\. Сообщение родителю подготовила Анна Петрова/);
+    expect(label(app, 'consent-row-usr_maria')).toMatch(/^Мария Волкова\. пора\. с нейросетью\. Разрешила сама\. Сообщение родителю подготовили вы/);
     // Nobody has answered for him: there is no chip.
     expect(hasTestId(app, 'consent-chip-usr_kirill')).toBe(false);
 
@@ -81,7 +84,7 @@ describe('the page', () => {
     const share = answerShare(Share.sharedAction);
     await tap(app, '#consent-send');
     expect(share).toHaveBeenCalledTimes(1);
-    expect(text(app, 'consent-panel-state')).toMatch(/Родителю напомнили .+, ответа нет$/);
+    expect(text(app, 'consent-panel-state')).toMatch(/Сообщение родителю .+, напоминание .+, ответа нет$/);
     expect(idsOf(app, /^consent-row-usr_/)).toEqual(order);
 
     await tap(app, '#consent-open-summary');
@@ -114,8 +117,11 @@ describe('the page', () => {
     await app.advance(1000);
     await app.settle();
     expect(text(app, 'consent-panel-state')).toMatch(/^Согласие: Ольга Смирнова/);
-    // After an answer the button is there, too: the link may be asked for again.
+    // The parent has answered: the link may be asked for again, but nothing calls for it.
+    expect([hasTestId(app, 'consent-send'), hasTestId(app, 'consent-panel-message')]).toEqual([false, false]);
+    await tap(app, '#consent-again');
     expect(text(app, 'consent-send')).toBe('Отправить ссылку');
+    expect(text(app, 'consent-panel-message')).toMatch(/^Здравствуйте! Илья занимается/);
     await tap(app, '#consent-open-summary');
     expect(app.path()).toBe('/developer/students/usr_ilya');
   });
@@ -133,7 +139,7 @@ describe('the page', () => {
     await narrow(1180, 820);
     await tap(app, '#consent-row-usr_dasha');
     await narrow(507, 820);
-    expect(text(app, 'consent-panel-state')).toContain('Сообщение родителю подготовила Анна Петрова');
+    expect(text(app, 'consent-panel-state')).toContain('Сообщение родителю подготовили вы');
     expect(hasTestId(app, 'consent-sheet')).toBe(true);
   });
 
@@ -141,20 +147,46 @@ describe('the page', () => {
   it('a search changes neither the counter nor whom it counts; one that finds nobody says so', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/consents', consents: 'fixtures' });
     const counter = () => /Родители ответили: \d+ из \d+/.exec(plain(visibleText(app)))?.[0];
-    const [counted, whom] = [counter(), text(app, 'consents-scope')];
+    const counted = counter();
     expect(counted).toBeDefined();
     for (const [query, found] of [['саш', 1], ['щщщ', 0]] as const) {
       await typeTestId(app, 'consents-toolbar-search', query);
       await app.advance(1000);
       await app.settle();
       expect(idsOf(app, /^consent-row-usr_/)).toHaveLength(found);
-      expect([counter(), text(app, 'consents-scope')]).toEqual([counted, whom]);
+      expect(counter()).toBe(counted);
     }
     expect(hasTestId(app, 'consents-empty')).toBe(true);
     await typeTestId(app, 'consents-toolbar-search', '');
     await app.advance(1000);
     await app.settle();
-    expect([counter(), text(app, 'consents-scope')]).toEqual([counted, whom]);
+    expect(counter()).toBe(counted);
+  });
+});
+
+describe('«Без нейросети» (round 9)', () => {
+  it('leaves those the teacher checks himself, with their number, and is taken off', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/students/consents', consents: 'fixtures' });
+    const everybody = idsOf(app, /^consent-row-usr_/).length;
+    await tap(app, '#consents-toolbar-open');
+    await tap(app, '#consents-toolbar-option-ai-off');
+    await tap(app, '#consents-toolbar-done');
+    await app.advance(1000);
+    await app.settle();
+    const shown = idsOf(app, /^consent-row-usr_/);
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown.length).toBeLessThan(everybody);
+    for (const row of shown) expect(label(app, row)).toContain('без нейросети');
+    expect(plain(visibleText(app))).toContain(`Без нейросети · ${shown.length}`);
+  });
+
+  it('the developer sees the whole school at once, and his counter is the same', async () => {
+    const app = await visit({ as: DEV, url: '/developer/accounts', consents: 'fixtures' });
+    const [, answered, total] = /(\d+)\/(\d+)$/.exec(text(app, 'consent-counter-row'))!;
+    await tap(app, '#consent-counter-row');
+    await app.settle();
+    expect(plain(visibleText(app))).toContain(`Родители ответили: ${answered} из ${total}`);
+    expect(Number(total)).toBe(app.mock.backend.store.users.filter((user) => user.role === 'STUDENT').length);
   });
 });
 

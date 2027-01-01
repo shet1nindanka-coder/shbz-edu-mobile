@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { checkSummary, type CheckedNumber, type MarkedNumber } from "@/domain/check-summary";
+import { checkSummary, missingNumbers, type CheckedNumber, type MarkedNumber } from "@/domain/check-summary";
 
 import { studentWork } from "../src/i18n/mobile/student-work";
 
@@ -124,6 +124,24 @@ describe("the line when a check has ended", () => {
     assert.deepEqual([summary?.tone, summary?.lines], ["warning", [{ tone: "muted", text: "Ошибка в\u00a0условии:\u00a0220" }]]);
     // The teacher has counted it: nothing is said, as of any verdict he has overruled.
     assert.equal(checkSummary([{ ...result("220", "INCORRECT"), broken: true }], [mark("220", "GREEN")], words), null);
+  });
+
+  // Илья, round 9: «Верно: 218 · Ещё сдать: 220» under the card of 220, «Ошибка в условии, не у тебя».
+  it("an unsolved number with a broken statement is never asked for, whatever the check has said of it or has not", () => {
+    const broken = (number: string, status: MarkedNumber["status"] = null) => ({ ...mark(number, status), broken: true });
+    const text = (results: Parameters<typeof checkSummary>[0], numbers: MarkedNumber[], asked: string | null = null) => checkSummary(results, numbers, words, asked && `id_${asked}`)?.text.replaceAll("\u00a0", " ");
+
+    assert.equal(text([result("218", "CORRECT")], [mark("218", "GREEN"), broken("220")]), "Верно: 218 · Ошибка в условии: 220");
+    assert.equal(text([result("218", "CORRECT")], [mark("218", "GREEN"), broken("220"), mark("221", null)]), "Верно: 218 · Ошибка в условии: 220 · Ещё сдать: 221");
+    // Open when the photos were handed in, alone of many that are left.
+    const many = ["301", "302", "303", "304", "305", "306", "307"].map((number) => mark(number, null));
+    assert.equal(text([result("218", "CORRECT")], [mark("218", "GREEN"), broken("220"), ...many], "220"), "Верно: 218 · Ошибка в условии: 220");
+    // Red from other work, and red by the teacher who had it: the statement is what is wrong.
+    assert.equal(text([result("218", "CORRECT")], [mark("218", "GREEN"), broken("220", "RED")]), "Верно: 218 · Ошибка в условии: 220");
+    assert.equal(text([{ ...result("220", "UNCERTAIN"), looked: true }], [broken("220", "RED")]), "Ошибка в условии: 220");
+    // With the teacher: he has its solution.
+    assert.equal(text([result("220", "UNCERTAIN")], [broken("220")]), "Проверит учитель: 220");
+    assert.deepEqual(missingNumbers([], [broken("220"), mark("221", null)], null), { missing: [mark("221", null)], allNamed: true });
   });
 
   it("says whether a yellow number is named: the figure under the bar would repeat it", () => {

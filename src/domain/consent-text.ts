@@ -3,10 +3,13 @@
 // - `zone: DisplayZone` stands in the place of the IANA name, `shortDay` of the dates.ts tables in the place of `Intl`;
 // - the links carry `SITE_HOST`: the app has no address of its own; the mock and, later, the server make them;
 // - `consentFromRow` — what comes over the wire (ISO strings, the open answers only) as the rules read it;
+// - a date of today or yesterday is said in words in every sentence of the staff (test people, round 9): «Родителю напомнили сегодня». The pupil's own
+//   sentence keeps its date;
 // - `studentConsentLine` — the sentence of the pupil's settings from the fields of `StudentAiConsent`;
 // - not ported: `newStudentParentMessage` — the server gives the link, the message is built here (`parentMessage`, 100 R24).
 //
 // The words are legal texts (`dict.consent.*`): never shortened, never built by a screen of its own.
+import { getDictionary } from "@/i18n/get-dictionary";
 import type { Dictionary } from "@/lib/i18n/dictionary";
 import { format } from "@/lib/i18n/format";
 import type { Locale } from "@/lib/i18n/locale";
@@ -29,7 +32,7 @@ import {
 import { formatDayMonth, shortDay } from "./dates";
 import { guessNameGender, splitPersonName } from "./person-name";
 import { SITE_HOST } from "./site-host";
-import type { DisplayZone } from "./time-zone";
+import { zonedDayNumber, type DisplayZone } from "./time-zone";
 
 /*
  * Согласие словами: строка состояния у учителя (страница ученика и «Согласия родителей»), строка в настройках ученика и
@@ -77,9 +80,24 @@ type TextContext = {
   chip?: boolean;
 };
 
-/** «28 дек.»; у далёкой даты — с годом. */
-function shortDate(date: Date, { locale, zone, now }: TextContext) {
-  return shortDay(date, locale, zone, now);
+/** [MOBILE] «сегодня», «вчера» — in the day of the device; null — an older date. */
+function dayInWords(date: Date, { locale, zone, now }: TextContext): string | null {
+  const days = zonedDayNumber(now, zone) - zonedDayNumber(date, zone);
+  const words = getDictionary(locale).planner.common.days;
+
+  return days === 0 ? words.today : days === 1 ? words.yesterday : null;
+}
+
+/** «28 дек.»; у далёкой даты — с годом. [MOBILE] Сегодняшняя и вчерашняя — словом. */
+function shortDate(date: Date, context: TextContext) {
+  return dayInWords(date, context) ?? shortDay(date, context.locale, context.zone, context.now);
+}
+
+/** [MOBILE] A sentence with its `{date}`. «on today» is no English: before a word the preposition of the template goes. */
+function dated(template: string, date: Date, context: TextContext, values: Record<string, string> = {}) {
+  const text = dayInWords(date, context) === null ? template : template.replace("on {date}", "{date}");
+
+  return format(text, { ...values, date: shortDate(date, context) });
 }
 
 /** «Мария Смирнова, 28 дек.» — и точка в конце одна, даже если месяц сокращён с точкой. */
@@ -129,14 +147,13 @@ function aiText({ rows, ai }: StudentConsent, studentName: string, context: Text
 /** Что известно об ответе родителя. */
 function parentText({ parent, rows, link }: StudentConsent, context: TextContext): string {
   const t = context.texts.states;
-  const date = (value: Date) => shortDate(value, context);
   const answer = openAnswer(rows, "parent");
 
   const refusal = aiRefusal(rows);
 
   if (answer) {
     if (answer.withdrawal) {
-      return format(t.withdrawn, { date: date(answer.createdAt) });
+      return dated(t.withdrawn, answer.createdAt, context);
     }
 
     // Нейросеть выключил другой — об этом сказала первая фраза, и «Нейросеть: можно» рядом с ней спорило бы. А «нельзя» от
@@ -144,7 +161,7 @@ function parentText({ parent, rows, link }: StudentConsent, context: TextContext
     const ai = !answer.aiAllowed ? t.aiNo : refusal ? "" : t.aiYes;
 
     return format(t.parent, {
-      who: sentence([answer.signerName, date(answer.createdAt), answer.studentDevice && t.viaDevice]),
+      who: sentence([answer.signerName, shortDate(answer.createdAt, context), answer.studentDevice && t.viaDevice]),
       ai: context.chip && refusal?.givenBy !== "school" ? "" : ai
     }).trim();
   }
@@ -156,13 +173,13 @@ function parentText({ parent, rows, link }: StudentConsent, context: TextContext
   const { sentAt, sentByName, remindedAt } = link;
 
   if (remindedAt && remindedAt >= sentAt) {
-    return format(t.reminded, { date: date(remindedAt) });
+    return dated(t.reminded, remindedAt, context);
   }
 
   const name = sentByName ?? "";
   const gender = guessNameGender(name);
 
-  return format(gender === "female" ? t.sentFemale : gender === "male" ? t.sentMale : t.sentUnknown, { name, date: date(sentAt) });
+  return dated(gender === "female" ? t.sentFemale : gender === "male" ? t.sentMale : t.sentUnknown, sentAt, context, { name });
 }
 
 /** «Нейросеть: можно, ученик разрешил её сам 27 дек. Родитель ещё не ответил». */

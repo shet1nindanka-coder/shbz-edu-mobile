@@ -4,10 +4,11 @@
 // coming week); the lessons come from the lessons list, picked by `@/domain/teacher-home`. Days are calendar days of the device zone.
 // No React, no React Native — unit-tested in tests/teacher-home.test.ts.
 import type { CallsAttentionItem, LessonListItem, StudentAttentionItem, StudentPulseRow } from '@/api/types';
-import { lessonRunning } from '@/components/lesson-row/logic';
+import { lessonRunning, waitsForNumbers } from '@/components/lesson-row/logic';
 import { formatInZone } from '@/domain/dates';
 import { factsOf, keepTimes, keepTogether, nameLines } from '@/domain/keep-together';
 import { formatLessonWhen, type NearDayTexts } from '@/domain/lesson-when';
+import type { AttentionRowView } from '@/domain/teacher-attention';
 import { laterLessonRows, type NextLessonPick, type TimedLessonOf } from '@/domain/teacher-home';
 import { calendarDaysAgo, describePulseMeta, PULSE_EXPANDED_LIMIT } from '@/domain/teacher-pulse';
 import type { DisplayZone } from '@/domain/time-zone';
@@ -87,11 +88,6 @@ export type LaterLessons =
   /** `hidden` — how many more there are today: «Ещё сегодня: 2» leads to today in the schedule. */
   | { kind: 'today'; rows: LaterLessonRow[]; hidden: number };
 
-/** Nobody has given the student of this lesson a number, and no pick is on its way or was lost (that has a mark of its own on «занятия»). */
-function withoutNumbers({ participantsCount, manage, failedCount, pendingCount }: LessonListItem): boolean {
-  return participantsCount > 0 && !manage.hasNumbers && failedCount + pendingCount === 0;
-}
-
 /**
  * The lessons after the shown one (99 §7.2): the rest of today in the zone of the device; nothing more today and a lesson is
  * on — the nearest one, any day («завтра, 15:00»). `null` — nothing to show. [MOBILE] One lesson over the limit is a row too:
@@ -112,18 +108,19 @@ export function laterLessonsView(
     const end = lessonEndClock(lesson, locale, zone);
     return { shown: `${start}–${end}`, spoken: format(spanSpoken, { start, end }) };
   };
+  // As in the list of lessons: of today's and of tomorrow's. A lost pick has a mark of its own there.
+  const empty = (lesson: LessonListItem) => waitsForNumbers(lesson, now, 0, zone);
   const [first] = rows;
   if (!first) return null;
   if (rows.length === 1) {
-    // Of tomorrow's lesson it is no news, as in the list of lessons.
-    const then = { kind: 'then', id: first.id, who: lessonWho(first), empty: today && withoutNumbers(first) } as const;
+    const then = { kind: 'then', id: first.id, who: lessonWho(first), empty: empty(first) } as const;
     if (today) return { ...then, when: span(first).shown, whenSpoken: span(first).spoken };
     const day = formatLessonWhen(first.startsAt, now, locale, days, zone);
     return { ...then, when: day, whenSpoken: day };
   }
   return {
     kind: 'today',
-    rows: rows.map((lesson) => ({ id: lesson.id, time: span(lesson).shown, timeSpoken: span(lesson).spoken, who: lessonWho(lesson), empty: withoutNumbers(lesson) })),
+    rows: rows.map((lesson) => ({ id: lesson.id, time: span(lesson).shown, timeSpoken: span(lesson).spoken, who: lessonWho(lesson), empty: empty(lesson) })),
     hidden,
   };
 }
@@ -146,21 +143,38 @@ export function attentionTexts(t: HomeTexts, { review }: Pick<MobileDictionary['
   return { ...t, attention: { ...t.attention, reviewChipForms: review.toReviewForms } };
 }
 
+export type AttentionView = {
+  chip: { label: string; tone: AttentionRowView['chipTone'] };
+  /** «ДЗ просрочено · 3 дн.», in red before the facts: the chip is taken by what waits for the teacher. */
+  overdue: string | null;
+  /** «2 ДЗ просрочены», «5 номеров не решено». */
+  facts: readonly string[];
+};
+
 /**
- * The facts of a student in «Требует внимания» for the eye. What waits for a mark comes first, in the words of its chip, when the chip is
- * taken by something else: a grey «проверить 1 номер» among three grey facts was missed (Игорь). `toReview` is that fact, or null.
+ * A student in «Требует внимания» for the eye. What waits for the teacher has the chip, whatever else is wrong: «ДЗ просрочено» is for the
+ * student to do, and the one thing that was his own stood second among three grey facts — of eleven rows he opened them all (Анна, Игорь, round 9).
+ * Of the facts only what adds to the chip is seen; the topic of one overdue homework and the homeworks in work are spoken (`row.details`).
+ * `shown` — `attentionTexts`.
  */
-export function attentionFacts(
-  item: StudentAttentionItem,
-  details: readonly string[],
-  locale: Locale,
-  shown: HomeTexts,
-  toReviewForms: readonly string[],
-): { toReview: string | null; facts: readonly string[] } {
-  if (item.reason === 'review' || item.review === 0) return { toReview: null, facts: details };
-  const { reviewForms, reviewLessonForms } = shown.attention;
-  const said = plural(locale, item.review, item.reviewLessonId ? reviewLessonForms : reviewForms);
-  return { toReview: plural(locale, item.review, toReviewForms), facts: details.filter((fact) => fact !== said) };
+export function attentionView(item: StudentAttentionItem, row: Pick<AttentionRowView, 'chip' | 'chipTone'>, locale: Locale, shown: HomeTexts): AttentionView {
+  const t = shown.attention;
+  const waits = item.review > 0;
+  const facts = [
+    item.overdue !== null && item.overdue.count > 1 ? plural(locale, item.overdue.count, t.overdueManyForms) : null,
+    item.reason !== 'red' && item.red > 0 ? plural(locale, item.red, t.redForms) : null,
+  ];
+  return {
+    chip: waits ? { label: plural(locale, item.review, t.reviewChipForms), tone: 'yellow' } : { label: row.chip, tone: row.chipTone },
+    overdue: waits && item.reason === 'overdue' ? row.chip : null,
+    facts: facts.filter((fact) => fact !== null),
+  };
+}
+
+/** Whose work waits for the teacher — the rows «На проверку» leaves —, and how many numbers it is. */
+export function waitingForReview(attention: readonly (StudentAttentionItem | CallsAttentionItem)[]): { ids: ReadonlySet<string>; numbers: number } {
+  const waiting = attention.filter((item): item is StudentAttentionItem => item.kind === 'student' && item.review > 0);
+  return { ids: new Set(waiting.map((item) => item.id)), numbers: waiting.reduce((sum, item) => sum + item.review, 0) };
 }
 
 /**

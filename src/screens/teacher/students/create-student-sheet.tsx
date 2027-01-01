@@ -117,6 +117,7 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
         name: student.name,
         login: student.email,
         password: input.password,
+        studentId: student.id,
         ...(student.parentLink ? { parent: { studentId: student.id, link: student.parentLink } } : null),
       });
     },

@@ -205,6 +205,21 @@ describe("the checks a device remembers", () => {
     assert.equal(said(keepCheckRecord(kept, wrong, { ...NOTHING, broken: new Set() })[0]), "Верно: 218 · Перерешать: 220, 221");
   });
 
+  it("… nor to be handed in when the photos had nothing about it; a record of an earlier build learns it at the next look (Илья, round 9)", () => {
+    const homework = page("c1", 0, { "218": "GREEN", "220": null, "221": null }, { "218": "CORRECT" });
+    const old = keepCheckRecord([], homework, NOTHING);
+    assert.equal(said(old[0]), "Верно: 218 · Ещё сдать: 220, 221");
+    assert.equal(isMissingIn(old[0], "id_220"), true);
+    const broken = new Set(["id_220", "id_218"]);
+    const kept = keepCheckRecord(old, homework, { ...NOTHING, broken });
+    assert.equal(said(kept[0]), "Верно: 218 · Ошибка в условии: 220 · Ещё сдать: 221");
+    assert.deepEqual([isMissingIn(kept[0], "id_220"), isMissingIn(kept[0], "id_221")], [false, true]);
+    assert.equal(keepCheckRecord(kept, homework, { ...NOTHING, broken }), kept);
+    // Solved all the same, or the statement is mended: nothing is said of it any more.
+    assert.equal(said(keepCheckRecord(kept, page("c1", 0, { "218": "GREEN", "220": "GREEN", "221": null }, { "218": "CORRECT" }), { ...NOTHING, broken })[0]), "Верно: 218 · Ещё сдать: 221");
+    assert.equal(said(keepCheckRecord(kept, homework, NOTHING)[0]), "Верно: 218 · Ещё сдать: 220, 221");
+  });
+
   it("the number that was open at the hand-in is answered about on every visit", () => {
     const marks: Marks = Object.fromEntries(Array.from({ length: 20 }, (_, index) => [String(100 + index), index === 0 ? "GREEN" : null]));
     const [record] = keepCheckRecord([], page("c1", 0, marks, { "100": "CORRECT" }), { changedAt: null, askedId: "id_110" });

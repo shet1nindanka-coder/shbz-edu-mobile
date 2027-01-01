@@ -364,7 +364,8 @@ describe('what was picked or typed waits', () => {
     await tap(app, '#lesson-add-to-main');
     await slide(app);
     expect(textAt(app, 'lesson-add-refusal-error')).toBe('Не удалось сохранить набор.');
-    expect(textAt(app, 'lesson-add-selected')).toContain('Выбрано: 2');
+    expect(idsOf(app, /^lesson-add-selected-/)).toEqual(free.map((id) => id.replace('number', 'selected')));
+    expect(hasTestId(app, 'lesson-add-clear')).toBe(true);
     await tap(app, '#lesson-add-to-main');
     await slide(app);
     expect(hasTestId(app, 'lesson-add-sheet')).toBe(false);

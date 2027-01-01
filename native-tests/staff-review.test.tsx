@@ -67,11 +67,12 @@ describe('the «⋯» of a student (glass-over-paper §7)', () => {
     expect(menuOf(app, 'student-menu-sheet')).toEqual([
       'Звонок родителям',
       'Выключить нейросеть',
-      'Отменить ответ родителя',
       'Отчёт: 7 дней',
       'Отчёт: 30 дней',
       'Отчёт: учебный год',
       'Сменить пароль',
+      // Two alike rows side by side were one miss apart (round 9).
+      'Отменить ответ родителя',
       'Удалить ученика',
     ]);
     const { lightTheme } = require('@/theme') as typeof import('@/theme'); // eslint-disable-line @typescript-eslint/no-require-imports

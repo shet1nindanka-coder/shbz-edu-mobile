@@ -44,6 +44,9 @@ describe('the student schedule', () => {
     // The picked day is today and lives in the month's card: there is no day popup.
     expect(inside(app, 'schedule-calendar', 'schedule-day-panel')).not.toBeNull();
     expect(partOf(app, 'les_open_mine')).toBe('own');
+    // Behind «Показать ещё» under lessons of his own (round 9 of the test people).
+    expect(partOf(app, 'les_open_avail')).toBeNull();
+    await tap(app, '#schedule-sign-up-more');
     expect(partOf(app, 'les_open_avail')).toBe('other');
     // A lesson that is over is not listed (it stays in the month).
     expect(partOf(app, 'les_open_past')).toBeNull();
@@ -65,6 +68,7 @@ describe('the student schedule', () => {
 
   it('signs up for an open lesson from its sheet; the lesson moves to «Мои занятия»', async () => {
     const app = await visit({ as: ILYA, url: '/student/deadlines' });
+    await tap(app, '#schedule-sign-up-more');
     const row = inside(app, 'schedule-list', 'schedule-lesson-les_open_avail');
     expect(row).not.toBeNull();
     await app.rntl.fireEvent.press(row as never);
@@ -79,6 +83,7 @@ describe('the student schedule', () => {
 
   it('a refused sign-up keeps the sheet open with the server\'s words', async () => {
     const app = await visit({ as: ILYA, url: '/student/deadlines' });
+    await tap(app, '#schedule-sign-up-more');
     const row = inside(app, 'schedule-list', 'schedule-lesson-les_open_avail');
     await app.rntl.fireEvent.press(row as never);
     await wait(app, 500, 'open the sheet');

@@ -317,6 +317,79 @@ describe("unsent photos: what is sent, and when", () => {
   });
 });
 
+// Round 9: without the AI a photo was handed in the moment it had been taken — a wrong page went to the teacher, and nobody had pressed «Сдать».
+describe("unsent photos that are held for the press", () => {
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it("nothing leaves when they are taken or cropped; the press sends them as any that waits", async () => {
+    const { store, sender, place, id, client, uploads } = await pupil();
+    sender.add(place, [shot("a.jpg")], { hold: true });
+    const [b, c] = sender.add(place, [shot("b.jpg"), shot("c.jpg")], { cropping: true, hold: true });
+    sender.settle(b!, shot("b.jpg", 300), { hold: true });
+    sender.settle(c!, null, { hold: true });
+    await settled();
+    assert.equal(uploads.length, 0);
+    assert.deepEqual(
+      store.snapshot(place).photos.map(({ file, status, tried }) => [file.name, status, tried]),
+      [
+        ["a.jpg", "waiting", false],
+        ["b.jpg", "waiting", false],
+      ],
+    );
+    // The list of the homeworks says so: «фото не сдано».
+    assert.equal(store.homeworks().has(id), true);
+
+    assert.deepEqual(await sender.send(id), { left: 0, rejected: 0 });
+    assert.deepEqual(uploads, [["a.jpg", "b.jpg"]]);
+    assert.equal(client.getQueryData<GetHomeworkResponse>(["studentWork", "getHomework", id])?.assignment.photos.length, 2);
+  });
+
+  it("one whose upload has broken off is told from one that was never sent", async () => {
+    const { store, sender, place, id, failWith } = await pupil();
+    sender.add(place, [shot("a.jpg")], { hold: true });
+    assert.equal(store.snapshot(place).photos[0]?.tried, false);
+    failWith(offline);
+    assert.deepEqual(await sender.send(id), { left: 1, rejected: 0 });
+    assert.deepEqual([store.snapshot(place).photos[0]?.status, store.snapshot(place).photos[0]?.tried], ["waiting", true]);
+  });
+
+  // The review of round 9: the second request never left, and «2 фото не загружено» was said of three.
+  it("a lost connection stops the requests after it: every photo he has pressed for counts as not uploaded", async () => {
+    const { store, sender, place, id, failWith } = await pupil();
+    sender.add(place, [shot("a.jpg", 8 * MIB), shot("b.jpg", 8 * MIB)], { hold: true });
+    failWith(offline);
+    assert.deepEqual(await sender.send(id), { left: 2, rejected: 0 });
+    assert.deepEqual(store.snapshot(place).photos.map(({ status, tried }) => [status, tried]), [["waiting", true], ["waiting", true]]);
+  });
+
+  it("it is there after a restart, still untried, and can be taken off; a sign-out drops it", async () => {
+    const { store, sender, place, phone, user, uploads } = await pupil();
+    sender.add(place, [shot("a.jpg"), shot("b.jpg")], { hold: true });
+    await store.saved();
+    const again = await run(phone, user.id);
+    assert.deepEqual(
+      again.snapshot(place).photos.map(({ file, status, tried }) => [file.name, status, tried]),
+      [
+        ["a.jpg", "waiting", false],
+        ["b.jpg", "waiting", false],
+      ],
+    );
+    sender.remove([store.snapshot(place).photos[1]!.key]);
+    assert.deepEqual(seen(store, place), ["a.jpg:waiting"]);
+    await store.clear();
+    assert.deepEqual([store.count(), phone.copies.size, phone.index.size, uploads.length], [0, 0, 0, 0]);
+  });
+
+  it("a read of the homework, and the next shot that is not held, leave it where it is", async () => {
+    const { store, sender, place, id, uploads, read } = await pupil();
+    sender.add(place, [shot("a.jpg")], { hold: true });
+    sender.homeworkRead(id, (await read()).assignment.photos);
+    sender.add(place, [shot("b.jpg")]);
+    await settled();
+    assert.deepEqual([uploads, seen(store, place)], [[["b.jpg"]], ["a.jpg:waiting"]]);
+  });
+});
+
 describe("unsent photos of a lesson", () => {
   const place: UnsentPlace = { kind: "lesson", id: "item", lessonId: "les" };
   const lesson = (over: { lessonId?: string; closed?: boolean; submission?: { id: string } | null } = {}) =>

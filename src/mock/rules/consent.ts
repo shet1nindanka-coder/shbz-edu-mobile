@@ -104,8 +104,8 @@ export interface MockConsent {
   of(studentId: string): StudentConsent;
   /** What his own settings show: never a name of a parent or a teacher. */
   ofStudent(studentId: string): StudentAiConsent;
-  /** A row of «Согласия родителей», without the link. */
-  row(student: MockUser, login: string | null): StudentConsentRow;
+  /** A row of «Согласия родителей», without the link; the login of a namesake (`q.namesakeLogin`). */
+  row(student: MockUser): StudentConsentRow;
   /** … with what the teacher can do and the parent's link (made when there is none). */
   view(student: MockUser): StudentConsentView;
   parentStateOf(studentId: string): ParentState;
@@ -376,12 +376,12 @@ export function createConsent(
     createdAt: row.createdAt.toISOString(),
   });
 
-  const row = (student: MockUser, login: string | null): StudentConsentRow => {
+  const row = (student: MockUser): StudentConsentRow => {
     const consent = of(student.id);
     return {
       id: student.id,
       name: student.name,
-      login,
+      login: q.namesakeLogin(student.id),
       ai: consent.ai,
       parent: consent.parent,
       answers: consent.rows.filter((entry) => isOpenAnswer(entry)).map(toView),
@@ -390,6 +390,7 @@ export function createConsent(
         sentByName: consent.link.sentByName,
         remindedAt: consent.link.remindedAt?.toISOString() ?? null,
       },
+      answeredBefore: consent.rows.some((entry) => entry.givenBy === "parent" && !isOpenAnswer(entry)),
     };
   };
 
@@ -467,9 +468,8 @@ export function createConsent(
     row,
     view(student) {
       const link = parentLink(student.id);
-      const login = store.users.some((other) => other.role === "STUDENT" && other.id !== student.id && other.name === student.name) ? student.email : null;
       const actions: ConsentActions = consentActions(of(student.id), core.nowDate());
-      return { ...row(student, login), actions, parentLink: link };
+      return { ...row(student), actions, parentLink: link };
     },
     parentStateOf: (studentId) => of(studentId).parent,
     counts,

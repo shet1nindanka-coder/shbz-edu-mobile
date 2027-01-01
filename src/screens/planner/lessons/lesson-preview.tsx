@@ -13,7 +13,7 @@ import { LoadingState, MetricPill, Text } from '@/ui';
 
 import { SetPreview } from '../shared/set-preview';
 import { useSettled } from '../shared/use-settled';
-import { awaitsMark, boardTileStatus, splitParts } from './board-logic';
+import { awaitsMark, boardTileStatus, isSolvedBefore, splitParts } from './board-logic';
 import { ParticipantRow } from './participant-row';
 import { useClassRows } from './use-class-rows';
 
@@ -122,9 +122,16 @@ function LessonClass({ lesson, now, onOpen }: { lesson: LessonBoardModel; now: n
   if (only.items.length === 0) {
     if (entry?.planState.pending) return <LoadingState variant="spinner" accessibilityLabel={dict.planner.lessonBoard.aiSelecting} testID="lesson-preview-selecting" />;
     const failed = entry?.signal?.kind === 'planFailed' ? signals.signalView(entry.signal, entry.row) : null;
+    // Over, and it had no numbers: whether he was there is all there is to say, as in the row of a class.
+    const attendance = entry?.view.attendance;
     return (
-      <Text variant="small" color={failed?.color ?? 'textMuted'} style={styles.inset} testID="lesson-preview-no-numbers">
-        {failed?.text ?? dict.planner.lessonBoard.overview.noNumbers}
+      <Text
+        variant={attendance?.toMark ? 'smallStrong' : 'small'}
+        color={failed?.color ?? (attendance?.toMark ? 'textStrong' : 'textMuted')}
+        style={styles.inset}
+        testID="lesson-preview-no-numbers"
+      >
+        {failed?.text ?? attendance?.text ?? dict.planner.lessonBoard.overview.noNumbers}
       </Text>
     );
   }
@@ -139,6 +146,7 @@ function LessonClass({ lesson, now, onOpen }: { lesson: LessonBoardModel; now: n
           waiting: awaitsMark(item),
           unseen: isUnseen(item),
           skipped: item.result === 'SKIPPED',
+          solvedBefore: isSolvedBefore(item, lesson.status),
         }))}
         accessibilityLabel={[format(m.planner.lessonsList.openLesson, { title: lesson.nameNearTime }), ...(entry?.view.label ?? [])].join(', ')}
         onPress={() => onOpen()}

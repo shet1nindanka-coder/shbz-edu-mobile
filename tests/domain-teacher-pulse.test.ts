@@ -185,3 +185,18 @@ test("describePulseMeta: у ученика без отметок — ближа�
     "2 за 7 дней · вчера"
   );
 });
+
+// [MOBILE] Round 9: «активность 18 дней назад» stood under who comes tomorrow.
+test("describePulseMeta: no activity for more than a week — his next lesson, when he has one", () => {
+  const upcoming = { rowTexts: ru.students.row, now: NOW };
+  const lessonAt = at("2026-11-20T17:00:00+03:00");
+  const meta = (daysAgo: number, nextLessonAt: Date | null) => describePulseMeta({ solved7: 0, daysAgo, lessonAt: null, nextLessonAt }, "ru", ruPulse, MSK, upcoming);
+
+  assert.deepEqual(meta(18, lessonAt), {
+    text: "занятие 20 нояб. в 17:00",
+    sr: "решено 0 за 7 дней, последняя активность — 18 дней назад, занятие 20 нояб. в 17:00"
+  });
+  assert.equal(meta(8, lessonAt).text, "занятие 20 нояб. в 17:00");
+  assert.equal(meta(7, lessonAt).text, "активность 7 дней назад");
+  assert.equal(meta(18, null).text, "активность 18 дней назад");
+});

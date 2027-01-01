@@ -19,7 +19,7 @@ export type StudentRowProps = {
   onToggleFavorite: (student: TeacherStudentRow) => void;
   /** The row whose summary the panel next to the list shows (tablet). */
   selected?: boolean;
-  /** Another row on the screen bears the same name: the caption is the login. */
+  /** Another student of the school has the same name: the caption begins with the login. */
   namesake?: boolean;
   /** His nearest lesson is with another teacher (`isOtherTeachersLesson`): the caption and the ear say so. */
   withOther?: boolean;
@@ -37,7 +37,7 @@ export type StudentRowProps = {
  * One student of the list (the site's `/teacher/students` row, 30.11.2026 / 09.12.2026): the avatar, the name,
  * under it ONE muted caption — the first present part of the site's details line (lesson → homework → not
  * solved → activity, device zone; 93-sync-teacher-students §2.3 [DECISION], design doc §1a «never two facts
- * joined by «·»»), and on the right the star of the viewer's favorites. For one of two full namesakes the caption is the
+ * joined by «·»»), and on the right the star of the viewer's favorites. For one of two full namesakes the caption begins with the
  * login: nothing else tells them apart (95 §2.3 [DECISION]). Under a filter it is what the filter asks about. The whole row opens the card; the star toggles at once.
  * A screen reader hears the login and the whole line.
  */
@@ -58,6 +58,8 @@ export function StudentRow({ student, now, onPress, onToggleFavorite, selected =
       <ListRow
         left={<Avatar name={student.name} tone="neutral" />}
         title={student.name}
+        // «Александра Крестовоздвиженская-Оболенская» beside an avatar and a star takes three; of two she was cut at the hyphen.
+        titleLines={3}
         subtitle={caption}
         subtitleLines={2}
         right={<View style={styles.starSlot} />}

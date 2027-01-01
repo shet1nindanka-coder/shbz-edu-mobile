@@ -148,8 +148,15 @@ describe("teacherStudents: row facts, filter and search (§2.3–§2.6)", () => 
     assert.equal(vera.lastActiveAt, null);
     assert.equal(vera.nextLessonAt, mock.store.lessons.get("les_igor_vera")!.startsAt);
     for (const row of home.pulse.rows) {
-      if (row.lastActiveAt !== null) assert.deepEqual([row.nextLessonAt, row.homeworkDueAt], [null, null], row.name);
+      if (row.lastActiveAt === null) continue;
+      assert.equal(row.homeworkDueAt, null, row.name);
+      // [MOBILE] One who has not been active for more than a week is named by his next lesson, if he has one.
+      if (mock.clock.now() - Date.parse(row.lastActiveAt) < 7 * 24 * 3_600_000) assert.equal(row.nextLessonAt, null, row.name);
     }
+    const egor = home.pulse.rows.find((row) => row.id === "usr_egor");
+    assert.ok(egor?.lastActiveAt && egor.nextLessonAt, "eighteen days without activity, and a lesson ahead");
+    assert.equal(egor.namesakeLogin, "egor@example.com");
+    assert.equal(vera.namesakeLogin, null);
   });
 });
 

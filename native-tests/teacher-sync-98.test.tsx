@@ -95,6 +95,9 @@ describe('«Выдать ДЗ»: a number that already counts as done (98 O4)', 
     const solved = byTestId(app, 'assign-number-204')!;
     expect(solved.props.accessibilityState).toMatchObject({ disabled: true });
     expect(String(solved.props.accessibilityLabel)).toContain('Уже засчитан ученику');
+    // One he is solving already is folded too, and may be chosen (round 9).
+    await tap(app, '#assign-given-toggle');
+    await app.settle();
     await tap(app, '#assign-number-211');
     expect(byTestId(app, 'assign-number-211')!.props.accessibilityState).toMatchObject({ disabled: false, selected: true });
     // With a number and without a deadline the button names what is missing.

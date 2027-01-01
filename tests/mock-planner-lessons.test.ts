@@ -353,7 +353,7 @@ describe("planner.getLessonTargets", () => {
 });
 
 describe("planner: the login of namesakes", () => {
-  it("is there only for students of one full name: among the shown ones in the chooser, on the whole platform in the form", async () => {
+  it("is there only for students of one full name, and whenever the school has a second one: in the chooser as in the form", async () => {
     const mock = await signedIn(ANNA);
     const p = mock.api.planner;
     const all = (await p.getLessonTargets({ scope: "all" })).students;
@@ -361,11 +361,10 @@ describe("planner: the login of namesakes", () => {
       ["Егор Лебедев", "egor@example.com"],
       ["Егор Лебедев", "lebedev.egor2@example.com"],
     ]);
-    // Only one of the two is a favorite of Анна's list: nobody to mix him up with, no login.
+    // Only one of the two is a favorite of Анна: alone in her list he still is one of two, and she has to see which (Анна, round 9).
     mock.store.favorites.insert({ id: "usr_anna|usr_egor", teacherId: "usr_anna", studentId: "usr_egor", createdAt: iso(0) });
     const favorites = (await p.getLessonTargets()).students;
-    assert.equal(favorites.find((student) => student.id === "usr_egor")?.login, null);
-    // The form shows one student: his namesake is looked for among all of them.
+    assert.equal(favorites.find((student) => student.id === "usr_egor")?.login, "egor@example.com");
     assert.equal((await p.getLessonNewForm({ studentId: "usr_egor2" })).member.login, "lebedev.egor2@example.com");
   });
 });

@@ -17,7 +17,9 @@ const ru = {
     files: "Файлы",
     // The site's «Занятий идёт» is not how many go by the timetable (the statistics count those): it is how many are open for work.
     lessonsOpen: "Занятий открыто",
-    lessonsOpenHint: "вход с 5 мин до начала и 20 мин после конца"
+    lessonsOpenHint: "вход с 5 мин до начала и 20 мин после конца",
+    // The fold of a phone over the tiles with their charts.
+    metrics: "Процессор, память, диск"
   },
   // The row «ИИ» of the states, and what a failed call of it means (`aiFailureText`).
   ai: {
@@ -70,7 +72,9 @@ const ru = {
     decrease: "Уменьшить: {label}",
     increase: "Увеличить: {label}",
     /** Spoken after a ± step: the focus stays on the button, so the new value is said. */
-    stepped: "{label}: {value}"
+    stepped: "{label}: {value}",
+    // In the question before a shorter term of the photos.
+    retentionPolicy: "Срок изменится и в Политике, которую читают родители."
   },
   journal: {
     resetFilters: "Сбросить фильтры",
@@ -98,7 +102,8 @@ const en: typeof ru = {
     budgetSpent: "{name}: {percent}% of today's runs",
     files: "Files",
     lessonsOpen: "Lessons open",
-    lessonsOpenHint: "open to join from 5 min before the start to 20 min after the end"
+    lessonsOpenHint: "open to join from 5 min before the start to 20 min after the end",
+    metrics: "CPU, memory, disk"
   },
   ai: {
     title: "AI",
@@ -143,7 +148,8 @@ const en: typeof ru = {
     resetA11y: "Reset changes",
     decrease: "Decrease: {label}",
     increase: "Increase: {label}",
-    stepped: "{label}: {value}"
+    stepped: "{label}: {value}",
+    retentionPolicy: "The term in the policy parents read changes too."
   },
   journal: {
     resetFilters: "Reset filters",

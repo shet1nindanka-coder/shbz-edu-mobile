@@ -140,7 +140,12 @@ describe('a new lesson (Игорь, Ольга)', () => {
     await tap(app, '#lesson-new-submit');
     expect(textAt(app, 'lesson-new-ask')).toBe('Отметьте номера галочкой');
     expect(create).not.toHaveBeenCalled();
-    await tap(app, '#lesson-new-numbers-number-112');
+    // The first card of his own topic.
+    const numbers: string[] = [];
+    walk(rootOf(app), (node) => {
+      if (/^lesson-new-numbers-number-/.test(String(node.props.testID))) numbers.push(String(node.props.testID));
+    });
+    await tap(app, `#${numbers[0]}`);
     expect(textAt(app, 'lesson-new-submit')).toBe('Составить занятие');
     expect(hasTestId(app, 'lesson-new-error')).toBe(false);
   });

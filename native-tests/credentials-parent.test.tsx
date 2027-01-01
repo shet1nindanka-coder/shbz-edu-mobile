@@ -83,6 +83,29 @@ describe('a new student', () => {
     expect(JSON.stringify([store.auditLogs.filter(() => true), store.notifications.filter(() => true)])).not.toContain(token);
   });
 
+  it('has no fourteen years: the AI is turned off right here, over the message to the parent (round 9)', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/students' });
+    await addPupil(app);
+    const sheet = textAt(app, 'credentials-sheet');
+    expect(sheet.indexOf(t.underAgeNote)).toBeLessThan(sheet.indexOf(t.messageTitle));
+    expect(textAt(app, 'credentials-copy')).toBe('Скопировать вход');
+    app.mock.controls.set('forceNextError', { method: 'consent.turnStudentAiOff', error: 'serviceUnavailable', times: 1 });
+    await tap(app, '#credentials-turn-off');
+    expect(hasTestId(app, 'credentials-turn-off-error')).toBe(true);
+    await tap(app, '#credentials-turn-off');
+    await app.settle();
+    expect(textAt(app, 'credentials-ai-off')).toMatch(/^Нейросеть выключила Анна Петрова, сегодня\. Ученику нет 14 лет\.$/);
+    expect(hasTestId(app, 'credentials-turn-off')).toBe(false);
+
+    await tap(app, '#credentials-done');
+    await slide(app);
+    await tap(app, '#students-notice-open');
+    await app.settle();
+    const student = app.mock.backend.store.users.filter((user) => user.name === 'Глеб Орлов')[0]!;
+    expect(app.path()).toBe(`/teacher/students/${student.id}`);
+    expect(plain(visibleText(app))).toMatch(/Глеб Орлов без нейросети (· )?проверяете вы/);
+  });
+
   it('shared — the link is sent; the share sheet closed without a choice — it is not', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students' });
     await addPupil(app);
@@ -140,7 +163,7 @@ describe('the developer', () => {
 
   it('sees how many parents have answered over the students alone, not in a search and not with a filter', async () => {
     const app = await visit({ as: DEV, url: '/developer/accounts', consents: 'fixtures' });
-    expect(textAt(app, 'consent-counter-row')).toMatch(/^Родители ответили: \d+ из \d+Это избранные/);
+    expect(textAt(app, 'consent-counter-row')).toMatch(/^Согласия родителей\d+\/\d+$/);
     await fill(app, '#accounts-toolbar-search', 'а');
     await slide(app);
     expect(hasTestId(app, 'consent-counter-row')).toBe(false);

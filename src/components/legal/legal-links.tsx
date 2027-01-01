@@ -14,8 +14,10 @@ const thisYear = () => new Date().getFullYear();
  * Who runs the platform, and its documents (site `components/legal-footer.tsx`): last in the column of the sign-in and of the rules of the platform —
  * the operator has to be named and the policy reachable where personal data are asked for. The phrase about the recommendations is prescribed word for
  * word and in Russian, in the English interface too. The documents open over the form: what was typed stays.
+ *
+ * `short` — under the rules of the platform, whose text has links to the policy and to the rules in it already: ©, «Документы» and the phrase.
  */
-export function LegalLinks() {
+export function LegalLinks({ short = false }: { short?: boolean }) {
   const styles = useStyles();
   const { dict } = useI18n();
   const navigation = useAppNavigation();
@@ -32,8 +34,8 @@ export function LegalLinks() {
       <Text variant="caption" color="textMuted" align="center" accessibilityLanguage="ru">
         {`© ${thisYear()} ${OPERATOR.shortName}`}
       </Text>
-      {link(t.privacy, () => navigation.open({ screen: 'legal.document', slug: 'privacy' }), 'legal-link-privacy')}
-      {link(t.terms, () => navigation.open({ screen: 'legal.document', slug: 'terms' }), 'legal-link-terms')}
+      {short ? null : link(t.privacy, () => navigation.open({ screen: 'legal.document', slug: 'privacy' }), 'legal-link-privacy')}
+      {short ? null : link(t.terms, () => navigation.open({ screen: 'legal.document', slug: 'terms' }), 'legal-link-terms')}
       {link(t.documents, () => navigation.open({ screen: 'legal.index' }), 'legal-link-documents')}
       {link(RECOMMENDATION_NOTICE, () => navigation.open({ screen: 'legal.document', slug: 'recommendations' }), 'legal-link-recommendations', 'ru')}
     </View>

@@ -1,34 +1,42 @@
-import { View } from 'react-native';
+import { useState, type Ref } from 'react';
+import { View, type ViewInstance } from 'react-native';
 
 import type { LegalBlock, LegalCard, LegalDocument, LegalDocumentSlug } from '@/lib/legal/types';
-import { makeStyles, useTheme } from '@/theme';
+import { makeStyles } from '@/theme';
 import { Text } from '@/ui';
 
 import { LegalText } from './legal-text';
+import { legalTypography } from './legal-typography';
 
 export type LegalDocumentViewProps = {
   document: LegalDocument;
   /** A link inside the text to another document: the screen pushes it, a sheet shows it in the same window. */
   onOpenDocument: (slug: LegalDocumentSlug) => void;
+  /** The place of each section, for a list of them (`useLegalSections`). */
+  sectionRef?: (index: number) => Ref<ViewInstance>;
 };
+
+/** «3. Нейросеть»: the sections number themselves. */
+export const sectionTitle = (document: LegalDocument, index: number): string => `${index + 1}. ${document.sections[index]?.title ?? ''}`;
 
 /**
  * The text of a legal document, whole and word for word (site `components/legal-document-view.tsx`): the sections number themselves — «1.», their
- * paragraphs «1.1.» —, lists, cards «label — text» of the policy, in two columns on a tablet. At most 720 wide. Always Russian, also in the English
- * interface: a screen reader is told so.
+ * paragraphs «1.1.» —, lists, cards «label — text» of the policy, in two columns where the document itself has the room (a panel of a tablet may be as
+ * narrow as a phone). At most 720 wide. Always Russian, also in the English interface: a screen reader is told so.
  */
-export function LegalDocumentView({ document, onOpenDocument }: LegalDocumentViewProps) {
+export function LegalDocumentView({ document, onOpenDocument, sectionRef }: LegalDocumentViewProps) {
   const styles = useStyles();
+  const [wide, setWide] = useState(false);
   return (
-    <View style={styles.document} testID={`legal-document-${document.slug}`}>
-      {document.preamble?.map((block, index) => <Block key={`preamble-${index}`} block={block} onOpenDocument={onOpenDocument} />)}
+    <View style={styles.document} onLayout={(event) => setWide(event.nativeEvent.layout.width >= TWO_COLUMNS_FROM)} testID={`legal-document-${document.slug}`}>
+      {document.preamble?.map((block, index) => <Block key={`preamble-${index}`} block={block} wide={wide} onOpenDocument={onOpenDocument} />)}
       {document.sections.map((section, sectionIndex) => (
-        <View key={section.title} style={styles.section}>
+        <View key={section.title} ref={sectionRef?.(sectionIndex)} style={styles.section} testID={`legal-section-${sectionIndex + 1}`}>
           <Text variant="cardTitle" accessibilityRole="header" accessibilityLanguage="ru" selectable>
-            {`${sectionIndex + 1}. ${section.title}`}
+            {legalTypography(sectionTitle(document, sectionIndex))}
           </Text>
           {section.blocks.map((block, blockIndex) => (
-            <Block key={blockIndex} block={block} number={paragraphNumber(section.blocks, sectionIndex, blockIndex)} onOpenDocument={onOpenDocument} />
+            <Block key={blockIndex} block={block} wide={wide} number={paragraphNumber(section.blocks, sectionIndex, blockIndex)} onOpenDocument={onOpenDocument} />
           ))}
         </View>
       ))}
@@ -42,7 +50,7 @@ function paragraphNumber(blocks: readonly LegalBlock[], sectionIndex: number, bl
   return `${sectionIndex + 1}.${blocks.slice(0, blockIndex + 1).filter((block) => typeof block === 'string').length}.`;
 }
 
-function Block({ block, number, onOpenDocument }: { block: LegalBlock; number?: string; onOpenDocument: (slug: LegalDocumentSlug) => void }) {
+function Block({ block, wide, number, onOpenDocument }: { block: LegalBlock; wide: boolean; number?: string; onOpenDocument: (slug: LegalDocumentSlug) => void }) {
   const styles = useStyles();
   if (typeof block === 'string') {
     return (
@@ -70,27 +78,26 @@ function Block({ block, number, onOpenDocument }: { block: LegalBlock; number?: 
   return (
     <View style={styles.cards}>
       {block.cards.map((card) => (
-        <CardBlock key={card.title} card={card} onOpenDocument={onOpenDocument} />
+        <CardBlock key={card.title} card={card} wide={wide} onOpenDocument={onOpenDocument} />
       ))}
     </View>
   );
 }
 
-/** A purpose, a recipient: on a phone the label stands over its text, on a tablet beside it — the eye goes down one line. */
-function CardBlock({ card, onOpenDocument }: { card: LegalCard; onOpenDocument: (slug: LegalDocumentSlug) => void }) {
+/** A purpose, a recipient: in a narrow document the label stands over its text, in a wide one beside it — the eye goes down one line. */
+function CardBlock({ card, wide, onOpenDocument }: { card: LegalCard; wide: boolean; onOpenDocument: (slug: LegalDocumentSlug) => void }) {
   const styles = useStyles();
-  const theme = useTheme();
   return (
     <View style={styles.card}>
       <Text variant="bodyBold" accessibilityLanguage="ru" selectable>
-        {card.title}
+        {legalTypography(card.title)}
       </Text>
       {card.rows.map(({ label, text }) => (
-        <View key={label} style={theme.tablet ? styles.rowWide : styles.row}>
-          <Text variant="small" color="textMuted" accessibilityLanguage="ru" selectable style={theme.tablet ? styles.labelWide : null}>
-            {label}
+        <View key={label} style={wide ? styles.rowWide : styles.row}>
+          <Text variant="small" color="textMuted" accessibilityLanguage="ru" selectable style={wide ? styles.labelWide : null}>
+            {legalTypography(label)}
           </Text>
-          <View style={theme.tablet ? styles.itemText : null}>
+          <View style={wide ? styles.itemText : null}>
             <LegalText onOpenDocument={onOpenDocument}>{text}</LegalText>
           </View>
         </View>
@@ -100,6 +107,8 @@ function CardBlock({ card, onOpenDocument }: { card: LegalCard; onOpenDocument: 
 }
 
 const MAX_WIDTH = 720;
+/** The width of the document, not of the window: beside the list an iPad on its side left the text 250 points and its labels 140 of them. */
+const TWO_COLUMNS_FROM = 560;
 const LABEL_WIDTH = 140;
 
 const useStyles = makeStyles((t) => ({

@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import type { StudentConsentRow } from '@/api/types';
 import { useAppNavigation } from '@/navigation';
 import { Panel, Text } from '@/ui';
@@ -12,6 +14,7 @@ export type ConsentPanelProps = { row: StudentConsentRow; now: number; weight?: 
 export function ConsentPanel({ row: listed, now, weight }: ConsentPanelProps) {
   const navigation = useAppNavigation();
   const { row, send, failure } = useShownConsent(listed);
+  const [again, setAgain] = useState(false);
   return (
     <Panel
       weight={weight}
@@ -23,7 +26,7 @@ export function ConsentPanel({ row: listed, now, weight }: ConsentPanelProps) {
       footer={<ConsentFooter row={row} send={send} onSummary={() => navigation.open({ screen: 'teacher.student.about', studentId: row.id })} />}
       testID="consent-panel"
     >
-      <ConsentBody row={row} now={now} message={send.message} failure={failure} />
+      <ConsentBody row={row} now={now} send={send} failure={failure} again={again} onAgain={() => setAgain((open) => !open)} />
     </Panel>
   );
 }

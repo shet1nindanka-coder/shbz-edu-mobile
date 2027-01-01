@@ -5,7 +5,7 @@ import { lessonRowName } from '@/domain/auto-title';
 import { keepNames, keepTogether, keepWhen } from '@/domain/keep-together';
 import { deriveScheduledLessonStatus } from '@/domain/lesson-status';
 import { formatLessonWhen } from '@/domain/lesson-when';
-import { DEVICE_ZONE, zonedDayKey, type DisplayZone } from '@/domain/time-zone';
+import { DEVICE_ZONE, zonedDayNumber, type DisplayZone } from '@/domain/time-zone';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 
 /** A lesson that waits for its time («Без времени»): no start and not finished (93-sync-lessons §2.4). */
@@ -56,13 +56,14 @@ export function lessonRunning(lesson: Pick<LessonListItem, 'status' | 'startsAt'
 }
 
 /**
- * A lesson of today that is still ahead has students and not one number: there is something to do before it begins, and its row read
- * like the one of a ready lesson (Игорь, round 7). Of tomorrow's it is no news, and a pick that runs or has failed says it itself.
+ * A lesson of today or tomorrow that is still ahead has students and not one number: there is something to do before it begins, and its row
+ * read like the one of a ready lesson (Игорь, round 7). Tomorrow is prepared in the evening: two teachers opened five and six lessons to find the
+ * empty one (round 9). Of a later day it is no news, and a pick that runs or has failed says it itself.
  */
-function waitsForNumbers(lesson: Pick<LessonListItem, 'status' | 'startsAt'> & LessonCounts, now: number, lost: number, zone: DisplayZone): boolean {
+export function waitsForNumbers(lesson: Pick<LessonListItem, 'status' | 'startsAt'> & LessonCounts, now: number, lost: number, zone: DisplayZone): boolean {
   const { startsAt, status, participantsCount, manage, failedCount, pendingCount } = lesson;
   if (startsAt === null || status === 'FINISHED' || participantsCount === 0 || manage.hasNumbers) return false;
-  return Date.parse(startsAt) > now && zonedDayKey(startsAt, zone) === zonedDayKey(now, zone) && failedCount + pendingCount + lost === 0;
+  return Date.parse(startsAt) > now && zonedDayNumber(startsAt, zone) - zonedDayNumber(now, zone) <= 1 && failedCount + pendingCount + lost === 0;
 }
 
 /** `m.common.lesson`: «ведёт {name}», «ведёт {name} и ещё {n}», «без ведущего», «ведёт разработчик». */

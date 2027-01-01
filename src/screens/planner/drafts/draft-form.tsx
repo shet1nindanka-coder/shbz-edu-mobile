@@ -8,7 +8,8 @@ import type { CreateHomeworkPlanInput, HomeworkPlanNewModel } from '@/api/types'
 import { LIMITS, META_LIMITS } from '@/api/types/limits';
 import { AiByNoteOnly } from '@/components/ai-by-note-only';
 import { useDateTimeLabels, useDeadlineSuggestion } from '@/components/date-time';
-import { LessonNumberPicker, countSelectedTopics, type PickerRow } from '@/components/lesson-number-picker';
+import { LessonNumberPicker, type PickerRow } from '@/components/lesson-number-picker';
+import { pickedNumbersOf } from '@/components/picked-numbers';
 import { useStudentNumberFacts } from '@/components/student-number-facts';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { attendanceLabelFor } from '@/domain/attendance';
@@ -122,11 +123,13 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
   const solvedBlocked = dict.planner.homeworkPlans.board.solvedBlocked;
   // What the server does not mark in the form: a lesson that still holds the number without a mark, a homework that is overdue.
   // Asked as the form opens: chosen by hand, the numbers have it already, and no line comes under a card that is being read.
-  const { settled, noteOf, isOnLesson, isOnLessonAhead } = useStudentNumberFacts(only?.id ?? null, true);
-  const topics = useMemo(() => formPickerTopics(form, solvedBlocked, settled ? { noteOf, isOnLesson, isOnLessonAhead } : null), [form, solvedBlocked, settled, noteOf, isOnLesson, isOnLessonAhead]);
+  const { settled, noteOf, isOnLesson, isOnLessonAhead, isGiven, openingTopicId } = useStudentNumberFacts(only?.id ?? null, true);
+  const topics = useMemo(
+    () => formPickerTopics(form, solvedBlocked, settled ? { noteOf, isOnLesson, isOnLessonAhead, isGiven } : null),
+    [form, solvedBlocked, settled, noteOf, isOnLesson, isOnLessonAhead, isGiven],
+  );
   const free = useMemo(() => new Set(topics.flatMap((topic) => topic.numbers.flatMap((number) => (number.blockedReason ? [] : [number.id])))), [topics]);
   const numberIds = useMemo(() => draft.numberIds.filter((id) => free.has(id)), [draft.numberIds, free]);
-  const pickedTopics = useMemo(() => countSelectedTopics(topics, numberIds), [topics, numberIds]);
   // At most 40 numbers in a set: from there on the picker locks the unpicked cards and the footer says why.
   const roomLeft = LIMITS.maxItemsPerPart - numberIds.length;
   const totalTime = draftTotalTime(dailyMinutes, deadlineAt, now, { totalTime: t.totalTime, duration: dict.planner.statistics.hours.duration }, zone);
@@ -327,13 +330,18 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
     </View>
   );
 
+  const toggle = (id: string) => {
+    kept.change((current) => ({ ...current, studentName, numberIds: toggleId(current.numberIds.filter((picked) => free.has(picked)), id) }));
+    setNotice(null);
+  };
+
   const actions = (
     <View style={styles.actions}>
       <FormNotice value={notice} onDismiss={() => setNotice(null)} testID="draft-new" />
       {mode === 'manual' ? (
         <PickedSummary
-          count={numberIds.length}
-          topics={pickedTopics}
+          numbers={pickedNumbersOf(topics, numberIds)}
+          onRemove={toggle}
           limits={roomLeft <= 0 ? [format(tc.limitReached, { max: LIMITS.maxItemsPerPart })] : []}
           disabled={busy}
           onClear={() => change({ numberIds: [] })}
@@ -371,13 +379,12 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
   const picker = (layout: 'list' | 'inline', above?: ReactNode) => (
     <LessonNumberPicker
       topics={topics}
-      // Numbers handed over with the form: their topic is the first thing to see, not the first topic of the bank.
-      initialTopicId={topicOfSet(form.topics.map((topic) => ({ topicId: topic.id, numbers: topic.numbers })), openedOn)}
+      // Numbers handed over with the form: their topic is the first thing to see; else the one the only student works on now, and never the
+      // first topic of the bank, when anything is known of him.
+      initialTopicId={topicOfSet(form.topics.map((topic) => ({ topicId: topic.id, numbers: topic.numbers })), openedOn) ?? openingTopicId}
+      loading={!settled}
       selectedIds={numberIds}
-      onToggle={(id) => {
-        kept.change((current) => ({ ...current, studentName, numberIds: toggleId(current.numberIds.filter((picked) => free.has(picked)), id) }));
-        setNotice(null);
-      }}
+      onToggle={toggle}
       remaining={roomLeft}
       header={above}
       layout={layout}

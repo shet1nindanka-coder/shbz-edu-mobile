@@ -27,6 +27,8 @@ export type ScreenHeaderProps = {
    * the title under the finger nor the content moves. Never shorter than `subtitle`: that one is drawn over it.
    */
   subtitleRoom?: string;
+  /** What a screen reader hears in place of `subtitle`, when the eye has the rest from elsewhere. */
+  subtitleSpoken?: string;
   /**
    * The link above the title: «‹ Домашние задания» — where "back" leads. `accessibilityLabel` is what a
    * screen reader says («Вернуться назад»).
@@ -72,6 +74,7 @@ export function ScreenHeader({
   titleNode,
   subtitle,
   subtitleRoom,
+  subtitleSpoken,
   back,
   actions,
   aside,
@@ -101,7 +104,7 @@ export function ScreenHeader({
   // «Открытое занятие / Логарифмические / уравнения» at 34 beside three buttons: the page of the lesson began at a third of the window.
   const long = theme.tablet && Boolean(title) && (title!.includes('\n') || lineWidth(title!, pageTitle.fontSize * textScale) > room);
   const heading = titleNode || !title ? '' : titleLines(title, room, (long ? pageTitleLong : pageTitle).fontSize * textScale);
-  const subtitleText = subtitle ? <SubtitleLine text={subtitle} /> : null;
+  const subtitleText = subtitle ? <SubtitleLine text={subtitle} spoken={subtitleSpoken} /> : null;
   const titles = (
     <View
       onLayout={(event) => {
@@ -178,12 +181,12 @@ export function ScreenHeader({
 }
 
 /** Three lines, as the title: on a 360-point phone the topic of a lesson takes the third. */
-function SubtitleLine({ text }: { text: string }) {
+function SubtitleLine({ text, spoken }: { text: string; spoken?: string }) {
   const facts = factsOf(text);
   return facts.length > 1 ? (
-    <FactLine facts={facts} factLines={3} accessibilityLabel={text} />
+    <FactLine facts={facts} factLines={3} accessibilityLabel={spoken ?? text} />
   ) : (
-    <Text variant="small" color="textMuted" numberOfLines={3}>
+    <Text variant="small" color="textMuted" numberOfLines={3} accessibilityLabel={spoken}>
       {text}
     </Text>
   );

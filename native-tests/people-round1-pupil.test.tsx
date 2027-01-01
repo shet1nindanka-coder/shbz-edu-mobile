@@ -193,7 +193,7 @@ describe('ways through the app (Артём, Софья, Тимур, Саша)', 
     const app = await visit({ as: 'sasha@example.com', url: '/student/homeworks' });
     await tap(app, 'radio:Выполненные');
     await app.settle();
-    expect(visibleText(app)).toContain('2/2');
+    expect(visibleText(app)).toContain('18 нояб.');
     await app.rntl.act(async () => app.router.navigate('/student' as never));
     await app.settle();
     await app.rntl.act(async () => app.router.navigate('/student/homeworks' as never));

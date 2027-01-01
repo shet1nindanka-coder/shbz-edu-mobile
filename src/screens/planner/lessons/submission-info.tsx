@@ -41,8 +41,8 @@ export type SubmissionInfoProps = {
  * line"; layout: mockup `T-board`): the photos, and next to them when it was sent and how long the problem took («11 мин назад» ·
  * «1 мин на номер»: a clock with «1 мин» beside the first one read as a second time of the hand-in), the check state and the
  * teacher-only remarks. Correct / incorrect verdicts set the result automatically, so only "not recognised", "not checked by the
- * AI" (whatever the cause: a limit is not named, 100 §2.5) and a note to the checker are spelled out — in red, because the number then waits for the
- * teacher, and in one short line each: what the note says stands in «Решение и ответ», beside the photo.
+ * AI" (whatever the cause: a limit is not named, 100 §2.5) and a note to the checker are spelled out, in one short line each: in yellow what waits
+ * for the teacher's hand, in red a check that has failed and the note — what it says stands in «Решение и ответ», beside the photo.
  *
  * On a tablet the handwriting is read right there (`photos`): under a stamp the size of a fingertip stood three hundred empty points.
  *
@@ -101,8 +101,9 @@ export function SubmissionInfo({ submission, spentMinutes, now, live, result, un
           </Text>
         ) : null}
         {unread && submission.status === 'DONE' && submission.verdict === 'UNCERTAIN' ? (
-          // Once the number has a result it is settled: the photos and «Решение» are enough.
-          <Text variant="small" color="redText">
+          // Once the number has a result it is settled: the photos and «Решение» are enough. Yellow, as every chip that waits for the teacher:
+          // nothing has gone wrong.
+          <Text variant="smallStrong" color="yellowText" testID={testID ? `${testID}-by-hand` : undefined}>
             {submission.checkSkipped ? t.notChecked : t.uncertain}
           </Text>
         ) : null}

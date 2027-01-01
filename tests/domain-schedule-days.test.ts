@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { DerivedLessonStatus } from "@/domain/lesson-status";
-import { jumpDay, todayOrder, withDayFolded } from "@/domain/schedule-days";
+import { jumpDay, scheduleReach, todayOrder, withDayFolded } from "@/domain/schedule-days";
 import { SCHOOL_ZONE } from "@/domain/time-zone";
 
 const TODAY = "2026-12-25";
@@ -36,6 +36,30 @@ describe("jumpDay", () => {
     assert.equal(jumpDay(["2026-12-28"], "2026-12-28", TODAY), null);
     assert.equal(jumpDay(new Set([...days].reverse()), "2026-12-28", TODAY), "2027-01-01");
     assert.equal(jumpDay([], TODAY, TODAY), null);
+  });
+});
+
+// Round 9: «Мои прошедшие занятия» simply ended, and a day of June said that it had had no lessons.
+describe("scheduleReach", () => {
+  const now = Date.parse("2026-12-28T12:00:00+03:00");
+  const lesson = (startsAt: string, status: DerivedLessonStatus = "FINISHED") => ({ startsAt, status });
+  const everyDay = (count: number, last: number) => Array.from({ length: count }, (_, index) => lesson(new Date(last - index * 3 * 60 * 60_000).toISOString()));
+
+  it("the day after the one 45 days ago: that one may have had others in its morning", () => {
+    assert.equal(scheduleReach([], now, SCHOOL_ZONE), "2026-11-14");
+    assert.equal(scheduleReach([lesson("2026-11-13T18:00:00+03:00"), lesson("2026-12-30T18:00:00+03:00", "PLANNED")], now, SCHOOL_ZONE), "2026-11-14");
+  });
+
+  it("with 150 lessons that are over — the day after the oldest of them", () => {
+    const busy = everyDay(150, now - 60 * 60_000);
+    const oldest = new Date(busy.at(-1)!.startsAt);
+    const day = (date: Date, plus: number) => new Date(date.getTime() + 3 * 60 * 60_000 + plus * 24 * 60 * 60_000).toISOString().slice(0, 10);
+    assert.equal(scheduleReach(busy, now, SCHOOL_ZONE), day(oldest, 1));
+    assert.equal(scheduleReach(busy.slice(0, 149), now, SCHOOL_ZONE), "2026-11-14");
+    // Анна at half past four: two lessons are on, and the server has sent 148 that are over.
+    const running = [lesson(new Date(now - 30 * 60_000).toISOString(), "ACTIVE"), lesson(new Date(now - 40 * 60_000).toISOString(), "ACTIVE")];
+    const sent = [...running, ...busy.slice(0, 148), lesson("2026-12-28T18:00:00+03:00", "PLANNED")];
+    assert.equal(scheduleReach(sent, now, SCHOOL_ZONE), day(new Date(busy[147]!.startsAt), 1));
   });
 });
 

@@ -3,7 +3,7 @@
 Public API of the shared layers, as reported by the agents that built them. Area screens and mock members build on these; read the section you need before writing code. The code is the final authority — if a signature here disagrees with the source, trust the source and fix this file.
 
 The section **«After the first walk of the test people»** right below lists the small shared pieces of the rounds (`docs/qa/`), among them
-**«The eighth walk»** — the one look of an empty place, the teacher's contact —, **«The seventh walk»** — what is known of a number for one student —, **«The sixth walk»** — a tablet that is turned or split — and **«The
+**«The ninth walk»** — long lists, a school that is a year old —, **«The eighth walk»** — the one look of an empty place, the teacher's contact —, **«The seventh walk»** — what is known of a number for one student —, **«The sixth walk»** — a tablet that is turned or split — and **«The
 fifth walk»** — what survives a lost connection and a closed app;
 **«Sync of 27.12.2026 (100)»** — what the latest sync (`docs/spec/100-sync-contract.md`) added to the shared layers: consent to the AI, the
 legal documents, the rules of the platform, work without the AI; **«Sync of 24.12.2026 (99)»** — the sync before it; **«Sync of 23.12.2026, evening (98)»** after it, the sync before it; **«Sync of 23.12.2026 (96)»**, the video call's engine, provider and
@@ -87,7 +87,7 @@ Where an older line further down disagrees with one of them, the newer section w
 - `student.lesson` takes `number?` (`/student/lesson?number=312`): the card of that number is open, once; then the param leaves the address.
 - `tilePrefixLength(numbers)` (`@/domain/number-focus`) — what the tiles of a homework may cut off: nothing up to twelve numbers («204» in place
   of 010204 is another number of the bank). `commonPrefixLength` stays for the topics of the bank. `NumbersOverview captionTone="strong"`.
-- `LessonNumberPicker` — the numbers with a `blockedReason` stand after the others, folded under «Уже засчитаны (5)» (`pickerRows`); a picked one
+- `LessonNumberPicker` — (between the two parts since round 9: «Уже заданы (7)») the numbers with a `blockedReason` stand after the others, folded under «Уже засчитаны (5)» (`pickerRows`); a picked one
   stays above. Words `m.common.numbers.counted` / `.allCounted`, the same in «Выдать». `topicsMeantIn(text, topics)` lives in
   `@/domain/topic-of-set` now: the topic a teacher means in his own words, also by the stem of a word.
 - `FileViewer onRemove?(file, index) removeLabel?` — a bin in place of «скачать / поделиться»; the owner asks and removes, and closes the viewer after
@@ -195,7 +195,7 @@ Which memory for what:
   that promise stands still. Four seconds at most. `mergeLocalWrite` lies there too (it was the student's).
 - **`useUnsentPhotos(place)`** → `{ photos, progress, failure, refusal, rejected, shots, outcome }`, an immutable snapshot (`@/providers`; rules and states
   in the header of `src/services/unsent-photos/store.ts`). `place` — `{ kind: 'homework', id }` or `{ kind: 'lesson', id: itemId, lessonId }`.
-  `unsentPhotos.add(place, files, { cropping })` the moment they are taken, `.settle(key, file | null)` after the crop window, `.send(assignmentId)` → `{ left }`
+  `unsentPhotos.add(place, files, { cropping, hold })` the moment they are taken, `.settle(key, file | null, { hold })` after the crop window, `.send(assignmentId)` → `{ left }`
   for «Загрузить» and the big button, `.remove(keys)`, `.markTried(keys, handInId)`, `.dismissRejected(assignmentId)`; `useUnsentHomeworks()` for the rows,
   `useUnsentOfLesson(lessonId)` for a lesson. A homework shot goes up once by itself; `waiting` — no answer, no reason to say but the strip; `failed` — the
   server's `failure`, `limit.note(refusal)` for its wait. The shots of a lesson are sent by the page. `usePendingWritesCount()` counts them: the
@@ -348,6 +348,33 @@ A tablet: held upright, on its side, sharing its screen. The rule of a window th
 - **`useTeacherScheduleRead()`** — the teacher's schedule, null when it did not come: who waits for it waits no longer. `useStudentRowRead().reading` is false then as well.
 - **`LessonCallButtonProps.leaderName?`** — of a student's lesson: a tablet keeps the room for «· Анна +1» in the button (`callButtonRoom`).
 
+### The ninth walk (28.12.2026): a school that is a year old
+
+The rule of long lists is the design doc §7. Its pieces:
+
+- **`<ShowMoreRow count loading? onPress testID />`** (`@/components/show-more-row`) — «Показать ещё 13»: the rest of ONE list, in its place.
+- **`useTopicFilter(topics, topic, onTopic)`** with **`<TopicTools numbers {...filter.tools} testID />`** and `<NumberNotFound digits onReset />` (`@/components/lesson-number-picker`) — the level of a topic and a known
+  number, for a grid of its own; the picker has them already. `filter.shown` — the numbers left, `.missing` — digits no topic has, `.searching`, `.reset()` in the `onChange` of the select. Digits the topic has not lead to
+  the topic that has them. Pure rules: `topic-filter.ts`. `<Select search={{ placeholder, clearLabel, nothing }}>` — a field over more than eight options.
+- **`<PickedNumbers numbers onRemove limit? disabled? testID />`** with `pickedNumbersOf(topics, pickedIds)` (`@/components/picked-numbers`) — what is picked, by name, over the buttons of a form. `-{number}`, `-limit`.
+  The chips wrap; from the third line on they scroll, `-more-above`, `-more-below`. `<NumberNotFound taken>` and `LessonNumberPicker taken` — the numbers the set has already: a typed one is «уже добавлен», not «нет».
+- **`<TopicSearchField value onChange testID />`** (`@/components/topic-search-field`) — «Найти тему» over «Темы» and «Теория», with its ✕; the page empties it in `useSectionOpened`.
+- **A `FlashList` whose header filters its rows** keeps, by default, the first visible row in its place when the rows change: cleared, a search carried the page to the middle of a hundred cards. `maintainVisibleContentPosition={{ disabled: true }}`, or
+  `useKeepsPlace(filter, pending)` (`@/components/list-page`) where new rows may also come on top.
+- `LessonNumberPicker`: **`PickerNumber.given`** — he has it to solve already, folded as «Уже заданы (7)»; `inHomeworkUntil` and a planned `lessonMark` mean it by themselves. Pass `useStudentNumberFacts(…).isGiven(id)`: it knows of a homework that is over and not
+  done, and of a lesson ahead whose mark has given way to a note. `pickerRows(numbers, selected, { open, show? })`; `layout="inline"` draws portions of 30.
+- **`unsentPhotos.add / settle(…, { hold: true })`** — the shot waits for `send`, nothing leaves: for a homework without the AI, where attached is handed in. `UnsentPhoto.tried === false` of a waiting one — held, not broken off.
+- **`FileViewer footer? onIndexChange?(fileId)`** — the buttons of the page under the picture; never with `note`, never from a URL. The first row of a footer leaves `useViewerArrowRoom()` at each end: in a browser the arrows stand there.
+- **`scheduleReach(lessons, now, zone)`** (`@/domain/schedule-days`) → the first day whose lessons are all known, a day key; the words are `m.common.schedule.reach`. `<ScheduleDayHead onPrev onNext />` — ‹ › of a picked day, `-prev`, `-next`.
+  `useDayPanelReveal` moves a phone only for `DAY_HEAD_SHOWN`.
+- `BottomSheet`: `back={{ label, onPress, testID }}` — «‹ Назад» in the fixed head, Android's back button too; `scrollStart` / `onScrolled` — where the content begins and where it is (keep it in a ref; a new scroller says where it begins, so the
+  ref is never that of the one before); `onMeasured({ viewport, content })`; `titleLinesMax`.
+- `NumbersOverview headline?` in place of «Осталось …»; `<FittedGrid least>` — as many equal tiles to a row as fit. `NumberTile solvedBefore?`. `Segmented onPressSelected?`. A `SheetAction` may have no `icon` (a list of places).
+- `byNewestDone`, `doneDay`, `doneDayText` (`@/domain/done-homeworks`) — the one order of done homeworks, and their day in a row. `waitsForNumbers` (`@/components/lesson-row`) — today and tomorrow. `relativeDay` gives a date from the 31st day on (`m.common.lastActiveOn`).
+- `ctx.q.namesakeLogin(id)` — the one rule of namesakes, over the whole school; no list looks for them among its own rows. `sortConsentRows` — the order of «Согласия родителей».
+- `MarkedNumber.broken` of a check record — every unsolved number whose statement cannot be read: `checkSummary`, `missingNumbers` and `isMissingIn` leave it out of what is asked for.
+- **Legal documents**: `useLegalSections(document, scrollRef, variant?)` → `{ button, sheet, sectionRef }`, `legalTypography(text)` — only for the eye —, `<LegalLinks short />`.
+
 ## Sync of 27.12.2026 (100)
 
 What the sync to the site at `353c6d2b` (`docs/spec/100-sync-contract.md`) added to the shared layers. Its themes: a pupil's work goes to the AI
@@ -374,8 +401,8 @@ a teacher and the developer accept the rules of the platform once.
 - ★ `consent` (who is above whom: `aiMode`, `aiRefusal`, `canStudentAllowAi`, `parentState`, `sortByParentState`, `isEraseDue`, `studentAiConsentOf`,
   `syncPageAiMode`), ★ `consent-text` (`consentActions`, `parentMessage`, the lines of the staff), ★ `legal-acceptance`.
 - ★ `homework-wait` — **`homeworkWait(homework, known, now)`**: does a homework wait for the teacher as a whole, and may the deadline stand beside the
-  word: `none` · `muted` · `red`; `isOverdueForStudent`. A new caller passes `sentWithoutAi` too. The staff ask `handedIn` alone. Rows and pages read it through
-  `useHomeworkRowWords(homeworks, aiMode)` / `useWaitingHomeworks(…)` (`student/work/use-homework-row-state`).
+  word: `none` · `muted` · `late` (round 9; it was `red`): sent after the deadline, not looked at yet, overdue nowhere; `isOverdueForStudent` is false for every wait. A new caller passes `sentWithoutAi` too. The staff ask `handedIn` alone. Rows and pages read it through
+  `useHomeworkRowWords(homeworks, aiMode)` / `useWaitingHomeworks(…)` (`student/work/use-homework-row-state`); the second has those as well with nothing left but a broken statement («ошибка в условии»).
 - `unfinishedHomeworkNumbers` (`@/components/student-number-facts`) gives `{ until, sent }`: of a homework that was sent in time a card of the bank says «Уже в ДЗ до 25 дек., ждёт проверки», never «просрочено».
 - `dashboard-refresh`, one difference from the site: `/students/consents` is a page of its own, not a student of that name — `students-changed` and `student-deadlines-changed` (a changed answer about the AI)
   read it again, so the answer of a parent comes to the open page.

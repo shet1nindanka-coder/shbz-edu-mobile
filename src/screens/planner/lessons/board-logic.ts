@@ -14,6 +14,8 @@ import { whiteboardPhase, whiteboardWindow } from '@/domain/whiteboard';
 import { format } from '@/lib/i18n/format';
 import type { PickerTopic } from '@/components/lesson-number-picker/logic';
 
+import { lessonPickerNumber, type LessonPickerFacts } from '../shared/lesson-picker-topics';
+
 // ───────────────────────────── set ─────────────────────────────
 
 export type SetParts = { main: LessonBoardItem[]; extra: LessonBoardItem[] };
@@ -61,35 +63,27 @@ export function availableNumbers(
  * The topics of «+ Добавить номер» (93-sync-lessons §2.7.7): the bank minus the participant's numbers, the «уже в ДЗ до …» footnote
  * from the participant's active homework; a topic with nothing left to add is dropped. Statements are read per topic. `facts` — what
  * else is known of him (`useStudentNumberFacts`; not read — a card has no badge): his mark, a lesson that still holds the number, a
- * homework that is overdue. A lesson may repeat a number that is counted: it is folded after the others and can be picked.
+ * homework that is overdue (`lessonPickerNumber`).
  */
 export function addPickerTopics(
   bank: readonly LessonBankTopic[],
   existingIds: readonly string[],
   inHomeworkUntil: Readonly<Record<string, string>>,
-  facts?: { statusOf: (homeworkNumberId: string) => HomeworkNumberStatus | null | undefined; noteOf: (homeworkNumberId: string) => string | null },
+  facts?: LessonPickerFacts,
 ): PickerTopic[] {
   const taken = new Set(existingIds);
   return bank.flatMap((topic) => {
     const numbers = topic.numbers
       .filter((number) => !taken.has(number.id))
-      .map((number) => {
-        const status = facts?.statusOf(number.id);
-        const counted = isCountedAsSolved(status);
-        return {
-          id: number.id,
-          number: number.number,
-          status,
-          counted,
-          lessonMark: null,
-          // Done there already: until when it was given is no news.
-          inHomeworkUntil: counted ? null : (inHomeworkUntil[number.id] ?? null),
-          note: counted ? null : (facts?.noteOf(number.id) ?? null),
-        };
-      });
+      .map(({ id, number }) => lessonPickerNumber({ id, number, inHomeworkUntil: inHomeworkUntil[id] ?? null }, facts));
     if (numbers.length === 0) return [];
     return [{ id: topic.topicId, title: topic.topicTitle, totalNumbers: numbers.length, conditionsLoaded: false, numbers }];
   });
+}
+
+/** Before the lesson: the student has this number solved already — at home, at an earlier lesson —, and it may be left out while there is time. */
+export function isSolvedBefore(item: Pick<LessonBoardItem, 'result' | 'studentStatus'>, status: DerivedLessonStatus): boolean {
+  return status === 'PLANNED' && item.result === null && isCountedAsSolved(item.studentStatus);
 }
 
 /** Several manually added numbers go to the end of the chosen part, in the order they were picked, once. */

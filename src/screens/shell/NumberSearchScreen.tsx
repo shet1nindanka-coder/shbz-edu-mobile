@@ -29,7 +29,7 @@ const TABLET_TOP = 96;
  * `shell.numberSearch` (99 §7.1; docs/design/glass-over-paper.md §5): the search window over the dimmed page, opened by the round
  * search button of a header. It hangs at the top — the keyboard is below it — and is one large line to type in, without a frame,
  * a ring or an arrow (owner 23.12.2026: the small framed field looked like any other), with up to six numbers under it while one
- * types — and up to four that END with the digits —: the typed digits strong, the rest muted, the topic, the level, a student's own
+ * types — and up to four that END with the digits, or those alone when nothing begins with them —: the typed digits strong, the rest muted, the topic, the level, a student's own
  * mark. «Найти» of the keyboard opens the typed number or the only one there is; when it is not there the panel says so, and the others are
  * opened by a tap alone (`number-search/logic`). The number opens on the card of the current role.
  *
@@ -74,7 +74,7 @@ export function NumberSearchScreen() {
   // Nothing has answered these digits, and nothing can now: the read asks again by itself with the connection.
   const offline = !online && typed !== '' && answer?.query !== typed;
   const isStudent = user.role === 'STUDENT';
-  const copy = m.shell.numberSearch;
+  const copy = isStudent ? m.shell.numberSearch : { ...m.shell.numberSearch, moreEnding: m.shell.numberSearch.moreEndingStaff };
   const inPhone = offline && isStudent ? openedNumbers(opened, typed) : null;
   const phoneBank = inPhone ? openedBank(opened) : bank;
   const phoneRows = inPhone ? suggestView(inPhone, phoneBank, false, t, copy).rows : [];

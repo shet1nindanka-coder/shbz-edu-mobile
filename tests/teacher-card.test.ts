@@ -68,6 +68,8 @@ import {
   claimWrites,
   countVerdicts,
   doubtCandidates,
+  doubtKey,
+  doubtsAnswered,
   freshestVerdicts,
   hasDiagnostics,
   homeworkWaits,
@@ -79,14 +81,16 @@ import {
   latestDoneCheck,
   checkedNumbers,
   contestedMarks,
-  missingNumbers,
   missingWord,
   nextCardVisit,
   NOTHING_SEEN,
   nextToMark,
-  notSentYet,
   numberPhotos,
   numberWord,
+  orderRange,
+  portionWith,
+  renumberedByCancel,
+  numbersGroups,
   rowNumberIds,
   patchHomeworkStatuses,
   markSeenOf,
@@ -97,13 +101,14 @@ import {
   reviewAssignmentGroup,
   reviewOrder,
   reviewRowIndex,
+  unfoundNumbers,
   unmarkedCount,
   checkMoments,
   lostHere,
   lostMarkKey,
   lostMarkOf,
 } from "../src/screens/teacher/card/review-logic";
-import { issuedText, reviewSummary } from "../src/screens/teacher/card/review-summary";
+import { issuedText, noPhotosText, reviewSummary } from "../src/screens/teacher/card/review-summary";
 import { keepFirstSeenGroup, rememberGroups } from "../src/domain/stable-list";
 import { joinFacts, keepTail, unbrokenFacts } from "../src/screens/teacher/facts-line";
 import {
@@ -249,28 +254,68 @@ describe("review: derived flags of a homework", () => {
     assert.deepEqual(rowNumberIds(asked, new Set(["n5"])), ["n1", "n4", "n5"]);
   });
 
+  const edit = (extra: Partial<NonNullable<TeacherHomeworkAssignment["aiEdit"]>> = {}) =>
+    ({ status: "done" as const, requestedAt: "2026-11-12T09:00:00.000Z", instruction: "добавь 118", error: null, summary: null, removed: 0, added: 1, canRetry: false, ...extra });
+  const OVER = { deadlineAt: "2026-11-11T17:00:00.000Z" };
+  const LATER = Date.parse("2026-11-13T09:00:00.000Z");
+
   it("names the numbers no check has found, and only after a check has ended", () => {
-    const hw = (checks: TeacherHomeworkCheck[]) => assignment("a", { "1": "RED", "2": null, "3": "GREEN", "4": null }, { checks });
-    const missing = (entry: TeacherHomeworkAssignment, kept?: Parameters<typeof checkedNumbers>[0]) => missingNumbers(entry, checkedNumbers(kept, entry));
-    assert.deepEqual(missing(hw([check("c", "CHECKING")])), []);
-    assert.deepEqual(missing(hw([check("new", "DONE", { "2": "UNCERTAIN" }), check("old", "DONE", { "1": "INCORRECT" })])), ["4"]);
+    const hw = (checks: TeacherHomeworkCheck[]) => assignment("a", { "1": "RED", "2": null, "3": "GREEN", "4": null }, { checks, ...OVER });
+    const unfound = (entry: TeacherHomeworkAssignment) => unfoundNumbers(entry, checkedNumbers(undefined, entry), LATER);
+    assert.deepEqual(unfound(hw([check("c", "CHECKING")])), { notSent: [], notOnPhoto: [], ofCheck: [] });
+    assert.deepEqual(unfound(hw([check("new", "DONE", { "2": "UNCERTAIN" }), check("old", "DONE", { "1": "INCORRECT" })])), { notSent: [], notOnPhoto: ["4"], ofCheck: ["4"] });
   });
 
-  // Игорь added № 118 to a homework that had been checked, and read «118 на фото не нашли» at once.
-  it("a number added after the check was in no photo of it", () => {
+  // Игорь added № 118 to a homework that had been checked, and read «118 на фото не нашли» at once; a round later it said nothing at all and was
+  // counted «без отметки · 1 номер».
+  it("a number added after the check was in no photo of it: «ещё не сдано», before the deadline and after", () => {
     const checks = [check("c", "DONE", { "1": "INCORRECT" })];
     const before = assignment("a", { "1": "RED", "2": null }, { checks });
     const kept = checkedNumbers(undefined, before);
     assert.deepEqual(kept, { checkId: "c", numbers: ["1", "2"] });
-    const edit = { status: "done" as const, requestedAt: "2026-11-12T09:00:00.000Z", instruction: "добавь 118", error: null, summary: null, removed: 0, added: 1, canRetry: false };
-    const after = assignment("a", { "1": "RED", "2": null, "118": null }, { checks, aiEdit: edit });
+    const after = assignment("a", { "1": "RED", "2": null, "118": null }, { checks, aiEdit: edit() });
     assert.equal(checkedNumbers(kept!, after), kept, "what was known when the check ended stays");
-    assert.deepEqual(missingNumbers(after, kept), ["2"]);
-    // Seen for the first time after the edit: which of them is new is not known, and nothing is said.
-    assert.deepEqual(missingNumbers(after, checkedNumbers(undefined, after)), []);
+    assert.deepEqual(unfoundNumbers(after, kept, LATER), { notSent: ["2", "118"], notOnPhoto: [], ofCheck: [] });
+    assert.deepEqual(unfoundNumbers({ ...after, ...OVER }, kept, LATER), { notSent: ["118"], notOnPhoto: ["2"], ofCheck: ["2"] });
+    // Seen for the first time after the edit: its line names what was added — the removed one is not in the homework any more.
+    const named = { ...after, ...OVER, aiEdit: edit({ summary: "Убран № 162006, добавлен № 118", removed: 1 }) };
+    assert.deepEqual(unfoundNumbers(named, checkedNumbers(undefined, named), LATER), { notSent: ["118"], notOnPhoto: ["2"], ofCheck: ["2"] });
+    // Without it which of them is new is not known: nobody is told that the AI has looked for it in vain.
+    assert.deepEqual(unfoundNumbers({ ...after, ...OVER }, checkedNumbers(undefined, after), LATER).notOnPhoto, []);
     // The next check may have found it: it is asked about all of them.
-    const next = { ...after, checks: [{ ...check("d", "DONE", { "1": "CORRECT" }), createdAt: "2026-11-13T09:00:00.000Z" }, ...checks] };
-    assert.deepEqual(missingNumbers(next, checkedNumbers(kept!, next)), ["2", "118"]);
+    const next = { ...after, ...OVER, checks: [{ ...check("d", "DONE", { "1": "CORRECT" }), createdAt: "2026-11-13T09:00:00.000Z" }, ...checks] };
+    assert.deepEqual(unfoundNumbers(next, checkedNumbers(kept!, next), LATER).notOnPhoto, ["2", "118"]);
+  });
+
+  it("the numbers that are not handed in yet are no rows, unless something of them waits", () => {
+    const hw = assignment("a", { "1": "RED", "2": null, "3": "GREEN", "4": "RED" }, { checks: [check("c", "DONE", { "1": "INCORRECT" })], photoGallery: gallery({ checked: { c: ["f1"] } }) });
+    const { notSent } = unfoundNumbers(hw, checkedNumbers(undefined, hw), LATER);
+    assert.deepEqual(notSent, ["2", "4"]);
+    // A red one of an older work is a row (Анна: «сдал или решил неверно?» of a red tile under «Ещё не сдано»).
+    assert.deepEqual(rowNumberIds(hw, undefined, notSent), ["n1", "n4"]);
+    assert.deepEqual(rowNumberIds({ ...hw, numbers: hw.numbers.map((number) => (number.number === "4" ? { ...number, status: null } : number)) }, undefined, notSent), ["n1"]);
+    hw.numbers[1].note = "как это решать?";
+    assert.deepEqual(rowNumberIds(hw, undefined, notSent), ["n1", "n2", "n4"]);
+    // … after the others, wherever it stands in the homework: of a long one the first rows alone are shown.
+    assert.deepEqual(rowNumberIds({ ...hw, numbers: [...hw.numbers].reverse() }, undefined, notSent), ["n2", "n1", "n4"]);
+    // A row that was on the screen stays one until he leaves.
+    const open = (sent: readonly string[]) => [{ assignment: hw, doubts: new Set<string>(), notSent: sent, touched: false }];
+    const first = rememberHomeworks(NOTHING_SEEN, open([]));
+    assert.equal(rememberHomeworks(first, open(notSent)), first);
+  });
+
+  // Игорь, round 9: «Ещё не сдано · 28» on the page, «Не отмечено · 30» one press on, the number that waits for him among them.
+  it("«Все номера» calls the numbers that are not handed in yet what the page calls them", () => {
+    const entry = (id: string, status: HomeworkNumberStatus | null, notSent = false) => ({ id, number: id, status, notSent });
+    const groups = (numbers: ReturnType<typeof entry>[]) => numbersGroups(numbers).map(({ key, numbers: shown }) => [key, shown.map(({ id }) => id)]);
+    assert.deepEqual(groups([entry("1", "GREEN"), entry("2", null, true), entry("3", null), entry("4", "RED", true), entry("5", null, true)]), [
+      ["RED", ["4"]],
+      ["none", ["3"]],
+      ["notSent", ["2", "5"]],
+      ["GREEN", ["1"]],
+    ]);
+    assert.deepEqual(groups([entry("2", null, true)]), [["notSent", ["2"]]]);
+    assert.deepEqual(groups([entry("3", null)]), [["none", ["3"]]]);
   });
 
   it("goes on to the next number without a mark or with an open doubt, round the end; nowhere without photos", () => {
@@ -288,20 +333,23 @@ describe("review: derived flags of a homework", () => {
     const now = Date.parse("2026-11-12T09:00:00.000Z");
     const hw = (extra: Partial<TeacherHomeworkAssignment> = {}) =>
       assignment("a", { "118": "GREEN", "121": null, "127": "RED" }, { deadlineAt: "2026-11-14T17:00:00.000Z", checks: [check("c", "DONE", { "118": "CORRECT" })], photoGallery: gallery({ checked: { c: ["f1"] } }), ...extra });
-    const missing = missingNumbers(hw(), checkedNumbers(undefined, hw()));
-    assert.deepEqual(missing, ["121", "127"]);
-    assert.deepEqual(notSentYet(hw(), missing, now), missing);
-    assert.deepEqual(notSentYet(hw({ deadlineAt: null }), missing, now), missing);
+    const unfound = (extra: Partial<TeacherHomeworkAssignment> = {}) => unfoundNumbers(hw(extra), checkedNumbers(undefined, hw(extra)), now);
+    const missing = ["121", "127"];
+    assert.deepEqual(unfound(), { notSent: missing, notOnPhoto: [], ofCheck: [] });
+    assert.deepEqual(unfound({ deadlineAt: null }).notSent, missing);
     // The deadline is over, or a newer photo may hold them.
-    assert.deepEqual(notSentYet(hw({ deadlineAt: "2026-11-12T08:00:00.000Z" }), missing, now), []);
-    assert.deepEqual(notSentYet(hw({ photoGallery: gallery({ pending: ["f2"], checked: { c: ["f1"] } }) }), missing, now), []);
+    const over = { deadlineAt: "2026-11-12T08:00:00.000Z" };
+    const newer = { photoGallery: gallery({ pending: ["f2"], checked: { c: ["f1"] } }) };
+    assert.deepEqual(unfound(over), { notSent: [], notOnPhoto: missing, ofCheck: missing });
+    assert.deepEqual(unfound(newer), { notSent: [], notOnPhoto: [], ofCheck: [] });
+    assert.deepEqual(unfound({ ...over, ...newer }), { notSent: [], notOnPhoto: [], ofCheck: missing }, "the row of the check that has ended keeps its word");
 
     const [, open, red] = hw().numbers;
-    const word = (number: (typeof red) | undefined, notSent: readonly string[], marked: readonly string[] = []) => missingWord(number!, { missing, notSent, marked: new Set(marked) });
-    assert.equal(word(open, missing), "notSentYet");
-    assert.equal(word(red, missing), "notSentYet");
-    assert.equal(word(open, []), "notOnPhoto");
-    assert.equal(word(red, missing, ["n127"]), null, "marked just now: his word");
+    const word = (number: typeof red | undefined, of: ReturnType<typeof unfound>, marked: readonly string[] = []) => missingWord(number!, of, new Set(marked));
+    assert.equal(word(open, unfound()), "notSentYet");
+    assert.equal(word(red, unfound()), "notSentYet");
+    assert.equal(word(open, unfound(over)), "notOnPhoto");
+    assert.equal(word(red, unfound(), ["n127"]), null, "marked just now: his word");
 
     assert.equal(nextToMark(hw(), "n118", undefined, { notSent: missing }), null);
     assert.equal(nextToMark(hw(), "n118", undefined, { notSent: missing, unseen: true }), null);
@@ -312,12 +360,12 @@ describe("review: derived flags of a homework", () => {
   it("the chip counts what waits for a mark, not what has not been sent", () => {
     const now = Date.parse("2026-11-10T12:00:00.000Z");
     const zone = fixedOffsetZone(180);
-    const aside = (deadlineAt: string, missing: readonly string[], statuses: Record<string, HomeworkNumberStatus | null> = { "118": "GREEN", "121": null, "127": null }) =>
-      reviewSummary(assignment("a", statuses, { deadlineAt, checks: [check("c", "DONE", { "118": "CORRECT" })], photoGallery: gallery({ checked: { c: ["f1"] } }) }), now, "ru", getDictionary("ru"), getMobileDictionary("ru"), zone, { missing }).aside;
+    const aside = (deadlineAt: string, notSent: readonly string[], statuses: Record<string, HomeworkNumberStatus | null> = { "118": "GREEN", "121": null, "127": null }) =>
+      reviewSummary(assignment("a", statuses, { deadlineAt, checks: [check("c", "DONE", { "118": "CORRECT" })], photoGallery: gallery({ checked: { c: ["f1"] } }) }), now, "ru", getDictionary("ru"), getMobileDictionary("ru"), zone, { notSent }).aside;
     const ahead = "2026-11-14T17:00:00.000Z";
     assert.deepEqual(aside(ahead, ["121", "127"]), { kind: "photos", text: "фото сегодня, 12:00" });
-    assert.deepEqual(aside("2026-11-10T08:00:00.000Z", ["121", "127"]), { kind: "unmarked", text: "без отметки · 2 номера" });
-    // Marked in part without a check: as before.
+    // The deadline is over: they were looked for in vain, and only he can say what of them.
+    assert.deepEqual(aside("2026-11-10T08:00:00.000Z", []), { kind: "unmarked", text: "без отметки · 2 номера" });
     assert.deepEqual(aside(ahead, []), { kind: "unmarked", text: "без отметки · 2 номера" });
     assert.deepEqual(aside(ahead, ["121"]), { kind: "unmarked", text: "без отметки · 1 номер" });
   });
@@ -361,7 +409,7 @@ describe("review: what waits for the teacher, in the words of the overview", () 
 
   it("is a doubt about a number that had a mark before the check, while its history has no later one", () => {
     const hw = assignment("a", { "1": "RED", "2": "RED" }, { checks: [check("c", "DONE", { "1": "UNCERTAIN", "2": "INCORRECT" }), check("old", "DONE", { "2": "UNCERTAIN" })] });
-    // Only of the last finished check, and never of a homework that is done.
+    // Only of the check that read the number last, and never of a homework that is done.
     const [candidate, ...rest] = doubtCandidates([hw, assignment("done", { "1": "YELLOW" }, { checks: hw.checks })]);
     assert.deepEqual([candidate.assignmentId, candidate.homeworkNumberId, rest.length], ["a", "n1", 0]);
     const entry = (createdAt: string, decision: "changed" | "reaffirmed" | "uncertain") => ({ createdAt, decision });
@@ -374,6 +422,18 @@ describe("review: what waits for the teacher, in the words of the overview", () 
     assert.deepEqual(asideOf(hw, new Set(["n1"])), ["waiting", "на проверку · 1 номер"]);
   });
 
+  // № 112005 was doubted on Friday, the check of today read another page: the bell said «на проверку — 1», the card nothing (Игорь, round 9).
+  it("a doubt outlives the check of the next page, until something newer is said of the same number", () => {
+    const old = { ...check("old", "DONE", { "1": "UNCERTAIN" }), createdAt: "2026-11-09T09:00:00.000Z", checkedAt: "2026-11-09T09:00:08.000Z" };
+    const hw = assignment("a", { "1": "RED", "2": "GREEN", "3": null }, { checks: [check("new", "DONE", { "2": "CORRECT" }), old] });
+    assert.deepEqual(doubtCandidates([hw]), [{ assignmentId: "a", homeworkNumberId: "n1", checkId: "old", checkedAt: old.checkedAt }]);
+    // His mark answers the check that had doubted, not the last one.
+    assert.deepEqual(doubtsAnswered([hw], "n1"), [doubtKey({ checkId: "old", homeworkNumberId: "n1" })]);
+    assert.deepEqual(doubtsAnswered([hw], "n3"), []);
+    const judged = { ...hw, checks: [check("new", "DONE", { "1": "INCORRECT", "2": "CORRECT" }), old] };
+    assert.deepEqual(doubtCandidates([judged]), []);
+  });
+
   it("is not a red number: the student is at work on it", () => {
     const hw = assignment("a", { "1": "RED", "2": "RED" }, { checks: [check("c", "DONE", { "1": "INCORRECT", "2": "UNCERTAIN" })] });
     assert.deepEqual(homeworkWaits(hw), { numbers: 0, photos: null });
@@ -384,6 +444,10 @@ describe("review: what waits for the teacher, in the words of the overview", () 
     const sent = (statuses: Parameters<typeof assignment>[1], reviewedAt: string | null) => assignment("a", statuses, { photoGallery: gallery({ pending: ["f1"], reviewedAt }) });
     assert.deepEqual(asideOf(sent({ "1": null, "2": null }, null)), ["waiting", "ИИ не проверил · фото вчера"]);
     assert.deepEqual(asideOf(sent({ "1": "GREEN", "2": null }, "2026-11-15T10:00:00.000Z")), ["unmarked", "без отметки · 1 номер"]);
+    // He has begun on these photos and not finished: the chip is yellow. Of a homework the AI alone went through it stays grey.
+    const begun = (hw: TeacherHomeworkAssignment) => reviewSummary(hw, Date.parse("2026-11-16T09:00:00.000Z"), "ru", ru, getMobileDictionary("ru"), fixedOffsetZone(180)).aside?.begun;
+    assert.equal(begun(sent({ "1": "GREEN", "2": null }, "2026-11-15T10:00:00.000Z")), true);
+    assert.equal(begun(assignment("a", { "1": "GREEN", "2": null }, { photoGallery: gallery({ checked: { c: ["f1"] } }) })), undefined);
     assert.equal(asideOf(sent({ "1": "GREEN", "2": "YELLOW" }, "2026-11-15T10:00:00.000Z")), null, "done: nothing to say");
   });
 
@@ -468,6 +532,31 @@ describe("review: placement of the cards", () => {
     assert.equal(reviewRowIndex(open, "done"), 2);
     const toggle = open[1];
     assert.ok(toggle.kind === "completedToggle" && toggle.count === 1 && toggle.open);
+  });
+
+  // After a year the fold held the oldest homework first, and last week's was the thirty-second (round 9).
+  it("what is done goes back from the newest day, in portions; a link finds its homework under the first thirty", () => {
+    const day = (id: string, deadlineAt: string | null, createdAt = "2026-01-10T09:00:00.000Z") => assignment(id, { "1": "GREEN" }, { deadlineAt, createdAt });
+    const order = natural([day("june", "2026-06-02T17:00:00.000Z"), day("december", "2026-12-14T17:00:00.000Z"), active, day("october", null, "2026-10-13T09:00:00.000Z")]);
+    assert.deepEqual(order, { active: ["active"], done: ["december", "october", "june"] });
+
+    const many = Array.from({ length: 45 }, (_, index) => day(`d${index}`, new Date(Date.parse("2026-12-14T17:00:00.000Z") - index * 86_400_000).toISOString()));
+    const all = natural(many);
+    const rows = buildReviewRows(many, all, true);
+    assert.equal(rows.length, 32, "the fold, thirty homeworks and the way to more");
+    assert.deepEqual(rows.at(-1), { kind: "completedMore", key: "completed-more", next: 60 });
+    assert.equal(buildReviewRows(many, all, true, 60).at(-1)?.kind, "assignment");
+    assert.equal(buildReviewRows(many, all, false).length, 1);
+    assert.equal(portionWith(all.done, 30, ["d40", null, "elsewhere"]), 41);
+    assert.equal(portionWith(all.done, 30, ["d3"]), 30);
+  });
+
+  it("a cancelled homework takes one off the later ones of its topic that have no name of their own", () => {
+    const of = (id: string, orderInTopic: number, extra: Partial<TeacherHomeworkAssignment> = {}) => assignment(id, { "1": null }, { orderInTopic, ...extra });
+    const all = [of("1", 1), of("3", 3), of("2", 2), of("4", 4, { title: "К зачёту" }), of("5", 5), of("x", 9, { topicId: "other" })];
+    assert.deepEqual(renumberedByCancel(all, all[0]), [2, 3, 5]);
+    assert.deepEqual(renumberedByCancel(all, all[4]), []);
+    assert.deepEqual([orderRange([3]), orderRange([3, 4]), orderRange([3, 4, 5]), orderRange([2, 3, 5])], ["3", "3, 4", "3–5", "2, 3, 5"]);
   });
 
   it("does not move a card while its mark is only optimistic", () => {
@@ -654,22 +743,34 @@ describe("assign board", () => {
 
 describe("assign: what can be issued comes first", () => {
   const number = (id: string, status: HomeworkNumberStatus | null = null) => ({ id, number: id, status, conditionLatex: null, inHomeworkUntil: null });
-  const view = (rows: ReturnType<typeof assignRows>) => rows.map((row) => (row.kind === "number" ? `${row.number.id}:${row.column}` : row.kind === "countedToggle" ? `fold ${row.count}` : row.kind));
+  const view = (rows: ReturnType<typeof assignRows>) =>
+    rows.map((row) => (row.kind === "number" ? `${row.number.id}:${row.column}` : row.kind === "countedToggle" ? `counted ${row.count}` : row.kind === "givenToggle" ? `given ${row.count}` : row.kind));
   const topic = [number("1", "GREEN"), number("2"), number("3", "YELLOW"), number("4", "RED"), number("5")];
+  const rowsOf = (numbers: typeof topic, { given = [], selected = [], open = {} }: { given?: string[]; selected?: string[]; open?: Partial<Record<"given" | "counted", boolean>> } = {}, columns = 1) =>
+    assignRows(numbers, { isGiven: (id) => given.includes(id), selected, open: { given: false, counted: false, ...open } }, columns);
 
   it("folds the counted numbers after the others, each part in the order of the bank", () => {
-    assert.deepEqual(view(assignRows(topic, false, 1)), ["2:0", "4:0", "5:0", "fold 2"]);
-    assert.deepEqual(view(assignRows(topic, true, 1)), ["2:0", "4:0", "5:0", "fold 2", "1:0", "3:0"]);
+    assert.deepEqual(view(rowsOf(topic)), ["2:0", "4:0", "5:0", "counted 2"]);
+    assert.deepEqual(view(rowsOf(topic, { open: { counted: true } })), ["2:0", "4:0", "5:0", "counted 2", "1:0", "3:0"]);
   });
 
   it("counts the columns of a tablet anew in each part", () => {
-    assert.deepEqual(view(assignRows(topic, true, 2)), ["2:0", "4:1", "5:0", "fold 2", "1:0", "3:1"]);
+    assert.deepEqual(view(rowsOf(topic, { open: { counted: true } }, 2)), ["2:0", "4:1", "5:0", "counted 2", "1:0", "3:1"]);
+    assert.deepEqual(view(rowsOf(topic, { given: ["2"], open: { given: true, counted: true } }, 2)), ["4:0", "5:1", "given 1", "2:0", "counted 2", "1:0", "3:1"]);
+  });
+
+  // A number of tomorrow's lesson stood among the free ones with a line under its statement, and was given for home (round 9).
+  it("folds what he has been given already before them; chosen, it stands where it can be taken out", () => {
+    assert.deepEqual(view(rowsOf(topic, { given: ["4", "5"] })), ["2:0", "given 2", "counted 2"]);
+    assert.deepEqual(view(rowsOf(topic, { given: ["4", "5"], selected: ["5"] })), ["2:0", "5:0", "given 1", "counted 2"]);
+    // Not from under the finger while the fold is open.
+    assert.deepEqual(view(rowsOf(topic, { given: ["4", "5"], selected: ["5"], open: { given: true } })), ["2:0", "given 2", "4:0", "5:0", "counted 2"]);
   });
 
   it("has no fold without counted numbers, and says so when there is nothing to choose", () => {
-    assert.deepEqual(view(assignRows([number("2"), number("5")], false, 1)), ["2:0", "5:0"]);
-    assert.deepEqual(view(assignRows([number("1", "GREEN")], false, 1)), ["allCounted", "fold 1"]);
-    assert.deepEqual(assignRows([], false, 1), []);
+    assert.deepEqual(view(rowsOf([number("2"), number("5")])), ["2:0", "5:0"]);
+    assert.deepEqual(view(rowsOf([number("1", "GREEN")])), ["allCounted", "counted 1"]);
+    assert.deepEqual(rowsOf([]), []);
   });
 
   it("names the deadline that was sent by its day, never «завтра»", () => {
@@ -725,6 +826,15 @@ describe("lessons segment", () => {
     assert.deepEqual(buildLessonRows(new Map(), true), []);
     // Only past lessons: the fold is the first row.
     assert.deepEqual(buildLessonRows(keepFirstSeenGroup([answer[1]!], new Map(), key, lessonGroup), false).map((row) => row.kind), ["pastToggle"]);
+  });
+
+  it("the past lessons come in portions, and the line about other teachers waits for the last one (test people, round 9)", () => {
+    const past = Array.from({ length: 35 }, (_, index) => lesson({ id: `over-${index}`, status: "FINISHED", startsAt: new Date(Date.UTC(2026, 9, 1 + index)).toISOString() }));
+    const groups = keepFirstSeenGroup(past, new Map(), key, lessonGroup);
+    const first = buildLessonRows(groups, true, null, true, 30);
+    assert.deepEqual([first.length, first[1]?.key, first.at(-1)], [32, "over-34", { kind: "pastMore", key: "pastMore", next: 60 }]);
+    const all = buildLessonRows(groups, true, null, true, 60);
+    assert.deepEqual([all.length, all.at(-1)?.kind], [37, "othersPast"]);
   });
 
   it("a lesson with another teacher is a line under the lessons ahead, over the fold; an empty list says it itself (test people, round 4)", () => {
@@ -1431,8 +1541,30 @@ describe("review: whose turn it is with the attached photos", () => {
     assert.deepEqual([waitsWhole(hw, before), homeworkWaits(hw, undefined, before).numbers, waitsWhole({ ...hw, deadlineAt: null }, now)], [false, 0, false]);
     // Everything in it is counted: nobody waits for anything.
     assert.equal(waitsWhole({ ...hw, solvedCount: 3 }, now), false);
-    // Sent after it, it is overdue as ever.
-    assert.equal(reviewSummary({ ...hw, handedIn: false }, now, "ru", ru, mru, msk).attention, true);
+    // The teacher has looked at them, and two are still to be solved: overdue as ever.
+    assert.equal(reviewSummary({ ...hw, handedIn: false, photoGallery: gallery({ pending: ["f1", "f2"], reviewedAt: "2026-11-16T08:00:00.000Z" }) }, now, "ru", ru, mru, msk).attention, true);
+  });
+
+  // «Просрочено на 1 день» grew beside «ждут проверки · фото сегодня»: two teachers wrote to a boy who had done his part (round 9).
+  it("sent after the deadline and not looked at: «сдано после срока», muted; once he has marked, it is overdue again", () => {
+    const attached = (id: string, createdAt: string) => ({ ...photo(id), createdAt }) as unknown as TeacherHomeworkAssignment["photos"][number];
+    const hw = (photos: TeacherHomeworkAssignment["photos"], reviewedAt: string | null = null) => ({ ...sent([], reviewedAt), photos, deadlineAt: "2026-11-14T20:59:00.000Z" });
+    const late = [attached("f1", "2026-11-15T08:00:00.000Z"), attached("f2", "2026-11-15T09:00:00.000Z")];
+    const read = (entry: TeacherHomeworkAssignment) => {
+      const { caption, attention, deadline } = reviewSummary(entry, now, "ru", ru, mru, msk, { aiConsent: false });
+      return [caption, attention, deadline?.tone];
+    };
+    assert.deepEqual(read(hw(late)), ["до 14 ноября, 23:59 · сдано после срока", false, "later"]);
+    assert.deepEqual(read(hw([attached("f1", "2026-11-14T08:00:00.000Z"), late[1]])), ["до 14 ноября, 23:59 · досдано после срока", false, "later"]);
+    assert.deepEqual(read(hw(late, "2026-11-16T08:00:00.000Z")), ["до 14 ноября, 23:59 · просрочено на 2 дня", true, "overdue"]);
+    // Nothing was sent at all.
+    assert.equal(reviewSummary(assignment("a", { "1": null }, { deadlineAt: "2026-11-14T20:59:00.000Z" }), now, "ru", ru, mru, msk).attention, true);
+  });
+
+  it("in the place of the photos: «пока» only while they may still come, and not of those that were deleted", () => {
+    assert.equal(noPhotosText(assignment("a", { "1": null }), mru), "Фото решений пока нет");
+    assert.equal(noPhotosText(assignment("a", { "1": "GREEN" }), mru), "Фото к этому ДЗ нет");
+    assert.equal(noPhotosText(assignment("a", { "1": "GREEN" }, { checks: [check("c", "DONE", { "1": "CORRECT" })] }), mru), "Фото удалены по сроку хранения");
   });
 
   it("the teacher has marked after them: as before", () => {

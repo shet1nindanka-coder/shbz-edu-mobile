@@ -73,6 +73,7 @@ export function createCalls(ctx: MockContext): ParentCallsApi {
       studentId: student.id,
       studentName: student.name,
       studentLogin: student.email,
+      isNamesake: q.namesakeLogin(student.id) !== null,
       // The caption of the row says it, so that the call is about the link, too.
       consentPending: ctx.consent.parentStateOf(student.id) !== "answered",
       reminder,

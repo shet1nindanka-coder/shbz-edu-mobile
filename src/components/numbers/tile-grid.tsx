@@ -1,7 +1,7 @@
-import { Children, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { Children, useState, type ReactNode } from 'react';
+import { View, type LayoutChangeEvent } from 'react-native';
 
-import { makeStyles } from '@/theme';
+import { makeStyles, useTheme } from '@/theme';
 import { DenseTiles } from '@/ui';
 
 export type TileGridProps = {
@@ -36,7 +36,34 @@ export function TileGrid({ columns = 3, dense = columns === 4, children }: TileG
   return dense ? <DenseTiles>{grid}</DenseTiles> : grid;
 }
 
+/** How many cells of at least `least` stand in a row `width` wide, and how wide each of them is then. Pure. */
+export function fittedCells(width: number, least: number, gap: number): { columns: number; cell: number } {
+  const columns = Math.max(1, Math.floor((width + gap) / (least + gap)));
+  // Rounded down: a hundredth too much would send the last one to the next row.
+  return { columns, cell: Math.floor(((width - gap * (columns - 1)) / columns) * 100) / 100 };
+}
+
+/**
+ * … and as many as fit in a row, each at least `least` wide: the map of a homework in a panel of a tablet, up to ten to a row. Tiles that grew to fill their
+ * own row stood wider in the last one than in the others, and a lonely one looked like a button (Даша, round 9).
+ */
+export function FittedGrid({ least, children }: { least: number; children: ReactNode }) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const gap = theme.space.sm;
+  const [width, setWidth] = useState(0);
+  const { cell } = fittedCells(width, least, gap);
+  return (
+    <View style={styles.fitted} onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}>
+      {Children.map(children, (tile) => (
+        <View style={{ width: width > 0 ? cell : least }}>{tile}</View>
+      ))}
+    </View>
+  );
+}
+
 const useStyles = makeStyles((t) => ({
+  fitted: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm },
   // The gap is half and half in the cells, and the outer halves hang over the edge: shares of a row with a real `gap`
   // would need the measured width.
   grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: t.space.xs, marginHorizontal: -t.space.xs / 2 },

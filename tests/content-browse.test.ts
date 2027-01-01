@@ -9,7 +9,8 @@ import { describe, it } from "node:test";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { createHint, createHintText } from "../src/screens/content/browse/create-hint";
 import { topicFacts } from "../src/screens/content/browse/topic-facts";
-import { applyOrder, isSameOrder, moveInOrder, reconcileOrder } from "../src/screens/content/browse/topic-order";
+import { numberGroups, topicsFound } from "../src/screens/content/browse/topic-list-logic";
+import { LIST_TOP, applyOrder, atRest, followMoved, isSameOrder, moveInOrder, moveToPlace, reconcileOrder, shiftOf } from "../src/screens/content/browse/topic-order";
 import { canSaveLatexDraft, hasLatex } from "../src/screens/content/shared/number-fill-status";
 import {
   compressNumbersToRanges,
@@ -101,6 +102,77 @@ describe("createHint: what «Создать тему» waits for", () => {
     assert.equal(hint(empty, there, "  "), "all");
     assert.equal(hint(there, empty, "Логарифмы", ""), "all");
     assert.equal(createHintText("all", t), "Нужны название, номера и оба файла.");
+  });
+});
+
+describe("topics: a place that is typed, a search, tiles by level (test people, round 9)", () => {
+  const order = ["a", "b", "c", "d", "e"];
+
+  it("a typed place takes the topic there; out of range it is the nearest end", () => {
+    assert.deepEqual(moveToPlace(order, "d", 2), ["a", "d", "b", "c", "e"]);
+    assert.deepEqual(moveToPlace(order, "a", 4), ["b", "c", "d", "a", "e"]);
+    assert.deepEqual(moveToPlace(order, "b", 99), ["a", "c", "d", "e", "b"]);
+    assert.deepEqual(moveToPlace(order, "b", 0), ["b", "a", "c", "d", "e"]);
+    assert.equal(moveToPlace(order, "b", 2), order);
+    assert.equal(moveToPlace(order, "b", Number.NaN), order);
+  });
+
+  it("the page is scrolled by the topics that were passed", () => {
+    const heights: Record<string, number> = { a: 10, b: 60, c: 70, d: 80, e: 90 };
+    const shift = (after: readonly string[], id: string) => shiftOf(order, after, id, (other) => heights[other] ?? 0);
+    assert.equal(shift(moveInOrder(order, "c", "up"), "c"), -60);
+    assert.equal(shift(moveInOrder(order, "c", "down"), "c"), 80);
+    assert.equal(shift(moveToPlace(order, "e", 2), "e"), -210);
+    // A place typed elsewhere was taken by the same press: a to the end, and c one up.
+    assert.equal(shift(moveInOrder(moveToPlace(order, "a", 5), "c", "up"), "c"), -70);
+  });
+
+  // Разработчик, round 9: from the sixth place up the list could not be scrolled, and every second press took the neighbour.
+  it("a moved topic stays under the finger at the ends of the list as well: the room that lacks is added, and given back", () => {
+    const size = { viewport: 400, content: 1000 };
+    /** Where a row of the list stands on the screen. */
+    const seen = (row: number, place: typeof LIST_TOP) => place.before + row - place.offset;
+    let place = { ...LIST_TOP, offset: 100 };
+    let row = 240;
+    const at = seen(row, place);
+    for (const step of [-60, -60, -60, -60]) {
+      place = followMoved(place, step, size);
+      row += step;
+      assert.equal(seen(row, place), at);
+      assert.ok(place.offset >= 0);
+    }
+    assert.deepEqual(place, { offset: 0, before: 140, after: 0 });
+    for (const step of [60, 60, 60]) place = followMoved(place, step, size);
+    assert.deepEqual(place, { offset: 40, before: 0, after: 0 });
+    // The end: exactly as much as the scroller needs to get there.
+    assert.deepEqual(followMoved({ offset: 600, before: 0, after: 0 }, 60, size), { offset: 660, before: 0, after: 60 });
+    // He has scrolled the room over the first row out of sight: it goes, and nothing moves.
+    assert.deepEqual(followMoved({ offset: 300, before: 140, after: 0 }, 60, size), { offset: 220, before: 0, after: 0 });
+  });
+
+  it("… until it is let go: the room glides out of sight and is taken away, and no row moves with it", () => {
+    const size = { viewport: 400, content: 1000 };
+    assert.deepEqual(atRest({ offset: 0, before: 140, after: 0 }, size), { glideTo: 140, place: { offset: 0, before: 0, after: 0 } });
+    assert.deepEqual(atRest({ offset: 660, before: 0, after: 60 }, size), { glideTo: 600, place: { offset: 600, before: 0, after: 0 } });
+    // Out of sight already: nothing glides.
+    assert.deepEqual(atRest({ offset: 300, before: 140, after: 0 }, size), { glideTo: 300, place: { offset: 160, before: 0, after: 0 } });
+    // A list shorter than the sheet.
+    assert.deepEqual(atRest({ offset: 0, before: 60, after: 0 }, { viewport: 400, content: 180 }), { glideTo: 60, place: { offset: 0, before: 0, after: 0 } });
+  });
+
+  it("finds a topic by a part of its title", () => {
+    const topics = ["Логарифмы", "Логарифмические уравнения", "Объёмы тел"].map((title) => ({ title }));
+    assert.deepEqual(topicsFound(topics, " ЛОГ ").map((topic) => topic.title), ["Логарифмы", "Логарифмические уравнения"]);
+    assert.equal(topicsFound(topics, "объем").length, 1);
+    assert.equal(topicsFound(topics, "  "), topics);
+  });
+
+  it("numbers of six digits stand by their first three; one beginning or other codes — as before", () => {
+    const of = (...numbers: string[]) => numbers.map((number) => ({ number }));
+    assert.deepEqual(numberGroups(of("061001", "061002", "062001", "063001"))?.map((group) => [group.prefix, group.numbers.length]), [["061", 2], ["062", 1], ["063", 1]]);
+    assert.equal(numberGroups(of("061001", "061002", "061003", "061004")), null);
+    assert.equal(numberGroups(of("118", "062001", "204")), null);
+    assert.equal(numberGroups([]), null);
   });
 });
 

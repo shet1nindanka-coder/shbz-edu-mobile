@@ -25,7 +25,7 @@ export type StatusTabProps = {
  * «Статус»), four groups of bare figures, each with its title inside: «Сервер» (the server monitor), «Запуски ИИ сегодня»
  * (the four daily counters and what the runs cost), «Сейчас» (queues, live lessons, stale checks) and «Платформа»
  * (accounts, topics, files, the last photo retention). A note that carries data stands under its figure; one that only
- * explains it shows with hints on. Phone: a card per group; tablet: the server in the left panel, the rest in the right one.
+ * explains it shows with hints on. Phone: a card per group, the money and the people before the queues; tablet: the server in the left panel, the rest in the right one.
  */
 export function StatusTab({ data, monitor, aiFailures }: StatusTabProps) {
   const styles = useStyles();
@@ -62,7 +62,7 @@ export function StatusTab({ data, monitor, aiFailures }: StatusTabProps) {
     </View>
   );
 
-  const server = <ServerMonitorBlock query={monitor} ai={{ enabled: data.settings.aiEnabled, failures: aiFailures.data ?? null }} />;
+  const server = <ServerMonitorBlock folded={!theme.tablet} query={monitor} ai={{ enabled: data.settings.aiEnabled, failures: aiFailures.data ?? null }} />;
   const runs = budgets.length > 0 ? <BudgetsBlock budgets={budgets} cost={aiCostRow(data.stats, t, locale)} /> : null;
   const current = figures(t.status.nowTitle, sections.now, 'panel-now');
   const platform = figures(t.status.platformTitle, sections.platform, 'panel-platform');
@@ -84,8 +84,8 @@ export function StatusTab({ data, monitor, aiFailures }: StatusTabProps) {
     <View style={styles.cards} testID="panel-status">
       <Card>{server}</Card>
       {runs ? <Card>{runs}</Card> : null}
-      <Card>{current}</Card>
       <Card>{platform}</Card>
+      <Card>{current}</Card>
     </View>
   );
 }

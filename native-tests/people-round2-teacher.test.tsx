@@ -289,7 +289,9 @@ describe('«Изменить с ИИ»', () => {
     await slide(app);
     const added = /Добавлен № (\d+)/.exec(await answerOf(app, 'hw_ilya_overdue'))?.[1];
     expect(added).toBeDefined();
-    expect(textAt(app, `review-number-open-num_${added}`)).toBe(added);
+    // Since round 9 it says that it is not handed in. It is red of an older work, so it is a row, the last one: a red tile under «Ещё не сдано» said two things.
+    expect(textAt(app, `review-number-open-num_${added}`)).toBe(`${added}ещё не сдано`);
+    expect(hasTestId(app, 'review-not-sent-hw_ilya_overdue')).toBe(false);
     expect(textAt(app, 'review-number-open-num_124')).toBe('124на фото не нашли');
   });
 
@@ -313,7 +315,9 @@ describe('«Выдать»', () => {
   it('opens on the topic of the student and asks for the deadline that is missing', async () => {
     const app = await visit({ as: IGOR, url: '/teacher/students/usr_sofia/assign' });
     expect(textAt(app, 'assign-topic')).toContain('Квадратные функции');
-    // The number of today's lesson, still without a result.
+    // The number of today's lesson, still without a result: he has it already, under the fold.
+    await tap(app, '#assign-given-toggle');
+    await app.settle();
     expect(textAt(app, 'assign-number-207')).toContain('На занятии сегодня, ещё без отметки');
     // Never grey without a word: with nothing chosen it leads to the numbers (round 8).
     expect(textAt(app, 'assign-submit')).toBe('Выбрать номера');

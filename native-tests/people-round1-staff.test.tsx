@@ -217,7 +217,7 @@ describe('«ДЗ» of a student', () => {
   it('leads to the lesson whose numbers wait, on a phone and on a tablet', async () => {
     for (const arrange of [undefined, onTablet]) {
       const app = await visit({ as: ANNA, url: '/teacher/students/usr_sasha/review', arrange });
-      expect(textAt(app, 'review-lesson-waits')).toBe('Номера с занятия ждут отметки');
+      expect(textAt(app, 'review-lesson-waits')).toBe('Номер с занятия ждёт отметки1');
       await tap(app, '#review-lesson-waits');
       await app.settle();
       expect(app.path().split('?')[0]).toBe('/teacher/lessons/les_held_coled');

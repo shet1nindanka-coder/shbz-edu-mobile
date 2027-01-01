@@ -15,6 +15,7 @@ import { useSelectingPoll } from '@/components/selecting-poll';
 import { useStableGroups } from '@/components/stable-list';
 import { LESSON_LIST_STEP, nextLessonShow } from '@/domain/lesson-list';
 import { correctedNow } from '@/domain/server-clock';
+import { zonedDayKey } from '@/domain/time-zone';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useRefetchOnFocus, useVisit } from '@/navigation';
 import { useCurrentUser } from '@/providers';
@@ -22,7 +23,7 @@ import { SectionTitleSwitch, ShellAppBar } from '@/screens/shell';
 import { useNowTick } from '@/services/clock';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen } from '@/ui';
+import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Screen, TextButton } from '@/ui';
 
 import { LessonDetail } from './lessons/lesson-detail';
 import { LessonPreview } from './lessons/lesson-preview';
@@ -44,7 +45,8 @@ const LIST = 'lessons';
  * the teacher's «занятия» section — the lesson plans as rows of one list, untimed first, then today from the lesson that is
  * on now; one that ends while the page is in front keeps its row (owner 09.12.2026). The past ones stand folded behind
  * «Прошедшие занятия (14)» and are read only when it is opened (owner 23.12.2026). Upcoming and past lessons come in portions
- * of 30; a portion that did not come says so in its own place and takes nothing off the screen.
+ * of 30; a portion that did not come says so in its own place and takes nothing off the screen. Beside «Показать ещё» of the past ones
+ * «Найти по дате» leads to the day of the last row in «Расписание».
  * «Составить» is the button of the header. A phone opens the board on a tap; a tablet shows the tapped lesson in the
  * panel next to the list — its class or the numbers of its student (`LessonPreview`) —, with «Открыть доску» — «Назначить время» for one
  * without it — and «⋯», the one lesson menu (99 §6.3); a press on the row that is shown already opens it. The menu and the questions
@@ -55,7 +57,7 @@ export function PlannerLessonsScreen() {
   const theme = useTheme();
   const api = useApi();
   const navigation = useAppNavigation();
-  const { dict, m } = useI18n();
+  const { dict, m, zone } = useI18n();
   const t = dict.planner.lessonsList;
   const viewer = useCurrentUser();
 
@@ -211,21 +213,37 @@ export function PlannerLessonsScreen() {
     const inPanel = theme.tablet ? styles.moreInPanel : undefined;
     if (failure) return <PartFailure error={failure.error} onRetry={() => void lessons.refetch()} style={inPanel} testID={`lessons-${section}-error`} />;
     const next = section === 'upcoming' ? nextLessonShow(upcomingShown, data?.upcomingTotal ?? 0) : nextLessonShow(pastShown, data?.pastTotal ?? 0);
-    if (next === null && !growing(section)) return null;
+    const more =
+      next === null && !growing(section) ? null : (
+        <Button
+          variant="outline"
+          label={dict.students.scope.showMore}
+          loading={growing(section)}
+          onPress={() => {
+            if (next === null) return;
+            setGrown(section);
+            if (section === 'upcoming') setUpcomingShown(next);
+            else setPastChosen(next);
+          }}
+          style={section === 'past' ? styles.moreButton : inPanel}
+          testID={`lessons-${section}-more`}
+        />
+      );
+    if (section === 'upcoming') return more;
+    // The list goes back by thirty: a lesson of June is the two hundredth. The calendar has it by its day.
+    const lastDay = (data?.pastTotal ?? 0) > pastRows.length ? pastRows.at(-1)?.startsAt : null;
+    if (more === null && !lastDay) return null;
     return (
-      <Button
-        variant="outline"
-        label={dict.students.scope.showMore}
-        loading={growing(section)}
-        onPress={() => {
-          if (next === null) return;
-          setGrown(section);
-          if (section === 'upcoming') setUpcomingShown(next);
-          else setPastChosen(next);
-        }}
-        style={inPanel}
-        testID={`lessons-${section}-more`}
-      />
+      <View style={[styles.moreRow, inPanel]}>
+        {more}
+        {lastDay ? (
+          <TextButton
+            label={m.planner.lessonsList.byDate}
+            onPress={() => navigation.open({ screen: 'planner.schedule', day: zonedDayKey(lastDay, zone) })}
+            testID="lessons-past-by-date"
+          />
+        ) : null}
+      </View>
     );
   };
   /** Under the toggle: the spinner of the first portion is the toggle's own. */
@@ -348,5 +366,7 @@ const useStyles = makeStyles((t) => ({
   listPanel: { paddingVertical: t.space.sm, gap: t.space.xs },
   panelToggle: { paddingHorizontal: t.space.card },
   toggle: { paddingHorizontal: t.space.xxs },
+  moreRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
+  moreButton: { flex: 1 },
   moreInPanel: { marginHorizontal: t.space.card, marginTop: t.space.sm },
 }));

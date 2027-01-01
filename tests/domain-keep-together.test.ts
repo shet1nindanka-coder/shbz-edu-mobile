@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { breakAtDot, breakQuotes, factsOf, keepDashes, keepEnd, keepNames, keepTimes, keepTogether, keepWhen, keepLead, nameLines, titleFacts, titleLines } from "@/domain/keep-together";
+import { breakAtDot, breakQuotes, factsOf, keepDashes, keepEnd, keepNames, keepTimes, keepTogether, keepWhen, keepLead, lineWidth, longestWordWidth, nameLines, titleFacts, titleLines } from "@/domain/keep-together";
 
 test("keepTogether: a short fact goes to the next line as one", () => {
   assert.equal(keepTogether("занятий: 12"), "занятий:\u00a012");
@@ -132,4 +132,10 @@ test("keepEnd: the last word never goes to the next line alone, and its preposit
 test("keepNames: the line breaks between the people; a long name breaks like any text", () => {
   assert.equal(keepNames("Ведут: Анна Петрова, Игорь Соколов", ["Анна Петрова", "Игорь Соколов", ""]), "Ведут: Анна\u00a0Петрова, Игорь\u00a0Соколов");
   assert.equal(keepNames("Ведёт Константин Константинопольский", ["Константин Константинопольский"]), "Ведёт Константин Константинопольский");
+});
+
+test("longestWordWidth: what cannot break — a word, or the half of a double surname with its hyphen", () => {
+  assert.equal(longestWordWidth("Александра Крестовоздвиженская-Оболенская", 20), lineWidth("Крестовоздвиженская-", 20));
+  assert.equal(longestWordWidth("Ян\u00a0Ли", 20), lineWidth("Ян", 20));
+  assert.equal(longestWordWidth("", 20), 0);
 });

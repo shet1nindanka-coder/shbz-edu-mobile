@@ -22,6 +22,8 @@ export type MarkFooterProps = {
   error?: string | null;
   /** «Повторить» beside it: that very mark once more. Without it he had to guess that the lit mark is to be pressed again. */
   retry?: { label?: string; disabled?: boolean; onPress: () => void } | null;
+  /** A window over this one has the same marks and speaks for both: the line about «с ошибками» is not said twice. */
+  silent?: boolean;
   testID?: string;
 };
 
@@ -32,7 +34,7 @@ export type MarkFooterProps = {
  * height are the lowest, and every line that comes and goes stands above them, where the foot grows upwards. In a wide sheet
  * (`useSheetWide`) the button stands beside the marks, on their line.
  */
-export function MarkFooter({ children, redo, explained, next, onNext, onDone, error, retry, testID }: MarkFooterProps) {
+export function MarkFooter({ children, redo, explained, next, onNext, onDone, error, retry, silent, testID }: MarkFooterProps) {
   const styles = useStyles();
   const { m } = useI18n();
   const beside = useSheetWide();
@@ -55,7 +57,7 @@ export function MarkFooter({ children, redo, explained, next, onNext, onDone, er
           ) : null}
         </View>
       ) : null}
-      <MarkMeaning shown={explained} redo={redo} testID={testID ? `${testID}-meaning` : undefined} />
+      <MarkMeaning shown={explained} redo={redo} silent={silent} testID={testID ? `${testID}-meaning` : undefined} />
       {/* The same boxes in both forms: a turn of the tablet does not take the answer to the last press away. */}
       <View style={beside ? styles.row : styles.column}>
         <View style={[styles.marks, beside ? styles.marksBeside : null]}>{children}</View>

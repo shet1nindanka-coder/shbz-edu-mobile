@@ -28,8 +28,8 @@ import { ReviewTab } from './card/review-tab';
 import { StudentMenuSheet, type StudentMenuAction } from './card/student-menu-sheet';
 import { useCardStar } from './card/use-card-star';
 import { ConsentDialogs, type ConsentQuestion } from './consents/consent-dialogs';
-import { useStudentConsent } from './consents/use-student-consent';
-import { consentLine } from './consents/words';
+import { useConsentLine } from './consents/use-consent-line';
+import { useKnownWithoutAi, useStudentConsent } from './consents/use-student-consent';
 import { useCardVisit } from './card/use-card-visit';
 import { useKnownName } from './card/use-known-name';
 import { useStudentReport } from './card/use-student-report';
@@ -57,7 +57,7 @@ const SCREEN = {
 type Overlay = 'menu' | 'reset' | 'credentials' | 'delete' | { consent: ConsentQuestion };
 
 /**
- * The student card: the header with the student's name, the "⋯" menu (the login, a parent call, the star, PDF reports, reset
+ * The student card: the header with the student's name — under it the login of a namesake and «без нейросети · проверяете вы» —, the "⋯" menu (the login, a parent call, the star, PDF reports, reset
  * password, the AI of this student and his parent's answer) and the four segments — «Сводка» (default), homework review, assigning a homework, lessons.
  * A DEVELOPER opens the same card from «Аккаунты» (`/developer/students/…`, 94 R4): his back button reads
  * «Аккаунты», and his «⋯» also deletes the student (94 R5; the dialog confirms, then the card goes back).
@@ -71,7 +71,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   const navigation = useAppNavigation();
   const openCall = useOpenCall();
   const focused = useScreenFocused();
-  const { dict, m, locale, zone } = useI18n();
+  const { dict, m } = useI18n();
   const t = dict.students.detail;
   const isDeveloper = useCurrentUser().role === 'DEVELOPER';
   // The row he has pressed had the name: the page is called by it from the first moment, also without a connection.
@@ -81,8 +81,13 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
     queryKey: qk('teacherStudents', 'getStudentCard', studentId),
     queryFn: () => api.teacherStudents.getStudentCard(studentId),
   });
-  // On every segment: the two rows of the menu are about it (100 R13), the line itself stands on «Сводка».
+  // On every segment: the two rows of the menu are about it (100 R13). The line itself stands on «Сводка»; the other tabs, where one checks and picks,
+  // say in the header that the AI is off.
   const consent = useStudentConsent(studentId);
+  const knownWithoutAi = useKnownWithoutAi(studentId);
+  const consentLineOf = useConsentLine();
+  // Presses on the tab that is open already.
+  const [toTop, setToTop] = useState(0);
   useRefetchOnFocus([card, consent]);
   const cardFailure = loadFailureOf(card);
   // The memory of groups and places (the review, the lessons) lives for a visit; the file viewer (a photo, a PDF, the
@@ -170,10 +175,17 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
   const refreshFailure = refreshFailureOf(card);
   const hasBanners = notice !== null || report.ready !== null || Boolean(report.error) || report.waitSeconds > 0 || refreshFailure !== null;
 
+  // Two of one name are told apart by the login, on every tab.
+  const login = student.namesakeLogin ?? null;
+  const subtitleOf = (withoutAi: boolean) => [login, withoutAi ? m.teacher.consents.head : null].filter(Boolean).join(' · ') || undefined;
+
   const chrome: CardChrome = {
+    toTop,
     header: (menuRow) => (
       <DetailAppBar
         title={student.name}
+        subtitle={subtitleOf(consent.data?.ai === 'off')}
+        subtitleRoom={consent.data === undefined && knownWithoutAi ? subtitleOf(true) : undefined}
         backTitle={backTitle}
         right={
           <>
@@ -228,6 +240,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
             onChange={(next) => {
               if (next !== segment) navigation.replace({ screen: SCREEN[next], studentId });
             }}
+            onPressSelected={() => setToTop((current) => current + 1)}
             testID="student-card-segments"
           />
         }
@@ -336,7 +349,7 @@ export function TeacherStudentScreen({ studentId, segment, assignmentId }: Teach
         onDone={(answers) => {
           setOverlay(null);
           setConsentChanges((current) => current + 1);
-          const text = consentLine(answers, { texts: dict.consent.teacher, locale, zone, now: Date.now() });
+          const text = consentLineOf(answers, Date.now());
           if (segment === 'about') announceEvent(text);
           else setNotice({ tone: 'success', text });
         }}

@@ -15,6 +15,8 @@ export type DetailAppBarProps = {
   subtitle?: string;
   /** The longest subtitle of the pages `titleNode` switches between: its height is kept on each of them. */
   subtitleRoom?: string;
+  /** What a screen reader hears in place of `subtitle`, when the eye has the rest from elsewhere. */
+  subtitleSpoken?: string;
   /**
    * Where "back" leads, shown in the link above the title: «‹ Домашние задания». Default: the generic
    * «Назад». A screen reader always hears «Вернуться назад».
@@ -47,7 +49,7 @@ export type DetailAppBarProps = {
  *
  * Usage: `<Screen header={<DetailAppBar title={topic.title} backTitle={m.shell.tabs.topics} />}>`.
  */
-export function DetailAppBar({ title, titleNode, subtitle, subtitleRoom, backTitle, right, aside, asideMinWindow, onBack, testID }: DetailAppBarProps) {
+export function DetailAppBar({ title, titleNode, subtitle, subtitleRoom, subtitleSpoken, backTitle, right, aside, asideMinWindow, onBack, testID }: DetailAppBarProps) {
   const { m } = useI18n();
   const theme = useTheme();
   const navigation = useAppNavigation();
@@ -62,6 +64,7 @@ export function DetailAppBar({ title, titleNode, subtitle, subtitleRoom, backTit
       left={titleNode}
       subtitle={subtitle}
       subtitleRoom={subtitleRoom}
+      subtitleSpoken={subtitleSpoken}
       aside={aside}
       asideMinWindow={asideMinWindow}
       right={

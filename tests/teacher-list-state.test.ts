@@ -12,6 +12,7 @@ import { getDictionary } from "../src/i18n/get-dictionary";
 import { getMobileDictionary } from "../src/i18n/mobile";
 import {
   INITIAL_STUDENT_LIST,
+  consentGroups,
   studentChips,
   studentFoundLabel,
   studentGroups,
@@ -26,11 +27,27 @@ import {
   withStudentChoice,
   withStudentQuery,
 } from "../src/screens/teacher/students/list-state";
-import { askedOf, studentRowTexts } from "../src/screens/teacher/students/asked-fact";
+import { askedOf, namesakesOf, studentRowTexts } from "../src/screens/teacher/students/asked-fact";
 import { withKeptRows, withNamedFavorites } from "../src/screens/teacher/students/unstarred";
 
 const t = getDictionary("ru").students;
 const options = { scopes: true, favoritesLabel: t.scope.favorites, sort: true };
+
+describe("«Согласия родителей»: who works without the AI (test people, round 9)", () => {
+  const own = { legend: "Нейросеть", any: "Любая", off: "Без нейросети" };
+  const counts = { favorites: 17, all: 45, aiOff: 3 };
+
+  it("is a group of its own with its figure, and a chip that is taken off", () => {
+    const off = withStudentChoice(INITIAL_STUDENT_LIST, "ai", "off");
+    const groups = consentGroups(off, "favorites", counts, t, own, options);
+    assert.deepEqual(groups.map((group) => [group.key, group.value]), [["scope", "favorites"], ["ai", "off"]]);
+    assert.deepEqual(groups[1]!.options.map((option) => [option.label, option.count]), [["Любая", undefined], ["Без нейросети", 3]]);
+    assert.deepEqual(studentChips(groups).map((chip) => chip.key), ["ai"]);
+    assert.equal(withoutStudentChip(off, "ai").ai ?? null, null);
+    assert.equal(withoutStudentFilters(off).ai ?? null, null);
+    assert.equal("ai" in toStudentListQuery(off), false, "the list of «Ученики» has no such filter");
+  });
+});
 
 describe("student list: state ⇄ request", () => {
   it("leaves the defaults out of the request", () => {
@@ -167,16 +184,16 @@ describe("student list: what a filter was asked for (test people, round 7)", () 
 
   it("stands under the name in place of the nearest lesson", () => {
     assert.equal(read(row(), null).caption, "занятие завтра в 17:00");
-    assert.equal(read(row(), "activity").caption, "занимался 34 дня назад");
+    assert.equal(read(row(), "activity").caption, "занимался 23 ноября");
     assert.equal(read(row({ name: "Вера Гришина", lastActiveAt: null }), "activity").caption, "ещё не занималась");
     assert.equal(read(row(), "homework").caption, "ДЗ до 31 дек.");
     // Nothing to answer with: as without the filter.
     assert.equal(read(row({ homeworkDueAt: null }), "homework").caption, "занятие завтра в 17:00");
   });
 
-  it("follows the login of a namesake, and nothing is lost for the ear", () => {
-    assert.equal(read(row(), null, true).caption, "zahar@example.com");
-    assert.equal(read(row(), "activity", true).caption, "zahar@example.com · занимался 34 дня назад");
+  it("follows the login of a namesake, as the fact of every other row does (round 9), and nothing is lost for the ear", () => {
+    assert.equal(read(row(), null, true).caption, "zahar@example.com · занятие завтра в 17:00");
+    assert.equal(read(row(), "activity", true).caption, "zahar@example.com · занимался 23 ноября");
     assert.equal(read(row(), "activity").details, read(row(), null).details);
     assert.match(read(row({ name: "Вера Гришина", lastActiveAt: null }), "activity").details, /ещё не занималась$/);
   });
@@ -191,10 +208,15 @@ describe("student list: what a filter was asked for (test people, round 7)", () 
     assert.equal(withOther(null, {}, false, "en")[0], "lesson tomorrow at 17:00, not yours");
     // The answer of a filter, the login of a namesake; the ear has it all the same.
     assert.equal(withOther("homework")[0], "ДЗ до 31 дек.");
-    assert.equal(withOther(null, {}, true)[0], "zahar@example.com");
+    assert.equal(withOther(null, {}, true)[0], "zahar@example.com · занятие завтра в 17:00, не у вас");
     assert.match(withOther(null, {}, true)[1]!, /с другим учителем/);
     // No lesson: the first fact is another one.
     assert.equal(withOther(null, { nextLessonAt: null })[0], "ДЗ до 31 дек.");
+  });
+
+  it("a namesake is one of the school, not of the rows that are shown", () => {
+    const rows = [{ id: "a", name: "Анастасия Кузнецова", isNamesake: true }, { id: "b", name: "Егор Лебедев" }, { id: "c", name: "Егор Лебедев" }, { id: "d", name: "Вера Гришина", isNamesake: false }];
+    assert.deepEqual([...namesakesOf(rows)].sort(), ["a", "b", "c"]);
   });
 
   it("«Нет ДЗ в работе» asks nothing a row could answer", () => {

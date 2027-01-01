@@ -68,7 +68,8 @@ describe('the result of a check (Кирилл, Вера, Саша, Мария)',
     const app = await visit({ as: DASHA, url: '/student/homeworks' });
     await tap(app, '#homework-card-hw_dasha_first');
     // The check ended before this phone was switched on.
-    expect(resultIn(app)).toBe('Перерешать: 113 · Ещё сдать: 112');
+    // … yesterday: it says so (round 9).
+    expect(resultIn(app)).toMatch(/^Проверено \d{1,2} [а-я]+ · Перерешать: 113 · Ещё сдать: 112$/);
     await showHomeworkNumber(app, '112');
     expect(textIn(app, 'number-left-112')).toBe('Ещё не сдан');
 
@@ -223,7 +224,7 @@ describe('photos of a homework (Илья, Полина, Кирилл, Мария
     expect(textIn(app, 'homework-photos-rejected')).toBe('Такое фото уже есть в этом ДЗ');
   });
 
-  it('the batch a running check has taken is not among «Сданные фото» yet', async () => {
+  it('the batch a running check has taken is not in the fold of the earlier ones yet', async () => {
     const app = await visit({ as: DASHA, url: '/student/homeworks/hw_dasha_first' });
     const before = /· (\d+)/.exec(textIn(app, 'homework-sent-fold'))?.[1];
     await tap(app, '#homework-hand-in');
@@ -234,7 +235,8 @@ describe('photos of a homework (Илья, Полина, Кирилл, Мария
     // Everything over the fold is handed in as well now (Даша, round 5).
     expect(textIn(app, 'homework-sent-fold')).toBe(`Сдано раньше · ${before}`);
     await wait(app, 60_000, 'the check has ended');
-    expect(textIn(app, 'homework-sent-fold')).toBe(`Сданные фото · ${Number(before) + 1}`);
+    // The fold keeps its name: while the homework is open, what goes next is newer (Софья, round 9).
+    expect(textIn(app, 'homework-sent-fold')).toBe(`Сдано раньше · ${Number(before) + 1}`);
   });
 
   it('a turned photo stays turned without the frame', async () => {

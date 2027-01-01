@@ -13,7 +13,7 @@ import { format } from "../src/lib/i18n/format";
 import { pickNextLesson } from "../src/domain/teacher-home";
 import { getMobileDictionary } from "../src/i18n/mobile";
 import { describeAttentionItem } from "../src/domain/teacher-attention";
-import { alsoLive, attentionFacts, attentionShown, attentionTarget, attentionTexts, callsDetails, callsShown, inPairs, laterLessonsView, lessonEndClock, lessonHeadLines, lessonNameLines, lessonNameParts, lessonWho, pulseRest, pulseRowView } from "../src/screens/teacher/home/overview-model";
+import { alsoLive, attentionShown, attentionTarget, attentionTexts, attentionView, callsDetails, callsShown, inPairs, laterLessonsView, lessonEndClock, lessonHeadLines, lessonNameLines, lessonNameParts, lessonWho, pulseRest, pulseRowView, waitingForReview } from "../src/screens/teacher/home/overview-model";
 
 const lesson = (id: string, extra: Partial<LessonListItem> = {}): LessonListItem => ({
   id,
@@ -77,7 +77,7 @@ describe("overview: the lessons after the nearest one (99 §7.2)", () => {
     assert.deepEqual([many.rows.length, many.hidden], [4, 2]);
   });
 
-  it("says of a lesson of today with a student and no numbers that it is empty (Игорь, round 7)", () => {
+  it("says of a lesson of today or tomorrow with a student and no numbers that it is empty (Игорь, round 7; Анна, round 9)", () => {
     const bare = { manage: { canDelete: true, leave: null, primaryName: null, hasNumbers: false }, pendingCount: 0 };
     const row = (id: string, extra: Partial<LessonListItem>, at = "2026-11-16T14:40:00.000Z") => later([next, solo(id, "Егор Лебедев", at, { ...bare, ...extra })]);
     assert.equal(row("a", {})?.kind === "then" && (row("a", {}) as { empty: boolean }).empty, true);
@@ -86,10 +86,14 @@ describe("overview: the lessons after the nearest one (99 §7.2)", () => {
       const shown = row("b", extra);
       assert.ok(shown === null || (shown.kind === "then" && !shown.empty), JSON.stringify(extra));
     }
-    // Tomorrow's is often still empty.
+    // Tomorrow is prepared in the evening; of a later day it is no news.
     const live = solo("live", "Илья Смирнов", "2026-11-16T08:30:00.000Z", { status: "ACTIVE" });
-    const tomorrow = later([live, solo("t", "Лев Орлов", "2026-11-17T12:00:00.000Z", bare)]);
-    assert.ok(tomorrow?.kind === "then" && !tomorrow.empty);
+    const then = (at: string) => {
+      const shown = later([live, solo("t", "Лев Орлов", at, bare)]);
+      return shown?.kind === "then" ? shown.empty : null;
+    };
+    assert.equal(then("2026-11-17T12:00:00.000Z"), true);
+    assert.equal(then("2026-11-18T12:00:00.000Z"), false);
   });
 
   it("one over the limit is a row of its own: «Ещё сегодня: 1» was as high as the lesson it hid (test people, round 4)", () => {
@@ -184,19 +188,26 @@ describe("overview: «Требует внимания»", () => {
     assert.deepEqual(attentionTarget({ kind: "calls", level: "warn", due: 2, overdue: 0, names: [] }), { screen: "calls.list" });
   });
 
-  it("what waits for a mark is the first fact when the chip is taken by something else (Игорь, round 7)", () => {
+  // «На проверку» was the second line under the red «ДЗ просрочено», then up to three more facts: eleven rows were two and a half screens (round 9).
+  it("what waits for the teacher has the chip, the overdue is the first fact; the rest is at most two", () => {
     const shown = attentionTexts(getDictionary("ru").teacherHome, getMobileDictionary("ru").teacher);
-    const forms = getMobileDictionary("ru").teacher.review.toReviewForms;
-    const read = (item: StudentAttentionItem) => attentionFacts(item, describeAttentionItem(item, "ru", shown).details, "ru", shown, forms);
+    const read = (item: StudentAttentionItem) => {
+      const { chip, overdue, facts } = attentionView(item, describeAttentionItem(item, "ru", shown), "ru", shown);
+      return [chip.tone, chip.label, overdue, ...facts].map((text) => text?.replace(/\u00a0/g, " ") ?? null);
+    };
     const overdue = { count: 1, days: 3, deadlineAt: "2026-11-13T10:00:00.000Z", topicTitle: "Логарифмы", solved: 0, total: 3 };
-    const found = read(student({ overdue, review: 1 }));
-    assert.equal(found.toReview, "на проверку · 1 номер");
-    assert.equal(found.facts.length, 1, "not said twice");
-    assert.match(found.facts[0]!, /Логарифмы/);
-    // The chip says it: the facts stay as they are.
-    assert.equal(read(student({ reason: "review", review: 2 })).toReview, null);
-    assert.equal(read(student({ overdue })).toReview, null);
-    assert.equal(read(student({ overdue, review: 2, reviewLessonId: "les" })).toReview, "на проверку · 2 номера");
+    assert.deepEqual(read(student({ overdue, review: 4, red: 5, inProgress: 2 })), ["yellow", "на проверку · 4 номера", "ДЗ просрочено · 3 дн.", "5 номеров не решено"]);
+    assert.deepEqual(read(student({ overdue: { ...overdue, count: 2 }, review: 1 })), ["yellow", "на проверку · 1 номер", "ДЗ просрочено · 3 дн.", "2 ДЗ просрочены"]);
+    assert.deepEqual(read(student({ reason: "review", review: 2, red: 1 })), ["yellow", "на проверку · 2 номера", null, "1 номер не решён"]);
+    // Nothing waits: the chip is what it was, and the topic and the homeworks in work are only spoken.
+    assert.deepEqual(read(student({ overdue, inProgress: 2 })), ["red", "ДЗ просрочено · 3 дн.", null]);
+    assert.deepEqual(read(student({ reason: "red", red: 3 })).slice(2), [null]);
+  });
+
+  it("«На проверку» counts whose work waits and how many numbers it is", () => {
+    const calls = { kind: "calls" as const, level: "warn" as const, due: 2, overdue: 0, names: [] };
+    const { ids, numbers } = waitingForReview([student({ review: 4 }), student({ id: "s2" }), student({ id: "s3", reason: "review", review: 1 }), calls]);
+    assert.deepEqual([[...ids], numbers], [["s1", "s3"], 5]);
   });
 
   it("the calls row says who is overdue and whom it is time to call (test people, 26.12.2026)", () => {

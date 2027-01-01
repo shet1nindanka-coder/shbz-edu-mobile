@@ -6,8 +6,9 @@ import { errorText, qk, useApi } from '@/api';
 import type { TopicListItem } from '@/api/types';
 import { useChosenRow } from '@/components/chosen-row';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
+import { TopicSearchField } from '@/components/topic-search-field';
 import { useI18n } from '@/i18n';
-import { tabsForRole, useAppNavigation, useRefetchOnFocus, useStillHere } from '@/navigation';
+import { tabsForRole, useAppNavigation, useRefetchOnFocus, useSectionOpened, useStillHere } from '@/navigation';
 import { useCurrentUser } from '@/providers';
 import { DetailAppBar, ShellAppBar, screenTitle } from '@/screens/shell';
 import { usePullRefresh } from '@/services/query';
@@ -17,6 +18,7 @@ import { Button, EmptyState, IconButton, ListCard, LoadingState, Notice, Panel, 
 import { CreateTopicSheet } from './browse/create-topic-sheet';
 import { ReorderSheet } from './browse/reorder-sheet';
 import { TopicDetailPanel } from './browse/topic-detail-panel';
+import { TOPIC_SEARCH_FROM, topicsFound } from './browse/topic-list-logic';
 import { TopicRow } from './browse/topic-row';
 import { DeleteTopicDialog } from './shared/delete-topic-dialog';
 import { useTopicsFlash } from './shared/topics-flash';
@@ -28,7 +30,7 @@ type ListNotice = { tone: 'success' | 'error'; text: string };
  * the shared topic bank as rows of one card. A TEACHER browses it read-only; for a DEVELOPER it is the
  * home tab and also the place to create topics (AI import or the manual form) and change their order —
  * both behind the buttons of the header. A row is the title and the count of numbers (§1a), «номеров пока нет» when there is
- * none. A phone opens a topic as a pushed screen; a tablet shows the
+ * none. From six topics on a search by the title stands first, as in the pupil's «Теория». A phone opens a topic as a pushed screen; a tablet shows the
  * selected topic in the panel next to the list: the one opened last, also when the window has grown since, and in a window that became
  * narrow its row stays marked (`useChosenRow`).
  */
@@ -89,7 +91,16 @@ export function ContentTopicsScreen() {
     </View>
   ) : undefined;
 
-  const rows = (list ?? []).map((topic, index, all) => (
+  // Filtered on the device; the topic shown beside the list stays whatever is typed.
+  const [typed, setTyped] = useState('');
+  // Opened from the dock the section is whole: «Ничего не нашлось» of an hour ago stood in its place (Анна, round 9). «Назад» from a topic keeps it.
+  useSectionOpened('content.topics', () => setTyped(''));
+  const searches = (list?.length ?? 0) >= TOPIC_SEARCH_FROM;
+  const found = topicsFound(list ?? [], searches ? typed : '');
+  const search = searches ? <TopicSearchField value={typed} onChange={setTyped} testID="topics-search" /> : null;
+  const nothing = found.length === 0 ? <EmptyState variant={theme.tablet ? 'plain' : 'panel'} inset={theme.tablet ? theme.space.card : undefined} title={m.common.nothingFound} testID="topics-nothing-found" /> : null;
+
+  const rows = found.map((topic, index, all) => (
     <TopicRow
       key={topic.id}
       topic={topic}
@@ -124,8 +135,8 @@ export function ContentTopicsScreen() {
               <EmptyState title={t.empty} testID="topics-empty" />
             ) : theme.tablet ? (
               <Panels>
-                <Panel weight={2} padded={false} scrollRef={panelRef} contentStyle={styles.listPanel} testID="topics-list">
-                  {rows}
+                <Panel weight={2} padded={false} header={search ? <View style={styles.search}>{search}</View> : undefined} scrollRef={panelRef} contentStyle={styles.listPanel} testID="topics-list">
+                  {nothing ?? rows}
                 </Panel>
                 {selected ? (
                   <TopicDetailPanel
@@ -141,7 +152,10 @@ export function ContentTopicsScreen() {
                 ) : null}
               </Panels>
             ) : (
-              <ListCard testID="topics-list">{rows}</ListCard>
+              <>
+                {search}
+                {nothing ?? <ListCard testID="topics-list">{rows}</ListCard>}
+              </>
             )}
           </>
         ) : failure ? (
@@ -197,5 +211,6 @@ const useStyles = makeStyles((t) => ({
   actions: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   action: t.tablet ? {} : { flexGrow: 1 },
   // A panel of rows: they bring their own padding and hairlines, the panel adds only the card's edge.
+  search: { paddingHorizontal: t.space.card, paddingTop: t.space.lg, paddingBottom: t.space.xs },
   listPanel: { gap: 0, paddingTop: t.space.sm, paddingBottom: t.space.sm },
 }));

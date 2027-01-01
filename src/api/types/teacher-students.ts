@@ -33,10 +33,15 @@ export type StudentPulseRow = {
   streak: number;
   /** A not-yet-started lesson of this student today (device day), else null. */
   lessonAt: IsoDateTime | null;
-  /** Only when `lastActiveAt === null`: the nearest LESSON THIS teacher leads within 14 days (`NEXT_LESSON_WINDOW_MS`), else null (99 O3). */
+  /**
+   * The nearest LESSON THIS teacher leads within 14 days (`NEXT_LESSON_WINDOW_MS`), else null (99 O3): when `lastActiveAt === null` and, [MOBILE],
+   * when he was active last more than 7 days ago (`PULSE_IDLE_DAYS`) — «активность 18 дней назад» does not say that he comes tomorrow.
+   */
   nextLessonAt: IsoDateTime | null;
   /** Only when `lastActiveAt === null`: the nearest open homework deadline ≥ now (`nearestOpenHomeworkDue`), else null. */
   homeworkDueAt: IsoDateTime | null;
+  /** [MOBILE] The login when another student of the school has the same name (`q.namesakeLogin`), else null. Absent in an answer kept from an earlier build. */
+  namesakeLogin?: string | null;
 };
 
 /** «Требует внимания» — a student row (`summarizeStudentAttention`). */
@@ -49,10 +54,17 @@ export type StudentAttentionItem = {
   /** `days` = Moscow calendar days overdue (the ordering rule); `deadlineAt` lets the client show device-zone days. */
   overdue: { count: number; days: number; deadlineAt: IsoDateTime; topicTitle: string; solved: number; total: number } | null;
   review: number;
-  /** Set when the doubts come from a lesson: the row opens that lesson board. */
+  /** Set when the doubts come from a lesson alone: the row opens that lesson board. */
   reviewLessonId: string | null;
+  /**
+   * [MOBILE] Solutions of a lesson that wait for a mark, whatever else waits: `reviewLessonId` is null beside a homework, and half of «на проверку · 4»
+   * was then nowhere on his page. Absent in an answer kept from an earlier build.
+   */
+  lessonReview?: { lessonId: string; count: number } | null;
   red: number;
   inProgress: number;
+  /** [MOBILE] The login when another student of the school has the same name (`q.namesakeLogin`), else null. Absent as above. */
+  namesakeLogin?: string | null;
 };
 
 /** «Требует внимания» — the one parent-calls row over the focus students (absent when nothing is due). */
@@ -108,6 +120,11 @@ export type TeacherStudentRow = {
   nextLessonAt: IsoDateTime | null;
   /** RED numbers now. */
   redCount: number;
+  /**
+   * [MOBILE] Another student of the SCHOOL has the same name, whether he is among these rows or not (`q.namesakeLogin`): the caption is the login then.
+   * Absent in an answer kept from an earlier build.
+   */
+  isNamesake?: boolean;
 };
 
 /** `GET /teacher/students?scope&q&show&activity&hw&sort` (TEACHER). Search is transliterated («smirnov» finds «Смирнова»). */
@@ -147,7 +164,14 @@ export type CreatedStudent = {
   parentLink: string | null;
 };
 
-export type TeacherStudentHeader = { id: string; name: string; email: string; createdAt: IsoDateTime };
+export type TeacherStudentHeader = {
+  id: string;
+  name: string;
+  email: string;
+  createdAt: IsoDateTime;
+  /** [MOBILE] The login when another student of the school has the same name (`q.namesakeLogin`), else null. Absent in an answer kept from an earlier build. */
+  namesakeLogin?: string | null;
+};
 /** What a deletion erases and what it keeps — for the confirmation dialog (site `lib/student-delete.ts`, 96 R30). */
 export type StudentDeletionFacts = {
   homeworks: number;

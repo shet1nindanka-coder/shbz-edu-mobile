@@ -6,23 +6,33 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { StudentConsentView } from "../src/api/types";
+import type { ConsentAnswerView, StudentConsentRow } from "../src/api/types";
 import { parentMessage } from "../src/domain/consent-text";
 import { SCHOOL_ZONE } from "../src/domain/time-zone";
 import { getDictionary } from "../src/i18n/get-dictionary";
+import { getMobileDictionary } from "../src/i18n/mobile";
 import { USER } from "../src/mock/fixtures/ids";
 import { TEST_T0, createTestMock } from "../src/mock/testing";
-import { aiChip, consentLine, messageKind, waitsForTeacher } from "../src/screens/teacher/consents/words";
+import { aiChip, consentLine, messageKind, schoolOffLine, waitsForTeacher, type ConsentContext } from "../src/screens/teacher/consents/words";
 
 const now = Date.parse(TEST_T0);
 const { teacher: texts } = getDictionary("ru").consent;
+const context: ConsentContext = {
+  texts,
+  own: getMobileDictionary("ru").teacher.consents,
+  days: getDictionary("ru").planner.common.days,
+  viewer: "Анна Петрова",
+  locale: "ru",
+  zone: SCHOOL_ZONE,
+  now,
+};
 const plain = (text: string) => text.replace(/\u00a0/g, " ");
 
 async function states() {
   const mock = createTestMock({ consents: "fixtures" });
   await mock.signIn("teacher@example.com");
   const read = (id: string) => mock.api.consent.getStudentConsent(id);
-  const line = (row: StudentConsentView, chip?: boolean) => plain(consentLine(row, { texts, locale: "ru", zone: SCHOOL_ZONE, now, chip }));
+  const line = (row: StudentConsentRow, list?: boolean) => plain(consentLine(row, context, { list }));
   return { mock, read, line };
 }
 
@@ -57,5 +67,70 @@ describe("«Согласия родителей»: what a row says", () => {
     assert.match(message, /^Здравствуйте! Кирилл занимается/);
     assert.equal(message.includes("Зайцев"), false);
     assert.ok(message.includes(kirill.parentLink));
+  });
+
+  // Round 9: what the page is opened for was not read from it.
+  describe("the state is told more exactly", () => {
+    const DAY = 24 * 3_600_000;
+    const at = (days: number) => new Date(now - days * DAY).toISOString();
+    const answer = (givenBy: ConsentAnswerView["givenBy"], extra: Partial<ConsentAnswerView> = {}): ConsentAnswerView => ({
+      id: givenBy,
+      givenBy,
+      signerName: givenBy === "parent" ? "Анна Орлова" : givenBy === "school" ? "Игорь Соколов" : "Софья Орлова",
+      aiAllowed: true,
+      withdrawal: false,
+      reason: null,
+      version: "2026-12-26",
+      studentDevice: false,
+      createdAt: at(0),
+      ...extra,
+    });
+    const row = (extra: Partial<StudentConsentRow>): StudentConsentRow => ({ id: "s", name: "Софья Орлова", login: null, ai: "ask", parent: "not-sent", answers: [], link: { sentAt: null, sentByName: null, remindedAt: null }, ...extra });
+    const line = (of: StudentConsentRow, list = false, over: Partial<ConsentContext> = {}) => plain(consentLine(of, { ...context, ...over }, { list }));
+
+    it("the window of a new pupil says that the school has turned it off, and nothing of his parent", () => {
+      const off = row({ name: "Антон Белых", ai: "off", answers: [answer("school", { aiAllowed: false, reason: "under-age", signerName: "Светлана Громова" })] });
+      const said = plain(schoolOffLine(off, context));
+      assert.match(said, /^Нейросеть выключила Светлана Громова, сегодня\. Ученику нет 14 лет\.$/);
+    });
+
+    it("a parent who is against says so beside the chip too; one who is not does not", () => {
+      const refused = row({ ai: "off", parent: "answered", answers: [answer("parent", { aiAllowed: false })] });
+      assert.equal(line(refused, true), "Согласие: Анна Орлова, сегодня. Нейросеть: нельзя");
+      assert.equal(line(row({ ai: "on", parent: "answered", answers: [answer("parent")] }), true), "Согласие: Анна Орлова, сегодня.");
+      // What he has withdrawn has its own sentence.
+      assert.match(line(row({ ai: "off", parent: "answered", answers: [answer("parent", { aiAllowed: false, withdrawal: true })] }), true), /^Согласие отозвано сегодня: нейросеть выключена/);
+    });
+
+    it("nobody has written to him yet is not «he has not answered»; after a cancelled answer it is", () => {
+      assert.match(line(row({}), true), /Родителю ещё не писали$/);
+      assert.match(line(row({ answeredBefore: true }), true), /Родитель ещё не ответил$/);
+      // The school's «no» by the parent's word keeps its own sentence.
+      assert.match(line(row({ ai: "off", answers: [answer("school", { aiAllowed: false, reason: "parent-asked" })] })), /Родитель против\. По ссылке он ещё не ответил$/);
+    });
+
+    it("says «вы» to the one who has prepared the message, and keeps both days of a reminder", () => {
+      const sent = { sentAt: at(12), sentByName: "Анна Петрова", remindedAt: null };
+      const waiting = row({ parent: "waiting", link: sent });
+      assert.match(line(waiting), /Сообщение родителю подготовили вы 4 нояб\., ответа нет$/);
+      assert.match(line(waiting, false, { viewer: "Игорь Соколов" }), /подготовила Анна Петрова 4 нояб\., ответа нет$/);
+      assert.match(line(row({ parent: "waiting", link: { ...sent, remindedAt: at(0) } })), /Сообщение родителю 4 нояб\., напоминание сегодня, ответа нет$/);
+      const en = { texts: getDictionary("en").consent.teacher, own: getMobileDictionary("en").teacher.consents, days: getDictionary("en").planner.common.days, locale: "en" as const };
+      assert.match(line(waiting, false, en), /You prepared the message to the parent on 4 Nov, no answer$/);
+      assert.match(line(row({ parent: "waiting", link: { ...sent, remindedAt: at(0) } }), false, en), /Message to the parent 4 Nov, reminder today, no answer$/);
+    });
+
+    it("the student alone has allowed it: the row begins with that", () => {
+      const own = { ai: "on" as const, answers: [answer("student")] };
+      assert.equal(line(row(own), true), "Разрешила сама. Родителю ещё не писали");
+      assert.equal(line(row({ ...own, name: "Илья Смирнов" }), true), "Разрешил сам. Родителю ещё не писали");
+      assert.doesNotMatch(line(row(own)), /^Разрешила/, "the window has the whole sentence of the site");
+    });
+
+    it("the school's «no» does not hide that the parent had allowed it", () => {
+      const both = row({ ai: "off", parent: "answered", answers: [answer("parent"), answer("school", { aiAllowed: false, reason: "under-age" })] });
+      assert.match(line(both), /^Нейросеть выключил Игорь Соколов, сегодня\. Ученице нет 14 лет\. Согласие: Анна Орлова, сегодня\. Родитель нейросеть разрешил\.$/);
+      assert.doesNotMatch(line(both, true), /разрешил/);
+    });
   });
 });

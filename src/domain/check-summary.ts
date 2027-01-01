@@ -18,7 +18,7 @@ export type CheckSummaryTexts = {
   counted: string;
   /** To be solved again: the check says so, or the teacher where the check had left it to him. */
   redo: string;
-  /** Judged wrong, and the statement itself is broken: nothing to solve again. */
+  /** The statement itself is broken: nothing to solve again, and nothing to hand in. */
   broken: string;
   teacher: string;
   /** The number that was open when the photos were handed in, alone of many that are left: the check has not seen it. */
@@ -70,6 +70,11 @@ export type MarkedNumber = {
   status: HomeworkNumberStatus | null;
   /** The homework has got it since the check (`keepCheckRecord`): no photo could hold it, and what the line names is not all that is left. */
   later?: boolean;
+  /**
+   * It is not solved, and its statement cannot be read (a formula in it is broken): whatever the check has said or has not, there is nothing for the
+   * student to hand in.
+   */
+  broken?: boolean;
   /** Its mark has changed since the device first saw the check: somebody has marked it, also when it is the same again. */
   marked?: boolean;
 };
@@ -88,7 +93,8 @@ export function waitsForVerdict(result: Pick<CheckedNumber, "verdict" | "markedA
 
 /**
  * The numbers the photos had nothing about, as far as the line names them, and whether that is all that is left (`allNamed`): then they are
- * simply not handed in yet. One rule for the line over the numbers and for the card of each of them (`missingKind`).
+ * simply not handed in yet. One rule for the line over the numbers and for the card of each of them (`missingKind`). One with a broken statement is not
+ * among them: «Ещё сдать: 220» asked for the very number whose card said «Ошибка в условии, не у тебя» (Илья, round 9).
  */
 export function missingNumbers(
   results: readonly Pick<CheckedNumber, "homeworkNumberId">[],
@@ -96,7 +102,7 @@ export function missingNumbers(
   askedId: string | null,
 ): { missing: readonly MarkedNumber[]; allNamed: boolean } {
   const checked = new Set(results.map((result) => result.homeworkNumberId));
-  const notFound = numbers.filter((entry) => !entry.later && !checked.has(entry.homeworkNumberId) && !isCounted(entry.status));
+  const notFound = numbers.filter((entry) => !entry.later && !entry.broken && !checked.has(entry.homeworkNumberId) && !isCounted(entry.status));
   const listed = notFound.length <= NUMBERS_SHOWN;
   return {
     missing: listed ? notFound : notFound.filter((entry) => entry.homeworkNumberId === askedId),
@@ -114,6 +120,9 @@ export function missingNumbers(
  * large homework is handed in by parts, «Осталось 45 из 50» stands beside), but `askedId` always is — the number that was open when
  * the photos were handed in, whose verdict the student waits for: «На фото не нашли: 120», for it is not all that is left. Nor is it
  * when the teacher has given another number since the check.
+ *
+ * An unsolved number whose statement is broken has one line, «Ошибка в условии: 220», whatever else would be said of it — unless it is with the
+ * teacher: then he has its solution.
  *
  * Null — nothing to say: the check has read no number at all (`results` is empty, the site has a sentence for it), or every
  * verdict has been overruled since.
@@ -140,17 +149,22 @@ export function checkSummary(
     return status !== undefined && waitsForVerdict(result, status);
   });
   const wrong = withVerdict("INCORRECT", (status) => !isCounted(status));
-  const redo = new Set([
-    ...wrong.filter((result) => !result.broken),
-    ...results.filter((result) => result.verdict === "UNCERTAIN" && statusOf.get(result.homeworkNumberId) === "RED" && !waitsForVerdict(result, "RED")),
-  ].map((result) => result.homeworkNumberId));
+  const waits = new Set(waiting.map((result) => result.homeworkNumberId));
+  const unreadable = new Set(wrong.filter((result) => result.broken).map((result) => result.homeworkNumberId));
+  const broken = asked.filter((entry) => unreadable.has(entry.homeworkNumberId) || (entry.broken && !isCounted(entry.status) && !waits.has(entry.homeworkNumberId)));
+  const isBroken = new Set(broken.map((entry) => entry.homeworkNumberId));
+  const redo = new Set(
+    [...wrong, ...results.filter((result) => result.verdict === "UNCERTAIN" && statusOf.get(result.homeworkNumberId) === "RED" && !waitsForVerdict(result, "RED"))]
+      .map((result) => result.homeworkNumberId)
+      .filter((id) => !isBroken.has(id)),
+  );
   const lines = [
     line("GREEN", withVerdict("CORRECT", (status) => status === "GREEN"), t.correct, t.more),
     line("YELLOW", withVerdict("CORRECT", (status) => status === "YELLOW"), t.counted, t.more),
     // Of two kinds, so in the order of the homework: as its tiles stand.
     hisMove(line("RED", asked.filter((entry) => redo.has(entry.homeworkNumberId)), t.redo, t.more), asked.find((entry) => redo.has(entry.homeworkNumberId))),
     // «Перерешать: 220» stood in red over «Ошибка в условии, не у тебя» on the card of 220 (Илья, round 6).
-    line("muted", wrong.filter((result) => result.broken), t.broken, t.more),
+    line("muted", broken, t.broken, t.more),
     line("waiting", waiting, t.teacher, t.more),
     hisMove(line("muted", missing, allNamed ? (t.left ?? t.missing) : t.missing, t.more), missing[0]),
   ].filter((entry) => entry !== null);
@@ -162,6 +176,12 @@ export function checkSummary(
     lines,
     counted: lines.some(({ tone }) => tone === "YELLOW"),
   };
+}
+
+/** One such line over numbers that no check has named: what is left after the teacher has looked («Перерешать: 211»). A press opens the first. */
+export function numbersLine(tone: CheckSummaryLine["tone"], numbers: readonly Pick<MarkedNumber, "homeworkNumberId" | "number">[], text: string, more: string): CheckSummaryLine | null {
+  const said = line(tone, numbers, text, more);
+  return said && { ...said, opens: numbers[0]?.homeworkNumberId };
 }
 
 function line(tone: CheckSummaryLine["tone"], entries: readonly { number: string }[], text: string, more: string): CheckSummaryLine | null {

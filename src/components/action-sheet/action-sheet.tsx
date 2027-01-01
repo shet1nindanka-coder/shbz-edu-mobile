@@ -10,7 +10,8 @@ import { SheetActionRow, SheetActionSeparator } from './sheet-action-row';
 export type SheetAction = {
   key: string;
   label: string;
-  icon: IconName;
+  /** Left out for all rows of a list of places («Разделы» of a document), never for one of them. */
+  icon?: IconName;
   /** `danger` — a destructive action (it still asks for confirmation in a dialog); the owner lists it last. */
   tone?: 'default' | 'danger';
   /** An unavailable action is shown with its cause, not left out (owner 22.12.2026) — one of the two below, each in one line. */

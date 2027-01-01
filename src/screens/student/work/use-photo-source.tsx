@@ -54,6 +54,8 @@ export type PhotoSourceOptions = {
   place: UnsentPlace | null;
   /** The same in words, for the title of the crop window. */
   subject?: string;
+  /** A homework no AI checks: an attached photo is handed in there, so «Готово» leaves the shot on the phone, and it goes by his own press. */
+  hold?: boolean;
   /** Photos have been added, and the crop window has gone: the next window may open. */
   onTaken: () => void;
 };
@@ -64,7 +66,7 @@ export type PhotoSourceOptions = {
  * passed the site's upload rules. It is written down at once, BEFORE the crop window (93-sync-student §2.12) that each photo then
  * goes through — cropped, kept whole («Без обрезки») or left out (✕): whoever closes the app there finds the whole photo.
  */
-export function usePhotoSource({ limit, place, subject, onTaken }: PhotoSourceOptions): PhotoSourceFlow {
+export function usePhotoSource({ limit, place, subject, hold = false, onTaken }: PhotoSourceOptions): PhotoSourceFlow {
   const { dict, locale, m } = useI18n();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [preparing, setPreparing] = useState(false);
@@ -73,12 +75,17 @@ export function usePhotoSource({ limit, place, subject, onTaken }: PhotoSourceOp
   // double tap must not open the picker twice.
   const running = useRef(false);
   const { cropPhotos, cropSheet } = usePhotoCropQueue({ subject });
+  // As it is when the window answers, and when the page goes.
+  const holdRef = useRef(hold);
+  useEffect(() => {
+    holdRef.current = hold;
+  });
   /** The photos in the crop window, by the key they are kept under. A page that leaves in the middle keeps them whole. */
   const inWindow = useRef(new Map<string, PhotoUpload>());
   useEffect(() => {
     const open = inWindow.current;
     return () => {
-      for (const [key, file] of open) unsentPhotos.settle(key, file);
+      for (const [key, file] of open) unsentPhotos.settle(key, file, { hold: holdRef.current });
       open.clear();
     };
   }, []);
@@ -107,7 +114,7 @@ export function usePhotoSource({ limit, place, subject, onTaken }: PhotoSourceOp
           const cropped = await cropPhotos(kept, room, (index, file) => {
             const key = keys[index];
             if (key === undefined || !open.delete(key)) return;
-            unsentPhotos.settle(key, file);
+            unsentPhotos.settle(key, file, { hold: holdRef.current });
           });
           if (cropped.length > 0) onTaken();
           return;

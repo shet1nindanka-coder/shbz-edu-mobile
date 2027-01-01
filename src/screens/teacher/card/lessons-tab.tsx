@@ -1,6 +1,6 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useQuery } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { RefreshControl, View, type ScrollViewInstance } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
@@ -11,6 +11,7 @@ import { useListPageStyle } from '@/components/list-page';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { useStableGroups } from '@/components/stable-list';
 import { useStudentNextLesson } from '@/components/student-next-lesson';
+import { FOLDED_LIST_STEP } from '@/domain/folded-list';
 import { nameLines } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
@@ -30,11 +31,14 @@ import { LessonComposeCard } from './lesson-compose-card';
 import { LessonDetail } from './lesson-detail';
 import { hasResults, lessonMarks, lessonOutcome } from './lesson-outcome';
 import { buildLessonRows, lessonCardTexts, lessonGroup, lessonsByStart, type LessonItem, type LessonRow } from './lessons-logic';
+import { MoreRows } from './more-rows';
+import { portionWith } from './review-logic';
 import { useLanding } from './use-landing';
 import { useLessonAttendance } from './use-lesson-attendance';
 import { useOtherTeacherLesson, useTeacherSchedule } from './use-other-lesson';
 import { useStudentGone } from './use-student-gone';
 import { useStudentLessons } from './use-student-lessons';
+import { listToTop, useToTop } from './use-to-top';
 
 export type LessonsTabProps = {
   studentId: string;
@@ -48,8 +52,8 @@ export type LessonsTabProps = {
 
 const NO_LESSONS: readonly TeacherStudentLesson[] = [];
 const NO_ROWS: readonly LessonRow[] = [];
-/** Of so many past lessons the attendance is asked for: each is the page of a lesson, and older ones are not what a parent asks about. */
-const ATTENDANCE_ASKED = 10;
+/** A row is looked at once half of it has been on the screen. */
+const LOOKED_AT = { itemVisiblePercentThreshold: 50 } as const;
 /** What a line of the panel's title holds on an upright iPad. */
 const PANEL_TITLE_LINE = 36;
 const lessonKey = (lesson: TeacherStudentLesson) => lesson.id;
@@ -58,7 +62,7 @@ const lessonKey = (lesson: TeacherStudentLesson) => lesson.id;
  * `teacher.student.lessons` (docs/spec/04-teacher-students.md S6): the student's lessons in order of time,
  * under the "compose a lesson" invitation — results per problem, set editing, "Retry" of the AI selection,
  * and the ways out to the lesson board, the handout and a homework from the results. What is over is hidden under
- * «Прошедшие занятия (N)» (owner 23.12.2026), closed on every visit; a lesson that ends meanwhile stays where it is.
+ * «Прошедшие занятия (N)» (owner 23.12.2026), closed on every visit, in portions of thirty; a lesson that ends meanwhile stays where it is.
  * A phone lists the lessons as cards that unfold; a tablet lists them on the left and shows the selected one on the
  * right, and with nothing ahead it opens the past ones by itself: its second panel must not be empty. The lesson the teacher has opened goes
  * from one arrangement to the other (`useLanding`).
@@ -107,6 +111,9 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onLeavingFor
   const openId = pickedId === closedId ? null : pickedId;
   // The fold of the past lessons as the teacher left it during this visit.
   const [pastToggle, setPastToggle] = useState<{ visit: number; open: boolean } | null>(null);
+  // How many of them are shown, by portions, and which have been on the screen.
+  const [pastShown, setPastShown] = useState(FOLDED_LIST_STEP);
+  const [seenIds, setSeenIds] = useState<readonly string[]>([]);
 
   const groups = useStableGroups(controller.lessons ?? NO_LESSONS, lessonKey, lessonGroup, `${studentId}|${visit}`);
   const noCurrent = (groups.get('current')?.length ?? 0) === 0;
@@ -127,14 +134,16 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onLeavingFor
   const othersPast =
     !isDeveloper &&
     aboutLessons(overview.data?.overview.current.lessons ?? [], controller.lessons, { now: controller.now, teacher: true, untitled: '' }).some((lesson) => lesson.withOther);
-  const rows = lessons ? buildLessonRows(groups, pastOpen, otherLesson === null ? null : other.late ? 'last' : 'inPlace', othersPast) : NO_ROWS;
-  // How those under the open fold have ended; of the latest ones without a result the attendance is asked.
-  const attendanceOf = useLessonAttendance(
-    studentId,
-    rows
-      .flatMap((row) => (row.kind === 'lesson' && row.folded && !hasResults(lessonMarks(row.lesson.items)) ? [row.lesson.id] : []))
-      .slice(0, ATTENDANCE_ASKED),
-  );
+  const portion = portionWith(lessonsByStart(groups.get('past') ?? [], true).map(lessonKey), pastShown, [pickedId]);
+  const rows = lessons ? buildLessonRows(groups, pastOpen, otherLesson === null ? null : other.late ? 'last' : 'inPlace', othersPast, portion) : NO_ROWS;
+  // How those under the open fold have ended; of the ones without a result that have been on the screen the attendance is asked. The list of a tablet
+  // does not say what of it is in sight: there it is the portion that is shown.
+  const silent = new Set(rows.flatMap((row) => (row.kind === 'lesson' && row.folded && !hasResults(lessonMarks(row.lesson.items)) ? [row.lesson.id] : [])));
+  const attendanceOf = useLessonAttendance(studentId, (theme.tablet ? [...silent] : seenIds).filter((id) => silent.has(id)));
+  const noteSeen = useCallback(({ viewableItems }: { viewableItems: readonly { item: LessonRow; isViewable: boolean }[] }) => {
+    const ids = viewableItems.flatMap(({ item, isViewable }) => (isViewable && item.kind === 'lesson' && item.folded ? [item.lesson.id] : []));
+    setSeenIds((current) => (ids.every((id) => current.includes(id)) ? current : [...new Set([...current, ...ids])]));
+  }, []);
   const outcomeOf = (lesson: TeacherStudentLesson) => lessonOutcome(lessonMarks(lesson.items), attendanceOf(lesson.id).attendance, studentName, i18n);
   const studentsOf = (lesson: TeacherStudentLesson) => schedule?.find((entry) => entry.id === lesson.id)?.taken ?? null;
 
@@ -155,6 +164,11 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onLeavingFor
       void listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0 });
       panelRef.current?.scrollTo({ y: Math.max(0, (rowTops.current.get(id) ?? 0) - rowHeight), animated: false });
     },
+  });
+
+  useToTop(chrome.toTop, (animated) => {
+    listToTop(listRef.current, animated);
+    panelRef.current?.scrollTo({ y: 0, animated });
   });
 
   const addLesson = lessons?.find((lesson) => lesson.id === addFor) ?? null;
@@ -245,10 +259,13 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onLeavingFor
   );
 
   // The second line is not a hint: a teacher must not read an empty segment as «this student never had a lesson» (96 R22).
+  // «Сводка» knows of no lesson with anybody and of no work: then it is said so, and a new teacher need not look for the lessons of others.
+  const known = overview.data?.overview;
+  const neverHad = !isDeveloper && otherLesson === null && known !== undefined && known.current.lessons.length === 0 && known.discipline.lastActivityAt === null;
   const placeholder = lessons ? (
     <EmptyState
-      title={isDeveloper ? t.empty : m.teacher.lessons.noneYet}
-      hint={isDeveloper ? undefined : (otherLesson ?? m.teacher.lessons.othersPast)}
+      title={isDeveloper ? t.empty : neverHad ? m.teacher.lessons.neverHad : m.teacher.lessons.noneYet}
+      hint={isDeveloper || neverHad ? undefined : (otherLesson ?? m.teacher.lessons.othersPast)}
       testID="student-lessons-empty"
     />
   ) : listFailure ? (
@@ -270,6 +287,8 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onLeavingFor
     />
   );
 
+  const moreRow = (row: Extract<LessonRow, { kind: 'pastMore' }>) => <MoreRows onPress={() => setPastShown(row.next)} testID="student-lessons-more" />;
+
   let content;
   if (!theme.tablet) {
     content = (
@@ -278,9 +297,13 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onLeavingFor
         data={rows}
         keyExtractor={(row) => row.key}
         getItemType={(row) => row.kind}
+        onViewableItemsChanged={noteSeen}
+        viewabilityConfig={LOOKED_AT}
         renderItem={({ item: row }) =>
           row.kind === 'pastToggle' ? (
             <View style={styles.past}>{pastRow(row)}</View>
+          ) : row.kind === 'pastMore' ? (
+            moreRow(row)
           ) : row.kind === 'other' || row.kind === 'othersPast' ? (
             <View style={styles.other}>{row.kind === 'other' ? otherLine : othersPastLine}</View>
           ) : (
@@ -345,7 +368,7 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onLeavingFor
                 if (row.kind !== 'lesson') {
                   return (
                     <View key={row.key} style={row.kind === 'pastToggle' ? styles.panelPast : styles.panelOther}>
-                      {row.kind === 'pastToggle' ? pastRow(row) : row.kind === 'other' ? otherLine : othersPastLine}
+                      {row.kind === 'pastToggle' ? pastRow(row) : row.kind === 'pastMore' ? moreRow(row) : row.kind === 'other' ? otherLine : othersPastLine}
                     </View>
                   );
                 }

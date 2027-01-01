@@ -4,8 +4,9 @@ import { useEffect, useState } from 'react';
 import { failedActionText, hasErrorCode, isNetworkError, isNotFoundError, qk, useApi } from '@/api';
 import type { SchoolOffReason, StudentConsentView } from '@/api/types';
 import { useI18n } from '@/i18n';
-import { Dialog, Notice, StatusOptionGroup, Text } from '@/ui';
+import { Dialog, Notice, Text, useStatusAnnouncement } from '@/ui';
 
+import { ReasonGroup } from './reason-group';
 import { invalidateAfterConsent } from './use-student-consent';
 
 /** What is asked: turn the AI off for him, turn it on again, cancel what his parent has answered. */
@@ -47,6 +48,9 @@ export function ConsentDialogs({ question, consent, onClose, onDone, onChanged, 
   const { dict, m } = useI18n();
   const t = dict.consent.teacher;
   const [reason, setReason] = useState<SchoolOffReason | null>(null);
+  // «Выключить» was pressed with nothing chosen: the button is never grey without a word.
+  const [asksReason, setAsksReason] = useState(false);
+  useStatusAnnouncement(asksReason ? m.teacher.consents.pickReason : null);
   // Kept while a window slides away: its words do not change.
   const [asked, setAsked] = useState<Asked | null>(null);
 
@@ -79,6 +83,7 @@ export function ConsentDialogs({ question, consent, onClose, onDone, onChanged, 
     setWasAsked(question);
     if (question !== null && consent) {
       setReason(null);
+      setAsksReason(false);
       setAsked({ question, consent });
     }
   }
@@ -99,22 +104,31 @@ export function ConsentDialogs({ question, consent, onClose, onDone, onChanged, 
   );
   const refusal = failed ? <Notice tone="error" text={failedActionText(error, t.failed)} testID="consent-question-error" /> : null;
   const confirm = () => {
-    if (question === null || !asked || (question === 'off' && reason === null)) return;
+    if (question === null || !asked) return;
+    if (question === 'off' && reason === null) {
+      setAsksReason(true);
+      return;
+    }
     mutate({ asked, reason: question === 'off' ? reason : null });
   };
   const common = { cancelLabel: t.keep, pendingLabel: t.saving, pending: isPending, tone: 'neutral', onConfirm: confirm, onCancel: onClose } as const;
   const words = m.teacher.consents.confirm;
+  // His own «no» is in force: it is off already, and the title, the button and the row of the «⋯» say what is done to it in one word.
+  const forbids = asked?.consent.ai === 'off';
 
   return (
     <>
-      <Dialog {...common} visible={question === 'off' && asked !== null} title={t.turnOffTitle} confirmLabel={words.off} confirmDisabled={reason === null} testID="consent-off-dialog">
+      <Dialog {...common} visible={question === 'off' && asked !== null} title={forbids ? `${m.teacher.consents.forbid}?` : t.turnOffTitle} confirmLabel={forbids ? words.forbid : words.off} testID="consent-off-dialog">
         {name}
-        <StatusOptionGroup
-          options={OFF_REASONS.map((value) => ({ value, label: t.offReasons[value], tone: 'neutral' }))}
+        <ReasonGroup
+          label={m.teacher.consents.why}
+          options={OFF_REASONS.map((value) => ({ value, label: t.offReasons[value] }))}
           value={reason}
-          onChange={setReason}
-          columns={1}
-          accessibilityLabel={t.turnOffTitle}
+          onChange={(next) => {
+            setReason(next);
+            setAsksReason(false);
+          }}
+          missing={asksReason ? m.teacher.consents.pickReason : null}
           disabled={isPending}
           testID="consent-off-reason"
         />

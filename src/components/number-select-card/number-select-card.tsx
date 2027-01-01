@@ -24,7 +24,7 @@ export type NumberSelectCardProps = {
   conditionLatex?: string | null;
   /** The statements could not be read (the grid says it above the cards): that there is none is not known. */
   conditionUnread?: boolean;
-  /** Footnote under the statement, e.g. «Уже был на занятии», «Уже выдан с дедлайном». */
+  /** What is known of the number for this student, over the statement, e.g. «Уже был на занятии», «Уже выдан с дедлайном». */
   footnote?: string | null;
   /**
    * The card cannot be toggled right now and is dimmed: a request is in flight, or no more numbers fit and this
@@ -42,7 +42,7 @@ export type NumberSelectCardProps = {
 
 /**
  * Selectable number card (`NumberSelectCard` of the site): the check mark, the number and the student's status in
- * one row, under it the statement and a footnote.
+ * one row, under it what is known of it for him, then the statement.
  * The whole card toggles. One component for every place where a teacher picks numbers for a student —
  * assigning homework on the student card and composing a lesson by hand.
  */
@@ -86,6 +86,10 @@ export function NumberSelectCard({ number, status, selected, conditionLatex, con
         {/* Status is colour: a dot for a solved number, a word only for «не решено» (design doc §1a). */}
         {status === undefined ? null : <NumberStatusMark status={status} />}
       </View>
+      {footnote ? (
+        // «Уже был на занятии · уже в ДЗ до 5 нояб.» — over the statement: under a long one it was read after the card had been picked (round 9).
+        <FactLine variant="caption" facts={factsOf(footnote)} />
+      ) : null}
       {conditionLatex && statement !== '' ? (
         // A formula is a web view on a phone: without `pointerEvents` it would swallow the tap that toggles
         // the card. On web a pressable card is a <button>, whose centred text the formula markup would inherit.
@@ -98,10 +102,6 @@ export function NumberSelectCard({ number, status, selected, conditionLatex, con
         <Text variant="small" color="textMuted">
           {missing}
         </Text>
-      ) : null}
-      {footnote ? (
-        // «Уже был на занятии · уже в ДЗ до 5 нояб.»
-        <FactLine variant="caption" facts={factsOf(footnote)} />
       ) : null}
     </Card>
   );

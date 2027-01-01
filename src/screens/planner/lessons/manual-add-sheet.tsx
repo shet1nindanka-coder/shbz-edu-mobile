@@ -4,7 +4,8 @@ import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { IsoDateTime, LessonBankTopic } from '@/api/types';
-import { LessonNumberPicker, countSelectedTopics, togglePickedId } from '@/components/lesson-number-picker';
+import { LessonNumberPicker, togglePickedId } from '@/components/lesson-number-picker';
+import { pickedNumbersOf } from '@/components/picked-numbers';
 import { useStudentNumberFacts } from '@/components/student-number-facts';
 import { LIMITS } from '@/api/types/limits';
 import { planItemsRoom } from '@/domain/plan-items-limit';
@@ -78,19 +79,18 @@ export function ManualAddSheet({ visible, studentId, studentName, existingIds, m
   });
   const bankTopics = bank.data?.topics;
   const facts = useStudentNumberFacts(studentId, visible);
-  const { statusOf, noteOf } = facts;
+  const { statusOf, noteOf, isGiven } = facts;
   // The topic is chosen once, and a line must not come under a card that is being read; while the sheet slides away nothing is asked.
   const settled = facts.settled || !visible;
   const topics = useMemo(
-    () => (bankTopics && settled ? addPickerTopics(bankTopics, set.existingIds, inHomeworkUntil, { statusOf, noteOf }) : null),
-    [bankTopics, settled, set.existingIds, inHomeworkUntil, statusOf, noteOf],
+    () => (bankTopics && settled ? addPickerTopics(bankTopics, set.existingIds, inHomeworkUntil, { statusOf, noteOf, isGiven }) : null),
+    [bankTopics, settled, set.existingIds, inHomeworkUntil, statusOf, noteOf, isGiven],
   );
 
   const [pickedIds, setPickedIds] = useState<string[]>([]);
   // A number that has meanwhile reached the set (another device, an AI pick) is no longer offered.
   const offered = useMemo(() => new Set(topics?.flatMap((topic) => topic.numbers.map((number) => number.id)) ?? []), [topics]);
   const picked = useMemo(() => pickedIds.filter((id) => offered.has(id)), [pickedIds, offered]);
-  const pickedTopics = topics ? countSelectedTopics(topics, picked) : 0;
 
   const room = planItemsRoom(set.mainCount, set.extraCount);
   const mainBlocked = picked.length > room.main;
@@ -147,7 +147,14 @@ export function ManualAddSheet({ visible, studentId, studentName, existingIds, m
       footer={
         <View style={styles.footer}>
           <QuestionRefusal error={refusal} seconds={waitSeconds} testID="lesson-add-refusal" />
-          <PickedSummary count={picked.length} topics={pickedTopics} limits={limits} disabled={saving !== null} onClear={() => choose(() => [])} testID="lesson-add" />
+          <PickedSummary
+            numbers={pickedNumbersOf(topics ?? [], picked)}
+            onRemove={(id) => choose((current) => current.filter((entry) => entry !== id))}
+            limits={limits}
+            disabled={saving !== null}
+            onClear={() => choose(() => [])}
+            testID="lesson-add"
+          />
           <View style={styles.buttons}>
             <Button label={t.toMain} loading={saving === 'main'} disabled={blocked || mainBlocked} onPress={() => add(false)} testID="lesson-add-to-main" style={styles.button} />
             <Button label={t.toExtra} variant="outline" loading={saving === 'extra'} disabled={blocked || extraBlocked} onPress={() => add(true)} testID="lesson-add-to-extra" style={styles.button} />
@@ -161,6 +168,7 @@ export function ManualAddSheet({ visible, studentId, studentName, existingIds, m
           topics={topics}
           initialTopicId={(bankTopics ? topicOf(bankTopics) : null) ?? facts.openingTopicId}
           selectedIds={picked}
+          taken={pickedNumbersOf(bankTopics ?? [], set.existingIds).map(({ number }) => number)}
           onToggle={(id) => choose((current) => togglePickedId(current, id))}
           remaining={room.pick - picked.length}
           disabled={saving !== null}

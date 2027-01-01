@@ -9,7 +9,7 @@ import { makeStyles } from '@/theme';
 import { Card, CharCounter, Select, Text, TextArea, useStatusAnnouncement } from '@/ui';
 
 import { keepTail } from '../facts-line';
-import { speedOptions, type ProfileFieldState } from './about-logic';
+import { noteRules, speedOptions, type ProfileFieldState } from './about-logic';
 import type { ProfileEditor } from './use-profile-editor';
 
 export type AboutProfileEditorProps = {
@@ -94,7 +94,7 @@ export function AboutProfileEditor({ editor, aiConsent, cardRef, noteRef, onNote
         />
         {/* Who reads the note is a consequence, not a hint: it stays with the hints off (98 O10). */}
         <Text variant="small" color="textMuted" testID="about-profile-visibility">
-          {keepTail(aiConsent ? about.visibility : about.visibilityNoAi, 2)}
+          {keepTail(noteRules(aiConsent ? about.visibility : about.visibilityNoAi, m.teacher.card.noteNoNames), 2)}
         </Text>
       </View>
     </Card>

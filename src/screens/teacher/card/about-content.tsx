@@ -58,6 +58,7 @@ export function AboutContent({ studentId, data, reads, now, scrollRef }: AboutCo
           studentId={studentId}
           studentName={data.student.name}
           createdAt={reads.student?.createdAt}
+          lastActivityAt={data.overview.discipline.lastActivityAt}
           lessons={reads.lessons}
           assignments={reads.assignments}
           now={now}

@@ -14,8 +14,11 @@ import { format, type Dictionary } from '@/lib/i18n';
 
 type SearchTexts = Dictionary['numberSearch'];
 
-/** `m.shell.numberSearch`: in place of the site's sentence «Номеров, которые начинаются на 210, нет. Похожие:». */
-export type NotThereTexts = { notThere: string; notThereNear: string };
+/**
+ * `m.shell.numberSearch`: in place of the site's sentence «Номеров, которые начинаются на 210, нет. Похожие:». `moreEnding` — of a student or of
+ * the staff.
+ */
+export type NotThereTexts = { notThere: string; notThereNear: string; ending: string; moreEnding: string };
 
 /** After the last digit: typed fast, not every one of them is asked about. */
 export const SUGGEST_DELAY_MS = 120;
@@ -82,16 +85,19 @@ function isNeighbour(number: string, typed: string): boolean {
 
 /** One digit ends every tenth number. */
 const ENDING_FROM_DIGITS = 2;
-const ENDING_LIMIT = 4;
+/** Under the numbers that begin with the digits. */
+const ENDING_BESIDE = 4;
+/** Alone: the panel scrolls. */
+const ENDING_ALONE = 30;
 
-/** The numbers that end with the typed digits, in the order of the bank; not those that are in the list already. */
-export function endingNumbers(bank: readonly NumberSuggestTopic[], typed: string, shown: readonly NumberSuggestion[]): NumberSuggestion[] {
+/** The numbers that end with the typed digits, `limit` at most, in the order of the bank; not those that are in the list already. */
+export function endingNumbers(bank: readonly NumberSuggestTopic[], typed: string, shown: readonly NumberSuggestion[], limit: number = ENDING_BESIDE): NumberSuggestion[] {
   const found: NumberSuggestion[] = [];
   if (typed.length < ENDING_FROM_DIGITS) return found;
   const seen = new Set(shown.map((item) => normalizeHomeworkNumber(item.number)));
   for (const topic of bank) {
     for (const { number } of topic.homeworkNumbers) {
-      if (found.length === ENDING_LIMIT) return found;
+      if (found.length === limit) return found;
       const key = normalizeHomeworkNumber(number);
       if (number.length <= typed.length || !number.endsWith(typed) || seen.has(key)) continue;
       seen.add(key);
@@ -102,38 +108,47 @@ export function endingNumbers(bank: readonly NumberSuggestTopic[], typed: string
 }
 
 export type SuggestView = {
-  /** «№ 210 нет. Похожие:» — over the rows, or alone. */
+  /** «№ 210 нет. Похожие:», «Номера, которые кончаются на 2009:» — over the rows, or alone. */
   note: string | null;
   /** The found ones, then those that end with the digits. */
   rows: NumberSuggestion[];
-  /** None of the rows is the typed number or goes on from it: «Похожие номера» for a screen reader. */
+  /** None of the rows is the typed number, goes on from it or ends with it: «Похожие номера» for a screen reader. */
   near: boolean;
   /** «Есть и другие»: six rows would read as «это все». */
   more: string | null;
 };
 
-/** The rows of an answer: what begins with the digits or lies next to them, then what ends with them. */
-function rowsOf(answer: SuggestAnswer, bank: readonly NumberSuggestTopic[]): NumberSuggestion[] {
-  const first = answer.items.length > 0 ? answer.items : answer.near.filter((item) => isNeighbour(item.number, answer.query));
-  return [...first, ...endingNumbers(bank, answer.query, first)];
+/**
+ * The rows of an answer: what begins with the digits, then what ends with them. Nothing begins with them — what ends with them alone: for 2009
+ * of 022009 the neighbours 204 and 207 stood first, and only four of fifteen were shown (Игорь, round 9). Not that either — the neighbours.
+ * `more` — more of them end so than are shown.
+ */
+function rowsOf({ items, near, query }: SuggestAnswer, bank: readonly NumberSuggestTopic[]): { rows: NumberSuggestion[]; byEnd: boolean; more: boolean } {
+  const limit = items.length > 0 ? ENDING_BESIDE : ENDING_ALONE;
+  const found = endingNumbers(bank, query, items, limit + 1);
+  const byEnd = items.length === 0 && found.length > 0;
+  const first = items.length > 0 || byEnd ? items : near.filter((item) => isNeighbour(item.number, query));
+  return { rows: [...first, ...found.slice(0, limit)], byEnd, more: found.length > limit };
 }
 
 /**
  * What an answer shows. The note says that the typed number is not there: when nothing begins with the digits, when all that does has a
  * leading zero before them and none is the number itself, and once «Найти» has met several others (`missed`). While one is still typing
- * «21» of 211 it stays silent. It names the digits the answer is for: it does not promise more while the next one is on its way.
+ * «21» of 211 it stays silent. Of numbers that only end with the digits it says that. It names the digits the answer is for: it does not
+ * promise more while the next one is on its way.
  */
 export function suggestView(answer: SuggestAnswer, bank: readonly NumberSuggestTopic[], missed: boolean, t: SearchTexts, texts: NotThereTexts): SuggestView {
   const { items, query } = answer;
-  const rows = rowsOf(answer, bank);
+  const { rows, byEnd, more } = rowsOf(answer, bank);
   const isThere = items.some((item) => isSame(item.number, query));
   const goesOn = items.some((item) => item.number.startsWith(query));
   const silent = isThere || (goesOn && !missed);
   return {
-    note: silent ? null : format(rows.length > 0 ? texts.notThereNear : texts.notThere, { query }),
+    note: silent ? null : format(byEnd ? texts.ending : rows.length > 0 ? texts.notThereNear : texts.notThere, { query }),
     rows,
-    near: !isThere && !goesOn,
-    more: items.length > 0 && answer.more ? t.more : null,
+    near: !isThere && !goesOn && !byEnd,
+    // To go on typing leads to those that begin with the digits; to the others — what stands before them.
+    more: items.length > 0 && answer.more ? t.more : more ? texts.moreEnding : null,
   };
 }
 
@@ -143,7 +158,7 @@ export function numberToOpen(answer: SuggestAnswer, bank: readonly NumberSuggest
   const typed = items.find((item) => item.number === query) ?? items.find((item) => isSame(item.number, query));
   if (typed) return typed;
   const only = items.length === 1 && !answer.more ? items[0] : undefined;
-  return only && rowsOf(answer, bank).length === 1 ? only : null;
+  return only && rowsOf(answer, bank).rows.length === 1 ? only : null;
 }
 
 /**

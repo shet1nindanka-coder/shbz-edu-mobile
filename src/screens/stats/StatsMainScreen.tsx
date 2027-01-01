@@ -23,6 +23,7 @@ import {
   countedCaption,
   footerView,
   hoursCards,
+  isSchoolYear,
   hoursFootnotes,
   hoursRows,
   journeyRowView,
@@ -142,6 +143,8 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
     if (!data) return null;
     const now = new Date(data.now);
     const ranges = rangesFromDto(data.ranges);
+    // Before the school year there is the summer: nothing to compare it with.
+    const compared = !isSchoolYear(data.selection, now);
     const context: StatsTextContext = { now, locale, zone, texts };
     const figures: TeacherFigureContext = { now, locale, zone, relative: dict.students.row, never: texts.work.never };
     return {
@@ -149,12 +152,12 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
       ranges,
       context,
       figures,
-      range: rangeCaption(ranges, now, texts, locale),
-      cards: hoursCards(data.hours, texts, locale),
+      range: rangeCaption(ranges, now, texts, locale, compared),
+      cards: hoursCards(data.hours, texts, locale, compared),
       hours: hoursRows(data.hours, texts, locale),
       notCredited: notCreditedLines(data.hours, texts, locale),
       footnotes: hoursFootnotes(data.hours, ranges.running, texts, locale),
-      progress: progressCards(data.progress, texts, locale),
+      progress: progressCards(data.progress, texts, locale, compared),
       topics: data.progress.topics.map((row) => topicRowView(row, texts, m.stats.progress)),
       attention: data.progress.attention.rows.map((row) => journeyRowView(row, 'attention', null, context, m.stats.progress.rowCurrent)),
       footer: footerView(data, texts, locale, m.stats.footer.bankShares),
@@ -181,12 +184,13 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
     navigation.push(topic ? { screen: 'stats.students', topic } : { screen: 'stats.students' });
   };
 
+  const periodName = isSchoolYear(asked, today) ? m.stats.period.schoolYear : texts.periods[asked.preset].label;
   const periodButton = (
     <Button
-      label={texts.periods[asked.preset].label}
+      label={periodName}
       leftIcon="calendar"
       variant="outline"
-      accessibilityLabel={`${texts.periodAria}: ${texts.periods[asked.preset].label}`}
+      accessibilityLabel={`${texts.periodAria}: ${periodName}`}
       onPress={() => setPeriodOpen(true)}
       testID="stats-period"
     />
@@ -203,6 +207,7 @@ export function StatsMainScreen({ period, from, to, sort: sortParam }: StatsMain
       visible={periodOpen}
       selection={selection}
       customDays={selection.preset === 'custom' ? selection : defaults}
+      now={today}
       minDay={dayKeyOf(mskDate({ year: year - 2, month, day: 1 }))}
       onPick={pickPeriod}
       onClose={() => setPeriodOpen(false)}

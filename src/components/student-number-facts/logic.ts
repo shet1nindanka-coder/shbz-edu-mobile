@@ -49,6 +49,14 @@ export function unmarkedLessonNumbers(lessons: readonly Pick<TeacherStudentLesso
   return byNumber;
 }
 
+/**
+ * The numbers a lesson that is ahead, on, or waits for its time holds without a result: he has them to solve already. Not those of one that is over: a
+ * number left unsolved there is the first to be given home.
+ */
+export function numbersOnLessons(lessons: readonly Pick<TeacherStudentLesson, 'status' | 'items'>[]): ReadonlySet<string> {
+  return new Set(lessons.flatMap(({ status, items }) => (status === 'FINISHED' ? [] : items.filter(({ result }) => result === null).map(({ homeworkNumberId }) => homeworkNumberId))));
+}
+
 /** Whether the lesson has begun: what it holds is being solved, or waits for a mark. */
 export function hasLessonBegun(startsAt: string, now: number): boolean {
   return Date.parse(startsAt) <= now;

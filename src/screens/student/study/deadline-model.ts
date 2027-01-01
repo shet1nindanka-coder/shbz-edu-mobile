@@ -30,17 +30,17 @@ export function toDeadlineItems(items: readonly HomeworkDeadlineSummary[], local
 }
 
 /**
- * The homework the top of «Расписание» shows (site `pickNextDeadline`), and the ones it was picked from. One that says «сдано, ждёт проверки»
- * without a deadline (`waits: "alone"`) calls to nobody: it was in time and the time is over, or the AI has left all of it to the teacher.
- * Another one stands there while there is any, else that one — its row is true. Before its deadline it is not left out: the first photo is not
- * the whole homework, and the rest go by the same deadline. `states` — what the rows say (`useHomeworkStates`).
+ * The homework the top of «Расписание» shows (site `pickNextDeadline`), and the ones it was picked from: those that are his to do. One that says
+ * «сдано, ждёт проверки» (`settled`) calls to nobody, in time or late, before its deadline too: it stands there only when nothing else is left —
+ * its row is true. CORRECTION (test people, round 9): until its deadline it stood in the way of the next one, and was counted in «и ещё 1 ДЗ».
+ * `states` — what the rows say (`useHomeworkStates`).
  */
 export function nextDeadlineOf(
   items: readonly DeadlineItem[],
-  states: ReadonlyMap<string, { waits: "alone" | "beside" | null }> | undefined,
+  states: ReadonlyMap<string, { settled: boolean }> | undefined,
   now: number,
 ): { next: { item: DeadlineItem; overdue: boolean } | null; asking: DeadlineItem[] } {
-  const asking = items.filter((item) => states?.get(item.assignmentId)?.waits !== "alone");
+  const asking = items.filter((item) => states?.get(item.assignmentId)?.settled !== true);
   // The rows know more than the server: a photo that is on this phone alone is not handed in, whatever went before it.
   const known = asking.map((item) => ({ ...item, handedIn: states === undefined && item.handedIn }));
   return { next: pickNextDeadline(known, now) ?? pickNextDeadline(items, now), asking };

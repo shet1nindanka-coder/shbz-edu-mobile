@@ -28,6 +28,7 @@ import {
   isSamePress,
   parentState,
   sortByParentState,
+  sortConsentRows,
   studentAiConsentOf,
   syncPageAiMode,
   wasWrittenWithConsent,
@@ -58,6 +59,7 @@ import { operatorInPledge } from "@/lib/legal/operator";
  */
 
 const ru = getDictionary("ru").consent;
+const en = getDictionary("en").consent;
 const DAY = 24 * 60 * 60_000;
 const NOW = new Date("2026-12-31T12:00:00+03:00");
 const daysAgo = (days: number) => new Date(NOW.getTime() - days * DAY);
@@ -200,6 +202,43 @@ test("в «Согласиях родителей» сверху те, по ко�
   );
 });
 
+// [MOBILE] Round 9, a school that is a year old: thirty rows, and who has answered since yesterday stood somewhere among them by name.
+test("sortConsentRows: the longest wait first, the newest answer first, nobody written to — by name", () => {
+  const row = (name: string, parent: ParentState, writtenAt: Date | null, answeredAt: Date | null = null) => ({ name, parent, writtenAt, answeredAt });
+  const order = (rows: ReturnType<typeof row>[]) => sortConsentRows(rows).map(({ name }) => name);
+
+  assert.deepEqual(
+    order([
+      row("Ян", "answered", daysAgo(90), daysAgo(80)),
+      row("Артём", "answered", daysAgo(90), daysAgo(40)),
+      row("Кирилл", "answered", daysAgo(4), NOW),
+      row("Вера", "remind", daysAgo(5)),
+      row("Мария", "remind", daysAgo(70)),
+      row("Борис", "waiting", daysAgo(1)),
+      row("Тимур", "waiting", daysAgo(2)),
+      row("Юля", "not-sent", null),
+      row("Анна", "not-sent", daysAgo(200))
+    ]),
+    ["Мария", "Вера", "Анна", "Юля", "Тимур", "Борис", "Кирилл", "Артём", "Ян"]
+  );
+  // The same day — by name; a link without a day is an old one.
+  assert.deepEqual(order([row("Яна", "remind", daysAgo(5)), row("Глеб", "remind", daysAgo(5)), row("Юрий", "remind", null)]), ["Юрий", "Глеб", "Яна"]);
+});
+
+test("[MOBILE] a date of today or yesterday is a word in every sentence of the staff, without «on» in English; the pupil's own keeps its date", () => {
+  const line = (rows: ConsentAnswerRow[], link: ConsentLinkRow | null, locale: "ru" | "en") =>
+    consentStateText(consentOf(rows, link), "Илья Смирнов", { texts: (locale === "ru" ? ru : en).teacher, locale, zone: SCHOOL_ZONE, now: NOW, chip: true });
+
+  assert.equal(line([parent({ createdAt: NOW })], null, "ru"), "Согласие: Мария Смирнова, сегодня.");
+  assert.equal(line([own()], sent(0), "ru"), "Сообщение родителю подготовила Анна Петрова сегодня, ответа нет");
+  assert.equal(line([own()], sent(5, { remindedAt: NOW }), "ru"), "Родителю напомнили сегодня, ответа нет");
+  assert.equal(line([parent({ ...withdrawn, createdAt: daysAgo(1) })], null, "ru"), "Согласие отозвано вчера: нейросеть выключена, занятия продолжаются");
+  assert.equal(line([own()], sent(5, { remindedAt: NOW }), "en"), "The parent was reminded today, no answer");
+  assert.equal(line([own()], sent(1), "en"), "Анна Петрова prepared the message for the parent yesterday, no answer");
+  assert.match(line([own()], sent(5), "en"), /on 26 Dec, no answer$/);
+  assert.equal(studentConsentText([own({ createdAt: NOW })], ru.settings, "ru", SCHOOL_ZONE, NOW), "Проверка нейросетью: можно, разрешение от 31 декабря.");
+});
+
 test("двойное нажатие и повторный отказ — одна запись; другой выбор, имя или новое «можно» через минуту — новая", () => {
   const open = parent({ createdAt: new Date(NOW.getTime() - 5_000) });
 
@@ -317,6 +356,7 @@ test("личная ссылка: 12 знаков без похожих букв"
   assert.match(consentUrl("7Kd2QmX9abcd"), /^https:\/\/shbz-edu\.ru\/s\/7Kd2QmX9abcd$/);
 });
 
+// [MOBILE] 30 дек. is yesterday here, and the app says so (round 9).
 test("строка у учителя: кто решил про нейросеть и ответил ли родитель", () => {
   const line = (rows: ConsentAnswerRow[], { sentLink = null, name = "Илья Смирнов", chip = false }: { sentLink?: ConsentLinkRow | null; name?: string; chip?: boolean } = {}) =>
     consentStateText(consentOf(rows, sentLink), name, { texts: ru.teacher, locale: "ru", zone: SCHOOL_ZONE, now: NOW, chip });
@@ -326,9 +366,9 @@ test("строка у учителя: кто решил про нейросет�
   assert.equal(line([own()]), "Нейросеть: можно, ученик разрешил её сам, 27 дек. Родитель ещё не ответил");
   assert.equal(
     line([own()], { name: "Вера Орлова", sentLink: sent(1) }),
-    "Нейросеть: можно, ученица разрешила её сама, 27 дек. Сообщение родителю подготовила Анна Петрова 30 дек., ответа нет"
+    "Нейросеть: можно, ученица разрешила её сама, 27 дек. Сообщение родителю подготовила Анна Петрова вчера, ответа нет"
   );
-  assert.equal(line([own()], { sentLink: sent(5, { remindedAt: daysAgo(1) }), chip: true }), "Родителю напомнили 30 дек., ответа нет");
+  assert.equal(line([own()], { sentLink: sent(5, { remindedAt: daysAgo(1) }), chip: true }), "Родителю напомнили вчера, ответа нет");
   assert.equal(line([own(no)]), "Нейросеть выключил сам ученик, 27 дек. Родитель ещё не ответил");
   // Ответил родитель — сказано только о нём, кто бы ещё ни разрешал.
   assert.equal(line([own(), parent()]), "Согласие: Мария Смирнова, 28 дек. Нейросеть: можно");
@@ -339,19 +379,19 @@ test("строка у учителя: кто решил про нейросет�
   assert.equal(line([parent()], { chip: true }), "Согласие: Мария Смирнова, 28 дек.");
   assert.equal(line([own()], { chip: true }), "Родитель ещё не ответил");
   // Выключила школа: кто, когда и почему.
-  assert.equal(line([own(), school()]), "Нейросеть выключила Анна Петрова, 30 дек. Родитель против. По ссылке он ещё не ответил");
+  assert.equal(line([own(), school()]), "Нейросеть выключила Анна Петрова, вчера. Родитель против. По ссылке он ещё не ответил");
   // Против и школа, и родитель: включит школа обратно — нейросеть останется выключенной, и сказать об этом надо.
   for (const chip of [true, false]) {
     assert.equal(
       line([parent(no), school()], { chip }),
-      "Нейросеть выключила Анна Петрова, 30 дек. Родитель против. Согласие: Мария Смирнова, 28 дек. Нейросеть: нельзя"
+      "Нейросеть выключила Анна Петрова, вчера. Родитель против. Согласие: Мария Смирнова, 28 дек. Нейросеть: нельзя"
     );
   }
   // Родитель разрешил, а выключил её другой: «можно» следом за «выключил» спорило бы само с собой — ни с плашкой, ни без неё.
   for (const chip of [true, false]) {
     assert.equal(
       line([parent(), school({ signerName: "Пётр Иванов", reason: "under-age" })], { chip }),
-      "Нейросеть выключил Пётр Иванов, 30 дек. Ученику нет 14 лет. Согласие: Мария Смирнова, 28 дек."
+      "Нейросеть выключил Пётр Иванов, вчера. Ученику нет 14 лет. Согласие: Мария Смирнова, 28 дек."
     );
     assert.equal(line([parent(), own(no)], { chip }), "Нейросеть выключил сам ученик, 27 дек. Согласие: Мария Смирнова, 28 дек.");
   }

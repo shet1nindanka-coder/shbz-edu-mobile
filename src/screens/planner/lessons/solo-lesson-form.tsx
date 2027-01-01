@@ -6,10 +6,13 @@ import { failedActionText } from '@/api';
 import type { LessonNewFormModel } from '@/api/types';
 import { LIMITS, META_LIMITS } from '@/api/types/limits';
 import { AiByNoteOnly } from '@/components/ai-by-note-only';
-import { LessonNumberPicker, countSelectedTopics, type PickerRow } from '@/components/lesson-number-picker';
+import { LessonNumberPicker, type PickerRow } from '@/components/lesson-number-picker';
+import { pickedNumbersOf } from '@/components/picked-numbers';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
+import { useStudentNumberFacts } from '@/components/student-number-facts';
 import { keepDashes } from '@/domain/keep-together';
 import { speedScale } from '@/domain/speed-scale';
+import { topicOfSet } from '@/domain/topic-of-set';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { Hint } from '@/providers';
@@ -20,6 +23,7 @@ import { Avatar, Button, Card, ListRow, Panel, Panels, Screen, Segmented, Select
 
 import { EMPTY_SOLO, hasPassed, isSoloDraft, sameForm, type SoloLessonDraft } from '../shared/begun-forms';
 import { FormNotice, type FormNoticeValue } from '../shared/form-notice';
+import { composePickerTopics } from '../shared/lesson-picker-topics';
 import { PickedSummary } from '../shared/picked-summary';
 import { useSectionReveal } from '../shared/use-section-reveal';
 import { LessonWhenFields } from './lesson-when-fields';
@@ -74,7 +78,12 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   const tc = dict.planner.lessonCompose;
 
   const member = form.member;
-  const topics = form.composeTopics;
+  // His lessons and homeworks, and the topic he works on now. Asked as the form opens, as in «Новое ДЗ»: by hand, the numbers have it already.
+  const { settled, statusOf, noteOf, isOnLesson, isOnLessonAhead, isGiven, openingTopicId } = useStudentNumberFacts(member.id, true);
+  const topics = useMemo(
+    () => composePickerTopics(form.composeTopics, settled ? { statusOf, noteOf, isOnLesson, isOnLessonAhead, isGiven } : undefined),
+    [form.composeTopics, settled, statusOf, noteOf, isOnLesson, isOnLessonAhead, isGiven],
+  );
   const kept = useKeptForm<SoloLessonDraft>(
     { member: 'planner', name: 'lesson', id: member.id },
     { empty: EMPTY_SOLO, isForm: isSoloDraft, isEmpty: (value) => sameForm(value, EMPTY_SOLO) },
@@ -100,7 +109,8 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   const mode = composeModeOf(chosenMode, form.aiAvailable, topics.length);
   const speed = currentSpeed(member, draft.speed);
   const busy = create.isPending;
-  const selectedTopics = useMemo(() => countSelectedTopics(topics, selectedIds), [topics, selectedIds]);
+  // Picked before the form was left. Not the ones being picked now: the topic would jump with every tap.
+  const [openedOn] = useState(selectedIds);
   // At most 40 numbers in a set: from there on the picker locks the unpicked cards and the footer says why.
   const roomLeft = LIMITS.maxItemsPerPart - selectedIds.length;
   const timeSet = lessonWhenProblem(when, new Date(now)) === null;
@@ -254,8 +264,8 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   const summary =
     mode === 'manual' ? (
       <PickedSummary
-        count={selectedIds.length}
-        topics={selectedTopics}
+        numbers={pickedNumbersOf(topics, selectedIds)}
+        onRemove={toggle}
         limits={roomLeft <= 0 ? [format(tc.limitReached, { max: LIMITS.maxItemsPerPart })] : []}
         disabled={busy}
         onClear={() => change({ numberIds: [] })}
@@ -295,6 +305,9 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
   const picker = (layout: 'list' | 'inline', above?: ReactNode) => (
     <LessonNumberPicker
       topics={topics}
+      // The first topic of the bank is «Линейные уравнения» for a student of any class.
+      initialTopicId={topicOfSet(form.composeTopics.map((topic) => ({ topicId: topic.id, numbers: topic.numbers })), openedOn) ?? openingTopicId}
+      loading={!settled}
       selectedIds={selectedIds}
       onToggle={toggle}
       remaining={roomLeft}

@@ -20,9 +20,11 @@ export type FileViewerModalProps = FileViewerProps & {
   visible: boolean;
   /** A window that opens over this one (the question before a removal): iOS presents a modal only from the window on top. */
   overlay?: ReactNode;
+  /** Another set of photos in the window that is open (the next number of a homework): it begins at `initialIndex` of the new one. Default: one set. */
+  setKey?: string;
 };
 
-export function FileViewerModal({ visible, overlay, onClose, ...viewer }: FileViewerModalProps) {
+export function FileViewerModal({ visible, overlay, setKey, onClose, ...viewer }: FileViewerModalProps) {
   // Under the lock cover the viewer stays open but the back button must not close it.
   const covered = useOverlayCovered();
   // A full-screen window of its own: leaving the screen that opened it closes it (`useCloseOnBlur`).
@@ -45,7 +47,7 @@ export function FileViewerModal({ visible, overlay, onClose, ...viewer }: FileVi
         {/* Its own window: the viewer pads the device insets, not those of the screen that opened it. */}
         {/* Under the cover the viewer leaves the accessibility tree; only the slot below stays reachable. */}
         <View style={styles.root} {...coveredAccessibilityProps(covered)}>
-          <WindowInsetsScope>{visible ? <FileViewer {...viewer} onClose={onClose} /> : null}</WindowInsetsScope>
+          <WindowInsetsScope>{visible ? <FileViewer key={setKey} {...viewer} onClose={onClose} /> : null}</WindowInsetsScope>
         </View>
         {overlay}
         {/* The app-wide cover (biometric lock) is repeated inside this window; the root one cannot reach it. */}

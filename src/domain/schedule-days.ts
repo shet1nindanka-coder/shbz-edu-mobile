@@ -2,6 +2,7 @@
 // day leads, in what order the lessons of today stand, what a list says in the place of the day that is open beside it. Days are
 // day keys «2026-12-27» of the device zone. No React — tests/domain-schedule-days.test.ts.
 import type { DerivedLessonStatus } from "./lesson-status";
+import { DAY_MS, addDaysToDayKey } from "./moscow-time";
 import { zonedDayKey, type DisplayZone } from "./time-zone";
 
 /**
@@ -12,6 +13,20 @@ import { zonedDayKey, type DisplayZone } from "./time-zone";
 export function jumpDay(dayKeys: Iterable<string>, pickedKey: string, todayKey: string): string | null {
   const days = [...dayKeys].filter((key) => key >= todayKey && key !== pickedKey).sort();
   return days.find((key) => key > pickedKey) ?? days.at(-1) ?? null;
+}
+
+/** The past a schedule of the server holds: 45 days, and the 150 newest lessons that have begun (`getSchedule` of a student and of a teacher). */
+const HELD_PAST_MS = 45 * DAY_MS;
+const HELD_PAST_LESSONS = 150;
+
+/**
+ * The first day whose lessons are all in the schedule: the one it begins in may have had others in its morning. «В этот день ничего нет» was said
+ * of every day of June, and «Мои прошедшие занятия» simply ended (Полина, Саша, round 9). `lessons` — as the server has sent them: a running one takes
+ * a place among the 150, and with two of them on the days the server had cut off were called empty.
+ */
+export function scheduleReach(lessons: readonly LessonOfToday[], now: number, zone: DisplayZone): string {
+  const begun = lessons.flatMap((lesson) => (lesson.startsAt !== null && Date.parse(lesson.startsAt) < now ? [Date.parse(lesson.startsAt)] : []));
+  return addDaysToDayKey(zonedDayKey(begun.length < HELD_PAST_LESSONS ? now - HELD_PAST_MS : Math.min(...begun), zone), 1);
 }
 
 /** So many lessons that are over are worth a fold: one row in its place says more than «Прошедшие занятия (1)». */

@@ -290,7 +290,7 @@ describe("teacherStudents.listStudents", () => {
       ["Артём Кузнецов", "Даша Белова", "Илья Смирнов", "Кирилл Зайцев", "Мария Волкова", "Полина Морозова", "Тимур Новиков"],
     );
     for (const student of page.students) {
-      assert.deepEqual(Object.keys(student).sort(), ["email", "favorite", "homeworkDueAt", "id", "lastActiveAt", "name", "nextLessonAt", "redCount"]);
+      assert.deepEqual(Object.keys(student).sort(), ["email", "favorite", "homeworkDueAt", "id", "isNamesake", "lastActiveAt", "name", "nextLessonAt", "redCount"]);
       assert.equal(student.favorite, true);
     }
     const ilya = page.students.find((student) => student.id === "usr_ilya")!;
@@ -402,7 +402,7 @@ describe("teacherStudents.createStudent", () => {
     const { students } = await mock.api.teacherStudents.listStudents();
     assert.equal(students.length, 8);
     assert.deepEqual(students.find((entry) => entry.id === student.id), {
-      id: student.id, name: "Мария Смирнова", email: "maria.s@example.com", favorite: true, lastActiveAt: null, homeworkDueAt: null, nextLessonAt: null, redCount: 0,
+      id: student.id, name: "Мария Смирнова", email: "maria.s@example.com", favorite: true, lastActiveAt: null, homeworkDueAt: null, nextLessonAt: null, redCount: 0, isNamesake: false,
     });
 
     assert.equal(mock.store.auditLogs.size, audits + 1);
@@ -716,7 +716,7 @@ describe("teacherStudents.getStudentCard", () => {
     const api = mock.api.teacherStudents;
 
     const ilya = await api.getStudentCard("usr_ilya");
-    assert.deepEqual(ilya.student, { id: "usr_ilya", name: "Илья Смирнов", email: "ilya@example.com", createdAt: mock.store.users.get("usr_ilya")!.createdAt });
+    assert.deepEqual(ilya.student, { id: "usr_ilya", name: "Илья Смирнов", email: "ilya@example.com", createdAt: mock.store.users.get("usr_ilya")!.createdAt, namesakeLogin: null });
     // Ten assignments, one of them completed.
     assert.equal(ilya.activeHomeworksCount, 9);
     // Мария: everything completed. Тимур: nothing assigned.

@@ -154,7 +154,7 @@ describe("accounts.listAccounts", () => {
     assert.deepEqual(rows.map((row) => row.name), [...rows.map((row) => row.name)].sort((left, right) => left.localeCompare(right, "ru")));
     for (const row of rows) {
       // Never the password, the profile or an owner teacher.
-      assert.deepEqual(Object.keys(row).sort(), ["email", "favorite", "homeworkDueAt", "id", "lastActiveAt", "name", "nextLessonAt", "redCount"]);
+      assert.deepEqual(Object.keys(row).sort(), ["email", "favorite", "homeworkDueAt", "id", "isNamesake", "lastActiveAt", "name", "nextLessonAt", "redCount"]);
       assert.equal(row.favorite, row.id === "usr_kirill" || row.id === "usr_nikita", row.id);
       // The nearest deadline that has not passed yet of an OPEN homework (not every number GREEN / YELLOW);
       // when he was active last — as in every list of students (99 §5.1, tests/mock-student-activity.test.ts).
@@ -372,7 +372,7 @@ describe("accounts.createAccount", () => {
     const page = await mock.api.accounts.listAccounts();
     assert.deepEqual([page.scope, page.counts.favorites, page.rows.map((row) => row.id)], ["favorites", 3, [account.id, "usr_kirill", "usr_nikita"]]);
     const students = studentRows(await mock.api.accounts.listAccounts({ q: "зоя" }));
-    assert.deepEqual(students, [{ id: account.id, name: "Зоя Ким", email: "zoya@example.com", favorite: true, homeworkDueAt: null, nextLessonAt: null, redCount: 0, lastActiveAt: null }]);
+    assert.deepEqual(students, [{ id: account.id, name: "Зоя Ким", email: "zoya@example.com", favorite: true, homeworkDueAt: null, nextLessonAt: null, redCount: 0, lastActiveAt: null, isNamesake: false }]);
     assert.equal((await mock.signIn("zoya@example.com", PASSWORD)).role, "STUDENT");
   });
 

@@ -24,6 +24,8 @@ export type BoardItemCardProps = {
   now: number;
   /** The lesson is running. */
   live: boolean;
+  /** He had the number solved before this lesson, which is still ahead (`isSolvedBefore`): what the check of its tile means. */
+  solvedBefore?: boolean;
   /** Nobody has looked at this solution (`unseenSolution`): why the check could not read it is said beside the photo again. */
   unseen?: boolean;
   /** The answer of the bank stands under the statement: one choice for all the numbers of the page. */
@@ -47,13 +49,13 @@ export type BoardItemCardProps = {
  * row"; layout: mockup `T-board`): the number with why it is in the set, when that tells something and until it has a result — the two things done
  * to a number besides its result — its status history and taking it out of the set — as icon buttons, its
  * statement in a soft panel and the latest submission with the check's remarks. The student's own status
- * of the number is spelled out only when it is «не решено». The result buttons stay under the card,
+ * of the number is spelled out only when it is «не решено», or before the lesson when its tile has the check of a solved one. The result buttons stay under the card,
  * always in the same place.
  *
  * The bank's answer is under the statement behind «Показать ответ»: a teacher who prepares the lesson solved every number by hand,
  * though the page knew it. Closed at first — the screen may be turned to the student; a number without an answer has no link.
  */
-export function BoardItemCard({ item, markNow = null, busy, spentMinutes, now, live, unseen = false, answerShown, onToggleAnswer, removed, reveal, onRemove, onHistory, onOpenPhoto, photos, onReview }: BoardItemCardProps) {
+export function BoardItemCard({ item, markNow = null, busy, spentMinutes, now, live, solvedBefore = false, unseen = false, answerShown, onToggleAnswer, removed, reveal, onRemove, onHistory, onOpenPhoto, photos, onReview }: BoardItemCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -89,9 +91,10 @@ export function BoardItemCard({ item, markNow = null, busy, spentMinutes, now, l
   // «новый номер» is nearly every number: it is only spoken. «пробел в теме» and «повторение» tell something.
   const caption = inHomework ?? (item.reason in reasons && item.reason !== 'NEW' ? reason : null);
   // Main part only, until the lesson gives a result: the student's current status of the number. Only the
-  // one that asks for attention is drawn (red); every status is still read out.
-  const studentStatus = !item.isExtra && item.result === null && !countedInHomework ? item.studentStatus : null;
+  // one that asks for attention is drawn (red), and the one the check of its tile stands for; every status is still read out.
+  const studentStatus = (!item.isExtra || solvedBefore) && item.result === null && !countedInHomework ? item.studentStatus : null;
   const statusText = studentStatus ? statusLabel(studentStatus, m.common.statuses) : null;
+  const statusShown = statusText !== null && (studentStatus === 'RED' || solvedBefore);
 
   return (
     <View ref={reveal?.cardRef} collapsable={false} style={styles.block} testID={`lesson-item-${item.id}`}>
@@ -104,11 +107,11 @@ export function BoardItemCard({ item, markNow = null, busy, spentMinutes, now, l
             {/* There is no caption over the extra tiles: the number says itself that it is one (98 §3.7). */}
             {item.isExtra ? <Badge tone="none" label={dict.planner.lessonBoard.extraChip} /> : null}
           </View>
-          {caption || studentStatus === 'RED' ? (
+          {caption || statusShown ? (
             <Text variant="small" color="textMuted" numberOfLines={2} testID={inHomework ? `lesson-item-in-homework-${item.id}` : `lesson-item-caption-${item.id}`}>
               {caption}
-              {studentStatus === 'RED' ? (
-                <Text variant="small" color="redText">
+              {statusShown ? (
+                <Text variant="small" color={studentStatus === 'RED' ? 'redText' : 'textMuted'}>
                   {[caption ? ' · ' : '', statusText].join('')}
                 </Text>
               ) : null}

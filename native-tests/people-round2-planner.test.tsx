@@ -112,7 +112,7 @@ describe('«Новое ДЗ» says what is missing and remembers', () => {
     await app.settle();
     // «Выбрать вручную»: the minutes and the wish are the AI's.
     expect(hasTestId(app, 'draft-new-daily-minutes')).toBe(false);
-    expect(textAt(app, 'draft-new-selected')).toBe('Выбрано: 4');
+    expect(idsOf(app, /^draft-new-selected-/)).toHaveLength(4);
     expect(stateOf(app, 'draft-new-submit').disabled).not.toBe(true);
     // The grid stands on the topic of those numbers.
     expect(textAt(app, 'draft-new-numbers-topic')).toContain('Логарифмические уравнения');

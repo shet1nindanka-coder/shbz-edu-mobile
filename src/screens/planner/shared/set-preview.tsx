@@ -11,7 +11,7 @@ const SHOWN = 12;
 
 export type SetPreviewProps = {
   /** The numbers of the set in their order, each with what its tile shows on the page of the lesson or of the draft. */
-  tiles: readonly (Pick<NumberTileProps, 'label' | 'status' | 'waiting' | 'unseen' | 'skipped'> & { key: string })[];
+  tiles: readonly (Pick<NumberTileProps, 'label' | 'status' | 'waiting' | 'unseen' | 'skipped' | 'solvedBefore'> & { key: string })[];
   /** All of it in words: the tiles are one button. */
   accessibilityLabel: string;
   onPress: () => void;

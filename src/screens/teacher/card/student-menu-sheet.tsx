@@ -36,7 +36,7 @@ export type StudentMenuSheetProps = {
 /**
  * The "⋯" menu of the student card (docs/spec/04-teacher-students.md S3, mobile note): the login to copy, then the row of the
  * segment in front («ДЗ»: hide the staff's diagnostics while the phone is shown to the student), «Звонок родителям» — his form in
- * «Звонки», for a developer his history —, the two of the consent — «Выключить / Включить нейросеть» and «Отменить ответ родителя», always there, grey with
+ * «Звонки», for a developer his history —, «Выключить / Включить нейросеть» and, last but the line of a deletion, «Отменить ответ родителя», both always there, grey with
  * their reason where they cannot be used (100 §6.2, 99 §6.1) —, the star of the list for a teacher — and the rows of the platform's action sheets — the three PDF reports and "reset password" (the site's «Отчёт ▾» and «⋯»).
  * Deleting a student is the developer's: since he opens the card from «Аккаунты» (94 R5) the row is there for him only,
  * last and red, under a line; the dialog confirms it. Every report row names itself («Отчёт: 30 дней»), so the rows need
@@ -87,20 +87,13 @@ export function StudentMenuSheet({ visible, student, reportsBlocked, reportsWait
             <SheetActionRow label={m.teacher.card.parentCall} icon="phone" onPress={() => onSelect({ kind: 'parentCall' })} testID="student-menu-call" />
             {/* Until the answers are read both are grey, and nothing is said of why. */}
             <SheetActionRow
-              label={isOff ? tc.turnOn : tc.turnOff}
+              // His own «no» is in force: it is off already, and what the row does is that he cannot turn it on himself.
+              label={isOff ? tc.turnOn : consent?.ai === 'off' && answers?.canTurnOff ? m.teacher.consents.forbid : tc.turnOff}
               icon={isOff ? 'sparkles' : 'close'}
               disabled={!answers || (!isOff && !answers.canTurnOff)}
               reason={answers ? tc.offReasons['parent-asked'] : undefined}
               onPress={() => onSelect({ kind: 'consent', question: isOff ? 'on' : 'off' })}
               testID="student-menu-ai"
-            />
-            <SheetActionRow
-              label={tc.cancel}
-              icon="undo"
-              disabled={!answers?.parentAnswerId}
-              reason={answers ? tc.states.notSent : undefined}
-              onPress={() => onSelect({ kind: 'consent', question: 'cancel' })}
-              testID="student-menu-cancel-answer"
             />
             {starred === null ? null : (
               <SheetActionRow label={starred ? m.teacher.students.removeStar : m.teacher.students.addStar} icon="star" onPress={() => onSelect({ kind: 'star' })} testID="student-menu-star" />
@@ -117,6 +110,15 @@ export function StudentMenuSheet({ visible, student, reportsBlocked, reportsWait
               />
             ))}
             <SheetActionRow label={dict.students.passwordReset.button} icon="key" onPress={() => onSelect({ kind: 'resetPassword' })} testID="student-menu-reset" />
+            {/* Far from the other row about the AI: two alike in the middle of the menu were one miss apart. */}
+            <SheetActionRow
+              label={tc.cancel}
+              icon="undo"
+              disabled={!answers?.parentAnswerId}
+              reason={answers ? tc.states.notSent : undefined}
+              onPress={() => onSelect({ kind: 'consent', question: 'cancel' })}
+              testID="student-menu-cancel-answer"
+            />
             {canDelete ? (
               <>
                 <SheetActionSeparator />

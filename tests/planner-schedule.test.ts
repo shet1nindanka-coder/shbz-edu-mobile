@@ -5,19 +5,24 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { ScheduleLessonDto } from "@/api/types";
+import type { LessonListItem, ScheduleLessonDto } from "@/api/types";
+import { scheduleReach } from "@/domain/schedule-days";
 import { fixedOffsetZone } from "@/domain/time-zone";
 import {
   besidesDay,
   buildStaffWeeks,
   dayPanelOrder,
   hasMixedLessons,
+  isSpanGoingOn,
   lessonsAhead,
   lessonsByDay,
   monthKeyOf,
   monthOf,
   monthOfDayKey,
+  olderDayOf,
+  olderLessons,
   ownClashes,
+  ownOlderLessons,
   ownSpan,
   ownTimeOf,
   platformDayMarks,
@@ -33,6 +38,7 @@ import {
   staffRowState,
   staffSeats,
   withAnsweredDay,
+  withOlderMarks,
 } from "@/screens/planner/schedule/schedule-logic";
 
 const MSK = fixedOffsetZone(180);
@@ -338,10 +344,13 @@ test("ownSpan: how many lessons the teacher leads and how long, over and ahead; 
     lessons: 3,
     minutes: 165,
     together: false,
+    held: { lessons: 1, minutes: 60 },
   });
   // Two at 16:00 are one hour, not an hour and three quarters; one inside another adds nothing, one that goes on after it adds its end.
-  assert.deepEqual(day([own(13, 60), own(13, 45)]), { lessons: 2, minutes: 60, together: true });
-  assert.deepEqual(day([own(13, 120), own(14, 30), own(14, 90)]), { lessons: 3, minutes: 150, together: true });
+  assert.deepEqual(day([own(13, 60), own(13, 45)]), { lessons: 2, minutes: 60, together: true, held: { lessons: 0, minutes: 0 } });
+  assert.deepEqual(day([own(13, 120), own(14, 30), own(14, 90)]), { lessons: 3, minutes: 150, together: true, held: { lessons: 0, minutes: 0 } });
+  // What is over is counted by the same rule; the one that is on is still ahead.
+  assert.deepEqual(day([own(13, 60, { status: "FINISHED" }), own(13, 45, { status: "FINISHED" }), own(15, 30, { status: "ACTIVE" })])?.held, { lessons: 2, minutes: 60 });
   // One that begins when the other ends shares nothing with it.
   assert.equal(day([own(13, 60), own(14, 60)])?.together, false);
   assert.equal(day([lesson({ id: "чужое", startsAt: "2026-12-29T10:00:00.000Z" })]), null);
@@ -362,7 +371,7 @@ test("ownTimeOf: the picked day from two lessons on, its week from Monday to Sun
     ownAt("2027-01-02T09:00:00.000Z", 45),
   ];
   const at = (dayKey: string, lessons = all) => {
-    const { day, week, month } = ownTimeOf(lessons, "TEACHER", dayKey, now, MSK);
+    const { day, week, month } = ownTimeOf(lessons, "TEACHER", dayKey, scheduleReach(lessons, now, MSK), MSK);
     return [day, week, month].map((span) => span && [span.lessons, span.minutes]);
   };
   assert.deepEqual(at("2026-12-27"), [[2, 90], [3, 150], [5, 300]]);
@@ -378,12 +387,119 @@ test("ownTimeOf: the picked day from two lessons on, its week from Monday to Sun
 test("ownTimeOf: a week and a month that began before the calendar does are not summed up", () => {
   const now = Date.parse("2026-12-27T13:30:00.000Z");
   const november = [ownAt("2026-11-17T09:00:00.000Z", 60, { status: "FINISHED" }), ownAt("2026-11-18T09:00:00.000Z", 60, { status: "FINISHED" })];
-  const { week, month } = ownTimeOf(november, "TEACHER", "2026-11-17", now, MSK);
+  const { week, month } = ownTimeOf(november, "TEACHER", "2026-11-17", scheduleReach(november, now, MSK), MSK);
   // 45 days back is 12 November: the week of the 16th is whole, November is not.
   assert.deepEqual([week?.lessons, month], [2, null]);
   // No more than 150 lessons that are over come: the first of them may have had others before it.
   const many = Array.from({ length: 150 }, (_, index) => ownAt(new Date(Date.parse("2026-12-10T06:00:00.000Z") + index * 2 * 60 * 60_000).toISOString(), 60, { status: "FINISHED" }));
-  assert.equal(ownTimeOf(many, "TEACHER", "2026-12-15", now, MSK).month, null);
-  assert.ok(ownTimeOf(many, "TEACHER", "2026-12-15", now, MSK).week);
-  assert.ok(ownTimeOf(many.slice(1), "TEACHER", "2026-12-15", now, MSK).month);
+  const at = (lessons: ScheduleLessonDto[]) => ownTimeOf(lessons, "TEACHER", "2026-12-15", scheduleReach(lessons, now, MSK), MSK);
+  assert.equal(at(many).month, null);
+  assert.ok(at(many).week);
+  assert.ok(at(many.slice(1)).month);
+});
+
+test("staffLessonMeta: who can take a lesson reads «Нужен ведущий» as its state, and hears the site's sentence", () => {
+  const unled = lesson({ id: "a", hasTeacher: false, otherTeacherNames: [], capacity: null, taken: 2 });
+  const claim = staffLessonMeta({ ...unled, lead: "claim" }, "TEACHER", card);
+  assert.deepEqual([claim.caption, claim.full], [null, "Ведущий пока не назначен · Записано: 2"]);
+  // Over, it cannot be taken any more; the developer's rows end with who leads them.
+  assert.equal(staffLessonMeta({ ...unled, lead: "none" }, "TEACHER", card).caption, "Ведущий пока не назначен");
+  assert.equal(staffLessonMeta({ ...unled, lead: null }, "DEVELOPER", card).caption, "Без ведущего");
+});
+
+test("isSpanGoingOn: two figures only while some of it is over and some is ahead (Игорь, round 9)", () => {
+  const going = (...statuses: ScheduleLessonDto["status"][]) => {
+    const span = ownSpan(statuses.map((status, index) => ownAt(`2026-12-29T${10 + index}:00:00.000Z`, 60, { status })), "TEACHER", "2026-12-29", "2026-12-29", MSK);
+    return span !== null && isSpanGoingOn(span);
+  };
+  assert.deepEqual([going("FINISHED", "PLANNED"), going("FINISHED", "ACTIVE"), going("FINISHED", "FINISHED"), going("PLANNED", "ACTIVE")], [true, true, false, false]);
+});
+
+test("staffListParts: in «Можно вести» the lessons nobody leads come first, each part by time", () => {
+  const texts = { mine: "Мои занятия", open: "Открытые занятия", canSignUp: "Можно записаться", canLead: "Можно вести" };
+  const on = (day: number, patch: Partial<ScheduleLessonDto> = {}) => lesson({ id: `${day}`, startsAt: `2026-12-${day}T15:00:00.000Z`, ...patch });
+  const own = on(10, { canOpenBoard: true, lead: "release" });
+  const list = [own, on(11), on(12, { lead: "claim", hasTeacher: false }), on(13), on(14, { lead: "claim", hasTeacher: false })];
+  const ids = (lessons: ScheduleLessonDto[], role: "TEACHER" | "DEVELOPER", folded: string | null = null) =>
+    staffListParts(lessons, role, texts, folded, MSK).map((part) => part.rows.map((row) => (row.kind === "day" ? `день ${row.dayKey}` : row.lesson.id)));
+  assert.deepEqual(ids(list, "TEACHER"), [["10"], ["12", "14", "11", "13"]]);
+  // A teacher without a lesson of his own has one list: it is opened for the same.
+  assert.deepEqual(ids(list.slice(1), "TEACHER"), [["12", "14", "11", "13"]]);
+  assert.deepEqual(ids(list, "TEACHER", "2026-12-14"), [["10"], ["12", "день 2026-12-14", "11", "13"]]);
+  // … and says so as soon as their order is not that of time: «Пт, 1 янв.», «Сегодня», «Завтра» without a word looked broken (Светлана).
+  const titled = (lessons: ScheduleLessonDto[], role: "TEACHER" | "DEVELOPER" = "TEACHER") => staffListParts(lessons, role, texts, null, MSK).map((part) => part.title);
+  assert.deepEqual(titled(list.slice(1)), ["Можно вести"]);
+  assert.deepEqual([titled(list.slice(2)), titled([on(11), on(13)]), titled(list.slice(1), "DEVELOPER")], [["Можно вести"], [null], [null]]);
+  assert.deepEqual(titled([on(11, { lead: "claim" }), on(13)]), [null]);
+  // The developer leads none: his list goes by time.
+  assert.deepEqual(ids(list.slice(1), "DEVELOPER"), [["11", "12", "13", "14"]]);
+});
+
+// ───────────────────────────── before the calendar begins ─────────────────────────────
+
+const held = (id: string, startsAt: string, patch: Partial<LessonListItem> = {}): LessonListItem => ({
+  id,
+  title: id,
+  autoTitle: true,
+  nameNearTime: id,
+  status: "FINISHED",
+  durationMinutes: 60,
+  createdAt: startsAt,
+  startsAt,
+  soloStudentName: null,
+  isOpen: false,
+  hasTeacher: true,
+  leaders: [],
+  participantsCount: 1,
+  readyCount: 0,
+  failedCount: 0,
+  pendingCount: 0,
+  manage: { canDelete: true, leave: null, primaryName: null, hasNumbers: false },
+  boardPdfUntil: null,
+  ...patch,
+});
+
+test("olderLessons: a month the schedule does not hold has his own lessons of «Занятия» (Анна, round 9)", () => {
+  const reach = "2026-11-14";
+  const list = [
+    held("today", "2026-12-28T06:00:00.000Z"),
+    held("in both", "2026-11-13T16:00:00.000Z"),
+    held("morning", "2026-11-13T06:00:00.000Z"),
+    held("29 June late", "2026-06-29T14:00:00.000Z"),
+    held("29 June", "2026-06-29T07:00:00.000Z"),
+    held("ahead", "2026-12-30T07:00:00.000Z", { status: "PLANNED" }),
+    held("no time", "2026-05-01T07:00:00.000Z", { startsAt: null }),
+  ];
+  const older = olderLessons({ lessons: list, pastTotal: 5 }, reach, [lesson({ id: "in both" })], MSK);
+  assert.deepEqual([...older.byDay].map(([day, rows]) => [day, rows.map((row) => row.id)]), [
+    ["2026-06-29", ["29 June", "29 June late"]],
+    ["2026-11-13", ["morning"]],
+  ]);
+  assert.equal(older.from, null);
+
+  // The marks: the day the schedule begins in has both.
+  const marks = withOlderMarks(new Map([["2026-11-13", { lessons: 1, ownLesson: false }], ["2026-11-20", { lessons: 2, ownLesson: false }]]), older);
+  assert.deepEqual([marks.get("2026-06-29"), marks.get("2026-11-13"), marks.get("2026-11-20")], [
+    { lessons: 2, ownLesson: true },
+    { lessons: 2, ownLesson: true },
+    { lessons: 2, ownLesson: false },
+  ]);
+  assert.equal(withOlderMarks(marks, null), marks);
+
+  // A day without one is a day without HIS lessons.
+  assert.deepEqual(olderDayOf(older, "2026-06-30"), { kind: "own", lessons: [] });
+  assert.deepEqual(olderDayOf(older, "2026-06-29"), { kind: "own", lessons: older.byDay.get("2026-06-29") });
+
+  // June is summed up like any month whose lessons are all here.
+  const june = ownTimeOf(ownOlderLessons(older), "TEACHER", "2026-06-29", older.from ?? "", MSK);
+  assert.deepEqual([june.day?.lessons, june.month?.minutes, june.month?.held.lessons], [2, 120, 2]);
+});
+
+test("olderLessons: of more than 300 the days before the oldest one are out of sight", () => {
+  const older = olderLessons({ lessons: [held("new", "2026-07-02T07:00:00.000Z"), held("oldest", "2026-06-29T14:00:00.000Z")], pastTotal: 301 }, "2026-11-14", [], MSK);
+  // 29 June may have had another before it: neither its lesson nor its mark is shown.
+  assert.equal(older.from, "2026-06-30");
+  assert.deepEqual([...older.byDay.keys()], ["2026-07-02"]);
+  assert.deepEqual(olderDayOf(older, "2026-06-29"), { kind: "beyond", from: "2026-06-30" });
+  assert.deepEqual(olderDayOf(older, "2026-06-30"), { kind: "own", lessons: [] });
 });

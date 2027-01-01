@@ -68,6 +68,11 @@ export function lineWidth(text: string, fontSize: number): number {
   return letters * fontSize;
 }
 
+/** The width of the longest piece of `text` that has no place to break: a word, or a part of a double surname with its hyphen. In less room it is torn. */
+export function longestWordWidth(text: string, fontSize: number): number {
+  return Math.max(0, ...text.split(/\s+|(?<=-)/).map((piece) => lineWidth(piece, fontSize)));
+}
+
 /** Whether `text` stands in one line of `width`: what «fits» here is never torn on a phone. */
 function fitsLine(text: string, width: number, fontSize: number): boolean {
   return lineWidth(text, fontSize) <= width;

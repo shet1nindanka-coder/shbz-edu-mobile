@@ -35,7 +35,7 @@ export function HoursCards({ cards }: HoursCardsProps) {
           <Text variant="metric" tabular numberOfLines={1} style={styles.start}>
             {total.hours}
           </Text>
-          <TrendLine trend={total.trend} />
+          {total.trend ? <TrendLine trend={total.trend} /> : null}
         </View>
       </Card>
       <View style={stacked ? styles.cards : styles.halves}>
@@ -55,7 +55,7 @@ export function HoursCards({ cards }: HoursCardsProps) {
             <Text variant="small" color="textMuted" tabular numberOfLines={1}>
               {card.lessons}
             </Text>
-            <TrendLine trend={card.trend} />
+            {card.trend ? <TrendLine trend={card.trend} /> : null}
           </Card>
         ))}
       </View>

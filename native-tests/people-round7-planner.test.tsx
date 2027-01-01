@@ -123,9 +123,13 @@ describe('«Добавить номер» says what the student has the number i
     // The set is there: its own topic is open, as before.
     expect(labelOf(app, 'draft-add-number-120')).toMatch(/120/);
     await pickTopic(app, 'draft-add', 'Логарифмические уравнения');
+    // What he has to solve already stands folded after the numbers he has not.
+    expect(hasTestId(app, 'draft-add-number-010203')).toBe(false);
+    await tap(app, '#draft-add-given-toggle');
     expect(labelOf(app, 'draft-add-number-010203')).toContain('На занятии сегодня, ещё без отметки');
     expect(labelOf(app, 'draft-add-number-010210')).not.toContain('На занятии');
     await pickTopic(app, 'draft-add', 'Квадратные функции');
+    await tap(app, '#draft-add-given-toggle');
     expect(labelOf(app, 'draft-add-number-204')).toContain('Уже в ДЗ до 7 нояб., просрочено');
 
     // A warning, not a lock.
@@ -159,6 +163,8 @@ describe('«Добавить номер» says what the student has the number i
     const app = await visit({ as: ANNA, url: '/teacher/homework-plans/new?studentId=usr_ilya' });
     await tap(app, 'radio:Выбрать вручную');
     await app.settle();
+    await pickTopic(app, 'draft-new-numbers', 'Линейные уравнения');
+    await tap(app, '#draft-new-numbers-given-toggle');
     expect(labelOf(app, 'draft-new-numbers-number-120')).toContain('Уже в ДЗ до 14 нояб., просрочено');
   });
 
@@ -168,6 +174,7 @@ describe('«Добавить номер» says what the student has the number i
     await slide(app);
     // Nobody of this lesson has a number: it opens on what she works on now. 204 lies unmarked on the lesson that is going on.
     expect(textAt(app, 'lesson-add-topic')).toBe('Квадратные функции');
+    await tap(app, '#lesson-add-given-toggle');
     expect(labelOf(app, 'lesson-add-number-204')).toMatch(/не решено.*На занятии сегодня, ещё без отметки/i);
     expect(hasTestId(app, 'lesson-add-number-211')).toBe(false);
     await tap(app, '#lesson-add-counted-toggle');
@@ -217,7 +224,7 @@ describe('«Расписание»', () => {
   it('says how much the teacher leads on the picked day, in its week and in its month; why less than the rows — as a hint', async () => {
     const app = await visit({ as: IGOR, url: '/teacher/schedule' });
     const said = labelOf(app, 'staff-schedule-day-hours');
-    expect(said).toMatch(/^Вы ведёте \d+ занятий, \d+ ч( \d+ мин)?, за неделю \d+ занят[а-я]+, \d+ ч( \d+ мин)?, за месяц \d+ занят[а-я]+, \d+ ч( \d+ мин)?$/);
+    expect(said).toMatch(/^Вы ведёте \d+ занятий, \d+ ч( \d+ мин)?, за неделю провели \d+ \(\d+ ч( \d+ мин)?\), впереди \d+, за месяц провели \d+ \(\d+ ч( \d+ мин)?\), впереди \d+$/);
     expect(textAt(app, 'staff-schedule-day-hours-hint')).toBe('Занятия в одно время считаются один раз');
 
     const quiet = await visit({ as: IGOR, url: '/teacher/schedule', hints: false });

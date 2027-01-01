@@ -7,7 +7,7 @@ import { loadFailureOf } from '@/components/load-failure';
 import { useI18n } from '@/i18n';
 import { useNowTick } from '@/services/clock';
 
-import { hasLessonBegun, numberNote, openingTopicId, unfinishedHomeworkNumbers, unmarkedLessonNumbers } from './logic';
+import { hasLessonBegun, numberNote, numbersOnLessons, openingTopicId, unfinishedHomeworkNumbers, unmarkedLessonNumbers } from './logic';
 
 /** A sheet does not wait longer for what only adds a line to its cards. */
 const WAIT_MS = 1_500;
@@ -25,6 +25,11 @@ export type StudentNumberFacts = {
   isOnLesson: (homeworkNumberId: string) => boolean;
   /** The note names a lesson ahead: the bank's own «Есть в запланированном занятии» would say it twice as well. */
   isOnLessonAhead: (homeworkNumberId: string) => boolean;
+  /**
+   * `PickerNumber.given`: he has the number to solve already — in a homework whose deadline is ahead, in one that is over and not done, in a lesson that
+   * is ahead or on. «Уже заданы (7)» of the picker (round 9).
+   */
+  isGiven: (homeworkNumberId: string) => boolean;
   /** The topic the student works on now; null — not known. */
   openingTopicId: string | null;
 };
@@ -73,6 +78,7 @@ export function useStudentNumberFacts(studentId: string | null, enabled: boolean
   const topics = isBoardLate ? undefined : board.data?.topics;
   const numbers = useMemo(() => new Map<string, BoardNumber>(topics?.flatMap((topic) => topic.numbers.map((number) => [number.id, number] as const))), [topics]);
   const lessonRows = isLessonsLate ? undefined : lessons.data?.lessons;
+  const heldByLessons = useMemo(() => numbersOnLessons(lessonRows ?? []), [lessonRows]);
   const onLessons = useMemo(() => unmarkedLessonNumbers(lessonRows ?? [], now), [lessonRows, now]);
   const assignments = isHomeworksLate ? undefined : homeworks.data?.assignments;
   const unfinished = useMemo(() => unfinishedHomeworkNumbers(assignments ?? [], now), [assignments, now]);
@@ -101,6 +107,7 @@ export function useStudentNumberFacts(studentId: string | null, enabled: boolean
       ),
     isOnLesson: (homeworkNumberId) => lessonBegun(homeworkNumberId) === true,
     isOnLessonAhead: (homeworkNumberId) => lessonBegun(homeworkNumberId) === false,
+    isGiven: (homeworkNumberId) => inHomeworkUntil(homeworkNumberId) !== null || unfinished.has(homeworkNumberId) || heldByLessons.has(homeworkNumberId),
     openingTopicId: topics ? openingTopicId(topics, isOverviewLate ? null : (overview.data?.overview.current ?? null)) : null,
   };
 }

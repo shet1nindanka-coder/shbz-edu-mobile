@@ -218,6 +218,9 @@ describe('«Выдать»', () => {
     await slide(app);
     await tap(app, 'menuitem:Линейные уравнения');
     await slide(app);
+    // Those he is solving already stand under their fold (round 9).
+    await tap(app, '#assign-given-toggle');
+    await slide(app);
     expect(labelOf(app, 'assign-number-118')).toMatch(/Уже в ДЗ до \d+ нояб\., просрочено$/);
     await tap(app, '#assign-number-118');
     await tap(app, '#assign-number-120');

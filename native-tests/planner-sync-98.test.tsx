@@ -61,7 +61,8 @@ describe('«Новое ДЗ» by hand, and the draft it makes (97-sync-staff §2
     await tap(app, '#draft-new-submit');
     expect(textAt(app, 'draft-new-ask')).toBe('Отметьте номера галочкой');
     for (const number of ['113', '112']) await tap(app, `#draft-new-numbers-number-${number}`);
-    expect(textAt(app, 'draft-new-selected')).toBe('Выбрано: 2');
+    // In the order of the presses, each a button of its own.
+    expect(idsOf(app, /^draft-new-selected-/)).toEqual(['draft-new-selected-113', 'draft-new-selected-112']);
     expect(hasTestId(app, 'draft-new-error')).toBe(false);
 
     const create = jest.spyOn(app.runtime.api.planner, 'createHomeworkPlan');
@@ -137,9 +138,13 @@ describe('«Новое ДЗ» by hand, and the draft it makes (97-sync-staff §2
     const off = await visit({ as: ANNA, url: '/teacher/homework-plans/new?studentId=usr_ilya', arrange: ({ mock }) => void mock.backend.store.patchSettings({ aiEnabled: false }) });
     expect(textAt(off, 'draft-new-ai-unavailable')).toBe('ИИ-подбор сейчас недоступен — выберите номера вручную.');
     expect(hasTestId(off, 'draft-new-mode')).toBe(false);
-    // 112 is counted already: folded after the others, locked, and says why.
+    // What is counted already is folded after the others, locked, and says why. The grid stands on his own topic, as «Выдать» does.
+    expect(textAt(off, 'draft-new-numbers-topic')).not.toContain('Линейные уравнения');
+    const free = idsOf(off, /^draft-new-numbers-number-/);
     await tap(off, '#draft-new-numbers-counted-toggle');
-    expect(isDisabled(off, 'draft-new-numbers-number-112')).toBe(true);
+    const counted = idsOf(off, /^draft-new-numbers-number-/).filter((id) => !free.includes(id));
+    expect(counted.length).toBeGreaterThan(0);
+    for (const id of counted) expect(isDisabled(off, id)).toBe(true);
     expect(visibleText(off)).toContain('Уже засчитан ученику — повторно в ДЗ не выдаётся');
   });
 });

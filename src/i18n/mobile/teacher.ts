@@ -14,6 +14,9 @@ const ru = {
     until: "до {time}",
     // «17:40–18:25» of «Дальше сегодня», spoken.
     spanSpoken: "{start}, до {end}",
+    // The button in the title of «Требует внимания», the word of the chips it leaves. Spoken it says how much there is.
+    reviewOnly: "На проверку",
+    reviewOnlySpoken: "На проверку. Только те, кто ждёт: {students}, {numbers}",
     // «Звонки родителям» of two kinds: who of the names is overdue (the chip counts them) and whom it is time to call.
     callsOverdue: "просрочено:\u00a0{names}",
     callsDue: "пора:\u00a0{names}",
@@ -56,6 +59,8 @@ const ru = {
     starred: "В избранных: {name}",
     // The one line of the credentials sheet: after «Готово» the password cannot be shown again.
     passwordOnce: "Пароль виден только сейчас",
+    // The first button of the window of a new student, where a second message stands under it.
+    copyAccess: "Скопировать вход",
     // The last row of the card's «⋯», the developer's alone (the site has no such menu row any more).
     deleteStudent: "Удалить ученика"
   },
@@ -65,7 +70,27 @@ const ru = {
     // `409 consentChanged`. The site's `changedMeanwhile` ends in «обновите страницу»: the app has read it again already.
     changed: "Ответ уже изменился.",
     // The buttons of the three questions: «Выключить нейросеть» stands right above in the title, and half of a phone dialog cuts it.
-    confirm: { off: "Выключить", on: "Включить", cancel: "Отменить ответ" }
+    confirm: { off: "Выключить", forbid: "Запретить", on: "Включить", cancel: "Отменить ответ" },
+    // Under his name on every tab of the card while nobody lets the AI look at his work: who and when is on «Сводка».
+    head: "без нейросети · проверяете вы",
+    // The row of the «⋯» and its question while his own «no» is in force: it is off already, and what is done is that he cannot turn it on.
+    forbid: "Запретить нейросеть",
+    // Over the two reasons of that question, and when the button is pressed without one.
+    why: "Почему?",
+    pickReason: "Выберите причину",
+    // The state in a row of «Согласия родителей» and in its window. `{date}`, `{sent}` — «16 дек.», «сегодня».
+    // At a row whose parent has been silent for three days: it is time to remind him. Not the word of «Звонки»: in English that is “call”.
+    due: "пора",
+    notWritten: "Родителю ещё не писали",
+    sentByYou: "Сообщение родителю подготовили вы {date}, ответа нет",
+    reminded: "Сообщение родителю {sent}, напоминание {date}, ответа нет",
+    allowedAlone: { male: "Разрешил сам.", female: "Разрешила сама." },
+    // After the school's «no»: turned on again, it works at once.
+    parentAllowed: "Родитель нейросеть разрешил.",
+    // The fold over the message to a parent who has answered.
+    sendAgain: "Отправить ссылку ещё раз",
+    // The filter of the page.
+    filter: { legend: "Нейросеть", any: "Любая", off: "Без нейросети" }
   },
   report: {
     // The PDF is generated for seconds; the site shows nothing meanwhile (the browser downloads it).
@@ -106,6 +131,10 @@ const ru = {
     photosAt: "фото {when}",
     // The site's sentence about the student who «has not attached anything to this homework yet».
     noPhotosYet: "Фото решений пока нет",
+    // … whose photos a check has read: the school keeps them for a term.
+    photosRemoved: "Фото удалены по сроку хранения",
+    // The fold over the photos of the whole homework at a number that is not handed in yet: the AI may have missed it.
+    allPhotos: "Все фото ДЗ",
     // Over the numbers of a homework nothing has been sent for: a mark belongs to the number, not to the homework.
     oldMarks: "Отметки — с прошлых работ по этим номерам",
     // The captions of the photo batches: who has checked them, and that a part of the numbers is still without a mark.
@@ -141,7 +170,8 @@ const ru = {
     // Titles of the PDF viewer: «ДЗ 1 · Тема · Задания» (the menu's own «Задания (PDF)» would say PDF twice).
     tasks: "Задания",
     answers: "Ответы",
-    // The first row of «ДЗ» when the solutions that wait are not in a homework but on a lesson: it opens that lesson.
+    // The first row of «ДЗ» while solutions of a lesson wait, with their number on the right: it opens that lesson.
+    lessonWaitsOne: "Номер с занятия ждёт отметки",
     lessonWaits: "Номера с занятия ждут отметки",
     // A status group has no visible caption on a phone; this is its accessible name.
     statusAria: "Статус номера {n}",
@@ -160,6 +190,9 @@ const ru = {
     title: "Отменить «{title}»?",
     gone: "ДЗ исчезнет у ученика вместе со сроком.",
     kept: "Отметки номеров останутся. Вернуть ДЗ нельзя.",
+    // «ДЗ N» is counted when it is shown: the later homeworks of the topic move up by one.
+    renumberOne: "ДЗ\u00a0{from} станет ДЗ\u00a0{to}.",
+    renumberMany: "ДЗ\u00a0{from} этой темы станут ДЗ\u00a0{to}.",
     // Spoken: the homework goes from the page together with the question.
     done: "ДЗ отменено"
   },
@@ -260,6 +293,10 @@ const ru = {
     // A student nobody has worked with yet.
     since: "В школе с {date}",
     notStarted: { male: "ещё не занимался", female: "ещё не занималась", unknown: "отметок пока нет" },
+    // … or not for two months: «25 марта», «5 дней назад».
+    lastTime: "последний раз — {when}",
+    // Under the field of the note, after who reads it.
+    noteNoNames: "Пишите без имён.",
     firstLesson: "Первое занятие",
     nextLesson: "Ближайшее занятие",
     oneMoreLesson: "Ещё занятие",
@@ -333,6 +370,8 @@ const ru = {
     // Over that line in an empty segment: the second sentence of the site's text, «Занятия с другими учителями здесь не показаны»,
     // would deny it.
     noneYet: "Ваших занятий с учеником пока нет",
+    // … when «Сводка» knows of no lesson with anybody.
+    neverHad: "Занятий ещё не было",
     // Under the open past lessons, when «Сводка» knows of one that is not among them.
     othersPast: "Занятия с другими учителями здесь не показаны",
     // The icon button of the printed sheet, spoken: the words of the lesson's «⋯».
@@ -347,6 +386,8 @@ const en: typeof ru = {
     liveUntil: "In progress until {time}",
     until: "until {time}",
     spanSpoken: "{start}, until {end}",
+    reviewOnly: "To review",
+    reviewOnlySpoken: "To review. Only those who wait: {students}, {numbers}",
     callsOverdue: "overdue:\u00a0{names}",
     callsDue: "due:\u00a0{names}",
     pulseMeta: "{n} counted in 7 days · {last}",
@@ -371,11 +412,24 @@ const en: typeof ru = {
     removeStar: "Remove from favourites",
     starred: "In favourites: {name}",
     passwordOnce: "The password is shown only now",
+    copyAccess: "Copy sign-in",
     deleteStudent: "Delete student"
   },
   consents: {
     changed: "The answer has already changed.",
-    confirm: { off: "Turn off", on: "Turn on", cancel: "Cancel answer" }
+    confirm: { off: "Turn off", forbid: "Forbid", on: "Turn on", cancel: "Cancel answer" },
+    head: "no AI · you check",
+    forbid: "Forbid AI",
+    why: "Why?",
+    pickReason: "Choose a reason",
+    due: "due",
+    notWritten: "The parent has not been written to yet",
+    sentByYou: "You prepared the message to the parent on {date}, no answer",
+    reminded: "Message to the parent {sent}, reminder {date}, no answer",
+    allowedAlone: { male: "Allowed by the student.", female: "Allowed by the student." },
+    parentAllowed: "The parent has allowed AI.",
+    sendAgain: "Send the link again",
+    filter: { legend: "AI", any: "Any", off: "Without AI" }
   },
   report: {
     preparing: "Preparing the report…",
@@ -399,6 +453,8 @@ const en: typeof ru = {
     markNotRemoved: "mark not removed",
     photosAt: "photos {when}",
     noPhotosYet: "No solution photos yet",
+    photosRemoved: "Photos removed when their storage term ended",
+    allPhotos: "All photos of the homework",
     oldMarks: "The marks come from earlier work on these problems",
     checkedByAi: "Checked by the AI · sent {date}",
     checkedAndCorrected: "Checked by the AI, corrected by the teacher · sent {date}",
@@ -421,7 +477,8 @@ const en: typeof ru = {
     questionAndPhotosInside: "· question, photos today",
     tasks: "Problems",
     answers: "Answers",
-    lessonWaits: "Lesson problems to mark",
+    lessonWaitsOne: "A problem from a lesson needs a mark",
+    lessonWaits: "Problems from a lesson need marks",
     statusAria: "Status of problem {n}",
     noAnswer: "No answer has been added for this problem.",
     draft: "Draft",
@@ -433,6 +490,8 @@ const en: typeof ru = {
     title: "Cancel “{title}”?",
     gone: "The homework and its deadline will disappear for the student.",
     kept: "Problem marks stay. This cannot be undone.",
+    renumberOne: "HW\u00a0{from} becomes HW\u00a0{to}.",
+    renumberMany: "HW\u00a0{from} of this topic become HW\u00a0{to}.",
     done: "Homework cancelled"
   },
   aiEdit: {
@@ -506,6 +565,8 @@ const en: typeof ru = {
     newLabels: { homework: "Homework", attendance: "Attendance", errors: "Homework mistakes" },
     since: "At the school since {date}",
     notStarted: { male: "no work yet", female: "no work yet", unknown: "no work yet" },
+    lastTime: "last time — {when}",
+    noteNoNames: "Leave names out.",
     firstLesson: "First lesson",
     nextLesson: "Next lesson",
     oneMoreLesson: "One more lesson",
@@ -559,6 +620,7 @@ const en: typeof ru = {
     giveHomework: "Homework",
     otherTeacher: "{when}, with another teacher",
     noneYet: "You have no lessons with this student yet",
+    neverHad: "No lessons yet",
     othersPast: "Lessons with other teachers are not shown here",
     pdfOf: "Problems (PDF): {title}"
   }

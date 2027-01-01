@@ -130,7 +130,7 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
       // As its row in «дз» is called: with all its topics, or with the name the teacher gave it.
       text: format(words, { homework: keepLead((named ? homeworkAssignmentLabel : homeworkAssignmentLabelWithTopics)(assignment, locale)) }),
       waits: state?.waits ? state.text : undefined,
-      caption: state?.waits === 'alone' ? undefined : deadline?.text,
+      caption: state?.waits === 'alone' ? undefined : (state?.deadline ?? deadline?.text),
       tone: isCalm ? 'muted' : deadline?.attention ? 'attention' : deadline?.urgent ? 'warning' : 'muted',
       onOpen: () => navigation.open({ screen: 'student.homework', assignmentId: assignment.id, number: data.number.number }),
     };

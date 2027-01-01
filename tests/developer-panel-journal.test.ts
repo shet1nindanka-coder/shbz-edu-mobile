@@ -9,6 +9,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import type { JournalEntry } from "@/api/types";
+import { fixedOffsetZone } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { getMobileDictionary } from "@/i18n/mobile";
 import { createTestMock } from "@/mock/testing";
@@ -17,6 +18,7 @@ import {
   ERROR_PREVIEW_MAX,
   costText,
   durationText,
+  editedNumbers,
   entryActor,
   entryRowLine,
   entrySectionLabel,
@@ -28,9 +30,11 @@ import {
   journalChips,
   journalCountShown,
   journalGroups,
+  journalMoment,
   journalNarrowed,
   journalPeriodLabel,
   metaJson,
+  momentLines,
   toJournalExportQuery,
   toJournalQuery,
   tokensText,
@@ -48,7 +52,8 @@ const ru = getDictionary("ru").planner.journal;
 const en = getDictionary("en").planner.journal;
 const mru = getMobileDictionary("ru").developer.journal;
 const mdev = getMobileDictionary("ru").developer;
-const SIGN = getDictionary("ru").common.numberSign;
+const DICT = getDictionary("ru");
+const SIGN = DICT.common.numberSign;
 
 test("initialJournalState: a week, everything else off; a notification's outcome and period win", () => {
   assert.deepEqual(initialJournalState(), {
@@ -332,14 +337,49 @@ test("entryRowLine: a row about a mark says whether it has changed, not the star
       meta: { i18n: { key: "progress.status", params: { source: "lesson_finish", previousStatus, status, decision: "reaffirmed" } } },
       ...patch,
     });
-  assert.equal(entryRowLine(mark("RED", "RED"), m, SIGN), "Кирилл Зайцев · № 312 · отметка не изменилась");
-  assert.equal(entryRowLine(mark("RED", "GREEN"), m, SIGN), "Кирилл Зайцев · № 312 · не решено → решено");
-  assert.equal(entryRowLine(mark(null, "YELLOW"), m, SIGN), "Кирилл Зайцев · № 312 · не отмечено → с ошибками");
-  assert.equal(entryRowLine(mark("RED", "RED"), getMobileDictionary("en"), SIGN), "Кирилл Зайцев · № 312 · mark unchanged");
+  assert.equal(entryRowLine(mark("RED", "RED"), m, DICT), "Кирилл Зайцев · № 312 · отметка не изменилась");
+  assert.equal(entryRowLine(mark("RED", "GREEN"), m, DICT), "Кирилл Зайцев · № 312 · не решено → решено");
+  assert.equal(entryRowLine(mark(null, "YELLOW"), m, DICT), "Кирилл Зайцев · № 312 · не отмечено → с ошибками");
+  assert.equal(entryRowLine(mark("RED", "RED"), getMobileDictionary("en"), getDictionary("en")), "Кирилл Зайцев · № 312 · mark unchanged");
   // Nothing readable, or something went wrong: the line of any other row.
   const old = mark(null, null, { meta: null });
-  assert.equal(entryRowLine(old, m, SIGN), entrySubline(old, m.developer, SIGN));
-  assert.match(entryRowLine(mark("RED", "GREEN", { error: "boom" }), m, SIGN), /boom$/);
+  assert.equal(entryRowLine(old, m, DICT), entrySubline(old, m.developer, SIGN));
+  assert.match(entryRowLine(mark("RED", "GREEN", { error: "boom" }), m, DICT), /boom$/);
+});
+
+test("entryRowLine: an attendance begins with who and what, an edit of the AI names its numbers (test people, round 9)", () => {
+  const m = getMobileDictionary("ru");
+  const attendance = (params: Record<string, string>, targetLabel: string | null = "Математика, четверг 15:00") =>
+    entry("a", { action: "lesson.attendance", targetLabel, summary: "Посещаемость ученицы Мария Волкова: по уважительной", meta: { i18n: { key: "lesson.attendance", params } } });
+  const maria = { name: "Мария Волкова", status: "EXCUSED" };
+  assert.equal(entryRowLine(attendance(maria), m, DICT), "Мария Волкова: по уважительной · Математика");
+  assert.equal(entryRowLine(attendance({ name: "Илья Смирнов", status: "LATE" }, "К зачёту"), m, DICT), "Илья Смирнов: опоздал · К зачёту");
+  assert.match(entryRowLine(attendance(maria), getMobileDictionary("en"), getDictionary("en")), /^Мария Волкова: excused · /);
+  // A status of a later build: the sentence as it came.
+  assert.match(entryRowLine(attendance({ ...maria, status: "ELSEWHERE" }), m, DICT), /Посещаемость ученицы/);
+
+  const edit = (meta: Record<string, string>) => entry("a", { action: "homework.ai_edit", targetLabel: "Варвара Соловьёва", summary: "ИИ изменил ДЗ ученика Варвара Соловьёва: добавлено 2, убрано 1", meta });
+  assert.equal(entryRowLine(edit({ addedNumbers: "", removedNumbers: "151022" }), m, DICT), "Варвара Соловьёва: убран № 151022");
+  assert.equal(entryRowLine(edit({ addedNumbers: "161004, 162012", removedNumbers: "151022" }), m, DICT), "Варвара Соловьёва: добавлены № 161004, 162012; убран № 151022");
+  assert.equal(editedNumbers(edit({ addedNumbers: "161004", removedNumbers: "" }), getMobileDictionary("en").teacher.aiEditScript), "added No. 161004");
+  // An old row has kept no numbers: nothing is guessed.
+  assert.equal(editedNumbers(edit({}), m.teacher.aiEditScript), null);
+  assert.equal(entryRowLine(edit({}), m, DICT), "ИИ изменил ДЗ ученика Варвара Соловьёва: добавлено 2, убрано 1");
+});
+
+test("journalMoment: an older day has its weekday (test people, round 9)", () => {
+  const now = Date.parse("2026-12-28T17:00:00.000Z");
+  const zone = fixedOffsetZone(180);
+  const read = (at: string, locale: "ru" | "en" = "ru") => journalMoment(at, now, locale, getDictionary(locale).planner.common.days, zone);
+  assert.equal(read("2026-12-28T13:37:00.000Z"), "16:37");
+  assert.equal(read("2026-12-27T12:30:00.000Z"), "вчера, 15:30");
+  assert.equal(read("2026-12-24T17:05:00.000Z"), "чт, 24 дек., 20:05");
+  assert.equal(read("2026-12-24T17:05:00.000Z", "en"), "Thu, 24 Dec, 20:05");
+  assert.equal(read("2025-12-24T17:05:00.000Z"), "24 дек. 2025, 20:05");
+  // In a row the time stands under the day; «вчера» stays in one line with it.
+  assert.equal(momentLines(read("2026-12-24T17:05:00.000Z")), "чт, 24 дек.,\n20:05");
+  assert.equal(momentLines(read("2026-12-24T17:05:00.000Z", "en")), "Thu, 24 Dec,\n20:05");
+  assert.equal(momentLines(read("2026-12-27T12:30:00.000Z")), "вчера, 15:30");
 });
 
 test("entrySummary: a summary that only repeats the action is left out of the row and the detail", () => {

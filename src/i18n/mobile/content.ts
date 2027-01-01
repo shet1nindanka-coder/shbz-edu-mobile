@@ -36,6 +36,9 @@ const ru = {
     title: "Порядок тем",
     moveUp: "Поднять тему «{title}» выше",
     moveDown: "Опустить тему «{title}» ниже",
+    // The field with its number, and what is spoken once it has moved.
+    place: "Место темы «{title}»",
+    placed: "{title}, {place} из {total}",
     saved: "Порядок тем сохранён."
   },
   list: {
@@ -120,6 +123,8 @@ const en: typeof ru = {
     title: "Topic order",
     moveUp: "Move topic “{title}” up",
     moveDown: "Move topic “{title}” down",
+    place: "Place of “{title}”",
+    placed: "{title}, {place} of {total}",
     saved: "Topic order saved."
   },
   list: {

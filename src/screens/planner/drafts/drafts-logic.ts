@@ -31,7 +31,9 @@ import { shortStudentNames } from '@/domain/teacher-attention';
 import { formatDuration, type DurationTexts } from '@/domain/teacher-hours';
 import { DEVICE_ZONE, parseLocalDateTimeInput, toLocalDateTimeInput, type DisplayZone } from '@/domain/time-zone';
 import { topicOfSet, topicsMeantIn } from '@/domain/topic-of-set';
+import { getDictionary } from '@/i18n/get-dictionary';
 import { format, plural, type Locale } from '@/lib/i18n';
+import { LOCALES } from '@/lib/i18n/locale';
 import type { HomeworkDraftSeed, HomeworkWish } from '@/services/homework-memory';
 
 // ───────────────────────────── list ─────────────────────────────
@@ -53,16 +55,42 @@ export function issuedToAll(draft: Pick<HomeworkPlanListItem, 'issuedCount' | 'p
   return draft.participantsCount > 0 && draft.issuedCount >= draft.participantsCount;
 }
 
+/** «ДЗ · Логарифмы», «ДЗ», “Homework · Logarithms”: the title the server gives a draft, in the language of whoever made its set. */
+const AUTO_TITLES = LOCALES.map((locale) => getDictionary(locale).apiPlanner.homeworkPlans);
+
+function isAutoTitle(title: string): boolean {
+  return AUTO_TITLES.some(({ draftAutoTitle, draftAutoTitleNoTopic }) => title === draftAutoTitleNoTopic || title.startsWith(format(draftAutoTitle, { topic: '' })));
+}
+
 /**
- * What a row of the list shows (98 §3.5). The draft of one student is named by him, and his topic takes the first place of
- * the caption: the title gave way to the name. Several students — the draft's title, and how many they are.
+ * What a row of the list shows (98 §3.5). The draft of one student is named by him, and what it is takes the first place of the caption:
+ * the title of its own it has («Добор по теме», as its page is called), else its topic — «ДЗ · …» gives way to the name. Several students —
+ * the draft's title, and how many they are.
  */
 export function draftRowName(
   plan: Pick<HomeworkPlanListItem, 'title' | 'topicTitle' | 'soloStudentName' | 'participantsCount'>,
   students: (count: number) => string,
 ): { title: string; fact: string | null } {
-  if (plan.soloStudentName !== null) return { title: plan.soloStudentName, fact: plan.topicTitle ?? plan.title };
+  if (plan.soloStudentName !== null) return { title: plan.soloStudentName, fact: isAutoTitle(plan.title) ? (plan.topicTitle ?? plan.title) : plan.title };
   return { title: plan.title, fact: plan.participantsCount > 0 ? students(plan.participantsCount) : null };
+}
+
+/** From so many days on a row says when its draft was made: of a fresh one it is no news. */
+const OLD_DRAFT_MS = 14 * 24 * 60 * 60_000;
+
+/**
+ * «собран 27 ноября»: among twelve drafts nothing told the ones of last month from those of today (Игорь, round 9). `shown` — the row
+ * says it to the eye too; the page and the panel of a tablet always do. Null — issued to everybody: it is no draft any more.
+ */
+export function draftMade(
+  draft: { createdAt: string; issuedCount: number; participantsCount: number },
+  now: number,
+  template: string,
+  locale: Locale,
+  zone: DisplayZone = DEVICE_ZONE,
+): { text: string; shown: boolean } | null {
+  if (issuedToAll(draft)) return null;
+  return { text: format(template, { date: formatDayMonth(draft.createdAt, locale, zone, now) }), shown: now - Date.parse(draft.createdAt) >= OLD_DRAFT_MS };
 }
 
 /** How many picks have left somebody without numbers, as far as the list knows: whose set is empty it says of one student only. */
@@ -237,6 +265,7 @@ export function formPickerTopics(
     noteOf: (homeworkNumberId: string) => string | null;
     isOnLesson: (homeworkNumberId: string) => boolean;
     isOnLessonAhead?: (homeworkNumberId: string) => boolean;
+    isGiven?: (homeworkNumberId: string) => boolean;
   } | null = null,
 ): PickerTopic[] {
   const solo = form.members.length === 1;
@@ -250,6 +279,7 @@ export function formPickerTopics(
       return {
         ...number,
         note: facts?.noteOf(number.id) ?? null,
+        ...(facts?.isGiven ? { given: facts.isGiven(number.id) } : {}),
         lessonMark: isNoted ? null : number.lessonMark,
         blockedReason: isCountedAsSolved(number.status) ? solvedBlocked : null,
       };
@@ -271,6 +301,8 @@ export function draftPickerTopics(
     inHomeworkUntil: Readonly<Record<string, string>>;
     /** Where else the number is already: on a lesson without a mark, in a homework that is overdue (`useStudentNumberFacts`). */
     noteOf?: (homeworkNumberId: string) => string | null;
+    /** He has it to solve already: it is folded after the others (`PickerNumber.given`). */
+    isGiven?: (homeworkNumberId: string) => boolean;
   },
   solvedBlocked: string,
 ): PickerTopic[] {
@@ -292,6 +324,7 @@ export function draftPickerTopics(
             lessonMark: null,
             inHomeworkUntil: input.inHomeworkUntil[number.id] ?? null,
             note: input.noteOf?.(number.id) ?? null,
+            ...(input.isGiven ? { given: input.isGiven(number.id) } : {}),
             blockedReason: isCountedAsSolved(status) ? solvedBlocked : null,
           };
         });

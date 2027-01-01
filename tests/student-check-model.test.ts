@@ -9,12 +9,16 @@ import { describe, it } from "node:test";
 import type { StudentCheckDto, StudentCheckResultDto } from "../src/api/types";
 import type { CheckRecord } from "../src/domain/check-record";
 import type { CheckedNumber, MarkedNumber } from "../src/domain/check-summary";
+import { SCHOOL_ZONE } from "../src/domain/time-zone";
 import {
   checkSignature,
   endedCheckId,
   handInStep,
   hasResultLine,
   isEarlierVerdict,
+  isLastUnseen,
+  isNothingHis,
+  isReviewedByTeacher,
   isWithoutConsent,
   leftToTeacher,
   missingKind,
@@ -26,9 +30,12 @@ import {
   numberVerdict,
   type KeptVerdicts,
   photoCounterShown,
+  photosByDay,
   resultFocusId,
   resultStands,
+  reviewLines,
   saysPreparing,
+  wereLeftUnsent,
   splitBatch,
 } from "../src/screens/student/work/check-model";
 
@@ -99,11 +106,57 @@ describe("photos a running check has taken", () => {
     assert.equal(isSentInTime({ ...unread, handedIn: true }, [], {}), true);
   });
 
-  it("the counter comes near the limit", () => {
-    assert.deepEqual([0, 7, 8, 10].map((count) => photoCounterShown(count, 10)), [false, false, true, true]);
+  // Лев, round 9: twenty-five photos of thirty, and nothing said how many.
+  it("the counter comes from six photos on, of a small limit near it", () => {
+    assert.deepEqual([0, 5, 6, 10].map((count) => photoCounterShown(count, 10)), [false, false, true, true]);
+    assert.deepEqual([5, 6, 26, 30].map((count) => photoCounterShown(count, 30)), [false, true, true, true]);
+    assert.deepEqual([3, 4, 5].map((count) => photoCounterShown(count, 5)), [false, true, true]);
     // «25 из 10» is no fraction.
     assert.equal(photoCounterShown(25, 10), false);
     assert.equal(photoCounterShown(0, 0), false);
+  });
+});
+
+// Лев, Кирилл, Софья, round 9: twenty-five photos in one grid, the oldest first, and nothing said whether the last one had come.
+describe("the photos the teacher has", () => {
+  const sent = (id: string, day: number, hour: number) => ({ id, createdAt: `2026-12-${day}T${hour}:00:00.000Z` });
+  const photos = [sent("a", 20, 10), sent("b", 20, 11), sent("c", 24, 10), sent("d", 26, 10), sent("e", 26, 10)];
+
+  it("by days, the newest first; of one moment the later in the list is the newer", () => {
+    assert.deepEqual(photosByDay(photos, SCHOOL_ZONE).map(({ at, photos: ofDay }) => [at, ofDay.map(({ id }) => id)]), [
+      ["2026-12-26T10:00:00.000Z", ["e", "d"]],
+      ["2026-12-24T10:00:00.000Z", ["c"]],
+      ["2026-12-20T11:00:00.000Z", ["b", "a"]],
+    ]);
+    assert.deepEqual(photosByDay([], SCHOOL_ZONE), []);
+  });
+
+  // Полина: «фото не сдано» in the list, and «Сдано 26 декабря» on the page as soon as she had switched the AI off.
+  it("what lay there unsent before the AI was switched off was not handed in that day", () => {
+    const off = "2026-12-26T09:00:00.000Z";
+    assert.equal(wereLeftUnsent([sent("c", 24, 10)], off, SCHOOL_ZONE), true);
+    assert.equal(wereLeftUnsent([sent("d", 27, 10)], off, SCHOOL_ZONE), false);
+    assert.equal(wereLeftUnsent([sent("d", 26, 10)], "2026-12-26T12:00:00.000Z", SCHOOL_ZONE), false, "«Без нейросети» at the hand-in itself");
+    assert.equal(wereLeftUnsent([sent("c", 24, 10)], null, SCHOOL_ZONE), false);
+  });
+
+  it("the question before one is taken off knows when it is the whole hand-in", () => {
+    const known = { reviewed: false, reviewedTo: null };
+    assert.equal(isLastUnseen([sent("a", 26, 10)], "a", known), true);
+    assert.equal(isLastUnseen(photos, "e", known), false);
+    // He had looked at all of them on the 24th; one has come since.
+    const four = photos.slice(0, 4);
+    assert.equal(isLastUnseen(four, "d", { reviewed: false, reviewedTo: "2026-12-24T10:00:00.000Z" }), true);
+    assert.equal(isLastUnseen(four, "c", { reviewed: false, reviewedTo: "2026-12-24T10:00:00.000Z" }), false);
+    assert.equal(isLastUnseen(four, "d", { reviewed: true, reviewedTo: "2026-12-26T10:00:00.000Z" }), false);
+  });
+
+  it("he has not looked at a photo that came after the page was read", () => {
+    const reviewed = { photosReviewed: true };
+    assert.equal(isReviewedByTeacher(reviewed, { attached: photos, onPhone: 0 }, "2026-12-26T12:00:00.000Z"), true);
+    assert.equal(isReviewedByTeacher(reviewed, { attached: [...photos, sent("f", 26, 13)], onPhone: 0 }, "2026-12-26T12:00:00.000Z"), false);
+    assert.equal(isReviewedByTeacher(reviewed, { attached: photos, onPhone: 1 }, "2026-12-26T12:00:00.000Z"), false);
+    assert.equal(isReviewedByTeacher({ photosReviewed: false }, { attached: photos, onPhone: 0 }, "2026-12-26T12:00:00.000Z"), false);
   });
 });
 
@@ -130,8 +183,21 @@ describe("the one button of a homework", () => {
     assert.equal(handInStep({ ...off, completed: true, attached: 1, onPhone: 1 }), "optional");
     // A check that waited when the AI was switched off.
     assert.equal(handInStep({ ...off, running: true, attached: 2, onPhone: 0 }), "checking");
-    // With the AI a photo the teacher has looked at was not seen by it.
-    assert.equal(handInStep({ running: false, completed: false, attached: 2, onPhone: 0, reviewed: true }), "check");
+  });
+
+  // Даша, round 9: «Сдать на проверку · 2 фото» with the AI on, «Учитель проверил решение» with it off, over the same two photos.
+  it("once the teacher has looked the next step is a new photo, whoever checks", () => {
+    for (const aiChecks of [true, false]) {
+      const reviewed = { running: false, completed: false, aiChecks, attached: 2, onPhone: 0, reviewed: true };
+      assert.equal(handInStep(reviewed), "photo");
+      assert.equal(handInStep({ ...reviewed, attached: 3, onPhone: 1 }), "check");
+    }
+    // No room for a new one: with the AI the check takes these away; without it he takes some off himself (the grey «30 из 30»).
+    const full = { running: false, completed: false, attached: 10, onPhone: 0, reviewed: true, full: true };
+    assert.deepEqual([handInStep({ ...full, aiChecks: true }), handInStep({ ...full, aiChecks: false })], ["check", "photo"]);
+    // Of a done one the AI may still look at them, and nothing calls to it (Мария, round 2).
+    const done = { running: false, completed: true, attached: 2, onPhone: 0, reviewed: true };
+    assert.deepEqual([handInStep({ ...done, aiChecks: true }), handInStep({ ...done, aiChecks: false })], ["optional", null]);
   });
 
   // One more photo while the check runs: neither the button nor the plus said that it was being prepared.
@@ -303,8 +369,8 @@ describe("what is left to whom", () => {
     const results = numbers.slice(0, 5).map(({ number }) => checked(number, "CORRECT"));
     const asked = record(results, numbers, { askedId: "id_120" });
     assert.deepEqual([missingKind(asked, "id_120"), missingKind(asked, "id_121")], ["missing", "left"]);
-    // Handed in from another device: which one was open is not known here.
-    assert.equal(missingKind(record(results, numbers), "id_121"), "missing");
+    // Артём, round 9: 120 was open because the page had opened it. Which one he looks for is not known, and none of them is «на фото не нашли».
+    assert.deepEqual(["id_120", "id_121"].map((id) => missingKind(record(results, numbers), id)), ["left", "left"]);
   });
 
   // Вера, round 8: only 120 was left, it was with the teacher, and the page called with a deadline and «Сдать фото».
@@ -324,5 +390,29 @@ describe("what is left to whom", () => {
     const older = record([checked("113", "UNCERTAIN", { markedAs: null })], [], { id: "b", at: "2026-12-25T13:36:00.000Z" });
     assert.deepEqual(left([marked("113", null), marked("120", null)], [older, ...records]), [["id_120"], false]);
     assert.deepEqual(left([marked("120", null)], []), [[], false]);
+  });
+
+  // Илья, round 9: only 220 was left, with the mistake in its statement, and the page called with a yellow deadline and a mint «Сдать фото».
+  it("nothing that is left is his: it is with the teacher, or its statement is broken", () => {
+    const known = { broken: new Set(["id_220"]), withTeacher: new Set(["id_120"]) };
+    assert.equal(isNothingHis([marked("112", "GREEN"), marked("220", "RED")], known), true);
+    assert.equal(isNothingHis([marked("120", null), marked("220", "RED")], known), true);
+    assert.equal(isNothingHis([marked("113", null), marked("220", "RED")], known), false);
+    assert.equal(isNothingHis([marked("112", "GREEN"), marked("113", "YELLOW")], known), false);
+  });
+
+  // Даша, Лев, round 9: «Исправишь ошибки — сдай новые фото» stood where nothing was red, and did not say which.
+  it("what the teacher has left to him, in the words of a check", () => {
+    const texts = { redo: "Перерешать: {numbers}", broken: "Ошибка в условии: {numbers}", left: "Ещё сдать: {numbers}", more: "ещё {n}" };
+    const lines = (numbers: MarkedNumber[], broken: string[] = [], withTeacher: string[] = []) =>
+      reviewLines(numbers, texts, { broken: new Set(broken), withTeacher: new Set(withTeacher) }).map(({ tone, text, opens }) => [tone, text.replaceAll("\u00a0", " "), opens]);
+    assert.deepEqual(lines([marked("210", "GREEN"), marked("211", "RED"), marked("212", null), marked("213", "YELLOW"), marked("214", null)]), [
+      ["RED", "Перерешать: 211", "id_211"],
+      ["muted", "Ещё сдать: 212, 214", "id_212"],
+    ]);
+    assert.deepEqual(lines([marked("220", "RED"), marked("221", null)], ["id_220"], ["id_221"]), [["muted", "Ошибка в условии: 220", undefined]]);
+    const many = Array.from({ length: 9 }, (_, index) => marked(String(100 + index), null));
+    assert.deepEqual(lines(many), [["muted", "Ещё сдать: 100, 101, 102, 103, 104, 105, ещё 3", "id_100"]]);
+    assert.deepEqual(lines([marked("210", "GREEN")]), []);
   });
 });

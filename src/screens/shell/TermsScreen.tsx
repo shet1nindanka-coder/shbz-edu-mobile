@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useRef, useState } from 'react';
+import { AccessibilityInfo, Platform, View, type ViewInstance } from 'react-native';
 
 import { failedActionText, isNetworkError, useApi } from '@/api';
 import { LegalLinks } from '@/components/legal';
@@ -8,7 +8,7 @@ import { useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { useSession } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, Card, Checkbox, Logo, Notice, PressableScale, Screen, Text } from '@/ui';
+import { Button, Card, Checkbox, Logo, Notice, PressableScale, Screen, Text, useEventAnnouncement } from '@/ui';
 
 import { LanguageSwitch } from './language-switch';
 
@@ -19,6 +19,9 @@ import { LanguageSwitch } from './language-switch';
  *
  * LEGAL TEXT: `dict.legal.gate`, whole and word for word, never a hint. The tick is off at the start and is his own: a link of the text opens the
  * document over the page and does not tick it, and back leads to the tick as it was. On a phone the text scrolls and the tick with its button stay in sight.
+ *
+ * «Продолжить» is never grey for want of the tick: pressed without it, it sends nothing and says what is missing in the site's own sentence, in a place
+ * kept for it, and the box has the ring and the focus until it is ticked. A grey button said nothing (Светлана, round 9).
  *
  * «Выйти» asks nothing: nothing is typed here, and what has not been sent stays on the phone with its owner.
  */
@@ -31,6 +34,11 @@ export function TermsScreen() {
   const navigation = useAppNavigation();
   const { applyLegal, refreshUser, signOut } = useSession();
   const [ticked, setTicked] = useState(false);
+  // «Продолжить» was pressed without the tick.
+  const [asked, setAsked] = useState(false);
+  const missing = asked && !ticked;
+  const tick = useRef<ViewInstance>(null);
+  const announce = useEventAnnouncement();
   const [leaving, setLeaving] = useState(false);
 
   const accept = useMutation({
@@ -48,12 +56,26 @@ export function TermsScreen() {
     void signOut();
   };
 
+  const submit = () => {
+    if (ticked) {
+      accept.mutate();
+      return;
+    }
+    setAsked(true);
+    announce(t.missing);
+    focusOn(tick.current);
+  };
+  const setTick = (checked: boolean) => {
+    setTicked(checked);
+    setAsked(false);
+  };
+
   const answer = (
     <View style={styles.answer}>
       <View style={styles.tickRow}>
         {/* The words tick as well; for a screen reader the box with the whole sentence is the control, and the link stands beside it. */}
-        <Checkbox checked={ticked} onChange={setTicked} accessibilityLabel={`${t.acceptTerms} ${t.termsLink} ${t.pledge}`} testID="terms-tick" />
-        <PressableScale accessible={false} focusable={false} tabIndex={-1} scaleTo={1} onPress={() => setTicked(!ticked)} style={styles.tickText} testID="terms-tick-text">
+        <Checkbox ref={tick} checked={ticked} onChange={setTick} wanted={missing} accessibilityLabel={`${t.acceptTerms} ${t.termsLink} ${t.pledge}`} testID="terms-tick" />
+        <PressableScale accessible={false} focusable={false} tabIndex={-1} scaleTo={1} onPress={() => setTick(!ticked)} style={styles.tickText} testID="terms-tick-text">
           <Text>
             {`${t.acceptTerms} `}
             <Text color="accentSolid" accessibilityRole="link" onPress={() => navigation.open({ screen: 'legal.document', slug: 'terms' })} testID="terms-link">
@@ -64,13 +86,25 @@ export function TermsScreen() {
         </PressableScale>
       </View>
       {accept.isError ? <Notice tone="error" text={failedActionText(accept.error, t.failed)} testID="terms-error" /> : null}
+      <Text
+        variant="small"
+        color="textMuted"
+        align="center"
+        accessibilityElementsHidden={!missing}
+        importantForAccessibility={missing ? 'auto' : 'no'}
+        aria-hidden={!missing}
+        style={missing ? null : styles.unsaid}
+        testID="terms-missing"
+      >
+        {t.missing}
+      </Text>
       <Button
         label={accept.isPending ? t.submitting : t.submit}
         size="lg"
         fullWidth
         loading={accept.isPending}
-        disabled={!ticked || leaving}
-        onPress={() => accept.mutate()}
+        disabled={leaving}
+        onPress={submit}
         testID="terms-submit"
       />
     </View>
@@ -103,9 +137,17 @@ export function TermsScreen() {
       {theme.tablet ? answer : null}
       <Button label={t.logout} variant="outline" leftIcon="logout" loading={leaving} disabled={accept.isPending} onPress={leave} style={styles.leave} testID="terms-logout" />
       <LanguageSwitch testID="terms-locale" />
-      <LegalLinks />
+      {/* The policy and the rules have their links in the card and at the tick. */}
+      <LegalLinks short />
     </Screen>
   );
+}
+
+/** The control a press has missed: for a screen reader, and for the keyboard of a browser. */
+function focusOn(target: ViewInstance | null): void {
+  if (!target) return;
+  if (Platform.OS === 'web') target.focus();
+  else AccessibilityInfo.sendAccessibilityEvent(target, 'focus');
 }
 
 /** One column on a tablet too, as the sign-in: this page is one question (100 §8.1, an exception of «never half empty»). */
@@ -119,5 +161,7 @@ const useStyles = makeStyles((t) => ({
   answer: { gap: t.space.md },
   tickRow: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md },
   tickText: { flex: 1, minWidth: 0 },
+  // Its place is kept: the button does not go down from under the finger.
+  unsaid: { opacity: 0 },
   leave: { alignSelf: 'center' },
 }));

@@ -6,12 +6,15 @@
 //   `studentRowDetails` over one row's `StudentRowDetailFacts`; a phone row shows only the first part
 //   (93 teacher-students §2.3);
 // - the zone is a `DisplayZone` (the device zone by default), and the «12 дек.» / «17:00» texts come from
-//   the `dates.ts` tables instead of `Intl`.
+//   the `dates.ts` tables instead of `Intl`;
+// - from 31 days on `relativeDay` gives the date (test people, round 9: «занимался 278 дней назад» says nothing to anybody).
 import type { Dictionary } from "@/lib/i18n/dictionary";
 import { format, plural } from "@/lib/i18n/format";
 import type { Locale } from "@/lib/i18n/locale";
 
-import { formatInZone } from "./dates";
+import { getMobileDictionary } from "@/i18n/mobile";
+
+import { formatDayMonth, formatInZone } from "./dates";
 import { guessNameGender } from "./person-name";
 import { DEVICE_ZONE, zonedDayNumber, type DisplayZone } from "./time-zone";
 
@@ -69,9 +72,17 @@ export function nearestOpenHomeworkDue(
   );
 }
 
-/** «сегодня», «вчера», «5 дней назад» — по календарным дням пользователя, а не по 24 часам. */
+/** [MOBILE] Up to a month the days are counted, then the date is said. */
+const COUNTED_DAYS = 30;
+
+const daysSince = (value: DateInput, now: DateInput, zone: DisplayZone) => zonedDayNumber(now, zone) - zonedDayNumber(value, zone);
+
+/**
+ * «сегодня», «вчера», «5 дней назад» — по календарным дням пользователя, а не по 24 часам. [MOBILE] Дальше месяца — дата: «25 марта»,
+ * «22 июня 2025» (год по `yearMatters`).
+ */
 export function relativeDay(value: DateInput, now: DateInput, locale: Locale, zone: DisplayZone, t: RowTexts) {
-  const days = zonedDayNumber(now, zone) - zonedDayNumber(value, zone);
+  const days = daysSince(value, now, zone);
 
   if (days <= 0) {
     return t.today;
@@ -81,7 +92,7 @@ export function relativeDay(value: DateInput, now: DateInput, locale: Locale, zo
     return t.yesterday;
   }
 
-  return plural(locale, days, t.daysAgo);
+  return days > COUNTED_DAYS ? formatDayMonth(value, locale, zone, now) : plural(locale, days, t.daysAgo);
 }
 
 /** «занятие сегодня в 17:00», «занятие завтра в 17:00», «занятие 12 дек. в 17:00» — по дням пользователя. */
@@ -109,7 +120,7 @@ export function describeHomeworkDue(deadlineAt: DateInput, locale: Locale, zone:
   return format(t.homeworkInWork, { date });
 }
 
-/** «занимался вчера» / «занималась вчера» — род по имени ученика; не угадали — без рода. */
+/** «занимался вчера» / «занималась вчера», [MOBILE] «занимался 25 марта» — род по имени ученика; не угадали — без рода. */
 export function describeLastActive(
   lastActive: DateInput,
   studentName: string,
@@ -119,7 +130,9 @@ export function describeLastActive(
   t: RowTexts
 ) {
   const gender = guessNameGender(studentName);
-  const template = gender === "female" ? t.lastActive.female : gender === "male" ? t.lastActive.male : t.lastActive.unknown;
+  // «active 25 March» of the site's template lacks its preposition.
+  const texts = daysSince(lastActive, now, zone) > COUNTED_DAYS ? getMobileDictionary(locale).common.lastActiveOn : t.lastActive;
+  const template = texts[gender === "female" || gender === "male" ? gender : "unknown"];
 
   return format(template, { when: relativeDay(lastActive, now, locale, zone, t) });
 }

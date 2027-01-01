@@ -182,6 +182,14 @@ export function metricTiles(latest: Latest, t: ServerDict, locale: Locale): Metr
   return visibleMetrics(latest).map((key) => ({ key, label: t.metrics[key].label, ...facts[key] }));
 }
 
+/**
+ * Something of the server itself is wrong now: an incident that is not over (a restart is a moment, its `to` is always null), or the database has not
+ * answered the last sample. The metrics have no thresholds of their own, on the site neither — a tile is never red.
+ */
+export function metricsNeedAttention({ latest, incidents }: Pick<ServerMonitorView, 'latest' | 'incidents'>): boolean {
+  return (latest !== null && latest.dbLatencyMs === null) || incidents.some((incident) => incident.to === null && !isMoment(incident));
+}
+
 /** The chart's ceiling: percentages 0–100, the rest from zero to the maximum with a margin (`metricCeiling`). */
 export function metricCeiling(key: ServerMetricKey, values: readonly (number | null)[]): number {
   const present = values.map((value) => value ?? 0);
@@ -435,6 +443,9 @@ export type IncidentRow = {
   state: string | null;
 };
 
+/** It happened and was over: it has no length. */
+const isMoment = ({ kind }: Pick<ServerMonitorView['incidents'][number], 'kind'>) => kind === 'restart' || kind === 'reboot';
+
 /** A template without its «· {name}» part: the duration stands on the right of the row, not in the caption. */
 function withoutPart(template: string, name: string): string {
   return template.replace(new RegExp(`\\s*·\\s*\\{${name}\\}`), '');
@@ -451,7 +462,7 @@ export function incidentRows(
   const at = (iso: string) => shortDateTime(iso, locale, zone, now);
   const i = t.incidents;
   return view.incidents.map((incident) => {
-    const point = incident.kind === 'restart' || incident.kind === 'reboot';
+    const point = isMoment(incident);
     const from = at(incident.from);
     const length = point ? null : formatDuration((incident.to ? Date.parse(incident.to) : now) - Date.parse(incident.from), t.durations);
     let caption: string;

@@ -140,7 +140,7 @@ describe('the month and its day (Полина, Кирилл, Саша, Артё�
     await app.open(`/student/deadlines?day=${empty}`);
     await wait(app, 1_000, 'an empty day');
     expect(textIn(app, 'schedule-day-empty')).toBe('В этот день ничего нет');
-    expect(textIn(app, 'schedule-day-jump')).toMatch(/^Твоё ближайшее — /);
+    expect(textIn(app, 'schedule-day-jump')).toMatch(/^(Твоё занятие|Срок ДЗ) — /);
     expect(heard().at(-1)).toMatch(/^Выбрано: /);
     await tap(app, '#schedule-day-jump');
     expect(hasTestId(app, 'schedule-day-empty')).toBe(false);
@@ -187,7 +187,7 @@ describe('the window of a lesson before the press (Даша, Вера, Поли�
     expect(hasTestId(app, 'schedule-sheet-note')).toBe(false);
     await tap(app, '#schedule-sheet-cancel');
     await wait(app, 1_000, 'the question');
-    expect(textIn(app, 'schedule-cancel-dialog')).toMatch(/, \d\d:\d\d–\d\d:\d\d\.\nМесто может занять другой ученик\./);
+    expect(textIn(app, 'schedule-cancel-dialog')).toMatch(/, \d\d:\d\d–\d\d:\d\d\.\nВед[ёу]т:? .+\.\nМесто может занять другой ученик\./);
     expect(textIn(app, 'schedule-cancel-dialog')).not.toContain('пропадут');
     await tap(app, 'button:Не отменять');
     await wait(app, 1_000, 'kept');

@@ -7,6 +7,7 @@ import { format, useI18n } from '@/i18n';
 import type { UnsentPhoto } from '@/services/unsent-photos';
 import { Dialog } from '@/ui';
 
+import { newestFirst } from './check-model';
 import { handedInMoment } from './handed-in-moment';
 import type { HomeworkPhotos } from './use-homework-photos';
 
@@ -16,9 +17,13 @@ export type OpenPhoto = { attached: AttachedPhoto } | { unsent: UnsentPhoto };
 /** A photo of this visit is the shot that has been standing here since it was taken: the same tile, the same picture. */
 export const attachedPhotoKey = ({ shots }: Pick<HomeworkPhotos, 'shots'>, photo: AttachedPhoto): string => shots[photo.fileId]?.key ?? photo.id;
 
-/** Those that open with a bin, in the order of their tiles: one that is on its way cannot be taken off, and a moment later it is one of them. */
-export function openPhotos({ waiting, unsent }: Pick<HomeworkPhotos, 'waiting' | 'unsent'>): OpenPhoto[] {
-  return [...waiting.map((photo) => ({ attached: photo })), ...unsent.flatMap((photo) => (photo.status === 'sending' ? [] : [{ unsent: photo }]))];
+/**
+ * Those that open with a bin, in the order of their tiles: one that is on its way cannot be taken off, and a moment later it is one of them.
+ * `withTeacher` — what is attached is handed in: it stands after the ones that are not, the newest first.
+ */
+export function openPhotos({ waiting, unsent }: Pick<HomeworkPhotos, 'waiting' | 'unsent'>, withTeacher = false): OpenPhoto[] {
+  const here = unsent.flatMap((photo) => (photo.status === 'sending' ? [] : [{ unsent: photo }]));
+  return withTeacher ? [...here, ...newestFirst(waiting).map((photo) => ({ attached: photo }))] : [...waiting.map((photo) => ({ attached: photo })), ...here];
 }
 
 const keyOf = (state: HomeworkPhotos, photo: OpenPhoto) => ('attached' in photo ? attachedPhotoKey(state, photo.attached) : photo.unsent.key);
@@ -54,13 +59,17 @@ export function useHomeworkPhotoWindows(options: {
   /** Nothing is taken off meanwhile. */
   handingIn: boolean;
   gallery: StudentHomeworkGalleryDto | undefined;
+  /** What is attached is with the teacher: the question before one is taken off says so. */
+  withTeacher: boolean;
+  /** … and without this one the homework is not handed in any more (`isLastUnseen`). */
+  isLastUnseen: (photoId: string) => boolean;
 }): HomeworkPhotoWindows {
-  const { state, title, sentAt, handingIn, gallery } = options;
+  const { state, title, sentAt, handingIn, gallery, withTeacher } = options;
   const { dict, m, locale, zone } = useI18n();
   const copy = m.studentWork.photos;
   const { sent, shots, source, deleting } = state;
 
-  const open = openPhotos(state);
+  const open = openPhotos(state, withTeacher);
   const fileOf = (photo: AttachedPhoto) => ({ id: photo.fileId, originalName: photo.originalName, mimeType: photo.mimeType, localUri: shots[photo.fileId]?.uri });
   /** The photo the viewer opens on, by its place among those of its group. */
   const [shown, setShown] = useState<{ group: 'sent' | 'open'; index: number } | null>(null);
@@ -83,7 +92,8 @@ export function useHomeworkPhotoWindows(options: {
     <Dialog
       visible={deleting !== null}
       title={open.length > 1 && place >= 0 ? format(copy.removeOf, { index: place + 1, total: open.length }) : copy.removeOne}
-      description={copy.removeNote}
+      // What he has sent is before the teacher's eyes: «вернуть не получится» alone did not say that the homework is taken back with it (Лев).
+      description={!withTeacher ? copy.removeNote : deleting !== null && options.isLastUnseen(deleting.id) ? copy.removeSentLast : copy.removeSent}
       confirmLabel={copy.remove}
       pendingLabel={copy.removing}
       cancelLabel={dict.topics.widgets.confirm.cancel}

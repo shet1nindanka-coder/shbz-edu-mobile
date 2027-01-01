@@ -6,7 +6,6 @@ import { useEffect, useMemo, useRef } from 'react';
 import { qk, useApi } from '@/api';
 import type { NotificationItem, NotificationsResponse } from '@/api/types';
 import { checkedHomeworkIds } from '@/domain/check-record';
-import { homeworkAssignmentLabelWithTopics } from '@/domain/homework-label';
 import { correctedNow } from '@/domain/server-clock';
 import { mskToday } from '@/domain/moscow-time';
 import { useI18n } from '@/i18n';
@@ -14,6 +13,7 @@ import { useBellRows, useKeptCheckRecords, useLessonMoves, useRole, useSession }
 import { useNowTick } from '@/services/clock';
 
 import {
+  bellHomeworkName,
   homeworkChange,
   homeworkNews,
   toldCheck,
@@ -79,15 +79,18 @@ export function useHomeworkChange(assignmentId: string): HomeworkChange | null {
  * as the device keeps them (`useCheckRecords`). Asks nothing.
  */
 export function useBellHomeworks(rows: readonly NotificationItem[]): Pick<StudentRowContext, 'homeworks' | 'homeworksAsOf'> {
-  const { locale, m } = useI18n();
+  const { dict, locale, m } = useI18n();
   const deadlines = useCachedDeadlines().data;
   const names = deadlines?.items ?? [];
   const records = useKeptCheckRecords(checkedHomeworkIds(rows));
   const homeworks: ReadonlyMap<string, BellHomework> = new Map(
     names.map((item) => [
       item.id,
-      // With its topics, as on «Обзор» and in «дз»: under a teacher's name alone the row did not say which homework it was.
-      { label: homeworkAssignmentLabelWithTopics(item, locale), named: Boolean(item.title?.trim()), checks: records.get(item.id)?.map((record) => toldCheck(record, m.studentWork.check)) },
+      {
+        ...bellHomeworkName(item, dict.planner.lessonBoard.topicMore, locale),
+        checks: records.get(item.id)?.map((record) => toldCheck(record, m.studentWork.check)),
+        left: { left: item.totalNumbers - item.solvedCount, total: item.totalNumbers },
+      },
     ]),
   );
   return { homeworks, homeworksAsOf: deadlines && Date.parse(deadlines.serverNow) };

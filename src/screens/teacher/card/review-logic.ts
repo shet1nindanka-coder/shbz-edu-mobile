@@ -14,9 +14,14 @@ import type {
   TeacherHomeworkNumber,
   TeacherStudentHomeworks,
 } from '@/api/types';
+import { byNewestDone } from '@/domain/done-homeworks';
+import { FOLDED_LIST_STEP, nextFoldedShow } from '@/domain/folded-list';
 import { isSentLate } from '@/domain/homework-photos';
 import { isCountedAsSolved } from '@/domain/homework-solved';
+import { groupByStatus, type FocusNumber, type StatusKey } from '@/domain/number-focus';
 import { format, type Dictionary } from '@/lib/i18n';
+
+const NONE: readonly string[] = [];
 
 export type StatusChangeEntry = { homeworkNumberId: string; status: HomeworkNumberStatus | null };
 
@@ -77,23 +82,34 @@ type Checked = Pick<TeacherHomeworkAssignment, 'numbers' | 'checks'>;
 export type OpenDoubts = ReadonlySet<string>;
 export const NO_DOUBTS: OpenDoubts = new Set();
 
-/** A marked number the last finished check could not judge: whether the mark came after that check only the history says. */
+/** A marked number the freshest check that read it could not judge: whether the mark came after that check only the history says. */
 export type DoubtCandidate = { assignmentId: string; homeworkNumberId: string; checkId: string; checkedAt: string };
 
 /**
  * The numbers whose history has to be asked for. An answer of a teacher closes a doubt, and so does a repeated mark of the same
  * colour; a red mark that was there before the check does not, or the overview says «на проверку» of a homework in which nothing
- * waits. A finished homework is not asked about, as on the overview. There are one or two such numbers in a class.
+ * waits. Each number is asked of the FRESHEST check that read it, as its verdict is (`freshestVerdicts`): photos come in batches, and the check
+ * of the next page dropped the doubt about the page before (Игорь, round 9) — the overview looks at the last check alone and may say less
+ * than the card. A finished homework is not asked about, as on the overview. There are one or two such numbers in a class.
  */
 export function doubtCandidates(assignments: readonly (Checked & Counted & Pick<TeacherHomeworkAssignment, 'id'>)[]): DoubtCandidate[] {
   return assignments.flatMap((assignment) => {
-    const check = isAssignmentCompleted(assignment) ? null : latestDoneCheck(assignment.checks);
-    if (!check?.checkedAt) return [];
-    const { id: checkId, checkedAt } = check;
-    const doubted = new Set(check.results.filter((result) => result.verdict === 'UNCERTAIN').map((result) => result.number));
-    return assignment.numbers
-      .filter((number) => number.status !== null && doubted.has(number.number))
-      .map((number) => ({ assignmentId: assignment.id, homeworkNumberId: number.homeworkNumberId, checkId, checkedAt }));
+    if (isAssignmentCompleted(assignment)) return [];
+    const judged = freshestChecks(assignment.checks);
+    return assignment.numbers.flatMap(({ homeworkNumberId, number, status }) => {
+      const last = judged.get(number);
+      if (status === null || last?.result.verdict !== 'UNCERTAIN' || !last.check.checkedAt) return [];
+      return [{ assignmentId: assignment.id, homeworkNumberId, checkId: last.check.id, checkedAt: last.check.checkedAt }];
+    });
+  });
+}
+
+/** The doubts a mark of this number answers, in every homework it is in: `doubtKey` of the check that read it last there. */
+export function doubtsAnswered(assignments: readonly Checked[], homeworkNumberId: string): string[] {
+  return assignments.flatMap(({ numbers, checks }) => {
+    const number = numbers.find((entry) => entry.homeworkNumberId === homeworkNumberId)?.number;
+    const last = number === undefined ? undefined : freshestChecks(checks).get(number);
+    return last ? [doubtKey({ checkId: last.check.id, homeworkNumberId })] : [];
   });
 }
 
@@ -198,18 +214,23 @@ export function latestDoneCheck(checks: readonly TeacherHomeworkCheck[]): Teache
   return checks.find((check) => check.status === 'DONE') ?? null;
 }
 
+/** Of every number the FRESHEST finished check that judged it, and what it said. Checks come newest first. */
+function freshestChecks(checks: readonly TeacherHomeworkCheck[]): Map<string, { check: TeacherHomeworkCheck; result: TeacherHomeworkCheckResult }> {
+  const byNumber = new Map<string, { check: TeacherHomeworkCheck; result: TeacherHomeworkCheckResult }>();
+  for (const check of checks) {
+    if (check.status !== 'DONE') continue;
+    for (const result of check.results) if (!byNumber.has(result.number)) byNumber.set(result.number, { check, result });
+  }
+  return byNumber;
+}
+
 /**
  * The verdict of every number from the FRESHEST finished check that judged it (the site's `aiByNumber`).
  * Photos are sent in batches and one check covers only part of a homework: taking the latest check alone
- * would drop the verdicts, comments and flags of the numbers of an earlier batch. Checks come newest first.
+ * would drop the verdicts, comments and flags of the numbers of an earlier batch.
  */
 export function freshestVerdicts(checks: readonly TeacherHomeworkCheck[]): Map<string, TeacherHomeworkCheckResult> {
-  const byNumber = new Map<string, TeacherHomeworkCheckResult>();
-  for (const check of checks) {
-    if (check.status !== 'DONE') continue;
-    for (const result of check.results) if (!byNumber.has(result.number)) byNumber.set(result.number, result);
-  }
-  return byNumber;
+  return new Map([...freshestChecks(checks)].map(([number, { result }]) => [number, result]));
 }
 
 /** Results of a check that carry the "instruction aimed at the AI" flag (the banner above the card). */
@@ -273,14 +294,24 @@ function asksUnsolved(number: Asked): boolean {
 /**
  * The numbers of a homework that stand as rows with their marks, in its own order; the others are tiles. Once there is a photo
  * to mark by, that is every number that is not solved — also one the check has not found, or the homework would say that there
- * is nothing to do while a number of it has no mark. A doubt of the AI and a question about an unsolved number are rows at any time.
+ * is nothing to do while a number of it has no mark. But not one that is not handed in yet (`unfoundNumbers`): of a homework of forty numbers
+ * eleven were sent, and the other twenty-nine were as many rows with three buttons, six screens of them (Игорь, round 9). A red one is a row all the
+ * same: it has a mark of an older work, and a red tile under «Ещё не сдано» was asked «сдал или решил неверно?» (Анна, round 9); the row says both — and
+ * stands after the others, for a homework made of old mistakes has many of them, and only the first rows are shown. A doubt of the AI and a question about
+ * an unsolved number are rows at any time.
  */
-export function rowNumberIds(assignment: Checked & { photoGallery: Pick<HomeworkPhotoGallery, 'total'> }, doubts: OpenDoubts = NO_DOUBTS): string[] {
+export function rowNumberIds(assignment: Checked & { photoGallery: Pick<HomeworkPhotoGallery, 'total'> }, doubts: OpenDoubts = NO_DOUBTS, notSent: readonly string[] = NONE): string[] {
   const verdicts = freshestVerdicts(assignment.checks);
   const photos = assignment.photoGallery.total > 0;
-  return assignment.numbers
-    .filter((number) => numberWaits(number, verdicts.get(number.number)?.verdict, doubts) || asksUnsolved(number) || (photos && !isCountedAsSolved(number.status)))
-    .map((number) => number.homeworkNumberId);
+  const sent: string[] = [];
+  const older: string[] = [];
+  for (const number of assignment.numbers) {
+    const missing = notSent.includes(number.number);
+    if (numberWaits(number, verdicts.get(number.number)?.verdict, doubts) || asksUnsolved(number) || (photos && !isCountedAsSolved(number.status) && !missing)) {
+      sent.push(number.homeworkNumberId);
+    } else if (photos && missing && number.status === 'RED') older.push(number.homeworkNumberId);
+  }
+  return [...sent, ...older];
 }
 
 /** The numbers a homework had when its last check was first seen to have ended. */
@@ -288,8 +319,9 @@ export type CheckedNumbers = { checkId: string; numbers: readonly string[] };
 
 /**
  * The numbers the last finished check could have found, from what is kept of them (the same object while the check is the same).
- * A check that is seen for the first time after «Изменить с ИИ» has added something: which numbers are new is not known, so only
- * those a check has judged count. Null — no check has ended.
+ * A check that is seen for the first time after «Изменить с ИИ» has added something: the line of that edit names what it has added — of the
+ * numbers it names the removed ones are not here any more. Without it which numbers are new is not known, and only those a check has judged count.
+ * Null — no check has ended.
  */
 export function checkedNumbers(kept: CheckedNumbers | undefined, assignment: Checked & Pick<TeacherHomeworkAssignment, 'aiEdit'>): CheckedNumbers | null {
   const check = latestDoneCheck(assignment.checks);
@@ -297,52 +329,79 @@ export function checkedNumbers(kept: CheckedNumbers | undefined, assignment: Che
   if (kept?.checkId === check.id) return kept;
   const { aiEdit } = assignment;
   const grown = aiEdit?.status === 'done' && aiEdit.added > 0 && Date.parse(aiEdit.requestedAt) > Date.parse(check.createdAt);
+  const all = assignment.numbers.map((number) => number.number);
+  if (!grown) return { checkId: check.id, numbers: all };
   const verdicts = freshestVerdicts(assignment.checks);
-  return { checkId: check.id, numbers: assignment.numbers.filter((number) => !grown || verdicts.has(number.number)).map((number) => number.number) };
+  const named: readonly string[] = aiEdit.summary?.match(/\d+/g) ?? NONE;
+  const added = all.filter((number) => named.includes(number));
+  return { checkId: check.id, numbers: all.filter((number) => verdicts.has(number) || (added.length === aiEdit.added && !added.includes(number))) };
 }
 
-const NONE: readonly string[] = [];
+/** The unsolved numbers no finished check has said a word about, by what stands at them. */
+export type UnfoundNumbers = {
+  /** «Ещё не сдано». */
+  notSent: readonly string[];
+  /** «На фото не нашли». */
+  notOnPhoto: readonly string[];
+  /** «На фото не нашли: …» in the row of the last check: said of that check, whatever has come since. */
+  ofCheck: readonly string[];
+};
 
-/** «На фото не нашли»: the unsolved numbers no finished check has said a word about, of those it could have found (`checkedNumbers`). */
-export function missingNumbers(assignment: Checked, checked: CheckedNumbers | null): string[] {
-  if (!checked) return [];
-  const verdicts = freshestVerdicts(assignment.checks);
-  return assignment.numbers
-    .filter((number) => !isCountedAsSolved(number.status) && !verdicts.has(number.number) && checked.numbers.includes(number.number))
-    .map((number) => number.number);
-}
+export const NOTHING_UNFOUND: UnfoundNumbers = { notSent: NONE, notOnPhoto: NONE, ofCheck: NONE };
 
 /**
- * «На фото не нашли» stands at this number: at one without a mark, and at a red one — the check could not colour it, so its red is of an
- * older work, and beside «на фото не нашли» of the numbers without a mark it read as a verdict (Анна). Not at one he has marked just now.
+ * «Ещё не сдано» — while there is time to send it, every one of them: the deadline is ahead, or there is none. One page of three was sent, and
+ * his teacher read «на фото не нашли» at the other two as something gone wrong, and was led to mark them (Анна, round 8); a number added after the
+ * check said nothing at all and was counted «без отметки» (Игорь, round 9). Once the deadline is over — only one that was added after the last
+ * photos (`checked`), the others were looked for and «на фото не нашли». Neither while something newer is attached: it may hold them. Nor in
+ * a homework no check has ended of: whether a number is on the photos nobody has said.
  */
-export function saysMissing(number: Pick<TeacherHomeworkNumber, 'homeworkNumberId' | 'number' | 'status'>, missing: readonly string[], marked: MarkedHere): boolean {
-  return (number.status === null || (number.status === 'RED' && !marked.has(number.homeworkNumberId))) && missing.includes(number.number);
-}
-
-/**
- * «Ещё не сдано»: of the numbers the check has not found (`missingNumbers`), those the student may still send — the deadline is ahead, or
- * there is none, and nothing newer is attached that could hold them. One page of three was sent, and his teacher read «на фото не нашли» at
- * the other two as something gone wrong, and was led to mark them (Анна).
- */
-export function notSentYet(
-  assignment: Pick<TeacherHomeworkAssignment, 'deadlineAt'> & { photoGallery: Pick<HomeworkPhotoGallery, 'pending'> },
-  missing: readonly string[],
+export function unfoundNumbers(
+  assignment: Checked & Pick<TeacherHomeworkAssignment, 'deadlineAt'> & { photoGallery: Pick<HomeworkPhotoGallery, 'pending'> },
+  checked: CheckedNumbers | null,
   now: number,
-): readonly string[] {
+): UnfoundNumbers {
+  if (!checked) return NOTHING_UNFOUND;
   const { deadlineAt, photoGallery } = assignment;
-  return (deadlineAt === null || Date.parse(deadlineAt) > now) && photoGallery.pending.length === 0 ? missing : NONE;
+  const verdicts = freshestVerdicts(assignment.checks);
+  const unfound = assignment.numbers.filter((number) => !isCountedAsSolved(number.status) && !verdicts.has(number.number)).map((number) => number.number);
+  const maySend = deadlineAt === null || Date.parse(deadlineAt) > now;
+  const known = maySend ? NONE : unfound.filter((number) => checked.numbers.includes(number));
+  if (photoGallery.pending.length > 0) return { notSent: NONE, notOnPhoto: NONE, ofCheck: known };
+  return { notSent: unfound.filter((number) => !known.includes(number)), notOnPhoto: known, ofCheck: known };
 }
 
-/** What stands at a number no check has found: a key of `m.teacher.review`; null — nothing (`saysMissing`). */
+/** What stands at a number no check has found: a key of `m.teacher.review`; null — nothing. */
 export type MissingWord = 'notOnPhoto' | 'notSentYet' | null;
 
+/**
+ * At a number without a mark, and at a red one — the check could not colour it, so its red is of an older work, and beside «на фото не нашли»
+ * of the numbers without a mark it read as a verdict (Анна). Not at one he has marked just now.
+ */
 export function missingWord(
   number: Pick<TeacherHomeworkNumber, 'homeworkNumberId' | 'number' | 'status'>,
-  { missing, notSent, marked }: { missing: readonly string[]; notSent: readonly string[]; marked: MarkedHere },
+  { notSent, notOnPhoto }: Pick<UnfoundNumbers, 'notSent' | 'notOnPhoto'>,
+  marked: MarkedHere,
 ): MissingWord {
-  if (!saysMissing(number, missing, marked)) return null;
-  return notSent.includes(number.number) ? 'notSentYet' : 'notOnPhoto';
+  if (number.status !== null && (number.status !== 'RED' || marked.has(number.homeworkNumberId))) return null;
+  return notSent.includes(number.number) ? 'notSentYet' : notOnPhoto.includes(number.number) ? 'notOnPhoto' : null;
+}
+
+/** A group of «Все номера» of a homework: a status, or `notSent`. */
+export type NumbersGroup<T> = { key: StatusKey | 'notSent'; numbers: T[] };
+
+/**
+ * «Все номера» in groups: by status, and after the numbers without a mark, which wait for the teacher, those that are not handed in yet — the same word
+ * the page has over their tiles: one press on, the same numbers were «Не отмечено · 30», the one that waits for him among them (Игорь, round 9).
+ */
+export function numbersGroups<T extends FocusNumber & { notSent: boolean }>(numbers: readonly T[]): NumbersGroup<T>[] {
+  return groupByStatus(numbers).flatMap(({ status, numbers: all }): NumbersGroup<T>[] => {
+    if (status !== 'none') return [{ key: status, numbers: all }];
+    return [
+      { key: status, numbers: all.filter((number) => !number.notSent) },
+      { key: 'notSent' as const, numbers: all.filter((number) => number.notSent) },
+    ].filter((group) => group.numbers.length > 0);
+  });
 }
 
 // ───────────────────────────── what a visit remembers of a homework ─────────────────────────────
@@ -369,13 +428,13 @@ export const NOTHING_SEEN: SeenHomeworks = {};
  */
 export function rememberHomeworks(
   known: SeenHomeworks,
-  open: readonly { assignment: Checked & Pick<TeacherHomeworkAssignment, 'id' | 'markedCount' | 'photoGallery'>; doubts: OpenDoubts; touched: boolean }[],
+  open: readonly { assignment: Checked & Pick<TeacherHomeworkAssignment, 'id' | 'markedCount' | 'photoGallery'>; doubts: OpenDoubts; notSent?: readonly string[]; touched: boolean }[],
 ): SeenHomeworks {
   let next = known;
-  for (const { assignment, doubts, touched } of open) {
+  for (const { assignment, doubts, notSent, touched } of open) {
     const { id, photoGallery: gallery } = assignment;
     const seen = known[id];
-    const rows = rowNumberIds(assignment, doubts);
+    const rows = rowNumberIds(assignment, doubts, notSent);
     const added = seen ? rows.filter((number) => !seen.rows.includes(number)) : rows;
     const unseen = photosWait(gallery);
     if (seen && added.length === 0 && (seen.unseen || !unseen)) continue;
@@ -397,7 +456,7 @@ export type MarkingRound = {
   unseen?: boolean;
   /** The numbers marked on this visit, and those «Дальше» has led to or from. */
   done?: ReadonlySet<string>;
-  /** `notSentYet`: there is nothing to mark them by. */
+  /** `UnfoundNumbers.notSent`: there is nothing to mark them by. */
   notSent?: readonly string[];
 };
 
@@ -509,11 +568,12 @@ export type ReviewOrder = { active: readonly string[]; done: readonly string[] }
 /**
  * The order from the groups kept since the homework was first seen (`keepFirstSeenGroup`; 93 §2.8.3, 95 §2.7 item 1): a
  * homework that became done while the tab is open stays among the current ones — with the «Выполнено» badge — and in
- * its own place there, although the server now sends it last, until the teacher leaves the screen.
+ * its own place there, although the server now sends it last, until the teacher leaves the screen. [MOBILE] What is done goes back from the
+ * newest (`byNewestDone`, one order with the student's): the server's, the nearest deadline first, began with the oldest of a year.
  */
-export function reviewOrder(groups: ReadonlyMap<ReviewGroup, readonly Pick<TeacherHomeworkAssignment, 'id'>[]>): ReviewOrder {
-  const idsOf = (group: ReviewGroup) => (groups.get(group) ?? []).map((assignment) => assignment.id);
-  return { active: idsOf('active'), done: idsOf('done') };
+export function reviewOrder(groups: ReadonlyMap<ReviewGroup, readonly Pick<TeacherHomeworkAssignment, 'id' | 'createdAt' | 'deadlineAt'>[]>): ReviewOrder {
+  const idsOf = (of: readonly Pick<TeacherHomeworkAssignment, 'id'>[] = []) => of.map((assignment) => assignment.id);
+  return { active: idsOf(groups.get('active')), done: idsOf([...(groups.get('done') ?? [])].sort(byNewestDone)) };
 }
 
 /**
@@ -533,13 +593,16 @@ export function nextCardVisit(visit: CardVisit, focused: boolean, viewerRequeste
 export type ReviewRow =
   /** `folded`: it stands under «Выполненные ДЗ», which already says that it is done. */
   | { kind: 'assignment'; key: string; assignment: TeacherHomeworkAssignment; folded: boolean }
-  | { kind: 'completedToggle'; key: string; count: number; open: boolean };
+  | { kind: 'completedToggle'; key: string; count: number; open: boolean }
+  /** «Показать ещё» under the open fold: the portion it asks for. */
+  | { kind: 'completedMore'; key: string; next: number };
 
 /**
  * Rows of the list (04 §4.4) in the order they were first seen in: active homework, then the "Completed (n)" disclosure
- * and, when it is open, its cards. `assignments` carry the colours of writes still in flight; the places come from `order`.
+ * and, when it is open, its cards — `shown` of them, then the way to more. `assignments` carry the colours of writes still in flight; the places
+ * come from `order`.
  */
-export function buildReviewRows(assignments: readonly TeacherHomeworkAssignment[], order: ReviewOrder, completedOpen: boolean): ReviewRow[] {
+export function buildReviewRows(assignments: readonly TeacherHomeworkAssignment[], order: ReviewOrder, completedOpen: boolean, shown: number = FOLDED_LIST_STEP): ReviewRow[] {
   const byId = new Map(assignments.map((assignment) => [assignment.id, assignment] as const));
   const rowsOf = (ids: readonly string[], folded: boolean): ReviewRow[] =>
     ids.flatMap((id) => {
@@ -549,15 +612,43 @@ export function buildReviewRows(assignments: readonly TeacherHomeworkAssignment[
   const active = rowsOf(order.active, false);
   const completed = rowsOf(order.done, true);
   if (completed.length === 0) return active;
+  const next = completedOpen ? nextFoldedShow(shown, completed.length) : null;
   return [
     ...active,
     { kind: 'completedToggle', key: 'completed-toggle', count: completed.length, open: completedOpen },
-    ...(completedOpen ? completed : []),
+    ...(completedOpen ? completed.slice(0, shown) : []),
+    ...(next === null ? [] : [{ kind: 'completedMore' as const, key: 'completed-more', next }]),
   ];
+}
+
+/** The portion of a folded part that holds what was led to or opened there: a link to a homework of June finds it under the first thirty. */
+export function portionWith(ids: readonly string[], shown: number, held: readonly (string | null | undefined)[]): number {
+  return Math.max(shown, ...held.map((id) => (id ? ids.indexOf(id) + 1 : 0)));
 }
 
 export function reviewRowIndex(rows: readonly ReviewRow[], assignmentId: string): number {
   return rows.findIndex((row) => row.kind === 'assignment' && row.assignment.id === assignmentId);
+}
+
+/**
+ * «ДЗ N» is counted when it is shown: cancelled, a homework takes one off every later one of its topic (Игорь had written to a student about «ДЗ 3»,
+ * and it became «ДЗ 2», round 9). The numbers that will change, in their order; not of those that have a name of their own.
+ */
+export function renumberedByCancel(
+  assignments: readonly Pick<TeacherHomeworkAssignment, 'id' | 'topicId' | 'orderInTopic' | 'title'>[],
+  cancelled: Pick<TeacherHomeworkAssignment, 'topicId' | 'orderInTopic'>,
+): number[] {
+  return assignments
+    .filter((other) => other.topicId === cancelled.topicId && other.orderInTopic > cancelled.orderInTopic && !other.title?.trim())
+    .map((other) => other.orderInTopic)
+    .sort((left, right) => left - right);
+}
+
+/** «3–5» of numbers in a row, else «3, 5». */
+export function orderRange(orders: readonly number[]): string {
+  const [first = 0] = orders;
+  const last = orders.at(-1) ?? first;
+  return orders.length > 2 && last - first === orders.length - 1 ? `${first}–${last}` : orders.join(', ');
 }
 
 /** Every photo of a homework in the order the gallery shows them: attached now, then the checked batches (newest first). */

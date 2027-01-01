@@ -5,24 +5,26 @@ import { useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { Button, Card, Skeleton, Text } from '@/ui';
 
-import { useSendConsent } from './use-send-consent';
-import { consentLine } from './words';
+import { useConsentLine } from './use-consent-line';
 
 export type ConsentLineProps = {
   /** undefined — on its way: the place of the line is kept. */
   consent: StudentConsentView | undefined;
   now: number;
+  /** «Сообщение родителю»: the same window as in «Согласия родителей» (`ConsentSheet`), which the page renders beside itself. */
+  onMessage: () => void;
 };
 
 /**
  * The first thing of «Сводка» (100 §6.1): what is known of the AI and of the parent's answer. The parent has answered — one muted line; he has
- * not — a card with the line and the one button that sends him the message. Rare things are in the «⋯» of the header. The words are a legal text:
- * whole, in every width.
+ * not — a card with the line and the one button that opens the message: it is read before it is sent. The button sent at once, and a teacher who only
+ * wanted to see the letter had written down that she had prepared it (Светлана, round 9). Rare things are in the «⋯» of the header. The words are a
+ * legal text: whole, in every width.
  */
-export function ConsentLine({ consent, now }: ConsentLineProps) {
+export function ConsentLine({ consent, now, onMessage }: ConsentLineProps) {
   const styles = useStyles();
-  const { dict, locale, zone } = useI18n();
-  const send = useSendConsent(consent);
+  const { dict } = useI18n();
+  const lineOf = useConsentLine();
   if (!consent) {
     return (
       <View style={styles.line} testID="consent-line-loading">
@@ -30,7 +32,7 @@ export function ConsentLine({ consent, now }: ConsentLineProps) {
       </View>
     );
   }
-  const text = consentLine(consent, { texts: dict.consent.teacher, locale, zone, now });
+  const text = lineOf(consent, now);
   if (consent.parent === 'answered') {
     return (
       <Text variant="small" color="textMuted" accessibilityLiveRegion="polite" style={styles.line} testID="consent-line">
@@ -43,18 +45,7 @@ export function ConsentLine({ consent, now }: ConsentLineProps) {
       <Text variant="small" color="label" accessibilityLiveRegion="polite" testID="consent-line">
         {text}
       </Text>
-      <Button label={send.label} leftIcon={send.icon} variant="outline" wrapLabel loading={send.pending} onPress={send.send} testID="consent-send" style={styles.button} />
-      {/* Under the button: over it the button moved from under the finger. */}
-      {send.copied ? (
-        <Text variant="small" color="textMuted" accessibilityLiveRegion="polite" testID="consent-copied">
-          {send.copied}
-        </Text>
-      ) : null}
-      {send.error ? (
-        <Text variant="smallMedium" color="redText" accessibilityLiveRegion="polite" testID="consent-send-error">
-          {send.error}
-        </Text>
-      ) : null}
+      <Button label={dict.consent.teacher.messageTitle} leftIcon="message" variant="outline" wrapLabel onPress={onMessage} testID="consent-message" style={styles.button} />
     </Card>
   );
 }

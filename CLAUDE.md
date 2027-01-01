@@ -246,7 +246,8 @@ Rules:
   `useWideTablet()` (≥ 1000 pt) — no page has a width of its own for it.
 - **What a person has made is not lost** (round 5 of the test people, `docs/foundation.md` «The fifth walk»: which memory for what) — a
   shot of a solution waits in `unsentPhotos`, a begun form in `useKeptForm`, a mark that was not taken in `keepLostMark` +
-  `<LostMarksToast>`; nothing of it is sent again by itself, the person presses. Only a typed note (the student's question to a number,
+  `<LostMarksToast>`; nothing of it is sent again by itself, the person presses. Without the AI an attached photo **is** handed in, so
+  there a shot waits on the phone for «Сдать на проверку» (`unsentPhotos.add / settle(…, { hold: true })`, round 9). Only a typed note (the student's question to a number,
   the teacher's note about a student) goes by itself through the pending-writes queue. A sign-out empties all of them. Comments on a
   parent call and passwords never go to the disk.
 - **Mock backend** — behaves like the server: validates input with the site's limits, enforces role and
@@ -313,6 +314,10 @@ Rules:
 - **An empty place has one voice** (round 8 of the test people, design doc §1a) — `<EmptyState>` at the left edge: one line, one button that fills
   the place. The main button of a form is never grey without a word: it names the missing step and leads to it. An abbreviation, a glyph or a
   tool that is not plain says its name when it is pressed.
+- **Long lists have one rule** (round 9 of the test people — a school that is a year old; design doc §7) — what is now comes first; what is over or of another kind is a `DisclosureRow` with its number; the
+  rest of the same list is «Показать ещё» (`ShowMoreRow`, portions of 30); from six topics or a list of people on there is a search (`TopicSearchField`, `Select.search`); an endless list is a FlashList. Where a schedule or a list ends because the
+  server gives no more, the page says so (`scheduleReach`) and never «ничего нет». A day long past is a date, not «278 дней назад» (`relativeDay`). What is picked is named over the buttons (`PickedNumbers`).
+- **Namesakes** — whether a name needs its login is asked of the whole school, `ctx.q.namesakeLogin` → `isNamesake` / `namesakeLogin` of the answer; no list looks for them among its own rows.
 - **Math** — conditions and answers are rendered only through `MathContent` (KaTeX, same output as the site); a text the
   AI wrote (a recognised answer, a comment, an explanation) through `MathInlineText`; a condition card of the whiteboard
   through `BoardCardMath` (`@/components/math`).
@@ -337,7 +342,7 @@ Rules:
 - **Consent to the AI** (owner 27.12.2026, 100 §4–§6) — the AI is open from the first day, and the pupil allows it himself when he first gives it
   a solution: every new place where a solution goes to the AI opens `useAiConsent` (`@/components/ai-consent`), two equal buttons. A «no» of a parent or of the
   school no pupil can lift. Without the AI a solution is **accepted** and waits for the teacher: «сдано, ждёт проверки» — one word on every list, page,
-  calendar and bell (`homeworkWait`, `src/domain/homework-wait.ts`), overdue nowhere. An AI pick for such a pupil runs on the teacher's wish alone (`<AiByNoteOnly>`).
+  calendar and bell (`homeworkWait`, `src/domain/homework-wait.ts`), overdue nowhere, also when it was sent late («после срока», muted). An AI pick for such a pupil runs on the teacher's wish alone (`<AiByNoteOnly>`).
 - **Legal texts** — the consent window, the four documents, the message to a parent — are verbatim, with their version: never shortened, never a `<Hint>`, never
   repeated in `m.*`; the text diet does not apply to them.
 - **The rules of the platform** — a teacher or a developer who has not accepted them gets `403 legalRequired`: the gate stands in the place of every page, nobody is

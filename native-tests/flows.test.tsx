@@ -191,6 +191,9 @@ describe('teacher forms', () => {
     await tap(app, 'radio:Выбрать вручную');
     await tap(app, '#lesson-new-numbers-topic');
     await tap(app, 'menuitem:Линейные уравнения');
+    // 112 counts as done and 118 is in a homework of his: each under its fold (round 9).
+    await tap(app, '#lesson-new-numbers-given-toggle');
+    await tap(app, '#lesson-new-numbers-counted-toggle');
     await tap(app, '#lesson-new-numbers-number-112');
     await tap(app, '#lesson-new-numbers-number-118');
     await tap(app, '#lesson-new-duration-plus');

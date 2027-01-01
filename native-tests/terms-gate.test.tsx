@@ -1,15 +1,15 @@
 // The rules of the platform a teacher and the developer accept once (docs/spec/100-sync-contract.md §8.1): the page itself — its words, its tick, what a
 // lost answer and a refusal do. The guards around it: `session-gate.test.tsx`. The documents are read from the sign-in and the profile too (§8.2).
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 
 import { ru } from '@/lib/i18n/dictionaries/ru';
 import { RECOMMENDATION_NOTICE } from '@/lib/legal/documents/recommendations';
 import { TERMS_VERSION } from '@/lib/legal/documents/terms';
 
-import { byTestId, fill, hasTestId, tap, visibleText, visit } from './support/drive';
+import { byTestId, fill, hasTestId, root, tap, visibleText, visit } from './support/drive';
 import { secureStoreFake } from './support/fakes';
 import type { AppHandle, LaunchOptions } from './support/launch';
-import { textOf, type HostNode } from './support/tree';
+import { all, flattenStyle, textOf, type HostNode } from './support/tree';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const SVETLANA = 'teacher4@example.com';
@@ -38,7 +38,8 @@ describe('the rules of the platform', () => {
     const said = plain(visibleText(app));
     for (const text of [t.title, t.lead, ...t.points, t.policyNote, t.acceptTerms, t.termsLink, t.pledge, RECOMMENDATION_NOTICE]) expect(said).toContain(text);
     expect(byTestId(app, 'terms-tick')?.props.accessibilityLabel).toBe(`${t.acceptTerms} ${t.termsLink} ${t.pledge}`);
-    expect([ticked(app), locked(app)]).toEqual([false, true]);
+    // Never grey for want of the tick: a press says what is missing (round 9 of the test people).
+    expect([ticked(app), locked(app)]).toEqual([false, false]);
     // There is nothing of the role to press.
     for (const id of ['dock', 'app-bar-bell', 'app-bar-search', 'app-bar-settings']) expect(hasTestId(app, id)).toBe(false);
 
@@ -54,7 +55,31 @@ describe('the rules of the platform', () => {
     // The tick is where he left it.
     expect([ticked(app), locked(app)]).toEqual([true, false]);
     await tap(app, '#terms-tick');
-    expect([ticked(app), locked(app)]).toEqual([false, true]);
+    expect([ticked(app), locked(app)]).toEqual([false, false]);
+  });
+
+  // Светлана, round 9: a grey «Продолжить», and nothing anywhere that says why.
+  it('«Продолжить» without the tick sends nothing and says what is missing, seen, heard and with the focus on the box', async () => {
+    const app = await visit({ as: SVETLANA, expectPath: '/consent' });
+    const { AccessibilityInfo } = require('react-native') as typeof import('react-native');
+    const told: string[] = [];
+    jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation((text) => void told.push(text));
+    jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation((text) => void told.push(text));
+    const focused = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation(() => undefined);
+    const sent = jest.spyOn(app.runtime.api.shell, 'acceptTerms');
+    // Its place is kept: in the tree, and neither seen nor read.
+    const hint = () => all(root(app), (node) => node.props.testID === 'terms-missing')[0]?.props;
+    const ring = () => flattenStyle(byTestId(app, 'terms-tick')?.props.style as never).outlineWidth;
+    expect([hint()?.accessibilityElementsHidden, ring()]).toEqual([true, undefined]);
+    await tap(app, '#terms-submit');
+    expect(textAt(app, 'terms-missing')).toBe(t.missing);
+    expect([hint()?.accessibilityElementsHidden, ring(), told, focused.mock.calls.map(([, event]) => event)]).toEqual([false, 2, [t.missing], ['focus']]);
+    expect(app.path()).toBe('/consent');
+    await tap(app, '#terms-tick');
+    expect([hint()?.accessibilityElementsHidden, ring()]).toEqual([true, undefined]);
+    expect(sent).not.toHaveBeenCalled();
+    await tap(app, '#terms-submit');
+    expect([sent.mock.calls.length, app.path()]).toEqual([1, '/teacher']);
   });
 
   it('accepted — his overview, and never again', async () => {
@@ -64,8 +89,12 @@ describe('the rules of the platform', () => {
     expect([app.path(), hasTestId(app, 'dock')]).toEqual(['/teacher', true]);
     expect(app.mock.backend.store.legalAcceptances.filter((row) => row.userLogin === SVETLANA).map((row) => row.version)).toEqual([TERMS_VERSION]);
     await app.open('/legal');
-    expect(textAt(app, 'legal-row-terms')).toMatch(/Правила приняты \d+ \S+\.$/);
-    expect(textAt(app, 'legal-row-privacy')).toMatch(/Редакция от \d+ \S+ \d{4} г\.$/);
+    // Short for the eye, the site's sentence for the ear; the one date of all four stands once, under the list (round 9).
+    const spoken = (id: string) => String(byTestId(app, id)?.props.accessibilityLabel).replaceAll('\u00a0', ' ');
+    expect(textAt(app, 'legal-row-terms')).toMatch(/платформойприняты \d+ \S+$/);
+    expect(spoken('legal-row-terms')).toMatch(/Редакция от \d+ \S+ \d{4} г\. Правила приняты \d+ \S+\.$/);
+    expect(textAt(app, 'legal-row-privacy')).toBe('Политика обработки персональных данных');
+    expect(textAt(app, 'legal-version')).toMatch(/^Редакция от \d+ \S+ \d{4} г\.$/);
   });
 
   it('a refusal says that nothing was saved and keeps the tick; a lost answer that was saved lets him in by itself', async () => {
@@ -132,7 +161,8 @@ describe('the documents', () => {
     const app = await visit({ as: 'ilya@example.com', url: '/settings' });
     await tap(app, '#settings-documents');
     expect(app.path()).toBe('/legal');
-    expect(textAt(app, 'legal-row-terms')).toMatch(/Редакция от/);
+    expect(textAt(app, 'legal-row-terms')).toBe('Правила пользования платформой');
+    expect(textAt(app, 'legal-version')).toMatch(/Редакция от/);
     await tap(app, '#legal-row-consent');
     expect(app.path()).toBe('/legal/consent');
   });

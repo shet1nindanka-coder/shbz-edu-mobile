@@ -132,6 +132,8 @@ const ru = {
     empty: "Здесь будут ваши занятия",
     emptySchool: "Занятий пока нет",
     openLesson: "Открыть занятие «{title}»",
+    // beside «Показать ещё» of the past lessons: the calendar, on the day of the last one shown
+    byDate: "Найти по дате",
     // names of the figures in the tablet panel of the selected lesson
     selecting: "Подбор",
     errors: "Ошибки"
@@ -206,6 +208,8 @@ const ru = {
   },
   drafts: {
     openDraft: "Открыть черновик «{title}»",
+    // when a draft was made: under the caption of one that has waited for two weeks, and always on its page
+    made: "собран {date}",
     // nothing here at all: what this place is for, and where to look for a homework that was issued from the card of a student
     emptyWhere: "Здесь ДЗ, которые вы ещё не выдали. Выданные\u00a0— у\u00a0ученика, в\u00a0«ДЗ»",
     // the answer to «Выдать» (`issuedText`): one student with how many numbers, several by their first names; `issuedTo` of the site
@@ -233,6 +237,8 @@ const ru = {
     nothingElse: "Других занятий впереди нет.",
     // a lesson led by a developer: the server tells that it has a leader and keeps his name (`schedule.card.noTeacher` is the opposite)
     leaderAssigned: "Ведущий уже назначен",
+    // the state of a lesson nobody leads, in «Можно вести»; the site's «Ведущий пока не назначен» is spoken
+    needsLeader: "нужен ведущий",
     // over «Вести занятие» / «Вести тоже»: what the press will do, and until when it can be undone. A consequence, not a hint
     leadMeans: "Занятие будет среди ваших. Отказаться можно до\u00a0начала",
     leadForGood: "Занятие уже идёт: отказаться будет нельзя",
@@ -246,8 +252,15 @@ const ru = {
     ownDay: "Вы ведёте {lessons}, {time}",
     ownWeek: "за неделю {lessons}, {time}",
     ownMonth: "за месяц {lessons}, {time}",
+    // … of a week and a month that are going on: how many lessons are over and how many are left. The line of the day has said «Вы» and
+    // «занятий», and a word more would give each of the two a second line of a small phone
+    ownWeekHeld: "за неделю провели\u00a0{held} ({time}), впереди\u00a0{n}",
+    ownMonthHeld: "за месяц провели\u00a0{held} ({time}), впереди\u00a0{n}",
     // why the sum is less than the rows: a hint
-    ownTogether: "Занятия в одно время считаются один раз"
+    ownTogether: "Занятия в одно время считаются один раз",
+    // a day more than 45 days ago, whose lessons come from «Занятия»: under them, and in place of «В этот день занятий нет»
+    pastOwn: "Показаны только ваши занятия",
+    pastOwnNone: "Ваших занятий в этот день не было"
   }
 };
 
@@ -333,6 +346,7 @@ const en: typeof ru = {
     empty: "Your lessons will be here",
     emptySchool: "No lessons yet",
     openLesson: "Open lesson “{title}”",
+    byDate: "Find by date",
     selecting: "Selection",
     errors: "Errors"
   },
@@ -387,6 +401,7 @@ const en: typeof ru = {
   },
   drafts: {
     openDraft: "Open draft “{title}”",
+    made: "made on {date}",
     emptyWhere: "Homework you have not assigned yet. Assigned homework is on the student's “Homework” tab",
     issuedOne: ["Homework assigned: {name}, {n} problem, due {when}", "Homework assigned: {name}, {n} problems, due {when}"],
     issuedMany: "Homework assigned: {names}, due {when}"
@@ -404,6 +419,7 @@ const en: typeof ru = {
     seatsShort: "{taken}/{capacity}",
     nothingElse: "No other lessons ahead.",
     leaderAssigned: "A teacher is already assigned",
+    needsLeader: "needs a teacher",
     leadMeans: "The lesson will be among yours. You can step down before it starts",
     leadForGood: "The lesson is already on: you will not be able to step down",
     leadTaken: "You now teach: {title}, {when}",
@@ -412,7 +428,11 @@ const en: typeof ru = {
     ownDay: "You teach {lessons}, {time}",
     ownWeek: "{lessons} in the week, {time}",
     ownMonth: "{lessons} in the month, {time}",
-    ownTogether: "Lessons at the same time are counted once"
+    ownWeekHeld: "{held}\u00a0held in the week ({time}), {n}\u00a0ahead",
+    ownMonthHeld: "{held}\u00a0held in the month ({time}), {n}\u00a0ahead",
+    ownTogether: "Lessons at the same time are counted once",
+    pastOwn: "Only your own lessons are shown",
+    pastOwnNone: "You had no lessons that day"
   }
 };
 

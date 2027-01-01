@@ -131,7 +131,8 @@ describe('«ДЗ» of a student', () => {
   it('everything is done: the finished ones are open and the first stands beside them', async () => {
     const app = await visit({ as: ANNA, url: `${MARIA}/review`, arrange: onSide });
     expect(stateOf(app, 'review-completed-toggle').expanded).toBe(true);
-    expect(hasTestId(app, 'review-assignment-hw_maria_done1')).toBe(true);
+    // The newest first (round 9), as the student has them.
+    expect(hasTestId(app, 'review-assignment-hw_maria_done3')).toBe(true);
     // The panel is never bare: closed by hand, the fold leaves the homework that was read.
     await tap(app, '#review-completed-toggle');
     expect(stateOf(app, 'review-completed-toggle').expanded).toBe(false);
@@ -224,6 +225,6 @@ describe('the list of students', () => {
     const rows = idsOf(app, /^student-open-/);
     expect(textAt(app, 'students-toolbar-open')).toBe('Все ученики15');
     expect(textAt(app, 'students-toolbar-chip-activity')).toBe(`Не занимались 2+ недели · ${rows.length}`);
-    for (const id of rows) expect(textAt(app, id)).toMatch(/занимал(ся|ась) .+ назад$|ещё не занимал(ся|ась)$/);
+    for (const id of rows) expect(textAt(app, id)).toMatch(/занимал(ся|ась) (.+ назад|\d+ [а-я]+)$|ещё не занимал(ся|ась)$/);
   });
 });

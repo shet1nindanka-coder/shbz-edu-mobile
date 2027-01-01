@@ -5,6 +5,7 @@ import { BackHandler, View, type ScrollViewInstance, type ViewInstance } from 'r
 import { errorText, qk, useApi } from '@/api';
 import type { HomeworkSummaryDto } from '@/api/types';
 import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
+import { FOLDED_LIST_STEP, nextFoldedShow } from '@/domain/folded-list';
 import { serverClockOffset } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation, useCurrentTab, useFrontPage, useScreenFocused, useTabAgain, type ScreenParams } from '@/navigation';
@@ -12,14 +13,14 @@ import { DetailAppBar, ShellAppBar, TeacherContact, screenTitle, useBackTitle, u
 import { useServerNow } from '@/services/clock';
 import { refreshQueries, usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { EmptyState, Icon, ListCard, ListCardTitle, LoadingState, Notice, Panel, Panels, PressableScale, Screen, Segmented, Text } from '@/ui';
+import { Button, EmptyState, Icon, ListCard, ListCardTitle, LoadingState, Notice, Panel, Panels, PressableScale, Screen, Segmented, Text } from '@/ui';
 
 import { HomeworkCard } from './work/homework-card';
 import { HomeworkDetail } from './work/homework-detail';
 import { HomeworkPage } from './work/homework-page';
 import { HomeworkPanel } from './work/homework-panel';
 import { createHomeworkParts } from './work/homework-parts';
-import { hiddenOverdue, splitHomeworks } from './work/logic';
+import { hiddenOverdue, portionWith, splitHomeworks } from './work/logic';
 import { useWaitingHomeworks } from './work/use-homework-row-state';
 import { useOpenHomework } from './work/use-open-homework';
 import { useOnReturn, useScreenLive } from './work/use-screen-live';
@@ -40,7 +41,8 @@ export type StudentHomeworksScreenProps = NonNullable<ScreenParams['student.home
  * `student.homeworks` (docs/spec/03-student-homework-lesson.md §1 H1; layout: docs/design/
  * glass-over-paper.md §8): every homework issued to the student as rows of one card — a title, the
  * deadline and «37/50». «Активные» is what is still to do, the nearest deadline first and the overdue ones last
- * (95-sync-student §2.1): a homework moves down by itself when its deadline passes. «Выполненные» is what is closed. Number search lives in the header (shell action).
+ * (95-sync-student §2.1): a homework moves down by itself when its deadline passes. Under them all stands what waits for the teacher: it is not his to do
+ * (round 9). «Выполненные» is what is closed, by its days, the newest first, in portions of thirty. Number search lives in the header (shell action).
  *
  * `gone`: an open homework turned out to be cancelled (a notification link, a re-read answering 404) and
  * sent the student here; a dismissible notice says so (93-sync-student §2.5 item 1). It answers that one press: it goes with the
@@ -76,9 +78,12 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
 
   /** Null — a new visit: the list decides which half it opens on. */
   const [chosenSegment, setSegment] = useState<Segment | null>(null);
+  /** So many of the done ones have been asked for; kept until he leaves the section. */
+  const [doneAsked, setDoneAsked] = useState(FOLDED_LIST_STEP);
   const tab = useCurrentTab();
   const elsewhere = tab !== null && tab !== TAB;
   if (chosenSegment !== null && elsewhere) setSegment(null);
+  if (doneAsked !== FOLDED_LIST_STEP && elsewhere) setDoneAsked(FOLDED_LIST_STEP);
   const news = useHomeworkNews();
 
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -132,14 +137,13 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
   const { refreshing, refresh } = usePullRefresh([homeworks]);
 
   const hasHomeworks = Boolean(data && data.available && data.assignments.length > 0);
-  const { active, archived } = splitHomeworks(data?.assignments ?? [], nowMs);
   const aiMode = data?.aiMode ?? 'on';
-  const waiting = useWaitingHomeworks(active, aiMode, nowMs);
+  const waiting = useWaitingHomeworks(data?.assignments ?? [], aiMode, nowMs);
+  const { active, archived } = splitHomeworks(data?.assignments ?? [], nowMs, waiting);
   // Nothing is left to do: the visit begins with what is done, not with an empty half (Вера, round 8). Once per visit: nothing is turned
   // over under his eyes.
   const segment = chosenSegment ?? (active.length === 0 && archived.length > 0 ? 'done' : 'active');
   if (chosenSegment === null && data && live && !elsewhere) setSegment(segment);
-  const shown = segment === 'active' ? active : archived;
 
   // The homework that is shown: the picked one while it exists, else the first active.
   const { open: picked, last, pick, close, stopAt } = useOpenHomework(linked?.assignmentId ?? null, { live, tablet: theme.tablet });
@@ -154,6 +158,21 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
   // A linked homework is shown also when the list does not have it: its own request says whether it exists.
   const known = pickedId !== null && (pickedId === linked?.assignmentId || !data || all.some((homework) => homework.id === pickedId));
   const selectedId = (known ? pickedId : null) ?? all[0]?.id ?? null;
+  // The homework that is open beside the list has its row in it, however old it is.
+  const doneShown = portionWith(archived, doneAsked, theme.tablet ? selectedId : null);
+  const doneRows = archived.slice(0, doneShown);
+  const doneNext = nextFoldedShow(doneShown, archived.length);
+  const moreDone =
+    doneNext === null ? null : (
+      <Button
+        variant="outline"
+        label={dict.students.scope.showMore}
+        onPress={() => setDoneAsked(doneNext)}
+        style={theme.tablet ? styles.moreInPanel : undefined}
+        testID="homeworks-done-more"
+      />
+    );
+  const shown = segment === 'active' ? active : doneRows;
   // The homework the screen chose itself is kept too: the order follows the clock, and a deadline that passes must not
   // swap the panel the student is working in.
   if (theme.tablet && data && selectedId !== null && pickedId !== selectedId) pick({ id: selectedId, byHand: false });
@@ -216,6 +235,8 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
         onNumber={(numberId) => stopAt(detailId, numberId)}
         scrollRef={detailScrollRef}
         parts={parts}
+        // The only one there is stands without a list: there is no row left to press.
+        chosenByPage={theme.tablet && !isOnly && !(picked?.id === detailId && picked.byHand)}
         onUsed={() => {
           if (picked && picked.id === detailId && !picked.byHand) pick({ id: detailId, byHand: true });
         }}
@@ -329,7 +350,8 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
                   </ListCardTitle>
                 ) : null}
                 {archived.length > 0 ? <View style={styles.underTitle} /> : null}
-                {rows(archived, true)}
+                {rows(doneRows, moreDone === null)}
+                {moreDone}
               </Panel>
             )}
             {selectedId ? <HomeworkPanel key={selectedId} assignmentId={selectedId} parts={parts} scrollRef={detailScrollRef} /> : null}
@@ -407,6 +429,7 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
                   </View>
                 ))}
               </ListCard>
+              {segment === 'done' ? moreDone : null}
             </>
           )
         ) : isLoadFailed(homeworks) ? (
@@ -428,4 +451,5 @@ const useStyles = makeStyles((t) => ({
   listPanel: { gap: 0, paddingVertical: t.space.sm },
   // The fill of the selected row starts at its edge: off the title over it.
   underTitle: { height: t.space.xxs },
+  moreInPanel: { marginHorizontal: t.space.card, marginVertical: t.space.sm },
 }));

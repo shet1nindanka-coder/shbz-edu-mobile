@@ -10,6 +10,7 @@ import { makeStyles, useTheme } from '@/theme';
 import { Text, useWideTablet } from '@/ui';
 
 import { attachedPhotos, photoGalleryGroups } from './review-logic';
+import { noPhotosText } from './review-summary';
 import { useCorrectedChecks } from './use-corrected-checks';
 
 /** What a phone's line of the small caption holds: a longer one breaks where its last dot is. */
@@ -72,7 +73,7 @@ export function ReviewPhotoGallery({ studentId, assignment, aiConsent, now, onOp
   if (total === 0) {
     return (
       <Text variant="small" color="textMuted" testID={testID}>
-        {mt.noPhotosYet}
+        {noPhotosText(assignment, m)}
       </Text>
     );
   }

@@ -5,12 +5,13 @@ import { RefreshControl, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { errorText, failedActionText, hasErrorCode, isNetworkError, qk, useApi } from '@/api';
-import type { IssueHomeworkRequest } from '@/api/types';
+import type { AssignBoardTopic, IssueHomeworkRequest } from '@/api/types';
 import { useDateTimeLabels, useDeadlineSuggestion } from '@/components/date-time';
 import { DisclosureRow } from '@/components/disclosure-row';
-import { TopicConditionsNotice, topicOptionLabel } from '@/components/lesson-number-picker';
+import { NumberNotFound, TopicConditionsNotice, TopicTools, topicOptionLabel, useTopicFilter } from '@/components/lesson-number-picker';
 import { LoadFailure, loadFailureOf, refreshFailureOf } from '@/components/load-failure';
 import { NumberSelectCard } from '@/components/number-select-card';
+import { PickedNumbers, pickedNumbersOf } from '@/components/picked-numbers';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { shortDay } from '@/domain/dates';
 import { keepDashes, keepWhen } from '@/domain/keep-together';
@@ -53,6 +54,7 @@ import {
   liveDeadline,
   liveSelection,
   numberNote,
+  numbersOnLessons,
   openingTopicId,
   pickTopic,
   selectedByTopic,
@@ -70,6 +72,7 @@ import { invalidateStudentData } from './invalidate';
 import { StudentDrafts } from './student-drafts';
 import { useStudentDrafts } from './use-student-drafts';
 import { useStudentGone } from './use-student-gone';
+import { listToTop, useToTop } from './use-to-top';
 
 export type AssignTabProps = { studentId: string; chrome: CardChrome };
 
@@ -80,6 +83,9 @@ export type AssignTabProps = { studentId: string; chrome: CardChrome };
 type BarNotice = { tone: 'success' | 'error' | 'neutral'; text: string; assignmentId?: string; passing?: boolean };
 
 const NO_NUMBERS: readonly AssignNumber[] = [];
+const NO_TOPICS: readonly AssignBoardTopic[] = [];
+const FOLDED = { given: false, counted: false };
+const KEEPS_NOTHING = { disabled: true } as const;
 /** The numbers are laid out anew before the list is moved to the one that stood on top. */
 const LAID_OUT_MS = 60;
 
@@ -95,7 +101,9 @@ const LAID_OUT_MS = 60;
  * 28 декабря, 20:00» stands over the emptied form at once — in the head of the list it was above the fold — and so does the
  * reason of a refusal. The drafts prepared for the student and not issued stand on top (98 R19), several of them folded. A
  * number that already counts as done (solved, or with mistakes) cannot be chosen — a homework with it would be born half
- * done, and the server refuses it (98 O4): such numbers are folded after the others, their cards say why.
+ * done, and the server refuses it (98 O4): such numbers are folded after the others, their cards say why. Before them stand, folded too, the numbers
+ * he has been given already. Under the topic one level or a typed number narrows the cards (`TopicTools`), and what is chosen stands by name over the
+ * deadline (`PickedNumbers`): of a hundred and four cards the third level began twenty screens down (round 9).
  *
  * The page opens on the topic the student works on (`openingTopicId`), or on the one pressed in «Не решено» of «Сводка». The button at the
  * bottom always names the next step and is never grey without a word: with nothing chosen it is «Выбрать номера» and brings the topic and
@@ -141,6 +149,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   const now = useNowTick(60_000);
   const onLessons = unmarkedLessonNumbers(lessons.data?.lessons ?? [], now);
   const unfinished = unfinishedHomeworkNumbers(homeworks.data?.assignments ?? [], now);
+  const heldByLessons = numbersOnLessons(lessons.data?.lessons ?? []);
   const suggestion = useDeadlineSuggestion();
 
   const form = useKeptForm(assignFormOf(studentId), { empty: EMPTY_ASSIGN_FORM, isForm: isAssignForm, isEmpty: isAssignFormEmpty });
@@ -156,7 +165,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   if (theme.tablet && titleOpen) setTitleOpen(false);
   const [draftsOpen, setDraftsOpen] = useState(false);
   const [notice, setNotice] = useState<BarNotice | null>(null);
-  const [countedOpen, setCountedOpen] = useState(false);
+  const [foldsOpen, setFoldsOpen] = useState(FOLDED);
   // «ДЗ выдано» goes when the teacher leaves the card: he has read it. One that came while he was away waits for him.
   const focused = useScreenFocused();
   const [wasFocused, setWasFocused] = useState(focused);
@@ -202,8 +211,28 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   });
   const { refreshing, refresh } = usePullRefresh([board, needsConditions && conditions, drafts]);
   const numbers = topic ? withConditions(topic, conditions.data) : NO_NUMBERS;
-  const rows = assignRows(numbers, countedOpen, columns);
+  const givenUntil = new Map(numbers.map((number) => [number.id, number.inHomeworkUntil] as const));
+  /** The topic on the screen, chosen by hand or led to by a typed number. */
+  const showTopic = (next: string) => {
+    setTopicId(next);
+    if (form.kept) form.change({ topicId: next });
+    setFoldsOpen(FOLDED);
+  };
   const picked = liveSelection(topics, selected);
+  const filter = useTopicFilter<AssignNumber>(topics ?? NO_TOPICS, topic && { id: topic.id, numbers }, (next) => showTopic(next));
+  const narrowed = filter.searching || filter.filter.level !== null;
+  const rows = assignRows(
+    filter.shown,
+    {
+      isGiven: (id) => unfinished.has(id) || heldByLessons.has(id) || (givenUntil.get(id) ?? null) !== null,
+      selected: picked,
+      // What a typed number has found is shown, whatever fold it stands in.
+      open: filter.searching ? { given: true, counted: true } : foldsOpen,
+    },
+    columns,
+  )
+    // «Все номера темы уже засчитаны» is of the topic, not of its third level.
+    .filter((row) => row.kind !== 'allCounted' || !narrowed);
   // A number that is gone or has been solved meanwhile leaves the form too: the tab counts by it («Выдать · 2»).
   const liveKey = topics ? picked.join(' ') : null;
   const keptKey = selected.join(' ');
@@ -257,9 +286,8 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
 
   const changeTopic = (next: string) => {
     if (next === topic?.id) return;
-    setTopicId(next);
-    if (form.kept) form.change({ topicId: next });
-    setCountedOpen(false);
+    showTopic(next);
+    filter.reset();
     // The selection is kept across topics (one homework may hold several); the banners go.
     setNotice(null);
   };
@@ -297,6 +325,8 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
     listRef.current?.scrollToOffset({ offset: topicTop.current, animated: !reducedMotion });
     setNotice({ tone: 'neutral', text: m.common.actions.tickNumbers, passing: true });
   };
+
+  useToTop(chrome.toTop, (animated) => listToTop(listRef.current, animated));
 
   const typedTitle = title.trim();
   const refreshFailure = data ? refreshFailureOf(board) : null;
@@ -359,6 +389,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
                 value={topic.id}
                 onChange={changeTopic}
                 placeholder={t.topic}
+                search={{ placeholder: m.common.actions.findTopic, clearLabel: dict.students.scope.reset, nothing: m.common.nothingFound }}
                 closeLabel={m.common.actions.close}
                 disabled={issue.isPending}
                 testID="assign-topic"
@@ -366,6 +397,7 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
             </View>
             <View style={wide ? styles.linksBeside : styles.links}>{links}</View>
           </View>
+          {topic.numbers.length > 0 || filter.missing ? <TopicTools numbers={topic.numbers} {...filter.tools} testID="assign" /> : null}
           {needsConditions && conditions.isError ? (
             <TopicConditionsNotice onRetry={() => void conditions.refetch()} retrying={conditions.isFetching} testID="assign-conditions-error" />
           ) : null}
@@ -375,7 +407,9 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
   );
 
   const body = data ? (
-    !data.deadlinesEnabled ? null : topic ? (
+    !data.deadlinesEnabled ? null : topic && filter.missing ? (
+      <NumberNotFound digits={filter.missing} onReset={filter.reset} testID="assign-not-found" />
+    ) : topic ? (
       <Text variant="small" color="textMuted" testID="assign-no-numbers">
         {m.teacher.assign.noNumbers}
       </Text>
@@ -458,6 +492,8 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
           <Icon name="edit" size={theme.sizes.icon.sm} color="textMuted" />
         </PressableScale>
       ) : null}
+      {/* Which they are, and not only how many: of two topics the cards of one are out of sight. */}
+      <PickedNumbers numbers={pickedNumbersOf(topics ?? NO_TOPICS, picked)} onRemove={toggle} disabled={issue.isPending} testID="assign-picked" />
       {/* A phone stacks the deadline row over the button; a tablet has the width for one row, with the title in it. */}
       <View style={theme.tablet ? styles.barWide : styles.barStack}>
         <View style={[styles.barRow, theme.tablet ? styles.grow : null]}>
@@ -517,6 +553,9 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
       <FlashList
         key={`assign-${columns}`}
         ref={listRef}
+        // Another level, a typed number and its ✕ change the cards, and the page stays where it is: by default the list keeps the first visible card in
+        // place, and the field left the screen with a topic of a hundred (Анна, round 9).
+        maintainVisibleContentPosition={KEEPS_NOTHING}
         onViewableItemsChanged={noteTopRow}
         data={rows}
         keyExtractor={(row) => row.key}
@@ -534,14 +573,15 @@ export function AssignTab({ studentId, chrome }: AssignTabProps) {
               </Text>
             );
           }
-          if (row.kind === 'countedToggle') {
+          if (row.kind !== 'number') {
+            const fold = row.kind === 'givenToggle' ? 'given' : 'counted';
             return (
               <View style={styles.toggle}>
                 <DisclosureRow
-                  label={format(m.common.numbers.counted, { n: row.count })}
+                  label={format(m.common.numbers[fold], { n: row.count })}
                   expanded={row.open}
-                  onToggle={() => setCountedOpen(!row.open)}
-                  testID="assign-counted-toggle"
+                  onToggle={() => setFoldsOpen((current) => ({ ...current, [fold]: !row.open }))}
+                  testID={`assign-${fold}-toggle`}
                 />
               </View>
             );

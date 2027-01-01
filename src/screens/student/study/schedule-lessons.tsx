@@ -4,6 +4,7 @@ import { View, type StyleProp, type ViewInstance, type ViewStyle } from 'react-n
 import type { ScheduleLessonDto } from '@/api/types';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { DayElsewhereRow } from '@/components/schedule-day-elsewhere';
+import { ShowMoreRow } from '@/components/show-more-row';
 import { SCHEDULE_NAME_LINE, ScheduleRowTime, SeatsFigure, useTightScheduleRow } from '@/components/schedule-row-time';
 import { formatInZone } from '@/domain/dates';
 import { keepTogether, nameLines } from '@/domain/keep-together';
@@ -13,9 +14,9 @@ import { studentLessonName } from '@/domain/student-lesson-name';
 import { format, useI18n } from '@/i18n';
 import { Hint, useLessonMove } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, FactLine, Icon, ListCard, ListCardTitle, ListRow, Text, useRowInset } from '@/ui';
+import { FactLine, Icon, ListCard, ListCardTitle, ListRow, Text, useRowInset } from '@/ui';
 
-import { callSeatsLine, lessonBadge, lessonMeta, lessonRowFacts, ownStateOf, topicsLine, type ScheduleListRow } from './schedule-model';
+import { callSeatsLine, lessonBadge, lessonMeta, lessonRowFacts, ownStateOf, signUpRows, topicsLine, type ScheduleListRow } from './schedule-model';
 import { useLessonCardTexts } from './use-lesson-card-texts';
 
 export type ScheduleLessonRowProps = {
@@ -35,9 +36,9 @@ export type ScheduleLessonRowProps = {
 /**
  * One lesson (site `ScheduleLessonList`, after ClassPass / Mindbody): the day, the start time and the duration on the left, then
  * the name on the full width, the state and under it the facts — «Идёт сейчас», «Квадратные функции», «Ведёт …» — and the seats of an
- * open lesson, people and «3/10», on the right. The name leaves out the day and the time that stand beside it («Математика»). The state is a
+ * open lesson of others, people and «3/10», on the right. The name leaves out the day and the time that stand beside it («Математика»). The state is a
  * line of its own over the facts, not a label on the right: a label took a third of a phone's row and tore the title's words. A
- * lesson that is over is muted; «Прошло» is only spoken; where the seats of a coming one stand it has the glyph of a file while the PDF of
+ * lesson that is over is muted and names its topics as it did before; «Прошло» is only spoken; where the seats of a coming one stand it has the glyph of a file while the PDF of
  * its whiteboard is kept (Саша opened five windows to read «PDF доски нет» five times). The row opens a sheet with the action (design §7: a row does not carry buttons). The staff schedule draws its
  * rows the same way.
  */
@@ -111,8 +112,7 @@ export function ScheduleLessonRow({ lesson, onPress, day, ownSaid, moved = false
         moved ? copy.moved : null,
         name,
         hasPdf ? copy.hasPdf : null,
-        // Of a lesson that is over the row names no topics.
-        lesson.enrolled && lesson.status !== 'FINISHED' ? topicsLine(lesson, dict.schedule.nextUp) : null,
+        lesson.enrolled ? topicsLine(lesson, dict.schedule.nextUp) : null,
         ...lessonMeta(lesson, t),
         // A fact of its window (98 §3.5: a row has one): for the eye it is there.
         callSeatsLine(lesson, locale, t.callSeatsForms),
@@ -182,6 +182,8 @@ export type ScheduleLessonListProps = Pick<RowsProps, 'onOpenLesson' | 'dayPlace
   parts: ScheduleListParts;
   /** Nothing of his own is ahead, and nothing else on the page says so: the first line of the card. */
   noneOwn?: boolean;
+  /** «Можно записаться» shows its first rows and «Показать ещё {n}» (`signUpRows`); without it the list is whole. */
+  onShowAll?: () => void;
   /** Where «Можно записаться» begins: a link leads there. */
   otherRef?: Ref<ViewInstance>;
   testID: string;
@@ -191,16 +193,18 @@ export type ScheduleLessonListProps = Pick<RowsProps, 'onOpenLesson' | 'dayPlace
  * The lessons ahead: ONE card, the day in every row (owner 23.12.2026: no headings of days, no counts). Own lessons and the ones
  * to sign up for are two titled parts of it — mixed together the others' were taken for one's own; own lessons alone need no
  * title. The day that is open beside the list is one muted row in its place, «Вт, 29 дек. — под календарём». A newcomer is told
- * first that nothing here is his yet (Тимур: a page of lessons and no word whether he had one); it is not a hint (96 R22). In a tablet
+ * first that nothing here is his yet (Тимур: a page of lessons and no word whether he had one); it is not a hint (96 R22). Under lessons of his
+ * own those of others begin with a few rows (`onShowAll`): fourteen of them stood before the fold of his past ones (Артём, round 9). In a tablet
  * panel the rows lie flat on its padding, on the page they bring the card's.
  */
-export function ScheduleLessonList({ rows, parts, noneOwn = false, otherRef, testID, ...where }: ScheduleLessonListProps) {
+export function ScheduleLessonList({ rows, parts, noneOwn = false, onShowAll, otherRef, testID, ...where }: ScheduleLessonListProps) {
   const theme = useTheme();
   const { dict, m } = useI18n();
   const inset = useRowInset();
+  const others = signUpRows(rows.other, onShowAll === undefined);
   const groups = [
     { key: 'own', title: parts.own, hint: null, rows: rows.own },
-    { key: 'other', title: parts.other, hint: parts.otherHint, rows: rows.other },
+    { key: 'other', title: parts.other, hint: parts.otherHint, rows: others.rows },
   ].filter((group) => group.rows.length > 0);
   return (
     // The spoken name of the whole list: what the titles inside do not say.
@@ -223,8 +227,13 @@ export function ScheduleLessonList({ rows, parts, noneOwn = false, otherRef, tes
           </Hint>
         ) : null,
         // The row over the second title keeps its hairline.
-        <LessonRows key={`${group.key}-rows`} {...where} rows={group.rows} part={group.key} ownSaid={group.title !== null} last={index === groups.length - 1} inset={inset} />,
+        <LessonRows key={`${group.key}-rows`} {...where} rows={group.rows} part={group.key} ownSaid={group.title !== null} last={index === groups.length - 1 && others.hidden === 0} inset={inset} />,
       ])}
+      {onShowAll && others.hidden > 0 ? (
+        <View key="more" style={{ paddingHorizontal: inset ?? theme.space.card }}>
+          <ShowMoreRow count={others.hidden} onPress={onShowAll} testID="schedule-sign-up-more" />
+        </View>
+      ) : null}
     </ListCard>
   );
 }
@@ -285,29 +294,26 @@ function PastFold({ label, expanded, onToggle, onUnfold, toggleStyle, style, tes
   );
 }
 
-export type OverTodayProps = {
-  /** What is over today, by time; from two on they are folded (`todayOrder`). */
+export type DayFoldProps = {
+  label: string;
+  /** What is folded, by time. */
   lessons: readonly ScheduleLessonDto[];
   /** Held by the page: a tablet that is split draws this panel anew. */
   open: boolean;
   onToggle: () => void;
   onOpenLesson: (lesson: ScheduleLessonDto) => void;
   onUnfold: UnfoldHandler;
+  testID: string;
 };
 
-/** «Прошедшие занятия (2)» at the end of today, others' among them. Another day picked and today again — folded again. */
-export function OverToday({ lessons, open, onToggle, onOpenLesson, onUnfold }: OverTodayProps) {
+/**
+ * The one fold of a day, at its end: «Прошедшие занятия (2)» of today, others' among them (`todayOrder`); «Другие занятия (7)» of a day that
+ * is over (`studentPastDay`). Another day picked and this one again — folded again.
+ */
+export function DayFold({ label, lessons, open, onToggle, onOpenLesson, onUnfold, testID }: DayFoldProps) {
   const styles = useStyles();
-  const { dict } = useI18n();
   return (
-    <PastFold
-      label={format(dict.students.lessons.pastLessons, { n: lessons.length })}
-      expanded={open}
-      onToggle={onToggle}
-      onUnfold={onUnfold}
-      toggleStyle={styles.overToggle}
-      testID="schedule-day-over"
-    >
+    <PastFold label={label} expanded={open} onToggle={onToggle} onUnfold={onUnfold} toggleStyle={styles.overToggle} testID={testID}>
       {lessons.map((lesson, index) => (
         <ScheduleLessonRow key={lesson.id} lesson={lesson} onPress={onOpenLesson} divider={index < lessons.length - 1} />
       ))}
@@ -321,23 +327,26 @@ const PAST_STEP = 10;
 export type SchedulePastLessonsProps = Pick<RowsProps, 'rows' | 'onOpenLesson' | 'dayPlace' | 'onShowDay' | 'now'> & {
   /** How many lessons are behind the row; the day that is open elsewhere makes one row of several. */
   total: number;
-  /** How many rows are unfolded, 0 — none; held by the page, as `open` of `OverToday`. */
+  /** How many rows are unfolded, 0 — none; held by the page, as `open` of `DayFold`. */
   shown: number;
   onShown: (shown: number) => void;
   /** Where the fold stands. */
   topRef?: Ref<ViewInstance>;
   onUnfold: UnfoldHandler;
+  /** Under the last of them: from which day on the server gives lessons at all (`scheduleReach`); null — he had none before it. */
+  end?: string | null;
 };
 
 /**
  * «Мои прошедшие занятия (4)» under everything: what is over is folded (owner 23.12.2026). In the month they are only dots, and the last
  * lesson — its topics, the PDF of its whiteboard — had to be found by pressing one day after another. The last one comes first;
- * nothing is over — no row. All of them are the student's own: the row says so, those behind it do not repeat it.
+ * nothing is over — no row. All of them are the student's own: the row says so, those behind it do not repeat it. After a year they are not all
+ * he had: the line under the last one says since when they are (Саша, round 9).
  */
-export function SchedulePastLessons({ rows, total, shown, onShown, topRef, onUnfold, ...where }: SchedulePastLessonsProps) {
+export function SchedulePastLessons({ rows, total, shown, onShown, topRef, onUnfold, end = null, ...where }: SchedulePastLessonsProps) {
   const theme = useTheme();
   const styles = useStyles();
-  const { dict, m } = useI18n();
+  const { m } = useI18n();
   const inset = useRowInset();
   if (total === 0) return null;
   return (
@@ -351,13 +360,21 @@ export function SchedulePastLessons({ rows, total, shown, onShown, topRef, onUnf
       toggleStyle={theme.tablet ? null : styles.pastToggle}
       testID="schedule-past"
       after={
-        rows.length > shown ? (
-          <Button variant="outline" label={dict.students.scope.showMore} onPress={() => onShown(shown + PAST_STEP)} testID="schedule-past-more" />
-        ) : null
+        rows.length > shown || end === null ? null : (
+          <Text variant="small" color="textMuted" style={theme.tablet ? null : styles.pastEnd} testID="schedule-past-end">
+            {end}
+          </Text>
+        )
       }
     >
       <ListCard testID="schedule-past">
-        <LessonRows {...where} rows={rows.slice(0, shown)} part="past" ownSaid last inset={inset} />
+        <LessonRows {...where} rows={rows.slice(0, shown)} part="past" ownSaid last={rows.length <= shown} inset={inset} />
+        {/* As the last row of «Можно записаться» right over it: one thing had two looks in one column (Саша, round 9). */}
+        {rows.length > shown ? (
+          <View key="more" style={{ paddingHorizontal: inset ?? theme.space.card }}>
+            <ShowMoreRow count={Math.min(PAST_STEP, rows.length - shown)} onPress={() => onShown(shown + PAST_STEP)} testID="schedule-past-more" />
+          </View>
+        ) : null}
       </ListCard>
     </PastFold>
   );
@@ -368,6 +385,8 @@ const useStyles = makeStyles((t) => ({
   past: { gap: t.space.xs },
   // On the page the row stands level with the text of the cards around it, as in «Занятия» of the staff.
   pastToggle: { paddingHorizontal: t.space.xxs },
+  // Level with the texts of the rows over it.
+  pastEnd: { paddingHorizontal: t.space.card },
   // … and inside the card of the day with its rows.
   overToggle: { paddingHorizontal: t.space.card },
 }));

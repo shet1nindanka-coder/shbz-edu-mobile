@@ -6,7 +6,7 @@
 /// <reference path="../node_modules/@types/node/test.d.ts" />
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isNumberLocked } from "@/components/lesson-number-picker/logic";
+import { isNumberLocked, type PickerNumber, type PickerTopic } from "@/components/lesson-number-picker/logic";
 import { MAX_PLAN_ITEMS } from "@/domain/lesson-plan";
 import { fixedOffsetZone, toLocalDateTimeInput } from "@/domain/time-zone";
 import {
@@ -32,6 +32,7 @@ import {
   toggleId,
   type LessonWhen,
 } from "@/screens/planner/lessons/new-lesson-logic";
+import { composePickerTopics } from "@/screens/planner/shared/lesson-picker-topics";
 
 const MSK = fixedOffsetZone(180);
 const UTC = fixedOffsetZone(0);
@@ -301,4 +302,47 @@ test("studentBusyAt: his nearest lesson with another teacher, once and never the
   assert.equal(studentBusyAt(slot, at(six), [{ startsAt: six, isOpen: false, studentNames: ["Кирилл Зайцев"] }])?.at, six);
   // Moved by half an hour, the lesson does not warn about itself.
   assert.equal(studentBusyAt(slot, { ...at("2026-12-28T15:30:20.000Z"), movedFrom: "2026-12-28T15:30:00.000Z" }, []), null);
+});
+
+test("composePickerTopics: a new lesson knows of a number what «Выдать» does — a solved one is folded, not locked (Игорь, round 9)", () => {
+  const number = (id: string, patch: Partial<PickerNumber> = {}): PickerNumber => ({ id, number: id, status: null, lessonMark: null, inHomeworkUntil: null, ...patch });
+  const until = "2026-12-31T17:00:00.000Z";
+  const topics: PickerTopic[] = [
+    {
+      id: "top",
+      title: "Тема",
+      totalNumbers: 6,
+      conditionsLoaded: true,
+      numbers: [
+        number("free"),
+        number("solved", { status: "GREEN", inHomeworkUntil: until }),
+        number("mistakes", { status: "YELLOW", lessonMark: "past" }),
+        number("tomorrow", { lessonMark: "planned" }),
+        number("yesterday", { status: "RED", lessonMark: "past" }),
+        number("home", { inHomeworkUntil: until, lessonMark: "past" }),
+      ],
+    },
+  ];
+  const facts = {
+    statusOf: () => null,
+    noteOf: (id: string) => ({ tomorrow: "На занятии завтра, 19:00", yesterday: "На занятии вчера, ещё без отметки", home: "Уже в ДЗ, срок прошёл", solved: "На занятии вчера" })[id] ?? null,
+    isOnLesson: (id: string) => id === "yesterday",
+    isOnLessonAhead: (id: string) => id === "tomorrow",
+    isGiven: (id: string) => id === "tomorrow" || id === "home",
+  };
+  const shown = (known?: typeof facts) =>
+    composePickerTopics(topics, known)[0]?.numbers.map(({ id, counted, blockedReason, given, lessonMark, note, inHomeworkUntil }) => [id, counted, blockedReason ?? null, given ?? null, lessonMark, note, inHomeworkUntil]);
+  assert.deepEqual(shown(facts), [
+    ["free", false, null, false, null, null, null],
+    // Done: until when it was given, and where it stands, is no news.
+    ["solved", true, null, false, null, null, null],
+    ["mistakes", true, null, false, "past", null, null],
+    // The note says the lesson better than the mark does; it is said once.
+    ["tomorrow", false, null, true, null, "На занятии завтра, 19:00", null],
+    ["yesterday", false, null, false, null, "На занятии вчера, ещё без отметки", null],
+    // A note about a homework takes the lesson nothing away.
+    ["home", false, null, true, "past", "Уже в ДЗ, срок прошёл", until],
+  ]);
+  // Nothing known but the form itself: his marks are there.
+  assert.deepEqual(shown()?.map(([id, counted]) => [id, counted]), [["free", false], ["solved", true], ["mistakes", true], ["tomorrow", false], ["yesterday", false], ["home", false]]);
 });

@@ -3,11 +3,12 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 
 import type { JournalEntry } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
+import { capitalized } from '@/domain/text';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, Chip, Text } from '@/ui';
 
-import { costText, durationText, entryFailure, entrySectionLabel, entrySummary, entryTargetLabel, metaJson, tokensText, whoText } from './journal-logic';
+import { costText, durationText, editedNumbers, entryFailure, entrySectionLabel, entrySummary, entryTargetLabel, metaJson, tokensText, whoText } from './journal-logic';
 
 export type JournalDetailBodyProps = {
   entry: JournalEntry;
@@ -39,6 +40,8 @@ export function JournalDetailBody({ entry, onOpenHistory, onOnlyActor }: Journal
   const target = [entry.targetType, entryTargetLabel(entry, dict.common.numberSign)].filter(Boolean).join(' · ');
   // A summary that only repeats the action is left out: the action is the title of the sheet or the panel.
   const subline = [entry.progressTarget, entrySummary(entry)].filter(Boolean).join(' · ');
+  // Which numbers they are: the sentence over it has only how many.
+  const edited = editedNumbers(entry, m.teacher.aiEditScript);
   const planner = entry.planner;
   // The provider's own words stay under what they mean: they are what is looked up.
   const meaning = entryFailure(entry, m.developer);
@@ -71,6 +74,11 @@ export function JournalDetailBody({ entry, onOpenHistory, onOnlyActor }: Journal
       {subline ? (
         <Text variant="body" selectable testID="journal-detail-summary">
           {subline}
+        </Text>
+      ) : null}
+      {edited ? (
+        <Text variant="body" selectable testID="journal-detail-numbers">
+          {capitalized(edited)}
         </Text>
       ) : null}
 

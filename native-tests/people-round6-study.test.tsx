@@ -197,10 +197,15 @@ describe('«Расписание» (Даша, Тимур, Софья, Саша, 
     expect(textIn(app, 'schedule-to-sign-up')).toBe(`Можно записаться · ${open.length}`);
     expect(open.length).toBeGreaterThan(listed.length);
     expect(textIn(app, 'schedule-day-elsewhere-other')).toMatch(new RegExp(`под календарём${open.length - listed.length}$`));
-    expect(idsOf(app, 'schedule-list', /^schedule-lesson-les_[a-z_\d]+$/)).toEqual(expect.arrayContaining(listed.map((lesson) => `schedule-lesson-${lesson.id}`)));
+    // Four rows of them until he asks for the rest (round 9); the button leads to them all.
+    const inList = () => idsOf(app, 'schedule-list', /^schedule-lesson-les_[a-z_\d]+$/);
+    const all = listed.map((lesson) => `schedule-lesson-${lesson.id}`);
+    expect(inList()).not.toEqual(expect.arrayContaining(all));
     const heard = listen();
     await tap(app, '#schedule-to-sign-up');
+    await wait(app, 100, 'the whole list');
     expect(heard()).toContain('Можно записаться');
+    expect(inList()).toEqual(expect.arrayContaining(all));
   });
 
   it('a newcomer: the list is at the top, no line leads to it, and no card says a third time that there was no homework', async () => {
@@ -223,7 +228,7 @@ describe('«Расписание» (Даша, Тимур, Софья, Саша, 
   it('the month does not jump: a shorter day leaves the room of the highest one until the month is turned', async () => {
     const app = await visit({ as: 'timur@example.com', url: '/student/deadlines' });
     const measure = async (height: number) => {
-      const panel = byTestId(app, 'schedule-day-panel') as HostNode;
+      const panel = byTestId(app, 'schedule-day-body') as HostNode;
       await app.rntl.fireEvent(panel as never, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 340, height } } });
     };
     const room = () => (byTestId(app, 'schedule-day-room')?.props.style as { height?: number } | undefined)?.height ?? 0;

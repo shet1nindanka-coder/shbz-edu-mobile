@@ -88,6 +88,7 @@ export function createDeveloperAccounts(ctx: MockContext): DeveloperAccountsApi 
             nextLessonAt: q.nextLessonAt(student.id, now),
             redCount: q.redCount(student.id),
             lastActiveAt: fact.lastActiveAt,
+            isNamesake: q.namesakeLogin(student.id) !== null,
           };
         });
         const response: AccountListPage = { query: text, filters, scope, counts, show, role, consents: ctx.consent.countsFor(developer), ...result };

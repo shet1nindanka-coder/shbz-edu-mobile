@@ -10,7 +10,7 @@ export type StudentRowProps = {
   student: AccountStudentRow;
   /** The clock of the list: «занимался вчера» counts calendar days of the device zone. */
   now: number;
-  /** Another row of the list bears the same name: the caption is the login. */
+  /** Another student of the school has the same name: the caption begins with the login. */
   namesake: boolean;
   /** What the list was filtered by: the caption answers it (`studentRowTexts`). */
   asked: AskedFact;
@@ -26,7 +26,7 @@ export type StudentRowProps = {
  * A student of the accounts list (93-sync-developer C4, 94 R5; the teacher's students row pattern): the
  * avatar, the name, ONE muted caption — the first part of the shared details line («занятие сегодня в 17:00»,
  * else the homework, the unsolved count, the activity; device zone) — and on the right the star of the
- * developer's favorites. For one of two full namesakes the caption is the login: nothing else tells them apart
+ * developer's favorites. For one of two full namesakes the caption begins with the login: nothing else tells them apart
  * (docs/design/glass-over-paper.md §1a). The whole row opens the student's card (login, password reset and deletion live in
  * its «⋯»); the star toggles at once. A screen reader hears the login and the whole line.
  */
@@ -44,6 +44,7 @@ export function StudentRow({ student, now, namesake, asked, divider, onPress, on
       <ListRow
         left={<Avatar name={student.name} tone="neutral" />}
         title={student.name}
+        titleLines={3}
         subtitle={caption}
         subtitleLines={2}
         right={<View style={styles.starSlot} />}

@@ -289,7 +289,7 @@ export function HomeworkActions({ assignment, label, stats, unmarkedSaid, bar, a
   );
 }
 
-/** What stands beside the figures: a chip where marks were not saved, a number or a photo is not looked at yet, else quiet words. */
+/** What stands beside the figures: a chip where marks were not saved, a number or a photo is not looked at yet or not all of them are marked, else quiet words. */
 export function HomeworkAside({ aside, assignmentId }: { aside: ReviewAside | null; assignmentId: string }) {
   const styles = useStyles();
   if (!aside) return null;
@@ -300,7 +300,7 @@ export function HomeworkAside({ aside, assignmentId }: { aside: ReviewAside | nu
       </Text>
     );
   }
-  return <Chip tone={aside.kind === 'lost' ? 'red' : aside.kind === 'waiting' ? 'yellow' : 'muted'} label={aside.text} testID={`review-${aside.kind}-${assignmentId}`} style={styles.chip} />;
+  return <Chip tone={aside.kind === 'lost' ? 'red' : aside.kind === 'waiting' || aside.begun ? 'yellow' : 'muted'} label={aside.text} testID={`review-${aside.kind}-${assignmentId}`} style={styles.chip} />;
 }
 
 /** Photos came today, whatever else is to be said of the homework. */

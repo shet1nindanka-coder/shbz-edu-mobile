@@ -123,9 +123,9 @@ const SOON_DAYS = 3;
  * and in the history behind the row. Call comments never go into it: a row can be read over a shoulder, a
  * comment only in the opened history.
  *
- * A full namesake of another row has the login there instead, whatever the state: two «Егор Лебедев» cannot be told
- * apart otherwise, and the call would be written to the wrong one (95 §2.1 item 5; the one exception of design §1a). `unsaved` —
- * a call is typed about him and not in the journal.
+ * A full namesake of another student begins with the login, whatever the state: two «Егор Лебедев» cannot be told
+ * apart otherwise, and the call would be written to the wrong one (95 §2.1 item 5; the one exception of design §1a); what every row says follows
+ * it. `unsaved` — a call is typed about him and not in the journal.
  *
  * `consentNote` — «согласия ещё нет» of a student whose parent has not answered about the AI (100 §6.7): the call is the moment to ask, the
  * list is where it is chosen whom to call. It is the last part, alone where the row has nothing else to say, and never a chip.
@@ -135,9 +135,9 @@ export function callRowCaption(
   t: CallsDict,
   texts: RowTexts,
   locale: Locale,
-  { consentNote, ...state }: { namesake?: boolean; unsaved?: boolean; consentNote?: string } = {},
+  { consentNote, namesake = false, unsaved = false }: { namesake?: boolean; unsaved?: boolean; consentNote?: string } = {},
 ): string | undefined {
-  return [callFact(student, t, texts, locale, state), student.consentPending ? consentNote : undefined].filter(Boolean).join(" · ") || undefined;
+  return [namesake ? student.studentLogin : undefined, callFact(student, t, texts, locale, unsaved), student.consentPending ? consentNote : undefined].filter(Boolean).join(" · ") || undefined;
 }
 
 function callFact(
@@ -145,9 +145,8 @@ function callFact(
   t: CallsDict,
   texts: RowTexts,
   locale: Locale,
-  { namesake = false, unsaved = false }: { namesake?: boolean; unsaved?: boolean },
+  unsaved: boolean,
 ): string | undefined {
-  if (namesake) return student.studentLogin;
   if (unsaved) return texts.unsaved;
   const { state, daysSinceAnchor, daysUntilDue } = student.reminder;
   const calm = state === "ok";
@@ -160,12 +159,9 @@ function callFact(
   return daysSinceAnchor <= 0 || daysUntilDue <= SOON_DAYS ? reached : undefined;
 }
 
-/**
- * Ids of the rows whose name another row on the screen bears too. Looked for among everything that is shown, not among
- * the server's portion: the student who was just called may no longer be in it.
- */
+/** Ids of the rows whose name another student of the school bears too (`isNamesake`); of an answer without that field — another row on the screen. */
 export function callNamesakes(rows: readonly ParentCallStudentOverview[]): ReadonlySet<string> {
-  return new Set(namesakeIds(rows.map((row) => ({ id: row.studentId, name: row.studentName }))));
+  return new Set([...namesakeIds(rows.map((row) => ({ id: row.studentId, name: row.studentName }))), ...rows.filter((row) => row.isNamesake).map((row) => row.studentId)]);
 }
 
 // ───────────────────────────── the day of a call ─────────────────────────────

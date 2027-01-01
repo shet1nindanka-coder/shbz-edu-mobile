@@ -81,7 +81,7 @@ import { planErrorValue, planSelectionCounts } from "@/domain/plan-error";
 import { planItemsOverLimit } from "@/domain/plan-items-limit";
 import { clippedText, isStorableDate } from "@/domain/storable";
 import { countByDay, daySpan, monthSpan, parseScheduleAddress, type TimeSpan } from "@/domain/schedule-address";
-import { matchesUserSearch, namesakeIds, nextStudentListShow, parseStudentListParams, resolveStudentListScope } from "@/domain/student-list";
+import { matchesUserSearch, nextStudentListShow, parseStudentListParams, resolveStudentListScope } from "@/domain/student-list";
 import { DEVICE_ZONE, nextZonedMidnight, zonedDayKey, zonedDayStart } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { format } from "@/lib/i18n/format";
@@ -1210,12 +1210,6 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
   const startOf = (lesson: Lesson): number => (lesson.startsAt ? new Date(lesson.startsAt).getTime() : Number.NaN);
   const byStart = (left: Lesson, right: Lesson): number => startOf(left) - startOf(right) || left.id.localeCompare(right.id);
 
-  /** Logins of the students of `rows` who share their full name with another student of `rows`; null for everyone else. */
-  const namesakeLogin = (rows: readonly MockUser[]): ((student: MockUser) => string | null) => {
-    const ids = new Set(namesakeIds(rows));
-    return (student) => (ids.has(student.id) ? student.email : null);
-  };
-
   /**
    * The start a teacher sets — a new lesson or a move: an instant that is still ahead (`parseFutureStartsAt`), else the
    * refusal of the site. A move has no text of its own for a missing time.
@@ -1285,13 +1279,11 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         matchesUserSearch(student, params.query),
       );
       const page = found.slice(0, params.show);
-      // Two students of the shown page with one full name are told apart by the login.
-      const loginOf = namesakeLogin(page);
       return {
         scope,
         counts: { favorites: favorites.size, all: all.length },
         total: found.length,
-        students: page.map((student) => ({ id: student.id, name: student.name, login: loginOf(student), favorite: favorites.has(student.id) })),
+        students: page.map((student) => ({ id: student.id, name: student.name, login: q.namesakeLogin(student.id), favorite: favorites.has(student.id) })),
         nextShow: nextStudentListShow(params.show, found.length),
         callsEnabled: ctx.lessonCalls.isOnFor([user.id]),
       };
@@ -1303,8 +1295,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       if (!studentId) throw errors.notFound("studentNotFound");
       const student = ctx.guard.student(user, studentId);
       return {
-        // Here the namesakes are looked for on the whole platform: the form shows one student, not a list.
-        member: { id: student.id, name: student.name, login: namesakeLogin(q.allStudents())(student), speed: q.profile(student.id)?.speed ?? null },
+        member: { id: student.id, name: student.name, login: q.namesakeLogin(student.id), speed: q.profile(student.id)?.speed ?? null },
         aiByNoteOnly: aiByNoteOnly(student.id),
         aiAvailable: plannerAvailable("LESSON"),
         composeTopics: composeTopics(student.id),
@@ -1920,8 +1911,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const lessonId = ctx.validate.id(source.lessonId);
       const studentId = ctx.validate.id(source.studentId);
       const texts = ctx.dict().planner.homeworkPlans.new;
-      const loginOf = namesakeLogin(q.allStudents());
-      const member = (student: MockUser) => ({ id: student.id, name: student.name, login: loginOf(student), aiByNoteOnly: aiByNoteOnly(student.id) });
+      const member = (student: MockUser) => ({ id: student.id, name: student.name, login: q.namesakeLogin(student.id), aiByNoteOnly: aiByNoteOnly(student.id) });
       const aiAvailable = plannerAvailable("HOMEWORK");
 
       if (lessonId) {
@@ -2075,7 +2065,6 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const sourceVisible = source !== undefined && source.kind === "LESSON" && leads(user, source);
       // The topics of the draft, the main one first: they stand first in the number picker.
       const topicIds: string[] = topic ? [topic.id] : [];
-      const loginOf = namesakeLogin(q.allStudents());
 
       const participants: HomeworkPlanParticipant[] = q
         .participants(plan.id)
@@ -2096,14 +2085,13 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
                 studentStatus: item.studentStatus,
               };
             });
-          const student = q.student(participant.studentId);
           const statuses: Record<string, HomeworkNumberStatus> = {};
           for (const [homeworkNumberId, status] of q.statusMap(participant.studentId)) if (status) statuses[homeworkNumberId] = status;
           return {
             id: participant.id,
             studentId: participant.studentId,
             studentName: studentName(participant.studentId),
-            studentLogin: student ? loginOf(student) : null,
+            studentLogin: q.namesakeLogin(participant.studentId),
             planSummary: participant.planSummary,
             planGeneratedAt: participant.planGeneratedAt,
             planError: participant.planError,

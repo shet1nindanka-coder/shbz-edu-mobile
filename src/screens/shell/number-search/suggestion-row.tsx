@@ -53,7 +53,7 @@ export function SuggestionRow({ item, typed, mark = null, divider, onPress }: Su
             {item.topicTitle}
           </Text>
           {level === null ? null : (
-            <Text variant="small" color="textMuted">
+            <Text variant="small" color="textMuted" numberOfLines={1} style={styles.level}>
               {`\u00a0· ${level}`}
             </Text>
           )}
@@ -74,5 +74,7 @@ const useStyles = makeStyles((t) => ({
   texts: { flex: 1, minWidth: 0 },
   about: { flexDirection: 'row' },
   topic: { flexShrink: 1 },
+  // A long topic is cut, and the level is not broken under it: the rows are of one height.
+  level: { flexShrink: 0 },
   pressed: { opacity: 0.6 },
 }));

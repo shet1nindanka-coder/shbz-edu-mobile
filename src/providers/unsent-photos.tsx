@@ -6,7 +6,10 @@
  *   const { photos, progress, failure, rejected, shots } = useUnsentPhotos({ kind: 'homework', id: assignmentId });
  *   const keys = unsentPhotos.add(place, files, { cropping: true });   // the moment they are taken, BEFORE the crop window
  *   unsentPhotos.settle(keys[0], cropped);                             // … its answer; null — left out. A homework shot goes up now
- *   const { left, rejected } = await unsentPhotos.send(assignmentId);  // «Загрузить», «Сдать на проверку»
+ *   unsentPhotos.settle(keys[0], cropped, { hold: true });             // … or waits for the press: the AI is off, attached is handed in
+ *   const { left, rejected } = await unsentPhotos.send(assignmentId);  // «Загрузить», «Сдать на проверку»: what waits goes up
+ *
+ * A shot that waits with `tried: false` is held: nothing has broken off, he has not pressed yet. One with `tried: true` was on its way.
  *
  * Shots of a number of a lesson: the page sends them itself (`submitLessonItem`), all of the number at once —
  * `unsentPhotos.markTried(keys, item.submission?.id ?? null)` before the request, `unsentPhotos.remove(keys)` when the lesson has
@@ -57,7 +60,7 @@ function ours(): { store: UnsentPhotosStore; sender: UnsentPhotoSender } {
 /** What the pages of a student do with their shots; see the header of this file. */
 export const unsentPhotos: Pick<UnsentPhotoSender, 'add' | 'settle' | 'remove' | 'markTried' | 'send' | 'waitSeconds' | 'dismissRejected'> = {
   add: (place, files, options) => ours().sender.add(place, files, options),
-  settle: (key, file) => ours().sender.settle(key, file),
+  settle: (key, file, options) => ours().sender.settle(key, file, options),
   remove: (keys) => ours().sender.remove(keys),
   markTried: (keys, handInId) => ours().sender.markTried(keys, handInId),
   send: (assignmentId) => ours().sender.send(assignmentId),

@@ -3,7 +3,7 @@
 // set with a swipe pager. Images zoom and pan; a PDF is shown in-app where the platform can (iOS, web)
 // and handed to another app elsewhere; DOCX is always handed off. Render it inside a route or inside
 // `FileViewerModal`.
-import { useEffect, useRef, useState } from 'react';
+import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Platform,
   ScrollView,
@@ -13,6 +13,8 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type ScrollViewInstance,
+  type StyleProp,
+  type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -21,7 +23,7 @@ import { format } from '@/lib/i18n/format';
 import { SHARE_IS_DOWNLOAD } from '@/services/files/file-actions';
 import { useFileService } from '@/services/files/file-service-context';
 import { makeStyles, useTheme } from '@/theme';
-import { IconButton, Notice, Spinner, Text, accessibilityLabelOf } from '@/ui';
+import { IconButton, Notice, Spinner, Text, accessibilityLabelOf, coveredAccessibilityProps } from '@/ui';
 
 import { DocumentPage } from './document-page';
 import { PageMessage } from './page-message';
@@ -57,15 +59,37 @@ export type FileViewerProps = {
    * (`FileViewerModal`), never from a URL: anybody writes those.
    */
   note?: string;
+  /**
+   * The buttons of the page under the picture — the marks of the number whose solution it is: a teacher read the photo, closed it, and looked for the
+   * number again (Игорь, round 9). On the card's colour under a hairline, above the home indicator, at most 560 wide on a tablet; its height is taken
+   * from the picture, never laid over it. While the picture is zoomed it goes and keeps its room. From the page that opens the viewer over
+   * itself only, as `note`, and never together with it. Its first row may have an arrow at each end: `useViewerArrowRoom()`.
+   */
+  footer?: ReactNode;
+  /** Another photo is on the screen: whose it is, the footer has to know. Not called for the first one. */
+  onIndexChange?: (fileId: string) => void;
   onClose: () => void;
   testID?: string;
 };
+
+const ArrowRoomContext = createContext(0);
+
+/**
+ * In a browser a set of photos has two arrows; over a footer they stand at the two ends of its first row, outside the picture. This is the room that row
+ * leaves at each end, 0 where there are none (a phone swipes).
+ */
+export function useViewerArrowRoom(): number {
+  return use(ArrowRoomContext);
+}
+
+/** On a tablet the buttons stay together under the middle of the picture. */
+const FOOTER_MAX_WIDTH = 560;
 
 function clampIndex(index: number, count: number): number {
   return Math.min(Math.max(0, Math.floor(index) || 0), Math.max(0, count - 1));
 }
 
-export function FileViewer({ files: givenFiles, initialIndex = 0, title, spokenTitle, describeIds, onRemove, removeLabel, note, onClose, testID }: FileViewerProps) {
+export function FileViewer({ files: givenFiles, initialIndex = 0, title, spokenTitle, describeIds, onRemove, removeLabel, note, footer, onIndexChange, onClose, testID }: FileViewerProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { files, pendingIds, missingIds, failedIds, retry: retryDescribe } = useDescribedFiles(givenFiles, describeIds);
@@ -99,14 +123,18 @@ export function FileViewer({ files: givenFiles, initialIndex = 0, title, spokenT
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageWidth, files.length]);
 
+  const showIndex = (next: number) => {
+    setIndex(next);
+    setZoomed(false);
+    const shown = files[next];
+    if (shown && next !== safeIndex) onIndexChange?.(shown.id);
+  };
+
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     // A window that has just been turned scrolls by itself, its pages still of the old width: nobody has gone to another photo.
     if (pageWidth <= 0 || Math.abs(event.nativeEvent.layoutMeasurement.width - pageWidth) >= 1) return;
     const next = clampIndex(Math.round(event.nativeEvent.contentOffset.x / pageWidth), files.length);
-    if (next !== safeIndex) {
-      setIndex(next);
-      setZoomed(false);
-    }
+    if (next !== safeIndex) showIndex(next);
   };
 
   const onBodyLayout = (event: LayoutChangeEvent) => {
@@ -117,8 +145,7 @@ export function FileViewer({ files: givenFiles, initialIndex = 0, title, spokenT
   const goTo = (next: number) => {
     const target = clampIndex(next, files.length);
     pager.current?.scrollTo({ x: target * pageWidth, animated: true });
-    setIndex(target);
-    setZoomed(false);
+    showIndex(target);
   };
 
   if (!current) return null;
@@ -128,6 +155,16 @@ export function FileViewer({ files: givenFiles, initialIndex = 0, title, spokenT
   const describing = pendingIds.has(current.id) || missingIds.has(current.id) || failedIds.has(current.id);
   // A deep link names files by id only: their name is not shown (viewer-handoff.ts), a neutral word is.
   const heading = title ?? viewerFileName(current, m.common.files.untitled);
+  // A browser has no swipe for a mouse.
+  const arrows = many && Platform.OS === 'web';
+  const arrowsOf = (left: StyleProp<ViewStyle>, right: StyleProp<ViewStyle>) => (
+    <>
+      {safeIndex > 0 ? <IconButton icon="chevronLeft" accessibilityLabel={m.common.files.previousFile} onPress={() => goTo(safeIndex - 1)} style={left} /> : null}
+      {safeIndex < files.length - 1 ? (
+        <IconButton icon="chevronRight" accessibilityLabel={m.common.files.nextFile} onPress={() => goTo(safeIndex + 1)} style={right} />
+      ) : null}
+    </>
+  );
 
   return (
     <View
@@ -227,30 +264,11 @@ export function FileViewer({ files: givenFiles, initialIndex = 0, title, spokenT
           />
         )}
 
-        {many && Platform.OS === 'web' && !zoomed ? (
-          <>
-            {safeIndex > 0 ? (
-              <IconButton
-                icon="chevronLeft"
-                accessibilityLabel={m.common.files.previousFile}
-                onPress={() => goTo(safeIndex - 1)}
-                style={[styles.arrow, styles.arrowLeft]}
-              />
-            ) : null}
-            {safeIndex < files.length - 1 ? (
-              <IconButton
-                icon="chevronRight"
-                accessibilityLabel={m.common.files.nextFile}
-                onPress={() => goTo(safeIndex + 1)}
-                style={[styles.arrow, styles.arrowRight]}
-              />
-            ) : null}
-          </>
-        ) : null}
+        {arrows && !footer && !zoomed ? arrowsOf([styles.arrow, styles.arrowLeft], [styles.arrow, styles.arrowRight]) : null}
       </View>
 
       {actions.error ? (
-        <View style={[styles.notice, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+        <View style={[styles.notice, { paddingBottom: footer ? theme.space.sm : Math.max(insets.bottom, 16) }]}>
           <Notice
             tone="error"
             text={actions.error}
@@ -258,7 +276,7 @@ export function FileViewer({ files: givenFiles, initialIndex = 0, title, spokenT
             dismissLabel={m.common.actions.close}
           />
         </View>
-      ) : (
+      ) : footer ? null : (
         <View style={{ paddingBottom: insets.bottom }}>
           {note ? (
             <View style={{ minHeight: noteRoom }} onLayout={(event) => setNoteRoom(Math.round(event.nativeEvent.layout.height))}>
@@ -271,6 +289,20 @@ export function FileViewer({ files: givenFiles, initialIndex = 0, title, spokenT
           ) : null}
         </View>
       )}
+
+      {footer ? (
+        // Zoomed, it is only out of sight: without its room the picture would be fitted anew in the middle of a pinch.
+        <View
+          {...coveredAccessibilityProps(zoomed)}
+          testID={testID ? `${testID}-footer` : undefined}
+          style={[styles.footer, { paddingBottom: Math.max(insets.bottom, theme.space.md) }, zoomed ? styles.gone : null]}
+        >
+          <View style={styles.footerColumn}>
+            <ArrowRoomContext value={arrows ? theme.sizes.iconCircle + theme.space.sm : 0}>{footer}</ArrowRoomContext>
+            {arrows ? arrowsOf(styles.footerArrowLeft, styles.footerArrowRight) : null}
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -414,4 +446,17 @@ const useStyles = makeStyles((t) => ({
   arrowRight: { right: 10 },
   notice: { paddingHorizontal: t.space.gutter, paddingTop: 10, backgroundColor: t.colors.softBg },
   note: { paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm },
+  footer: {
+    alignItems: 'center',
+    paddingHorizontal: t.space.gutter,
+    paddingTop: t.space.sm,
+    backgroundColor: t.colors.cardBg,
+    borderTopWidth: t.borders.hairline,
+    borderTopColor: t.colors.rowBorder,
+  },
+  // `pointerEvents`: a press there belongs to the picture, which is as good as the whole page now.
+  gone: { opacity: 0, pointerEvents: 'none' },
+  footerColumn: { width: '100%', maxWidth: FOOTER_MAX_WIDTH },
+  footerArrowLeft: { position: 'absolute', top: 0, left: 0 },
+  footerArrowRight: { position: 'absolute', top: 0, right: 0 },
 }));

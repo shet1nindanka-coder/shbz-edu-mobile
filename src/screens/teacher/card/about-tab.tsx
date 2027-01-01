@@ -13,11 +13,13 @@ import { makeStyles, useTheme } from '@/theme';
 import { LoadingState } from '@/ui';
 
 import { ConsentLine } from '../consents/consent-line';
+import { ConsentSheet } from '../consents/consent-sheet';
 import { useStudentConsent } from '../consents/use-student-consent';
 import { AboutContent } from './about-content';
 import { CardScreen, type CardChrome } from './card-screen';
 import { useAboutReads } from './use-about-reads';
 import { useStudentGone } from './use-student-gone';
+import { useToTop } from './use-to-top';
 
 export type AboutTabProps = {
   studentId: string;
@@ -56,6 +58,7 @@ export function AboutTab({ studentId, chrome, consentChanges }: AboutTabProps) {
   const failure = loadFailureOf(overview);
   const { refreshing, refresh } = usePullRefresh([overview, consent, ...queries]);
   const data = overview.data;
+  const [messageOpen, setMessageOpen] = useState(false);
   const noConsent = consent.data === undefined && loadFailureOf(consent) !== null;
 
   // Both are asked for at once and come together; what was read before the page was opened is shown at once.
@@ -72,6 +75,8 @@ export function AboutTab({ studentId, chrome, consentChanges }: AboutTabProps) {
     if (consentChanges > 0) scrollRef.current?.scrollTo({ y: 0, animated: true });
   }, [consentChanges]);
 
+  useToTop(chrome.toTop, (animated) => scrollRef.current?.scrollTo({ y: 0, animated }));
+
   let content;
   if (!data || !settled) {
     content = failure ? (
@@ -83,33 +88,36 @@ export function AboutTab({ studentId, chrome, consentChanges }: AboutTabProps) {
     content = (
       <View style={styles.page}>
         {/* It did not come: the page works without it. */}
-        {noConsent ? null : <ConsentLine consent={consent.data} now={now} />}
+        {noConsent ? null : <ConsentLine consent={consent.data} now={now} onMessage={() => setMessageOpen(true)} />}
         <AboutContent studentId={studentId} data={data} reads={reads} now={now} scrollRef={scrollRef} />
       </View>
     );
   }
 
   return (
-    <CardScreen chrome={chrome}>
-      <ScrollView
-        ref={scrollRef}
-        contentContainerStyle={listStyle}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={refresh}
-            tintColor={theme.colors.accentSolid}
-            colors={[theme.colors.accentSolid]}
-            progressBackgroundColor={theme.colors.cardBg}
-          />
-        }
-        testID="about-scroll"
-      >
-        {content}
-      </ScrollView>
-    </CardScreen>
+    <>
+      <CardScreen chrome={chrome}>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={listStyle}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={refresh}
+              tintColor={theme.colors.accentSolid}
+              colors={[theme.colors.accentSolid]}
+              progressBackgroundColor={theme.colors.cardBg}
+            />
+          }
+          testID="about-scroll"
+        >
+          {content}
+        </ScrollView>
+      </CardScreen>
+      <ConsentSheet row={messageOpen ? (consent.data ?? null) : null} now={now} leadsOn={false} onClose={() => setMessageOpen(false)} />
+    </>
   );
 }
 

@@ -30,7 +30,7 @@ import { DraftParticipantActions } from './drafts/draft-participant-actions';
 import { DraftParticipantDetail } from './drafts/draft-participant-detail';
 import { DraftParticipantRow } from './drafts/draft-participant-row';
 import { DraftStudentHead } from './drafts/draft-student-head';
-import { draftAddTopic, draftChoice, draftCreatedAt, draftStateText, isIssued, sameDraftSeed } from './drafts/drafts-logic';
+import { draftAddTopic, draftChoice, draftCreatedAt, draftMade, draftStateText, isIssued, sameDraftSeed } from './drafts/drafts-logic';
 import { useDraftBoard } from './drafts/use-draft-board';
 import { useDraftCaptionText } from './drafts/use-draft-caption';
 import { useDraftDeadline } from './drafts/use-draft-deadline';
@@ -68,7 +68,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
   const insets = useSafeAreaInsets();
   const navigation = useAppNavigation();
   const backTitle = useBackTitle();
-  const { dict, m } = useI18n();
+  const { dict, m, locale, zone } = useI18n();
   const t = dict.planner.homeworkPlans.board;
   const confirm = dict.topics.widgets.confirm;
 
@@ -400,6 +400,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
   if (deadlineOpen && deadlineError !== null && plan.deadlineAt !== null && Date.parse(plan.deadlineAt) === Date.parse(controller.deadline.variables ?? '')) setDeadlineOpen(false);
 
   const state = draftStateText({ issued: controller.issuedCount, total: participants.length }, dict.planner.homeworkPlans.detail);
+  const made = draftMade({ createdAt: draftCreatedAt(plan), issuedCount: controller.issuedCount, participantsCount: participants.length }, now, m.planner.drafts.made, locale, zone);
   /** The right half of a tablet draft for one student: it keeps its place while there is no number to show yet. */
   const numberPanelOf = (participant: HomeworkPlanParticipant) => (
     <Panel>
@@ -428,7 +429,7 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
           <DetailAppBar
             title={plan.title}
             // Issued to everybody: the homework lives on its own, and its deadline is no longer changed here.
-            subtitle={allIssued ? `${state} · ${uncapitalized(deadline.text)}` : state}
+            subtitle={[state, allIssued ? uncapitalized(deadline.text) : made?.text].filter(Boolean).join(' · ')}
             backTitle={backTitle}
             right={<MoreButton variant="glass" label={m.planner.draftBoard.actions} onPress={() => setMenuOpen(true)} testID="draft-board-menu" />}
             aside={allIssued ? undefined : <DraftHeaderActions controller={controller} single={only !== null} deadline={deadline} onDeadline={openDeadline} />}

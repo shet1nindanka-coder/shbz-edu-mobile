@@ -347,7 +347,9 @@ describe("consent: what a teacher does", () => {
   it("the list: whose parent has not answered first, the counters, the search and the portions", async () => {
     const mock = await signedIn(ANNA);
     const page = await mock.api.consent.listStudentConsents();
-    assert.deepEqual([page.scope, page.counts, page.total, page.answered], ["favorites", { favorites: 9, all: 15 }, 9, 5]);
+    const { aiOff, ...counts } = page.counts;
+    assert.deepEqual([page.scope, counts, page.total, page.answered], ["favorites", { favorites: 9, all: 15 }, 9, 5]);
+    assert.equal(aiOff, page.students.filter((row) => row.ai === "off").length);
     // Мария was written to five days ago: it is time to remind.
     assert.deepEqual([page.students[0]!.id, page.students[0]!.parent], [USER.maria, "remind"]);
     const answered = page.students.findIndex((row) => row.parent === "answered");
@@ -357,6 +359,44 @@ describe("consent: what a teacher does", () => {
     assert.deepEqual([all.total, all.answered, all.nextShow], [15, 6, null]);
     const found = await mock.api.consent.listStudentConsents({ q: "Егор" });
     assert.deepEqual([found.scope, found.students.every((row) => row.name.includes("Егор") && row.login !== null)], ["all", true]);
+    // The figure of the filter is of the scope: a search does not change it.
+    assert.equal(found.counts.aiOff, all.counts.aiOff);
+  });
+
+  // Round 9: who has answered since yesterday is looked for first, and whose parent is silent since October before whose since Monday.
+  it("the order inside a state is by time; who works without the AI is a list of its own", async () => {
+    const mock = await signedIn(ANNA);
+    const list = (ai?: "off", show?: number) => mock.api.consent.listStudentConsents({ scope: "all", ...(ai ? { ai } : {}), ...(show ? { show } : {}) });
+    const all = await list();
+    const answeredAt = all.students.filter((row) => row.parent === "answered").map((row) => row.answers.find((answer) => answer.givenBy === "parent")!.createdAt);
+    assert.deepEqual(answeredAt, [...answeredAt].sort().reverse());
+    const writtenAt = all.students.filter((row) => row.parent === "waiting").map(({ link }) => [link!.sentAt!, link!.remindedAt ?? ""].sort().at(-1)!);
+    assert.deepEqual(writtenAt, [...writtenAt].sort());
+
+    const without = await list("off");
+    assert.ok(without.total > 0 && without.total < all.total);
+    assert.deepEqual([without.students.every((row) => row.ai === "off"), without.total, without.counts], [true, all.counts.aiOff, all.counts]);
+
+    // The parent of Кирилл answers today: he is the first of those who have.
+    mock.api.controls.set("parentAnswer", "withAi");
+    await mock.api.consent.markConsentLinkSent(USER.kirill, "link");
+    mock.clock.advance(PARENT_ANSWERS_AFTER_MS);
+    await settle();
+    assert.equal((await list()).students.find((row) => row.parent === "answered")?.id, USER.kirill);
+  });
+
+  // Two «Вера Гришина» of a big school: one was among his students, and nothing said that there is another (round 9).
+  it("a namesake has the login wherever the other one is: in no list beside him, and on his page", async () => {
+    const mock = await signedIn(ANNA);
+    const { q } = mock.ctx;
+    const near = q.callsFocusIds(q.user(USER.anna)!);
+    const far = q.allStudents().find((student) => !near.has(student.id) && q.namesakeLogin(student.id) === null && student.name.includes("е"))!;
+    const { student } = await mock.api.teacherStudents.createStudent({ name: `  ${far.name.replace("е", "ё")} `, login: "the.second", password: "Orlov-beku4725" });
+    assert.deepEqual([far.id, student.id, USER.maria, "nobody"].map((id) => q.namesakeLogin(id)), [far.email, student.email, null, null]);
+    assert.equal((await mock.api.consent.getStudentConsent(far.id)).login, far.email);
+    const favorites = await mock.api.consent.listStudentConsents({ scope: "favorites" });
+    const alone = favorites.students.find((row) => row.id === student.id);
+    assert.deepEqual([alone?.login, favorites.students.some((row) => row.id === far.id)], [student.email, false]);
   });
 });
 

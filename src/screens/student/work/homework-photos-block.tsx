@@ -10,6 +10,7 @@ import { makeStyles } from '@/theme';
 import { Notice, Text, TextButton } from '@/ui';
 
 import { photoCounterShown } from './check-model';
+import { handedInMoment } from './handed-in-moment';
 import { attachedPhotoKey, type HomeworkPhotoWindows } from './use-homework-photo-windows';
 import type { HomeworkPhotos } from './use-homework-photos';
 import { PickProblemNotice } from './use-photo-source';
@@ -22,6 +23,16 @@ export type HomeworkPhotosBlockProps = {
   maxPhotos: number;
   /** An AI checks them: at the limit these go first, then more. Without it there are no more: the limit is of the whole homework. */
   aiChecks: boolean;
+  /**
+   * What is attached is with the teacher, by days, the newest first (`photosByDay`); null — it waits for the hand-in. The days before the newest one are in
+   * the fold at the end of the card (`HomeworkSentPhotos`).
+   */
+  withTeacher: readonly { at: string; photos: readonly AttachedPhoto[] }[] | null;
+  /** What stands over the photos of one day: «Сдано {date}», or «Приложено {date}» of those that were never handed in by him. */
+  handedInAt: (photos: readonly AttachedPhoto[]) => string;
+  /** Nothing is attached and nothing ever was: of a homework that is done that is said. */
+  isNone: boolean;
+  nowMs: number;
   /** «Фото ко всему ДЗ»; of a homework with one number — «Фото решения». */
   title: string;
   /** When the running check was sent; null — none runs. */
@@ -38,7 +49,7 @@ export type HomeworkPhotosBlockProps = {
  * «Фото ко всему ДЗ» — the photo batch of a homework (docs/spec/03-student-homework-lesson.md §1 H2.a, H4;
  * 95-sync-student §2.2, S1): a grid of thumbnails with an "add" tile (camera first, then the gallery) and a question before a
  * photo is deleted. The title says what the photos are of: the card stands under the card of ONE number and was taken for its
- * own. The counter comes near the limit only. An upload is seen once by the spinner on its thumbnail and once, with the
+ * own. The counter comes from six photos on. An upload is seen once by the spinner on its thumbnail and once, with the
  * percentage, on the button of the page: a third sign here made the card jump.
  *
  * A photo that has not been handed in opens over the page with a bin, all of them in one row, wherever they lie: whether it is the
@@ -50,20 +61,24 @@ export type HomeworkPhotosBlockProps = {
  * The ones that wait for him come first: under them everything that is handed in stands together, the fold of the earlier batches too —
  * between the two they parted it into three heaps (Даша).
  *
- * A photo the server has not got yet stands dimmed with its own ✕ (no question: nothing on the server is deleted), and ONE quiet line
+ * What the teacher has is another group still (round 9): «Сдано сегодня, 16:42», the newest first — among twenty-five photos he looked whether the last one
+ * had come —, and no ✕ on a tile: it can be taken off, but from the open photo, where the question says what it means. Over it, under «Ещё не сдано», what
+ * waits for his press.
+ *
+ * A photo that was to go up and has not stands dimmed with its own ✕ (no question: nothing on the server is deleted), and ONE quiet line
  * says how many there are. Not red: nothing is broken and nothing is lost, it goes with the next press — «Загрузить» here, or the big
- * button. Red is a refusal of the server, with its reason and «Повторить»; it cannot be dismissed while such photos are there.
+ * button. Red is a refusal of the server, with its reason and «Повторить»; it cannot be dismissed while such photos are there. Without the AI a shot
+ * is held for the press (`notUploaded` does not have it): it stands like any other, and nothing is said of it.
  */
-export function HomeworkPhotosBlock({ state, windows, maxPhotos, aiChecks, title, sentAt, handingIn, waitSaid, buttonSays }: HomeworkPhotosBlockProps) {
+export function HomeworkPhotosBlock({ state, windows, maxPhotos, aiChecks, withTeacher, handedInAt, isNone, nowMs, title, sentAt, handingIn, waitSaid, buttonSays }: HomeworkPhotosBlockProps) {
   const styles = useStyles();
   const online = useIsOnline();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.student.photos;
   const copy = m.studentWork.photos;
-  const { sent, waiting, unsent, shots, source, free, limit, deleting } = state;
+  const { sent, waiting, unsent, notUploaded, shots, source, free, limit, deleting } = state;
 
   const attached = sent.length + waiting.length;
-  const notUploaded = unsent.filter((photo) => photo.status === 'waiting' || photo.status === 'failed');
   const refused = unsent.some((photo) => photo.status === 'failed');
   const atLimit = attached + unsent.length >= maxPhotos;
   // Files that can never be sent are named in the same notice: «Повторить» will not bring them.
@@ -73,8 +88,9 @@ export function HomeworkPhotosBlock({ state, windows, maxPhotos, aiChecks, title
   const keyOf = (photo: AttachedPhoto) => attachedPhotoKey(state, photo);
   const tileOf = (photo: AttachedPhoto): PhotoGridItem => ({ key: keyOf(photo), fileId: photo.fileId, name: photo.originalName, localUri: shots[photo.fileId]?.uri });
   const taken = sent.map((photo): PhotoGridItem => ({ ...tileOf(photo), locked: true }));
+  const newest = withTeacher?.[0];
   const others: PhotoGridItem[] = [
-    ...waiting.map((photo): PhotoGridItem => ({ ...tileOf(photo), locked: handingIn })),
+    ...(withTeacher ? [] : waiting).map((photo): PhotoGridItem => ({ ...tileOf(photo), locked: handingIn })),
     ...unsent.map(({ key, file, status }): PhotoGridItem => ({
       key,
       fileId: key,
@@ -82,12 +98,13 @@ export function HomeworkPhotosBlock({ state, windows, maxPhotos, aiChecks, title
       localUri: file.uri,
       locked: handingIn,
       uploading: status === 'sending',
-      waiting: status === 'waiting',
+      waiting: status === 'waiting' && notUploaded.some((photo) => photo.key === key),
       failed: status === 'failed',
     })),
   ];
   const running = sentAt !== null && sent.length > 0;
-  const twoGroups = running && others.length > 0;
+  /** Something is handed in, and something is not. */
+  const twoGroups = (running || newest !== undefined) && others.length > 0;
 
   const grid = (photos: PhotoGridItem[], withAdd: boolean, testID: string) => (
     <PhotoGrid
@@ -109,6 +126,18 @@ export function HomeworkPhotosBlock({ state, windows, maxPhotos, aiChecks, title
         {format(copy.sentAt, { time: formatInZone(sentAt, 'time', locale, zone) ?? '' })}
       </Text>
       {grid(taken, !twoGroups, twoGroups ? 'homework-photos-sent' : 'homework-photos-grid')}
+    </>
+  ) : null;
+  const teacherGroup = newest ? (
+    <>
+      <Text variant="small" color="textMuted" style={twoGroups || running ? styles.second : undefined} testID="homework-photos-with-teacher-at">
+        {format(handedInAt(newest.photos), { date: handedInMoment(newest.at, locale, zone, { now: nowMs, days: dict.planner.common.days }) })}
+      </Text>
+      {grid(
+        newest.photos.map((photo): PhotoGridItem => ({ ...tileOf(photo), locked: true })),
+        !twoGroups && !running,
+        twoGroups || running ? 'homework-photos-with-teacher' : 'homework-photos-grid',
+      )}
     </>
   ) : null;
 
@@ -174,8 +203,14 @@ export function HomeworkPhotosBlock({ state, windows, maxPhotos, aiChecks, title
           {online && !handingIn ? <TextButton label={copy.upload} disabled={state.uploading || limit.waiting} onPress={state.upload} testID="homework-photos-upload" /> : null}
         </View>
       ) : null}
-      {running && !twoGroups ? null : grid(running ? others : [...taken, ...others], true, 'homework-photos-grid')}
+      {isNone && others.length === 0 ? (
+        <Text variant="small" color="textMuted" testID="homework-photos-none">
+          {m.common.photos.noneHere}
+        </Text>
+      ) : null}
+      {(running || newest) && !twoGroups ? null : grid(running ? others : [...taken, ...others], true, 'homework-photos-grid')}
       {sentGroup}
+      {teacherGroup}
       {/* Why the add tile is off, for as long as it is — not inside the dismissible notice (90-addendum-1 A.3). */}
       {waitSaid ? null : <RetryWaitLine wait={limit} testID="homework-photos-wait" />}
 

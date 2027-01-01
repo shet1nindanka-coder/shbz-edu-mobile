@@ -106,7 +106,7 @@ export type LessonTargetChooser = {
   counts: { favorites: number; all: number };
   /** Found with the query (before slicing). */
   total: number;
-  /** `login`: only when another student of the shown list has the same full name; null otherwise. */
+  /** `login`: only when another student of the platform has the same full name, in the list or not; null otherwise. */
   students: { id: string; name: string; login: string | null; favorite: boolean }[];
   nextShow: number | null;
   /** Video calls are on for the lessons the viewer leads: how many seats «Открытое занятие» may promise (100 R30). */

@@ -230,9 +230,9 @@ describe('«Прогресс учеников»', () => {
   it('the figure over the list of a topic is the number of those who are on it', async () => {
     const app = await visit({ as: DEV, url: '/developer/panel/statistics/students?topic=top_quadratic' });
     const figure = textAt(app, 'stats-topic-figure-current');
-    expect(figure).toMatch(/^Решают/);
+    expect(figure).toMatch(/^Сейчас, за 30 дней\d+$/);
     const working = idsOf(app, /^stats-student-usr_/).filter((id) => /решает/.test(textAt(app, id)));
-    expect(working).toHaveLength(Number(figure.replace('Решают', '')));
+    expect(working).toHaveLength(Number(figure.replace('Сейчас, за 30 дней', '')));
   });
 
   it('a topic says how its numbers stand, and what is hard is one red word', async () => {

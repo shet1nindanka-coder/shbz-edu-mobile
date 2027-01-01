@@ -2,30 +2,40 @@ import { View } from 'react-native';
 
 import { errorText } from '@/api';
 import type { StudentConsentRow } from '@/api/types';
+import { DisclosureRow } from '@/components/disclosure-row';
 import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, Notice, SectionCaption, Skeleton, Text } from '@/ui';
 
-import { consentLine } from './words';
+import { ConsentSend } from './consent-send';
+import { useConsentLine } from './use-consent-line';
+import type { SendConsent } from './use-send-consent';
 
 export type ConsentBodyProps = {
   row: StudentConsentRow;
   now: number;
-  /** The message the parent gets; null — his link is not read yet. */
-  message: string | null;
+  /** The message the parent gets (`message`; null — his link is not read yet) and, once he has answered, its button. */
+  send: SendConsent;
   /** Why the link did not come. */
   failure: { error: unknown } | null;
+  /** «Отправить ссылку ещё раз» was pressed: of a parent who has answered the message is asked for. */
+  again: boolean;
+  onAgain: () => void;
 };
 
 /**
  * What is said about one student of «Согласия родителей» (100 §6.4): his state as a whole, and the very message his parent gets — a legal text: whole, to
- * be read and selected. The teacher sees what he is about to send.
+ * be read and selected. The teacher sees what he is about to send. The parent has answered — the window is about the answer, and the message with its
+ * button stands under a fold, closed each time.
  */
-export function ConsentBody({ row, now, message, failure }: ConsentBodyProps) {
+export function ConsentBody({ row, now, send, failure, again, onAgain }: ConsentBodyProps) {
   const styles = useStyles();
   const theme = useTheme();
-  const { dict, m, locale, zone } = useI18n();
+  const { dict, m } = useI18n();
   const t = dict.consent.teacher;
+  const { message } = send;
+  const answered = row.parent === 'answered';
+  const line = useConsentLine()(row, now);
   return (
     <View style={styles.body}>
       <View style={styles.state}>
@@ -35,14 +45,15 @@ export function ConsentBody({ row, now, message, failure }: ConsentBodyProps) {
           </Text>
         ) : null}
         <Text variant="body" color="label" accessibilityLiveRegion="polite" testID="consent-panel-state">
-          {consentLine(row, { texts: t, locale, zone, now })}
+          {line}
         </Text>
       </View>
-      {failure ? (
+      {answered ? <DisclosureRow label={m.teacher.consents.sendAgain} expanded={again} onToggle={onAgain} testID="consent-again" /> : null}
+      {answered && !again ? null : failure ? (
         <Notice tone="error" text={errorText(failure.error, m.common.errors.generic)} testID="consent-panel-error" />
       ) : (
         <View style={styles.part}>
-          <SectionCaption style={styles.caption}>{t.messageTitle}</SectionCaption>
+          {answered ? null : <SectionCaption style={styles.caption}>{t.messageTitle}</SectionCaption>}
           <Card padded={theme.space.md}>
             {message === null ? (
               <View accessible accessibilityLabel={m.common.a11y.loading} style={styles.reading}>
@@ -56,6 +67,11 @@ export function ConsentBody({ row, now, message, failure }: ConsentBodyProps) {
               </Text>
             )}
           </Card>
+          {answered ? (
+            <View style={styles.send}>
+              <ConsentSend send={send} main={false} />
+            </View>
+          ) : null}
         </View>
       )}
     </View>
@@ -69,4 +85,5 @@ const useStyles = makeStyles((t) => ({
   // On the left edge of the state over it and the message under it.
   caption: { paddingHorizontal: 0 },
   reading: { gap: t.space.sm },
+  send: { gap: t.space.sm, paddingTop: t.space.sm },
 }));

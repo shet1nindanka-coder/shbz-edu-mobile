@@ -59,6 +59,7 @@ export function useCreateAccountForm({ onCreated }: CreateAccountFormOptions) {
         name: account.name,
         login: account.email,
         password: input.password,
+        ...(account.role === 'STUDENT' ? { studentId: account.id } : null),
         ...(account.parentLink ? { parent: { studentId: account.id, link: account.parentLink } } : null),
       });
     },

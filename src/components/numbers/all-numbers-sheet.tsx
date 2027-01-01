@@ -1,11 +1,13 @@
-import { View } from 'react-native';
+import { useRef, useState } from 'react';
+import { View, useWindowDimensions } from 'react-native';
 
 import { groupByStatus, shortNumber, tilePrefixLength, type FocusNumber, type StatusKey } from '@/domain/number-focus';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
-import { BottomSheet, Icon, NumberTile, STATUS_ICONS, Text, markNoEnter } from '@/ui';
+import { BottomSheet, Icon, NumberTile, STATUS_ICONS, Text, markNoEnter, widthForText } from '@/ui';
 
 import { statusGroupTitle } from './status-labels';
+import { FOUR_TILES_WIDTH, TileGrid } from './tile-grid';
 import { useNumberTile } from './use-number-tile';
 
 export type AllNumbersSheetProps = {
@@ -35,7 +37,10 @@ export type AllNumbersSheetProps = {
  * «Все номера» (docs/design/glass-over-paper.md §7, principle 5): every number of a set in one sheet,
  * grouped by status — «не решено», the unmarked, «с ошибками», «решено». When more than twelve numbers share a
  * prefix the tiles show the last three digits and the line under the title says what they begin with (`tilePrefixLength`). Whole
- * numbers need no line: «204–211» was read as «everything from 204 to 211».
+ * numbers need no line: «204–211» was read as «everything from 204 to 211», and stand in equal cells from edge to edge.
+ *
+ * Opened again after a number of it has been looked at, it is where it was: in a topic of a hundred numbers every «Назад» led to the top (Мария, round 9).
+ * Closed by ✕, or with another set, it begins at its top. The title is the only whole copy of a topic's name and is never cut.
  */
 export function AllNumbersSheet({ visible, onClose, numbers, waitingIds, selectedId, onSelect, title, note, apart, testID }: AllNumbersSheetProps) {
   const styles = useStyles();
@@ -59,10 +64,51 @@ export function AllNumbersSheet({ visible, onClose, numbers, waitingIds, selecte
   if (apart && others.length > 0) {
     groups.push({ key: 'apart', status: 'none', title: format(statuses.groupCount, { label: apart.title, n: others.length }), numbers: others });
   }
+  // Where the sheet was when a number was pressed, and in which set; `seen` — where it is now, read by that press alone.
+  const setKey = `${title ?? ''}|${numbers.length}|${numbers[0]?.id ?? ''}`;
+  const [place, setPlace] = useState({ of: '', y: 0 });
+  const seen = useRef(place);
+  const leave = (y: number) => {
+    seen.current = { of: setKey, y };
+    setPlace(seen.current);
+  };
+  const window = useWindowDimensions();
+  const sheetWidth = window.width > theme.sizes.wideBreakpoint ? Math.min(theme.sizes.dialogMaxWidth, window.width - 2 * theme.space.gutter) : window.width;
+  const columns = sheetWidth - 2 * theme.space.card >= widthForText(FOUR_TILES_WIDTH, window.fontScale) ? 4 : 3;
   const toneColor = (status: StatusKey) => (status === 'none' ? theme.colors.label : theme.status[status].text);
 
+  const tile = (entry: FocusNumber) => (
+    <NumberTile
+      key={entry.id}
+      label={shortNumber(entry.number, prefix)}
+      {...tileOf(entry)}
+      current={entry.id === selectedId}
+      icon={false}
+      onPress={() => {
+        leave(seen.current.of === setKey ? seen.current.y : 0);
+        onSelect(entry.id);
+      }}
+      testID={testID ? `${testID}-${entry.number}` : undefined}
+      style={prefix > 0 ? styles.cellShort : undefined}
+    />
+  );
+
   return (
-    <BottomSheet visible={visible} onClose={onClose} closeLabel={m.common.actions.close} title={title ?? m.common.numbers.all} testID={testID}>
+    <BottomSheet
+      visible={visible}
+      onClose={() => {
+        leave(0);
+        onClose();
+      }}
+      closeLabel={m.common.actions.close}
+      title={title ?? m.common.numbers.all}
+      titleLinesMax={4}
+      scrollStart={place.of === setKey ? place.y : 0}
+      onScrolled={(y) => {
+        seen.current = { of: setKey, y };
+      }}
+      testID={testID}
+    >
       <View style={styles.body}>
         {note ? (
           <Text variant="small" color="textMuted" testID={testID ? `${testID}-note` : undefined}>
@@ -82,20 +128,7 @@ export function AllNumbersSheet({ visible, onClose, numbers, waitingIds, selecte
                 {group.title}
               </Text>
             </View>
-            <View style={styles.grid}>
-              {group.numbers.map((entry) => (
-                <NumberTile
-                  key={entry.id}
-                  label={shortNumber(entry.number, prefix)}
-                  {...tileOf(entry)}
-                  current={entry.id === selectedId}
-                  icon={false}
-                  onPress={() => onSelect(entry.id)}
-                  testID={testID ? `${testID}-${entry.number}` : undefined}
-                  style={prefix > 0 ? styles.cellShort : styles.cellWide}
-                />
-              ))}
-            </View>
+            {prefix > 0 ? <View style={styles.grid}>{group.numbers.map(tile)}</View> : <TileGrid columns={columns}>{group.numbers.map(tile)}</TileGrid>}
           </View>
         ))}
       </View>
@@ -108,9 +141,8 @@ const useStyles = makeStyles((t) => ({
   group: { gap: t.space.sm },
   groupHead: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm },
-  // Three-digit tails: 44-wide cells, seven to a phone row. Whole numbers need a wider cell.
+  // Three-digit tails: 44-wide cells, seven to a phone row.
   cellShort: { width: t.sizes.tile, paddingHorizontal: 0 },
-  cellWide: { minWidth: 72 + t.space.sm },
 }));
 
 // A sheet lives in its own window: the page entrance leaves it alone.

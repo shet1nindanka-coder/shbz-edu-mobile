@@ -32,7 +32,8 @@ export type ParticipantRowProps = {
  * is seen among the others the day before. The whole row opens the student's numbers.
  *
  * After the lesson the figure counts what counts as done — green and yellow — and has a check before it, when there is anything: a minute
- * earlier the same «7/9» counted what was marked, and «4/9» in its place read as lost marks.
+ * earlier the same «7/9» counted what was marked, and «4/9» in its place read as lost marks. Without numbers the row says whether he was
+ * there: three bare names were all that was left of such a lesson.
  */
 export function ParticipantRow({ row, view, unseen, lessonStatus, planPending, selected = false, divider = true, onPress }: ParticipantRowProps) {
   const styles = useStyles();
@@ -72,7 +73,15 @@ export function ParticipantRow({ row, view, unseen, lessonStatus, planPending, s
             </View>
           ) : null}
         </View>
-        {view.noNumbers ? (
+        {view.attendance ? (
+          <Text
+            variant={view.attendance.toMark ? 'smallStrong' : 'small'}
+            color={view.attendance.toMark ? 'textStrong' : 'textMuted'}
+            testID={`lesson-participant-attendance-${row.id}`}
+          >
+            {view.attendance.text}
+          </Text>
+        ) : view.noNumbers ? (
           <Text variant="smallStrong" color="textStrong" testID={`lesson-participant-no-numbers-${row.id}`}>
             {view.noNumbers}
           </Text>

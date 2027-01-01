@@ -133,7 +133,7 @@ describe('the picked day of the schedule', () => {
     const app = await visit({ as: IGOR, url: '/teacher/schedule' });
     await tap(app, '#calendar-day-2026-11-19');
     // 12:00, 15:00, 16:00 and 18:00 are his.
-    expect(labelOf(app, 'staff-schedule-day-hours')).toMatch(/^Вы ведёте 4 занятия, 4 ч, за неделю \d+ занят[а-я]+, \d+ ч( \d+ мин)?, за месяц \d+ занят[а-я]+, \d+ ч( \d+ мин)?$/);
+    expect(labelOf(app, 'staff-schedule-day-hours')).toMatch(/^Вы ведёте 4 занятия, 4 ч, за неделю провели \d+ \(\d+ ч( \d+ мин)?\), впереди \d+, за месяц провели \d+ \(\d+ ч( \d+ мин)?\), впереди \d+$/);
     await tap(app, '#calendar-day-2026-11-18');
     expect(labelOf(app, 'staff-schedule-day-hours')).toMatch(/^За неделю /);
   });

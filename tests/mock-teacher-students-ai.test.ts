@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 
 import { ApiError } from "../src/api/errors";
 import type { AnyApiErrorCode } from "../src/api/errors";
+import { resolveAuditText } from "../src/domain/audit-text";
 import { DAY_MS, MINUTE_MS } from "../src/domain/moscow-time";
 import { getDictionary } from "../src/i18n/get-dictionary";
 import { createTestMock } from "../src/mock/testing";
@@ -252,6 +253,32 @@ describe("teacherStudents: AI edit of an issued homework", () => {
     assert.equal(card.aiEdit!.status, "done");
     mock.clock.advance(61 * MINUTE_MS);
     assert.equal((await api.getStudentHomeworks("usr_ilya")).assignments.find((assignment) => assignment.id === "hw_ilya_far")!.aiEdit, null);
+  });
+
+  // The journal had the request alone: which number the AI took away nobody could find out (разработчик, round 9).
+  it("writes what came of it into the journal, for both ends", async () => {
+    const mock = createTestMock();
+    await mock.signIn(ANNA);
+    const api = mock.api.teacherStudents;
+    const results = () => mock.store.auditLogs
+        .all()
+        .map((row) => ({ ...row, text: resolveAuditText(row.meta) }))
+        .filter((row) => row.text?.key === "homework.ai_edit_applied" || row.text?.key === "homework.ai_edit_failed");
+    await api.requestHomeworkAiEdit("hw_ilya_far", "убери 512 и добавь 2 номера");
+    assert.equal(results().length, 0);
+    mock.clock.advance(MODEL_MS);
+    await api.getHomeworkAiEdit("hw_ilya_far");
+    const [applied] = results();
+    assert.deepEqual([applied!.outcome, applied!.actorId, applied!.targetId], ["ok", "usr_anna", "hw_ilya_far"]);
+    assert.deepEqual(applied!.text?.params, { name: "Илья Смирнов", added: 2, removed: 1 });
+    assert.deepEqual([applied!.meta?.studentId, applied!.meta?.removedNumbers, applied!.meta?.addedNumbers], ["usr_ilya", "512", "513, 514"]);
+
+    mock.api.controls.set("nextPlanOutcome", "failed");
+    await api.requestHomeworkAiEdit("hw_ilya_far", "добавь 1 номер");
+    mock.clock.advance(MODEL_MS);
+    await api.getHomeworkAiEdit("hw_ilya_far");
+    const failed = results().at(-1)!;
+    assert.deepEqual([results().length, failed.outcome, failed.text?.key, failed.meta?.reason], [2, "failed", "homework.ai_edit_failed", "failed"]);
   });
 
   it("is the issuer's or the developer's; validates the request; refuses while the homework is checked", async () => {

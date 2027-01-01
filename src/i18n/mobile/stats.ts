@@ -1,6 +1,8 @@
 // Mobile-only strings of the statistics area (95-sync-developer §5). The site's texts stay in
 // `dict.planner.statistics`; here only what the phone layout adds.
 const ru = {
+  // A row of the period sheet, and the button of the page while exactly these dates are chosen.
+  period: { schoolYear: "Учебный год" },
   hours: {
     // The Excel file was not built or the device has nothing to hand it to.
     exportFailed: "Не удалось выгрузить файл.",
@@ -12,8 +14,9 @@ const ru = {
   progress: {
     // The one caption of a topic row, only when somebody is stuck.
     topicStuck: "Застряли: {n}",
-    // Over the figures of the topics: how many students are at each. The site's «Сейчас» did not say what they count.
-    topicCurrent: "Решают",
+    // Over the figures of the topics: how many students are at each. It is counted over the last 30 days whatever the period of the page is, and
+    // «Как считаем» calls it «Сейчас»: so does its head.
+    topicCurrent: "Сейчас, за 30\u00a0дней",
     // … and at each of them in the list of the topic.
     rowCurrent: "решает"
   },
@@ -35,6 +38,7 @@ const ru = {
 };
 
 const en: typeof ru = {
+  period: { schoolYear: "School year" },
   hours: {
     exportFailed: "The file could not be exported.",
     lessonsFile: "List of lessons (Excel)",
@@ -42,7 +46,7 @@ const en: typeof ru = {
   },
   progress: {
     topicStuck: "Stuck: {n}",
-    topicCurrent: "Working on it",
+    topicCurrent: "Now, last 30\u00a0days",
     rowCurrent: "working on it"
   },
   journey: {

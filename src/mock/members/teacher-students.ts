@@ -82,7 +82,8 @@ import { isPortraitOutdated, PORTRAIT_REFRESH_INTERVAL_MS, PORTRAIT_RULES_SINCE,
 import { computeStudentStreak } from "@/domain/student-streak";
 import { buildAttentionQueue, isLessonDoubtAwaitingTeacher, type AttentionHomeworkInput } from "@/domain/teacher-attention";
 import { teacherReviewOf } from "@/domain/teacher-marks";
-import { PULSE_EXPANDED_LIMIT, PULSE_LIMIT, calendarDaysAgo, pickLessonsToday, sortStudentsPulse } from "@/domain/teacher-pulse";
+import type { AuditText } from "@/domain/audit-text";
+import { PULSE_EXPANDED_LIMIT, PULSE_IDLE_DAYS, PULSE_LIMIT, calendarDaysAgo, pickLessonsToday, sortStudentsPulse } from "@/domain/teacher-pulse";
 import { calendarDaysBetweenZoned, DEVICE_ZONE, SCHOOL_ZONE } from "@/domain/time-zone";
 import { editSummary } from "@/domain/lesson-plan";
 import { getDictionary } from "@/i18n/get-dictionary";
@@ -287,6 +288,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       homeworkDueAt: facts.openHomeworkDueAt,
       nextLessonAt: q.nextLessonAt(student.id, now),
       redCount: q.redCount(student.id),
+      isNamesake: q.namesakeLogin(student.id) !== null,
     };
   };
 
@@ -700,7 +702,25 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
     if (!assignment || !state || state.status !== "pending" || state.requestedAt !== job.payload.requestedAt) return;
     const locale = job.payload.locale === "en" ? "en" : "ru";
     const finishedAt = ctx.nowIso();
-    const fail = (error: PlanErrorCode) => writeEditState(assignment.id, { ...state, status: "failed", finishedAt, error });
+    // The result is a row of its own, by the one who has asked: of the request alone nobody could tell which number had gone.
+    const actor = typeof job.payload.actorId === "string" ? (q.user(job.payload.actorId) ?? null) : null;
+    const studentName = q.user(assignment.studentId)?.name ?? "";
+    const record = (outcome: "success" | "failed", text: AuditText, meta: Record<string, string>) =>
+      ctx.audit.write({
+        category: "DATA",
+        action: "homework.ai_edit",
+        ...(outcome === "failed" ? { outcome } : null),
+        actor,
+        targetType: "HomeworkAssignment",
+        targetId: assignment.id,
+        targetLabel: studentName,
+        text,
+        meta: { studentId: assignment.studentId, ...meta },
+      });
+    const fail = (error: PlanErrorCode) => {
+      writeEditState(assignment.id, { ...state, status: "failed", finishedAt, error });
+      record("failed", { key: "homework.ai_edit_failed", params: { name: studentName, reason: error } }, { reason: error });
+    };
 
     if (job.payload.fail === true) return fail("failed");
     // A check started meanwhile: the set must not change under it.
@@ -801,6 +821,11 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       href: homeworkHref(assignment.id),
     });
     ctx.emit({ kind: "student-deadlines-changed", studentId: assignment.studentId, topicId });
+    record(
+      "success",
+      { key: "homework.ai_edit_applied", params: { name: studentName, added: plan.add.length, removed: plan.remove.length } },
+      { addedNumbers: addedNumbers ?? "", removedNumbers: removedNumbers ?? "" },
+    );
   });
 
   const AI_JOB_KINDS = ["planGeneration", EDIT_JOB, PORTRAIT_JOB] as const;
@@ -894,6 +919,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
         const top = sortHomeworksByAttention(homeworksById.get(item.id) ?? [], now).find((homework) => homeworkAttentionRank(homework, now) === 0);
         return {
           ...item,
+          namesakeLogin: q.namesakeLogin(item.id),
           overdue: item.overdue && top?.deadlineAt ? { ...item.overdue, deadlineAt: new Date(top.deadlineAt).toISOString() } : null,
         };
       });
@@ -927,9 +953,11 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
           solved7: streak.solvedThisWeek,
           streak: streak.currentStreak,
           lessonAt: lessonAt ? lessonAt.toISOString() : null,
-          // The timeline facts of an idle student only (never active): the nearest lesson of THIS teacher and open homework.
-          nextLessonAt: student.lastActiveAt === null ? q.nextLessonAt(student.id, now, user.id) : null,
+          // The timeline facts of an idle student only: the nearest lesson of THIS teacher — [MOBILE] also of one who has not been active for more
+          // than a week —, and the open homework of one who never was.
+          nextLessonAt: student.daysAgo === null || student.daysAgo > PULSE_IDLE_DAYS ? q.nextLessonAt(student.id, now, user.id) : null,
           homeworkDueAt: student.lastActiveAt === null ? q.filterFacts(student.id).openHomeworkDueAt : null,
+          namesakeLogin: q.namesakeLogin(student.id),
         };
       });
 
@@ -1139,7 +1167,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       // The tab counter: assignments that are not completed.
       const activeHomeworksCount = q.homeworksOfStudent(student.id).filter((assignment) => !q.isHomeworkCompleted(assignment.id)).length;
       return {
-        student: { id: student.id, name: student.name, email: student.email, createdAt: student.createdAt },
+        student: { id: student.id, name: student.name, email: student.email, createdAt: student.createdAt, namesakeLogin: q.namesakeLogin(student.id) },
         activeHomeworksCount,
         // For the confirmation of a deletion; only a DEVELOPER deletes (96 R30).
         deletion: user.role === "DEVELOPER" ? studentDeletionFacts(store, student.id, ctx.now()) : null,

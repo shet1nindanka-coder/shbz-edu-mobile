@@ -90,11 +90,13 @@ describe("homework detail", () => {
     assert.deepEqual(homeworkHints(false, null), ["status"]);
   });
 
-  it("without the AI every mark is the teacher's (100 §5.6)", () => {
-    assert.deepEqual(homeworkHints(false, null, false), ["statusTeacher"]);
+  // Полина, Саша, round 9: «Отметки ставит учитель» over «Решение проверит учитель», in every homework.
+  it("without the AI every mark is the teacher's (100 §5.6), and the card under it says so", () => {
+    assert.deepEqual(homeworkHints(false, null, false), []);
     assert.deepEqual(homeworkHints(false, "old", false), ["oldMarksTeacher"]);
     assert.deepEqual(homeworkHints(true, "old", false), ["overdue", "oldMarksToo"]);
-    assert.deepEqual(homeworkHints(false, "unsent", false), ["oldMarksUnsent"]);
+    assert.deepEqual(homeworkHints(false, "unsent", false), ["oldMarksSent"]);
+    assert.deepEqual(homeworkHints(true, "unsent", false), ["overdue", "oldMarksSent"]);
   });
 
   // Кирилл and his father, round 7: a homework he had not touched was overdue and red, and nothing said where the red had come from.
@@ -118,7 +120,7 @@ describe("homework detail", () => {
     assert.equal(homeworkFact({ ...quiet, completed: true, untouched: false, handedInAt: at(11) }), null);
     // Вера, round 8: «Осталось 2 из 3» does not say that one of the two is not hers.
     assert.equal(homeworkFact({ ...quiet, untouched: false, handedInAt: at(11), withTeacher: 1, mistakes: 1 }), "withTeacher");
-    // «сдано, ждёт проверки» of the whole homework, its deadline on the right; a change made since is what the bell brought him for.
+    // «Сдано, ждёт проверки» of the whole homework is the headline; a change made since is what the bell brought him for.
     assert.equal(homeworkFact({ ...quiet, attached: 25, waits: true, mistakes: 1 }), "waits");
     assert.equal(homeworkFact({ ...quiet, attached: 25, waits: true, handedInAt: at(11), changedAt: at(12) }), "changed");
     // Handed in: by the check, or by the newest photo of one that has no check.

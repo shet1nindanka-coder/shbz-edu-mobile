@@ -31,6 +31,7 @@ import { compareHomeworkNumbers, normalizeHomeworkNumber } from "@/domain/number
 import type { TimelineStatusRow } from "@/domain/progress-timeline";
 import { NEXT_LESSON_WINDOW_MS, nearestOpenHomeworkDue } from "@/domain/student-row-details";
 import { isTeacherFocusLesson, teacherFocusStudentIds } from "@/domain/teacher-focus";
+import { personNameKey } from "@/domain/text";
 import { arePhotosReviewed, awaitsTeacherCheck, teacherReviewOf, type TeacherMark, type TeacherReview } from "@/domain/teacher-marks";
 
 import type { MockUser } from "../store/schema";
@@ -62,6 +63,12 @@ export interface MockQueries {
    * A STUDENT sees nobody.
    */
   visibleStudents(viewer: MockUser): MockUser[];
+  /**
+   * The login of a student whose name somebody else at the SCHOOL has too (`personNameKey`: what the eye takes for one name), else null. The one
+   * rule of every list and page of the staff (test people, round 9): a list that looked for namesakes among its own rows showed «Вера Гришина»
+   * alone, and the teacher could not tell which of the two she was.
+   */
+  namesakeLogin(studentId: string): string | null;
   /** The `StudentProfile` of a student (a brand-new account has none). */
   profile(studentId: string): StudentProfile | undefined;
   /** Ids of the teacher's favorite students («★ Избранные»). */
@@ -253,6 +260,16 @@ export function createQueries(core: MockCore): MockQueries {
       .sort((left, right) => byCreatedAsc(left, right) || left.teacherId.localeCompare(right.teacherId))
       .map((row) => row.teacherId);
 
+  /** Asked for every row of a list against every student: a key is made once per name. */
+  const nameKeys = new Map<string, string>();
+  const nameKey = (name: string) => {
+    const known = nameKeys.get(name);
+    if (known !== undefined) return known;
+    const key = personNameKey(name);
+    nameKeys.set(name, key);
+    return key;
+  };
+
   const studentById = (id: string | null | undefined) => {
     const user = store.users.get(id);
     return user && user.role === "STUDENT" ? user : undefined;
@@ -315,6 +332,12 @@ export function createQueries(core: MockCore): MockQueries {
     visibleStudents(viewer) {
       if (viewer.role === "STUDENT") return [];
       return store.users.by("role", "STUDENT").sort(compareByName);
+    },
+    namesakeLogin(studentId) {
+      const student = studentById(studentId);
+      if (!student) return null;
+      const key = nameKey(student.name);
+      return store.users.by("role", "STUDENT").some((user) => user.id !== student.id && nameKey(user.name) === key) ? student.email : null;
     },
     profile: (studentId) => store.profiles.findUnique("userId", studentId),
     favoriteIds,

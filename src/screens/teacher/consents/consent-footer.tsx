@@ -3,42 +3,25 @@ import { View } from 'react-native';
 import type { StudentConsentRow } from '@/api/types';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
-import { Button, ListRow, Notice, Text } from '@/ui';
+import { ListRow } from '@/ui';
 
+import { ConsentSend } from './consent-send';
 import type { SendConsent } from './use-send-consent';
 import { waitsForTeacher } from './words';
 
 export type ConsentFooterProps = { row: StudentConsentRow; send: SendConsent; onSummary: () => void };
 
 /**
- * Pinned under the message: the button — the main one while the next move is the teacher's, there after an answer, too — and the way to the
- * student's card, where the rare things are: turning the AI off for him, cancelling an answer.
+ * Pinned under the message: the button — the main one while the next move is the teacher's — and the way to the student's card, where the rare
+ * things are: turning the AI off for him, cancelling an answer. The parent has answered — nothing is to be sent, and the button went with the message
+ * under «Отправить ссылку ещё раз» (`ConsentBody`): a second letter to one who had just said «no» was one press away (round 9).
  */
 export function ConsentFooter({ row, send, onSummary }: ConsentFooterProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   return (
     <View style={styles.footer}>
-      {/* Over the button, which stands on the lower edge: it does not move. */}
-      {send.error ? <Notice tone="error" text={send.error} testID="consent-send-error" /> : null}
-      {send.copied ? (
-        <Text variant="small" color="textMuted" accessibilityLiveRegion="polite" testID="consent-copied">
-          {send.copied}
-        </Text>
-      ) : null}
-      <Button
-        label={send.label}
-        leftIcon={send.icon}
-        variant={waitsForTeacher(row.parent) ? 'primary' : 'outline'}
-        size="lg"
-        fullWidth
-        // The panel of an upright iPad is narrow, and «Скопировать напоминание» is longer than «Напомнить».
-        wrapLabel
-        loading={send.pending}
-        disabled={send.message === null}
-        onPress={send.send}
-        testID="consent-send"
-      />
+      {row.parent === 'answered' ? null : <ConsentSend send={send} main={waitsForTeacher(row.parent)} />}
       <ListRow
         title={dict.students.detail.tabAboutShort}
         chevron

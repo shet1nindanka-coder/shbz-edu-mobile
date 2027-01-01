@@ -24,6 +24,8 @@ export type HomeworkPhotos = {
   waiting: AttachedPhoto[];
   /** On the phone alone, in the order they were taken; the one in the crop window is not here yet. */
   unsent: readonly UnsentPhoto[];
+  /** … of them those that were to go up and have not. One that waits for his press (`hold`) is not among them: nothing has failed. */
+  notUploaded: readonly UnsentPhoto[];
   /** Everything a hand-in takes: `waiting` and `unsent`. */
   toHandIn: number;
   /** The photos attached on this visit, by `fileId`: their tiles keep the shot they were made of. */
@@ -68,12 +70,17 @@ export function useHomeworkPhotos(options: {
   gallery: StudentHomeworkGalleryDto | undefined;
   /** An AI checks what is attached (`aiMode !== "off"`). Without it a photo that is up is handed in: what the page says of it is read again. */
   aiChecks: boolean;
+  /**
+   * No AI checks the homework now: a shot stays on the phone after the crop, and goes up by the press «Сдать на проверку» alone. «Готово» of that window had
+   * been the hand-in, and nothing said so (six pupils of round 9).
+   */
+  hold: boolean;
   /** `limits.maxPhotosPerAssignment`. */
   maxPhotos: number;
   /** Photos have been taken or picked, and the crop window has gone. */
   onAdded: () => void;
 }): HomeworkPhotos {
-  const { assignmentId, title, check, gallery, aiChecks, maxPhotos, onAdded } = options;
+  const { assignmentId, title, check, gallery, aiChecks, hold: holds, maxPhotos, onAdded } = options;
   const api = useApi();
   const queryClient = useQueryClient();
   const { m, locale } = useI18n();
@@ -115,9 +122,9 @@ export function useHomeworkPhotos(options: {
     if (still || round === toldRound.current) return;
     toldRound.current = round;
     if (left > 0) announce(plural(locale, left, copy.notUploadedForms));
-    // What was left out is spoken by its notice.
-    else if (rejected.length === 0) announce(copy.added);
-  }, [announce, copy, left, locale, rejected, round, still]);
+    // What was left out is spoken by its notice; what has gone by his press is «Сдано», and «Фото добавлены» was said as the crop window went.
+    else if (rejected.length === 0 && !holds) announce(copy.added);
+  }, [announce, copy, holds, left, locale, rejected, round, still]);
 
   // «Сдано, ждёт проверки» and «Учитель проверил решение» are the server's words of the photos it has: one more, or one less, and they are read again.
   const readAgain = useCallback(() => {
@@ -158,7 +165,9 @@ export function useHomeworkPhotos(options: {
     limit: free,
     place: { kind: 'homework', id: assignmentId },
     subject: title === undefined ? undefined : copy.cropHomework.replace('{title}', title),
+    hold: holds,
     onTaken: () => {
+      if (holds) announce(copy.added);
       setRemoveFailure(null);
       holdWait();
       onAdded();
@@ -174,6 +183,9 @@ export function useHomeworkPhotos(options: {
     sent,
     waiting,
     unsent,
+    // A shot nobody has tried to send is one he has not pressed for, and that only while photos are held: otherwise it was meant to go at once — the app
+    // was closed in the crop window, the server had named a wait, the photos before it broke off — and its tile looked as if the server had it.
+    notUploaded: unsent.filter((photo) => photo.status === 'failed' || (photo.status === 'waiting' && (photo.tried || !holds))),
     toHandIn: waiting.length + unsent.length,
     shots,
     uploading,
@@ -183,7 +195,10 @@ export function useHomeworkPhotos(options: {
     dismissRejected: () => unsentPhotos.dismissRejected(assignmentId),
     upload: () => {
       holdWait();
-      void unsentPhotos.send(assignmentId);
+      void unsentPhotos.send(assignmentId).then(({ left: still, rejected: refused }) => {
+        // Without the AI a photo that is up is handed in. One the server will not have is not: its notice says so.
+        if (holds && still === 0 && refused === 0) announce(m.studentWork.check.sent);
+      });
     },
     removeUnsent: (key) => unsentPhotos.remove([key]),
     source,

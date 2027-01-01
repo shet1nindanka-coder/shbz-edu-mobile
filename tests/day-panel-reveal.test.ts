@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 
-import { dayPanelScrollDelta, panelBand } from "@/components/day-panel-reveal/logic";
+import { DAY_HEAD_SHOWN, dayPanelScrollDelta, panelBand } from "@/components/day-panel-reveal/logic";
 
 /** 390 × 844: under the status bar, above the dock. */
 const band = { top: 47, bottom: 750 };
@@ -26,6 +26,19 @@ it("a panel taller than the screen is brought up to the top of it, never past", 
   assert.equal(dayPanelScrollDelta({ top: 47, height: 1200 }, band), 0);
   // Already above the top edge (the page was scrolled by hand): it is not dragged down.
   assert.equal(dayPanelScrollDelta({ top: 10, height: 1200 }, band), 0);
+});
+
+// Игорь, round 9: a day of five lessons pushed the month away, and the press for the next day fell on a lesson.
+it("a phone shows the head of the day and its first row, however long the day is: the month stays under the finger", () => {
+  const tap = (top: number, height: number, screen: { top: number; bottom: number }) => dayPanelScrollDelta({ top, height: Math.min(height, DAY_HEAD_SHOWN) }, screen, 8);
+  // 390 × 844: a month of five weeks ends at about 560.
+  assert.equal(tap(560, 130, band), 0);
+  assert.equal(tap(560, 430, band), 0);
+  // 375 × 667, the dock begins at 578: day after day the page stands where it stood after the first.
+  const low = { top: 20, bottom: 578 };
+  assert.equal(tap(440, 430, low), 38);
+  assert.equal(tap(440 - 38, 130, low), 0);
+  assert.equal(tap(440 - 38, 700, low), 0);
 });
 
 it("in a panel of a tablet the band is the panel's own: from its top edge to the haze over its lower one", () => {

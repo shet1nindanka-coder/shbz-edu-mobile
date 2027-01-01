@@ -11,12 +11,16 @@ const ru = {
     share: "Поделиться",
     showMore: "Показать ещё",
     openSettings: "Открыть настройки",
+    // What a search or a filter has left empty.
+    reset: "Сбросить",
     // The main button of a form whose numbers are not chosen yet (a new lesson, «Выдать»): it is live and leads to them.
     pickNumbers: "Выбрать номера",
     // … and what it says over itself when it is pressed, where they are before the eyes already.
     tickNumbers: "Отметьте номера галочкой",
     // The same of the wish for the AI where nothing else is known (100 R21): a press puts the caret into the field.
-    writeWish: "Написать просьбу"
+    writeWish: "Написать просьбу",
+    // The search over a list of topics, in «Теория», in «Темы» and where a number is chosen.
+    findTopic: "Найти тему"
   },
   // A list that is filtered by a typed word (the site's text of it went with its clean-up of 26.12.2026).
   nothingFound: "Ничего не нашлось",
@@ -40,6 +44,8 @@ const ru = {
   // The speed of a student, in the new lesson and in «О ученике». The name of the field says what it is for: with the hints off
   // teachers took it for a mark they had to give.
   speedForAi: "Скорость решения, для подбора ИИ",
+  // «занимался 25 марта»: from the 31st day on a row says when, not how many days ago (`describeLastActive`). Keys: `guessNameGender`.
+  lastActiveOn: { male: "занимался {when}", female: "занималась {when}", unknown: "активность: {when}" },
   // A note that is typed and kept by itself (a student's question has the same words in `m.student.note`).
   noteState: {
     saving: "Сохраняем…",
@@ -93,7 +99,9 @@ const ru = {
     removePhotoOf: "Удалить фото {n} из {total}",
     photoOf: "Фото {n} из {total}",
     // Spoken after the name of a tile that is on the phone alone.
-    notUploaded: "не загружено"
+    notUploaded: "не загружено",
+    // A homework that is done and has no photo at all: solved on a lesson, or the photos have been erased since.
+    noneHere: "Фото к этому ДЗ нет"
   },
   dateTime: {
     pickDate: "Выбрать дату",
@@ -152,6 +160,19 @@ const ru = {
     // Numbers a homework does not take, folded after the ones that can be picked.
     counted: "Уже засчитаны ({n})",
     allCounted: "Все номера темы уже засчитаны",
+    // … and before them those he has at a lesson or at home and has not solved.
+    given: "Уже заданы ({n})",
+    // Under the select of a topic: its level, one word that names the control, and a field for a number that is known («№»).
+    level: "Уровень",
+    allLevels: "Все уровни",
+    allLevelsShort: "Все",
+    find: "Номер задачи",
+    notThere: "№\u00a0{n} нет",
+    // … because the lesson or the homework has it already.
+    alreadyThere: "№\u00a0{n} уже добавлен",
+    // A chip of what is picked (`PickedNumbers`), and the row of them.
+    picked: "Выбранные номера",
+    unpick: "Убрать № {n}",
     // A mark that was there before this homework was touched: on its number, on the whole of it.
     oldMark: "Отметка — с прошлой работы",
     oldMarks: "Отметки — с прошлых работ"
@@ -169,7 +190,7 @@ const ru = {
   },
   // The row of a lesson in the lists of the staff (`@/components/lesson-row`).
   lesson: {
-    // Of a lesson of today alone: tomorrow's are often still empty.
+    // Of a lesson of today or tomorrow (`waitsForNumbers`).
     noNumbers: "номеров пока нет",
     // For the developer, who sees everybody's. With the verb, or the name reads as one more student.
     ledBy: "ведёт {name}",
@@ -211,13 +232,25 @@ const ru = {
     // Over the open lessons of a student who has none of his own ahead.
     noneOwn: "Твоих занятий впереди нет",
     // Spoken with a day of the month: the diamond of a homework.
-    homeworks: "ДЗ: {n}"
+    homeworks: "ДЗ: {n}",
+    // The two arrows beside the name of the picked day.
+    prevDay: "Предыдущий день",
+    nextDay: "Следующий день",
+    // Where the past of a schedule begins (`scheduleReach`): under the last of the past lessons, and in an earlier day. {date} — «13 ноября».
+    reach: "Занятия здесь видны с\u00a0{date}"
   },
   // What the student is told about a lesson that was moved (`useLessonMove`).
   lessonMove: {
     was: "Перенесено: было {when}",
     // Moved, but the phone did not see the old time.
     byTeacher: "Перенесено учителем"
+  },
+  // The screens of the legal documents; their own words come from `@/lib/legal` and `dict.legal` alone.
+  legal: {
+    // The button that leads to a section of a long text, and the title of its list.
+    sections: "Разделы",
+    // The row of the rules in «Документы» of a teacher; the site's whole sentence is spoken.
+    accepted: "приняты {date}"
   },
   // Local reminders whose words are shared by the shell and the schedule.
   reminders: {
@@ -239,9 +272,11 @@ const en: typeof ru = {
     share: "Share",
     showMore: "Show more",
     openSettings: "Open settings",
+    reset: "Reset",
     pickNumbers: "Pick the problems",
     tickNumbers: "Tick the problems in the list",
-    writeWish: "Write a request"
+    writeWish: "Write a request",
+    findTopic: "Find a topic"
   },
   nothingFound: "Nothing found",
   states: {
@@ -256,6 +291,7 @@ const en: typeof ru = {
   },
   aiWish: "E.g. logarithms, level 2. Empty\u00a0— the AI picks the topics",
   speedForAi: "Solving speed, for AI picks",
+  lastActiveOn: { male: "active on {when}", female: "active on {when}", unknown: "active on {when}" },
   noteState: {
     saving: "Saving…",
     saved: "Saved",
@@ -305,7 +341,8 @@ const en: typeof ru = {
     openPhotoOf: "Open photo {n} of {total}",
     removePhotoOf: "Remove photo {n} of {total}",
     photoOf: "Photo {n} of {total}",
-    notUploaded: "not uploaded"
+    notUploaded: "not uploaded",
+    noneHere: "No photos for this homework"
   },
   dateTime: {
     pickDate: "Pick a date",
@@ -347,6 +384,15 @@ const en: typeof ru = {
     prefix: "Numbers start with {prefix}",
     counted: "Already counted ({n})",
     allCounted: "Every problem of the topic is counted",
+    given: "Already given ({n})",
+    level: "Level",
+    allLevels: "All levels",
+    allLevelsShort: "All",
+    find: "Problem number",
+    notThere: "There is no No.\u00a0{n}",
+    alreadyThere: "No.\u00a0{n} is already added",
+    picked: "Picked problems",
+    unpick: "Remove No. {n}",
     oldMark: "The mark is from earlier work",
     oldMarks: "The marks are from earlier work"
   },
@@ -389,11 +435,18 @@ const en: typeof ru = {
     dayAbove: "{day} — under the calendar",
     dayBeside: "{day} — on the left",
     noneOwn: "You have no lessons ahead",
-    homeworks: "homework: {n}"
+    homeworks: "homework: {n}",
+    prevDay: "Previous day",
+    nextDay: "Next day",
+    reach: "Lessons are shown here from\u00a0{date}"
   },
   lessonMove: {
     was: "Moved: it was {when}",
     byTeacher: "Moved by the teacher"
+  },
+  legal: {
+    sections: "Sections",
+    accepted: "accepted {date}"
   },
   reminders: {
     lessonSoonBody: "{title}. You can enter from {time}"

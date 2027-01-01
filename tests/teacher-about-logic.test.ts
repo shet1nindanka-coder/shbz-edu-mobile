@@ -24,6 +24,8 @@ import {
   latestChange,
   newcomerHomeworks,
   newcomerLesson,
+  newcomerState,
+  noteRules,
   noMistakesNamed,
   unsolvedNumbers,
   weekSpan,
@@ -36,6 +38,27 @@ const NOW = Date.parse("2026-12-27T13:30:00.000Z"); // Sunday, 16:30 in Moscow
 const ru = { dict: getDictionary("ru"), m: getMobileDictionary("ru") };
 const en = { dict: getDictionary("en"), m: getMobileDictionary("en") };
 const plain = (text: string | null) => text?.replace(/\u00a0/g, " ") ?? null;
+
+describe("«Сводка» of one who has nothing now (test people, round 9)", () => {
+  it("who has never been here «ещё не занимался»; who worked before the summer has a day", () => {
+    assert.equal(newcomerState(null, "Дмитрий Попов", NOW, "ru", SCHOOL_ZONE, ru), "ещё не занимался");
+    assert.equal(newcomerState(null, "Алина Шевченко", NOW, "ru", SCHOOL_ZONE, ru), "ещё не занималась");
+    assert.equal(plain(newcomerState("2026-03-25T15:00:00.000Z", "Дмитрий Попов", NOW, "ru", SCHOOL_ZONE, ru)), "последний раз — 25 марта");
+    assert.equal(plain(newcomerState("2026-12-26T15:00:00.000Z", "Дмитрий Попов", NOW, "ru", SCHOOL_ZONE, ru)), "последний раз — вчера");
+    assert.match(plain(newcomerState("2026-03-25T15:00:00.000Z", "Дмитрий Попов", NOW, "en", SCHOOL_ZONE, en))!, /^last time — .*25/);
+  });
+
+  it("the note is asked to be written without names, before how it is saved", () => {
+    for (const { dict, m } of [ru, en]) {
+      for (const site of [dict.students.about.notes.visibility, dict.students.about.notes.visibilityNoAi]) {
+        const line = noteRules(site, m.teacher.card.noteNoNames);
+        assert.ok(line.includes(m.teacher.card.noteNoNames));
+        assert.equal(line.replace(`${m.teacher.card.noteNoNames} `, ""), site, "the site's words are whole");
+        assert.equal(line.endsWith(m.teacher.card.noteNoNames), false);
+      }
+    }
+  });
+});
 
 type OverviewLesson = StudentOverviewDto["current"]["lessons"][number];
 type OverviewHomework = StudentOverviewDto["current"]["homeworks"][number];

@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import type { HomeworkNumberStatus, TeacherHomeworkNumber } from '@/api/types';
 import { ClearedMark, useClearedMark } from '@/components/cleared-mark';
 import { MarkFooter } from '@/components/mark-footer';
@@ -25,13 +27,17 @@ export type ReviewNumberFooterProps = {
   onStatus: (status: HomeworkNumberStatus | null) => void;
   onNext: (homeworkNumberId: string) => void;
   onDone: () => void;
+  /** Under a photo that lies over the sheet (`ReviewPhotoFooter`): the same foot once more, under names of its own. */
+  overPhoto?: boolean;
+  /** … and the one of the sheet says nothing meanwhile. */
+  silent?: boolean;
 };
 
 /**
  * The foot of a number's window: the three marks in words — the lit one IS the current status, so it is not written beside them
  * (docs/design/glass-over-paper.md §1a) — what «с ошибками» means, and the way on.
  */
-export function ReviewNumberFooter({ number, doubt, saving, blocked, error: refusal, lost, onRetry, next, onStatus, onNext, onDone }: ReviewNumberFooterProps) {
+export function ReviewNumberFooter({ number, doubt, saving, blocked, error: refusal, lost, onRetry, next, onStatus, onNext, onDone, overPhoto = false, silent = false }: ReviewNumberFooterProps) {
   const { dict, m } = useI18n();
   const id = number.homeworkNumberId;
   const status = doubt ? null : number.status;
@@ -40,7 +46,11 @@ export function ReviewNumberFooter({ number, doubt, saving, blocked, error: refu
   const disabled = saving || blocked;
   // A refused mark appears over the marks without moving the focus: VoiceOver and TalkBack have to be told
   // (on Android role="alert" alone says nothing).
-  useStatusAnnouncement(error);
+  const [saidOver, setSaidOver] = useState<string | undefined>(undefined);
+  const heard = silent ? error : error === undefined ? undefined : saidOver;
+  if (heard !== saidOver) setSaidOver(heard);
+  useStatusAnnouncement(error, !silent && error !== heard);
+  const place = overPhoto ? 'review-number-photo' : 'review-number';
   return (
     <MarkFooter
       redo={m.common.statuses.RED.label}
@@ -50,10 +60,11 @@ export function ReviewNumberFooter({ number, doubt, saving, blocked, error: refu
       onDone={onDone}
       error={error}
       retry={lost === undefined ? null : { label: `${m.common.actions.retry}, ${format(dict.common.numberSign, { n: number.number })}`, disabled, onPress: onRetry }}
-      testID="review-number-footer"
+      silent={silent}
+      testID={`${place}-footer`}
     >
-      <ClearedMark onRestore={restore} pending={saving} disabled={blocked} testID={`review-number-sheet-cleared-${id}`} />
-      <ReviewStatusGroup number={number.number} value={status} onChange={mark} disabled={disabled} testID={`review-number-sheet-status-${id}`} />
+      <ClearedMark onRestore={restore} pending={saving} disabled={blocked} testID={`${place}-sheet-cleared-${id}`} />
+      <ReviewStatusGroup number={number.number} value={status} onChange={mark} disabled={disabled} testID={`${place}-sheet-status-${id}`} />
     </MarkFooter>
   );
 }

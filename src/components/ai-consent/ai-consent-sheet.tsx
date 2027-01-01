@@ -108,6 +108,8 @@ export function AiConsentSheet({ visible, send, onSettle, onClosed }: AiConsentS
       dismissible={pending === null}
       scrimGuardMs={DOUBLE_TAP_MS}
       holdHeight={error !== null}
+      // The whole question is before his eyes on a phone of 375 × 667: at the usual 0.88 its last line was cut in half by the buttons (round 9).
+      maxHeightRatio={0.97}
       testID="ai-consent"
       footer={
         <View style={styles.footer}>

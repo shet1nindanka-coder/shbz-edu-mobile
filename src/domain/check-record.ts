@@ -49,7 +49,7 @@ export type CheckFacts = {
   rows?: ReadonlyMap<string, NumberRow>;
   /** When homeworks were given or changed: that writes the deadline into the same rows (`homeworkTimes`). */
   assignedAt?: readonly string[];
-  /** The numbers whose statement cannot be read: «перерешай» is not said of them. */
+  /** The numbers of the homework whose statement cannot be read, solved or not: neither «перерешай» nor «ещё сдать» is said of them. */
   broken?: ReadonlySet<string>;
 };
 
@@ -97,7 +97,16 @@ export function keepCheckRecord(kept: readonly CheckRecord[], homework: CheckedH
     numbers: homework.numbers.map(({ homeworkNumberId, number, status }) => {
       const seen = seenBefore.get(homeworkNumberId);
       const marked = seen !== undefined && (seen.marked === true || seen.status !== status);
-      return { homeworkNumberId, number, status, ...(known && !known.has(homeworkNumberId) ? { later: true } : null), ...(marked ? { marked } : null) };
+      // Read anew with every look, so a record of an earlier build has it from the next one on.
+      const broken = status !== "GREEN" && status !== "YELLOW" && facts.broken?.has(homeworkNumberId) === true;
+      return {
+        homeworkNumberId,
+        number,
+        status,
+        ...(known && !known.has(homeworkNumberId) ? { later: true } : null),
+        ...(broken ? { broken } : null),
+        ...(marked ? { marked } : null),
+      };
     }),
     completed: homework.totalNumbers > 0 && homework.solvedCount === homework.totalNumbers,
     askedId: before ? before.askedId : facts.askedId,
@@ -162,10 +171,10 @@ export function isLookedAt(records: readonly CheckRecord[], homeworkNumberId: st
   return result?.verdict === "UNCERTAIN" && !waitsForVerdict(result, status);
 }
 
-/** «На фото не нашли» about one number: it is not solved, and the photos of that check could have held it. */
+/** «На фото не нашли» about one number: it is not solved, its statement can be read, and the photos of that check could have held it. */
 export function isMissingIn(record: CheckRecord | null | undefined, homeworkNumberId: string): boolean {
   const number = record?.numbers.find((entry) => entry.homeworkNumberId === homeworkNumberId);
-  if (!record || !number || number.later || number.status === "GREEN" || number.status === "YELLOW") return false;
+  if (!record || !number || number.later || number.broken || number.status === "GREEN" || number.status === "YELLOW") return false;
   return !record.results.some((result) => result.homeworkNumberId === homeworkNumberId);
 }
 
