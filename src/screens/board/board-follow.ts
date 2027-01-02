@@ -230,12 +230,12 @@ export class BoardFollow {
   /* ───── what the others do ───── */
 
   /**
-   * Whether the students go to this sheet after this device. While nobody knows who leads, or he has gone — after any; of several [MOBILE] only to the sheet
-   * the board itself names: a second teacher opens it at the sheet he had left, and who had come after the last turn went there with him.
+   * Whether the students go to this sheet after this device. While nobody knows who leads, or he has gone, only to the sheet the board itself names [MOBILE]: every
+   * turn of a leader is told there, and a device that says another one has led nobody — a second teacher at the sheet he had left, the phone beside the iPad.
    */
   private leads(clientId: string, page: number): boolean {
     if (this.guide !== null && this.members.some((member) => member.clientId === this.guide)) return this.guide === clientId;
-    return this.members.filter((member) => member.role === 'leader').length <= 1 || page === this.host?.state().teacherPage;
+    return page === this.host?.state().teacherPage;
   }
 
   /** null — a leader, and it is not known from which device. */
@@ -279,7 +279,9 @@ export class BoardFollow {
     if (page !== this.state.page) {
       if (page < 0 || page >= host.state().pageCount) return;
       if (host.working()) {
-        this.stay();
+        if (this.student) this.stay();
+        // A leader marks on the sheet of whom he watches, and goes on watching: after him once the hand is off. Not in the place of a turn of his own.
+        else if (!this.waiting.some(({ turns }) => turns)) this.whenFree(() => this.catchUp(), true);
         return;
       }
       // Gone to look at a member: a teacher who turns the sheets does not take him from there.
@@ -290,6 +292,12 @@ export class BoardFollow {
     if (host.working()) return;
     const next = this.viewOf(view);
     if (next) host.show(next);
+  }
+
+  /** To where whoever he watches is by now; he may have stopped watching him in the meantime. */
+  private catchUp(): void {
+    const seen = this.latest();
+    if (seen) this.follow(seen.view, seen.page);
   }
 
   /** The presence list changed: whom he watches may have left. The sheet stays as it is. */
@@ -303,7 +311,8 @@ export class BoardFollow {
   /** The state of the board as the server has it. */
   onState = (next: WhiteboardState, previous: WhiteboardState, { clientId, first }: BoardStateSource): void => {
     const turned = next.teacherPage !== previous.teacherPage;
-    if (turned && clientId && !this.members.some((member) => member.clientId === clientId && member.role === 'student')) this.setGuide(clientId, next.teacherPage);
+    // Learnt from a read of the board: the turn itself was missed, and with it who leads now. The old guide would take him back to his sheet.
+    if (turned && !this.members.some((member) => member.clientId === clientId && member.role === 'student')) this.setGuide(clientId, next.teacherPage);
     if (!this.student) {
       this.unmet ||= first;
       this.meetBoard();

@@ -422,13 +422,15 @@ export class BoardPointer {
     else this.startLine(pointerId, type, world);
   }
 
-  private startLine(pointerId: number, pointerType: BoardPointerType, { x, y }: { x: number; y: number }): void {
+  /** False — there is no pen in the hand, or nothing may be drawn here. */
+  private startLine(pointerId: number, pointerType: BoardPointerType, { x, y }: { x: number; y: number }): boolean {
     const { tool, page, penColor, penWidth, highlighterColor, highlighterWidth } = this.ui;
-    if (tool !== 'pen' && tool !== 'highlighter') return;
+    if ((tool !== 'pen' && tool !== 'highlighter') || !this.engine.canDraw(page)) return false;
     const look = tool === 'pen' ? { color: penColor, width: penWidth } : { color: highlighterColor, width: highlighterWidth };
     const draft = this.engine.startDraft({ page, tool, ...look, x, y });
     this.gesture = { kind: 'draw', pointerId, pointerType, draft };
     this.showDraft(draft);
+    return true;
   }
 
   private showDraft({ page, tool, color, width, points }: LiveDraft): void {
@@ -460,7 +462,8 @@ export class BoardPointer {
     if (gesture.pointerId !== pointerId) return;
     if (gesture.kind === 'press') {
       if (Math.hypot(x - gesture.startX, y - gesture.startY) <= DRAG_START_PX) return;
-      this.startLine(pointerId, type, screenToWorld(this.view, gesture.startX, gesture.startY));
+      // While the finger rested the drawing was switched off, or the other hand took another tool: it moves the sheet, as it would put down now.
+      if (!this.startLine(pointerId, type, screenToWorld(this.view, gesture.startX, gesture.startY))) this.startPan(pointerId, x, y, false);
       this.move(pointerId, x, y, type);
       return;
     }

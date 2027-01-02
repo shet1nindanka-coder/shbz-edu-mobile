@@ -328,6 +328,24 @@ describe("the sheets of the board", () => {
     assert.equal(engine.state.teacherPage, 2);
   });
 
+  // Two teachers turn within half a second: the press of the first, its answer still on the way, lay over the turn of the second.
+  it("… but a newer one of another leader is: the own echo has come before it, so the press was applied", async () => {
+    const { clock, api, engine } = setup({ state: NAMED });
+    api.manual = true;
+    engine.sendState({ teacherPage: 1 });
+    await clock.advance(0);
+    engine.handleEvent(state({ teacherPage: 2 }, "cOTHER", "igor"));
+    assert.equal(engine.state.teacherPage, 1, "applied before the own press: it is the older one");
+    engine.handleEvent(state({ teacherPage: 1 }, "cAAAA1", "me"));
+    engine.handleEvent(state({ teacherPage: 2 }, "cOTHER", "igor"));
+    assert.equal(engine.state.teacherPage, 2);
+    // The answer is lost: the press is not sent once more over the turn that came after it.
+    api.refuse(apiError("network", 0));
+    await clock.advance(2000);
+    assert.equal(engine.state.teacherPage, 2);
+    assert.equal(api.applied.length, 1);
+  });
+
   it("the answer to «Новый лист»: a leader's is where the teacher is, a student's is not", () => {
     for (const role of ["leader", "student"] as const) {
       const { engine } = setup({ role, state: NAMED });
@@ -495,6 +513,102 @@ describe("a read of the board whose answer is late", () => {
     assert.equal(engine.items.has("id2"), false, "the teacher has rubbed it out");
   });
 
+  // The answer to the first line was lost, so the batch that repeats it has «skipped» something: of its other two lines nothing was kept over the answer.
+  it("keeps the new lines of a save of which the server had one already; the next read is the truth about all of them", async () => {
+    const { api, clock, engine, toasts } = setup({ role: "student" });
+    for (let line = 0; line < 3; line += 1) {
+      api.failWith = apiError("network", 0);
+      engine.create("STROKE", 0, PEN);
+      await clock.advance(0);
+    }
+    api.board = openView([strokeItem("id1", "me")]);
+    api.holdReads = true;
+    api.nextResult = { skipped: 1, taken: [] };
+    engine.handleEvent({ type: "connected" });
+    await clock.advance(0);
+    assert.deepEqual([createdIds(api.applied.at(-1)!), engine.queued.length], [["id1", "id2", "id3"], 0]);
+    api.board = openView(["id1", "id2"].map((id) => strokeItem(id, "me")));
+    api.answerRead();
+    await clock.advance(0);
+    assert.deepEqual([...engine.items.keys()].sort(), ["id1", "id2", "id3"]);
+    api.answerRead();
+    await clock.advance(0);
+    assert.deepEqual([...engine.items.keys()].sort(), ["id1", "id2"], "what the server does not have is not on the sheet");
+    assert.deepEqual(toasts, []);
+  });
+
+  it("… and a line that is lost is said by that next read, not taken for saved by the one that was on its way", async () => {
+    const { api, clock, engine, toasts } = setup({ role: "student" });
+    api.board = openView([]);
+    api.holdReads = true;
+    api.nextResult = { skipped: 1, taken: [] };
+    engine.handleEvent({ type: "connected" });
+    await clock.advance(0);
+    engine.create("STROKE", 7, PEN);
+    await clock.advance(0);
+    api.answerRead();
+    await clock.advance(0);
+    assert.deepEqual(toasts, []);
+    api.answerRead();
+    await clock.advance(0);
+    assert.deepEqual(toasts, [{ kind: "lineLost", why: "badPage" }]);
+  });
+
+  // «Отменить» went with the line in one save, «Вернуть» came after it: the answer to that save took the mark of the press that was still waiting.
+  it("keeps a line that was brought back while its first save was on its way", async () => {
+    const { api, clock, engine } = setup({ role: "student" });
+    api.failWith = apiError("network", 0);
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    api.manual = true;
+    engine.undo();
+    await clock.advance(0);
+    engine.redo();
+    api.answer();
+    await clock.advance(0);
+    assert.deepEqual(engine.unconfirmed, [{ type: "restore", ids: ["id1"] }]);
+    const said: boolean[] = [];
+    void engine.saved(0).then((saved) => said.push(saved));
+    api.board = openView([]);
+    engine.requestSnapshot();
+    await clock.advance(0);
+    assert.ok(engine.items.has("id1"));
+    assert.deepEqual(said, [], "«Сдать» waits for it, too");
+    api.answer();
+    await clock.advance(0);
+    assert.deepEqual(said, [true]);
+  });
+
+  // «К занятию» and back while the first read was still on its way.
+  it("of an earlier visit changes nothing: what is saved on this one stays", async () => {
+    const { api, clock, engine } = setup({ role: "student" });
+    const parking = createBoardParking<BoardEngine>(() => () => undefined);
+    api.manual = true;
+    api.holdReads = true;
+    api.board = openView([]);
+    engine.create("STROKE", 0, PEN);
+    engine.handleEvent({ type: "connected" });
+    await clock.advance(0);
+    parking.leave("me les", engine, parking.era());
+    parking.take("me les");
+    engine.start();
+    engine.handleEvent({ type: "connected" });
+    await clock.advance(0);
+    api.answer();
+    await clock.advance(0);
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    api.answer();
+    await clock.advance(0);
+    api.answerRead();
+    await clock.advance(0);
+    assert.equal(engine.stateReceived, false, "nobody has asked for it any more");
+    api.answerRead();
+    await clock.advance(0);
+    assert.deepEqual([...engine.items.keys()].sort(), ["id1", "id2"]);
+    assert.equal(engine.stateReceived, true);
+  });
+
   it("is over with that read: a line the server has lost since is gone after the next one", async () => {
     const { clock, engine, answer } = await reading();
     engine.create("STROKE", 0, PEN);
@@ -655,6 +769,71 @@ describe("«Сдать» waits for what it is going to show", () => {
     assert.deepEqual(said, [true]);
   });
 
+  // A save took about as long as the pause between two strokes: there was always one more line on its way, and after ten seconds «Решение не отправилось».
+  it("for what was on the sheet at the press, not for what is drawn after it", async () => {
+    const { api, clock, engine } = setup({ role: "student" });
+    api.manual = true;
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    engine.create("STROKE", 0, PEN);
+    const said: boolean[] = [];
+    void engine.saved(0).then((saved) => said.push(saved));
+    for (const [answers, known] of [[1, []], [2, [true]]] as const) {
+      engine.create("STROKE", 0, PEN);
+      api.answer();
+      await clock.advance(0);
+      assert.deepEqual(said, known, `after ${answers}`);
+    }
+    assert.ok(engine.queued.length + engine.unconfirmed.length > 0, "he draws on");
+  });
+
+  it("a line whose id was taken goes out under another one: that one is waited for", async () => {
+    const { api, clock, engine } = setup({ role: "student" });
+    api.manual = true;
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    const said: boolean[] = [];
+    void engine.saved(0).then((saved) => said.push(saved));
+    api.board = openView([strokeItem("id2", "me")]);
+    api.answer({ skipped: 1, taken: ["id1"] });
+    await clock.advance(0);
+    assert.deepEqual(said, []);
+    api.answer();
+    await clock.advance(0);
+    assert.deepEqual(said, [true]);
+  });
+
+  // «Стоп, сдаём» — and the drawing is switched off: the solution went to the check without its last line.
+  it("refused, it has not arrived: false, unless the board turns out to have it", async () => {
+    for (const has of [false, true]) {
+      const { api, clock, engine } = setup({ role: "student" });
+      api.manual = true;
+      engine.create("STROKE", 0, PEN);
+      await clock.advance(0);
+      const said: boolean[] = [];
+      void engine.saved(0).then((saved) => said.push(saved));
+      api.board = openView(has ? [strokeItem("id1", "me")] : [], { ...BOARD_STATE, studentsLocked: true });
+      api.refuse(apiError("boardLocked", 403));
+      await clock.advance(0);
+      assert.deepEqual(said, [has]);
+    }
+  });
+
+  it("skipped, a line that is not there has not arrived either; one that was there already has", async () => {
+    for (const has of [false, true]) {
+      const { api, clock, engine } = setup({ role: "student" });
+      api.manual = true;
+      engine.create("STROKE", 0, PEN);
+      await clock.advance(0);
+      const said: boolean[] = [];
+      void engine.saved(0).then((saved) => said.push(saved));
+      api.board = openView(has ? [strokeItem("id1", "me")] : []);
+      api.answer({ skipped: 1, taken: [] });
+      await clock.advance(0);
+      assert.deepEqual(said, [has]);
+    }
+  });
+
   it("no longer than a save may take; of a board that has closed the server says it", async () => {
     const { api, clock, engine } = setup({ role: "student" });
     api.hang = true;
@@ -728,7 +907,7 @@ describe("board engine pictures", () => {
     assert.deepEqual(toasts, []);
   });
 
-  it("after the third time, on another refusal and on a hung upload the picture goes with a toast", async () => {
+  it("after the third time and on another refusal the picture goes with a toast, and its step of «Отменить» with it", async () => {
     const full = setup();
     full.api.imageFailures = [busy(), busy(), busy(), busy()];
     const first = full.engine.uploadImage(PHOTO, BOX, 0);
@@ -738,18 +917,110 @@ describe("board engine pictures", () => {
 
     const limited = setup();
     limited.api.imageFailures = [apiError("rateLimited", 429)];
-    limited.engine.uploadImage(PHOTO, BOX, 0);
+    limited.engine.pushUndo({ kind: "add", ids: [limited.engine.uploadImage(PHOTO, BOX, 0)] });
     await limited.clock.advance(IMAGE_BUSY_PAUSE_MS);
     assert.equal(limited.api.uploads.length, 1);
     assert.deepEqual(limited.toasts, [{ kind: "imageFailed", error: "rateLimited" }]);
 
-    const hung = setup();
-    hung.api.uploadImage = () => new Promise(() => undefined);
-    const lost = hung.engine.uploadImage(PHOTO, BOX, 0);
-    await hung.clock.advance(LONG_TIMEOUT_MS);
-    assert.equal(hung.engine.items.has(lost), false);
-    // The time limit has no text of its own: the screen says the general one.
-    assert.deepEqual(hung.toasts, [{ kind: "imageFailed", error: null }]);
+    assert.equal(limited.engine.getSnapshot().undo, 0);
+  });
+
+  it("without a connection it stays on the sheet and waits, as a line does; a hung upload counts as that", async () => {
+    const { clock, api, engine, toasts } = setup();
+    engine.handleEvent({ type: "connected" });
+    api.board = openView([]);
+    api.holdUploads = true;
+    const id = engine.uploadImage(PHOTO, BOX, 0);
+    engine.pushUndo({ kind: "add", ids: [id] });
+    await clock.advance(LONG_TIMEOUT_MS);
+    assert.deepEqual([engine.items.has(id), engine.getSnapshot().waiting, engine.getSnapshot().connection], [true, true, "offline"]);
+    await clock.advance(2000);
+    assert.deepEqual(api.uploads, [id, id]);
+    // A line that gets through does not say that everything has.
+    engine.setConnection("offline");
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    assert.equal(engine.getSnapshot().connection, "live");
+    api.arrive();
+    api.arrive();
+    await clock.advance(0);
+    assert.deepEqual([engine.items.has(id), engine.getSnapshot().waiting, engine.getSnapshot().undo], [true, false, 2]);
+    assert.deepEqual(toasts, []);
+  });
+
+  // The camera puts an Android app in the background: that the drawing was switched off it learns from the refusal.
+  it("refused because the drawing is switched off, it goes back to the page with its sheet; nothing is left of it here", async () => {
+    const { clock, api, engine, toasts } = setup({ role: "student" });
+    const back: unknown[] = [];
+    engine.onPhotoBack((photo) => back.push(photo));
+    api.board = openView([], { ...BOARD_STATE, studentsLocked: true });
+    api.imageFailures = [apiError("boardLocked", 403)];
+    const id = engine.uploadImage(PHOTO, BOX, 1);
+    engine.pushUndo({ kind: "add", ids: [id] });
+    engine.showPage(1);
+    assert.equal(engine.getSnapshot().undo, 1);
+    const handedIn = engine.saved(1);
+    await clock.advance(0);
+    assert.deepEqual(back, [{ file: PHOTO, width: 200, height: 100, at: 1 }]);
+    assert.deepEqual([engine.items.has(id), engine.getSnapshot().undo, engine.state.studentsLocked], [false, 0, true]);
+    assert.deepEqual(toasts, []);
+    assert.equal(await handedIn, false, "a solution is not handed in without its photo");
+  });
+
+  // The `remove` of «Отменить» is at the server before the picture is, and is skipped there: everybody but he had it on the sheet.
+  it("taken off while it is on its way, it is taken off once more when it has arrived; «Вернуть» brings it back", async () => {
+    const { clock, api, engine } = setup();
+    api.holdUploads = true;
+    const id = engine.uploadImage(PHOTO, BOX, 0);
+    engine.pushUndo({ kind: "add", ids: [id] });
+    await clock.advance(100);
+    api.nextResult = { skipped: 1, taken: [] };
+    engine.undo();
+    await clock.advance(100);
+    assert.deepEqual(api.applied.flat(), [{ type: "remove", ids: [id] }]);
+    api.nextResult = { skipped: 0, taken: [] };
+    api.board = openView([{ ...strokeItem(id), kind: "IMAGE", data: BOX }]);
+    // A read that has the picture and not yet its removal.
+    engine.requestSnapshot();
+    api.arrive();
+    await clock.advance(0);
+    assert.deepEqual(api.applied.flat().slice(1), [{ type: "remove", ids: [id] }]);
+    assert.equal(engine.items.has(id), false);
+    engine.redo();
+    await clock.advance(0);
+    assert.deepEqual(api.applied.flat().at(-1), { type: "restore", ids: [id] });
+    assert.ok(engine.items.has(id));
+  });
+
+  it("moved while it is on its way, it is moved once more when it has arrived: the others had it where it was put", async () => {
+    const { clock, api, engine } = setup();
+    api.holdUploads = true;
+    const id = engine.uploadImage(PHOTO, BOX, 0);
+    const moved = { ...BOX, y: 400 };
+    api.nextResult = { skipped: 1, taken: [] };
+    api.board = openView([]);
+    engine.applyChanges([{ id, before: BOX, after: moved }]);
+    await clock.advance(0);
+    api.nextResult = { skipped: 0, taken: [] };
+    api.arrive();
+    await clock.advance(0);
+    assert.deepEqual(api.applied.at(-1), [{ type: "update", id, data: moved }]);
+    assert.deepEqual(engine.items.get(id)?.data, moved);
+  });
+
+  it("… and brought back before it has arrived, it is left alone", async () => {
+    const { clock, api, engine } = setup();
+    api.holdUploads = true;
+    const id = engine.uploadImage(PHOTO, BOX, 0);
+    engine.pushUndo({ kind: "add", ids: [id] });
+    engine.undo();
+    engine.redo();
+    await clock.advance(0);
+    const sent = api.applied.length;
+    api.arrive();
+    await clock.advance(0);
+    assert.equal(api.applied.length, sent);
+    assert.ok(engine.items.has(id));
   });
 });
 
@@ -1002,6 +1273,71 @@ describe("a board left before its lines have arrived (round 5)", () => {
     online();
     await clock.advance(60_000);
     assert.equal(api.applied.length, 1);
+  });
+
+  // On a slow line the teacher writes, presses the lock, and goes: the lock stood behind the line, and the class went on drawing.
+  it("with a connection they go out: they only wait for the answer to the line before them", async () => {
+    for (const isLost of [false, true]) {
+      const { api, clock, engine, parking, leave } = phone();
+      engine.handleEvent({ type: "connected" });
+      api.manual = true;
+      engine.create("STROKE", 0, PEN);
+      await clock.advance(0);
+      engine.sendState({ studentsLocked: true });
+      leave();
+      assert.equal(parking.find("artem les_live"), engine);
+      if (isLost) api.refuse(apiError("network", 0));
+      else api.answer();
+      api.manual = false;
+      await clock.advance(60_000);
+      assert.deepEqual(api.applied.flat().map((op) => op.type), isLost ? ["create", "create"] : ["create", "state"], "no connection after all — not any more");
+      assert.equal(parking.find("artem les_live"), null);
+      assert.equal(clock.pending, 0);
+    }
+  });
+
+  it("a lock alone: the board is let go once it is at the server", async () => {
+    const { api, clock, engine, parking, leave } = phone();
+    engine.handleEvent({ type: "connected" });
+    engine.sendState({ studentsLocked: true });
+    leave();
+    await clock.advance(0);
+    assert.deepEqual(api.applied, [[{ type: "state", studentsLocked: true }]]);
+    assert.equal(parking.find("artem les_live"), null);
+  });
+
+  // Полина, a slow line: the shot stood on her sheet, she went to «Занятие», the connection went — and it was nowhere, without a word.
+  it("a picture goes on by itself as a line does: 2, 4 s, and at once when the connection is back", async () => {
+    const { api, clock, engine, parking, leave, online } = phone();
+    api.imageFailures = [apiError("network", 0), apiError("serviceUnavailable", 503), apiError("network", 0)];
+    const id = engine.uploadImage({ uri: "file:///p.jpg", name: "p.jpg", mimeType: "image/jpeg", size: 10 } as PhotoUpload, { x: 0, y: 0, w: 1, h: 1 } as ImageData, 0);
+    leave();
+    await clock.advance(1999);
+    assert.equal(api.uploads.length, 1);
+    await clock.advance(1);
+    await clock.advance(3999);
+    assert.equal(api.uploads.length, 2);
+    await clock.advance(1);
+    assert.equal(api.uploads.length, 3);
+    online();
+    await clock.advance(0);
+    assert.deepEqual(api.uploads, [id, id, id, id]);
+    assert.ok(engine.items.has(id));
+    assert.equal(parking.find("artem les_live"), null);
+    assert.equal(clock.pending, 0);
+  });
+
+  it("… after a sign-out it does not", async () => {
+    const { api, clock, engine, parking, leave, online } = phone();
+    api.imageFailures = [apiError("network", 0)];
+    engine.uploadImage({ uri: "file:///p.jpg", name: "p.jpg", mimeType: "image/jpeg", size: 10 } as PhotoUpload, { x: 0, y: 0, w: 1, h: 1 } as ImageData, 0);
+    await clock.advance(0);
+    leave();
+    parking.forgetAll();
+    online();
+    await clock.advance(60_000);
+    assert.equal(api.uploads.length, 1);
+    assert.equal(clock.pending, 0);
   });
 
   it("a board that has closed takes nothing more, and nothing is asked of it again", async () => {

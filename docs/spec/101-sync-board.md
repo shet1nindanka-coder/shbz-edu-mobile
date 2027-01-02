@@ -265,7 +265,7 @@ A student is in one of four states. `following`: `"leaders" | userId | null`; �
   leaders, or the laptop and the iPad of one, do not pull pupils to and fro. `lastViews` is therefore keyed by `clientId` with the `userId` inside (today by person).
 - **A call in the middle of a stroke** waits for `host.released()` and is then answered; a newer one replaces it; it never fires after a later gesture. A pinch is no stroke: the call
   is answered at its end. **CORRECTION (101 §18, 1 – 7)**: a pinch, a scroll, a resting finger are not waited for at all (the site's `isWorking`); what is asked of the sheet in the middle of a stroke — not a call alone —
-  waits for its end; the sheet a board opens at, two devices of one teacher, a late answer of `getBoard`: `101-sync-contract` §5.
+  waits for its end; the sheet a board opens at, two devices of one teacher, a late answer of `getBoard`: `101-sync-contract` §5. **CORRECTION 2**: unknown or gone — only to the sheet the board names (rule 1 there).
 - `state` events are applied in the order of the server, **the own echo too**; `pageCount` and the longer `owners` never shrink (an event that has overtaken the answer to «Новый лист»).
   Today `handleEvent` drops the own echo of every type.
 - «Учитель на листе …» reads `state.teacherPage`. So a **leader** announces each change of his sheet, also one made by following a pupil, and reports no view before the first

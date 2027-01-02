@@ -86,7 +86,7 @@ import {
   toolButtonWidth,
   type BoardBanner,
 } from './board-logic';
-import { forgetBoard, isSharedTold, markSharedTold, openingSheet, recallBoard, rememberBoard, type HeldPhoto } from './board-memory';
+import { forgetBoard, isSharedTold, keepPhoto, markSharedTold, openingSheet, recallBoard, rememberBoard, type HeldPhoto } from './board-memory';
 import { BoardMenuSheet } from './board-menu-sheet';
 import { BoardNotes } from './board-notes';
 import { BoardNumbersSheet } from './board-numbers-sheet';
@@ -107,7 +107,7 @@ import { useBoardPresence } from './use-board-presence';
 import { sheetLabel, useBoardSheets } from './use-board-sheets';
 import { useBoardSubmit } from './use-board-submit';
 import { useAppActive, useBoardSync } from './use-board-sync';
-import type { SheetPlace } from './board-view';
+import type { BoardWindow, SheetPlace } from './board-view';
 
 /** So long the board may look for its server once the internet is back, before it says that there is none. */
 const RETURN_MS = 6_000;
@@ -117,6 +117,8 @@ const TOAST_MS = 5000;
 const TOOL_NAME_MS = 3000;
 /** Of what is seen of the sheet, how much a new picture takes at most. */
 const PICTURE_SHARE = 0.7;
+/** At its first line, the sheet stands right under whatever lies over its top (`clampSheetView` keeps it there); scrolled on, it stays. */
+const fromFirstLine = (view: WhiteboardView, { insets }: BoardWindow): WhiteboardView => (view.y > insets.top - 1 ? { ...view, y: Infinity } : view);
 /** A card before it is laid out. */
 const cardSize = (card: TextData) => ({ w: boardCardLayout(card).width, h: estimateBoardCardHeight(card) });
 
@@ -167,6 +169,8 @@ const useStyles = makeStyles((t) => ({
     paddingVertical: t.space.xs,
     borderRadius: t.radii.md,
     backgroundColor: t.colors.textStrong,
+    // It lies on the first lines of a phone for five seconds: a tap on the condition and a line begun there go through it.
+    pointerEvents: 'none',
   },
   toastText: { color: t.colors.pageBg },
 }));
@@ -470,6 +474,9 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
     if (sized) showSheet(follow.getSnapshot().page);
   }, [follow, showSheet, sized]);
 
+  /** This sheet is only looked at now, and what says so stands over it (`over`). */
+  const isLooking = useRef(false);
+
   // The tablet is turned, or shares its screen: the first line stays, and the newest thing that was in sight is in sight after it. Of whom one follows —
   // what he sees. Always from what the viewer has last done, never from the window between: turned back, the sheet stands as it stood.
   useLayoutEffect(() => {
@@ -478,7 +485,10 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
       setTimeout(viewChanged, 0);
       if (pointer.busy) return null;
       const at = follow.getSnapshot().page;
-      return follow.viewOn(at) ?? inSightAgain(at, seen, moved);
+      const followed = follow.viewOn(at);
+      if (followed) return followed;
+      const next = inSightAgain(at, seen, moved);
+      return isLooking.current ? fromFirstLine(next, viewStore.size) : next;
     });
     return () => viewStore.setResizeHandler(null);
   }, [follow, inSightAgain, pointer, viewChanged, viewStore]);
@@ -496,7 +506,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
   useEffect(() => {
     if (memory) engine.restoreAdditions(memory.added);
   }, [engine, memory]);
-  const heldPhoto = useRef<HeldPhoto | null>(memory?.photo ?? null);
+  const heldPhotos = useRef<readonly HeldPhoto[]>(memory?.photos ?? []);
   const leave = useRef(() => undefined as void);
   useLayoutEffect(() => {
     leave.current = () => {
@@ -508,7 +518,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
           places: new Map(places.current).set(page, viewStore.place),
           state: following !== null ? 'F' : stays ? 'O' : 'S',
           ownSheet: last,
-          photo: heldPhoto.current,
+          photos: heldPhotos.current,
           added: engine.additions,
         });
       }
@@ -541,8 +551,8 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
 
   /* ───── the stores' callbacks: state, toasts, follow ───── */
 
-  /** Puts the photo that waits for drawing to be switched on again. */
-  const putHeldPhoto = useRef(() => undefined as void);
+  /** Puts the photos that wait for drawing to be switched on again. `first` — he has just come: that they still wait he may not know. */
+  const putHeldPhotos = useRef((_first: boolean) => undefined as void);
   useEffect(() => {
     follow.setHost({
       state: () => engine.state,
@@ -569,7 +579,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
       follow.onState(next, previous, source);
       // Until now a leader has kept his sheet to himself.
       if (source.first) viewChanged();
-      putHeldPhoto.current();
+      putHeldPhotos.current(source.first);
     });
     engine.onCall(follow.onCall);
     return () => {
@@ -606,6 +616,20 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
     engine.onToast((value) => setToast(toastText(value)));
     return () => engine.onToast(null);
   }, [engine, toastText]);
+
+  /** Drawing was switched off while the camera was open, or while the photo was on its way. */
+  const holdPhoto = useCallback(
+    (photo: HeldPhoto) => {
+      heldPhotos.current = [...heldPhotos.current, photo];
+      setToast(m.board.photo.held);
+    },
+    [m],
+  );
+  useEffect(() => {
+    engine.onPhotoBack(holdPhoto);
+    // The upload goes on after he has left: refused then, the photo waits for his next visit.
+    return () => engine.onPhotoBack((photo) => keepPhoto(user.id, lessonId, photo));
+  }, [engine, holdPhoto, lessonId, user.id]);
 
   useEffect(() => {
     if (!toast) return;
@@ -736,14 +760,15 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
   const putImage = (photo: HeldPhoto, late: boolean) => {
     const { file, width, height, at } = photo;
     if (!engine.canDraw(at)) {
-      // Drawing was switched off while the camera was open: the shot went without a word.
-      const isLocked = !engine.closed && !canDrawOnWhiteboard(role, engine.state);
-      if (isLocked) heldPhoto.current = photo;
-      setToast(isLocked ? m.board.photo.held : format(t.errors.imageFailed, { error: refusal() }));
+      if (!engine.closed && !canDrawOnWhiteboard(role, engine.state)) holdPhoto(photo);
+      else setToast(format(t.errors.imageFailed, { error: refusal() }));
       return;
     }
-    // He comes back to it with the picture.
-    if (!late) follow.go(at);
+    // He comes back to it with the picture. On the sheet that is open he is already: to turn to it anew would end a leader's watching of whose it is.
+    if (!late) {
+      if (follow.getSnapshot().page === at) follow.workDone();
+      else follow.go(at);
+    }
     const isOpen = follow.getSnapshot().page === at;
     const place = isOpen ? undefined : places.current.get(at);
     const sheetView = isOpen ? viewStore.view : place ? viewStore.placeOf(place) : wideSheetView(viewStore.size);
@@ -755,11 +780,12 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
     engine.pushUndo({ kind: 'add', ids: [id] });
   };
   useLayoutEffect(() => {
-    putHeldPhoto.current = () => {
-      const photo = heldPhoto.current;
-      if (!photo || !engine.canDraw(photo.at)) return;
-      heldPhoto.current = null;
-      placeImage(photo, true);
+    putHeldPhotos.current = (first) => {
+      const held = heldPhotos.current;
+      if (held.length === 0) return;
+      heldPhotos.current = held.filter(({ at }) => !engine.canDraw(at));
+      held.filter(({ at }) => engine.canDraw(at)).forEach((photo) => placeImage(photo, true));
+      if (first && heldPhotos.current.length > 0 && !canDrawOnWhiteboard(role, engine.state)) setToast(m.board.photo.held);
     };
   });
 
@@ -948,21 +974,31 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
       const seen = follow.viewOn(page);
       const box = showSubmit ? submitArea.box : showSelection ? selectionBox : null;
       const { view: now, size } = viewStore;
-      if (seen) showView(seen);
-      else if (box) showView(pullOut(now, box, size));
-      else if (over === 'look' && now.y > size.insets.top - 1) showView({ ...now, y: Infinity });
+      if (seen) {
+        showView(seen);
+        return;
+      }
+      const next = box ? pullOut(now, box, size) : over === 'look' ? fromFirstLine(now, size) : now;
+      if (next === now) return;
+      viewStore.pull(next);
+      viewChanged();
     };
   });
   useLayoutEffect(() => {
-    const isOver = wasOver.current !== over && above < (viewStore.size.above ?? 0);
+    // The bar has gone: the sheet stands as it would without it, whatever banner still stands there — that one has moved nothing, and moves nothing when it goes.
+    // Of a sheet he only looks at the first line stays right under what is left: how high that is comes with the next layout.
+    const isGone = over === null && wasOver.current !== null;
+    const isLower = over === 'look' && above < (viewStore.size.above ?? 0);
     wasOver.current = over;
+    isLooking.current = over === 'look';
     viewStore.setAbove(above);
     // Not from under the finger that has just selected it, and may be moving it.
     follow.whenFree(() => {
-      if (isOver && viewStore.settle()) viewChanged();
+      if ((isGone || isLower) && viewStore.settle(isGone ? 0 : above)) viewChanged();
       if (above > 0) comeOut.current();
     });
-  }, [above, asked, follow, over, viewChanged, viewStore]);
+    // `page`: another sheet is opened under the same banner.
+  }, [above, asked, follow, over, page, viewChanged, viewStore]);
 
   // The window of a call goes under what stands at the top in the middle: its strip lay on «Отмена» and on «Сдано: № 120» (Полина, round 10).
   const [barAt, setBarAt] = useState<BoardBar | null>(null);

@@ -141,6 +141,31 @@ export function queueWithUpdate(queue: readonly ClientOp[], op: Extract<ClientOp
   return [...queue.filter((queued) => !(queued.type === 'update' && queued.id === op.id)), op];
 }
 
+/** What ops leave of the items they touch; of several words about one the last counts. */
+export type OpMarks = { created: Set<string>; removed: Set<string>; updated: Map<string, WhiteboardItemData> };
+
+/** Lays `ops` over what `marks` says already, in their order. */
+export function markOps(marks: OpMarks, ops: readonly ClientOp[]): OpMarks {
+  const put = (id: string) => {
+    marks.removed.delete(id);
+    marks.created.add(id);
+  };
+  for (const op of ops) {
+    if (op.type === 'create') op.items.forEach(({ id }) => put(id));
+    else if (op.type === 'restore') op.ids.forEach(put);
+    else if (op.type === 'update') marks.updated.set(op.id, op.data);
+    else if (op.type === 'remove') {
+      for (const id of op.ids) {
+        marks.created.delete(id);
+        marks.removed.add(id);
+      }
+    }
+  }
+  return marks;
+}
+
+export const marksOf = (ops: readonly ClientOp[]): OpMarks => markOps({ created: new Set(), removed: new Set(), updated: new Map() }, ops);
+
 /** The pause before a failed save is repeated; `failures` — how many failed in a row before this one. */
 export function saveRetryDelay(failures: number): number {
   return Math.min(SAVE_RETRY_MAX_MS, SAVE_RETRY_MS * 2 ** failures);

@@ -8,7 +8,7 @@ names, shapes, codes, limits, the two state machines, where a thing stands on th
 Precedence: `101-sync-contract` > `101-sync-{board,rest}` > `100-sync-contract` > `100-sync-*` > `99` > `98` > `97-*` > `96` > … Where this
 file is silent, the area's 101 file rules; one that was wrong on a point carries a `CORRECTION (101 Rn)` note (list: §15).
 
-**CORRECTION** in this file — what the review of the finished sync found wrong in it; the list is §18.
+**CORRECTION** in this file — what the review of the finished sync found wrong in it; the list is §18. **CORRECTION 2** — what the second look at it found (§18.2).
 
 Markers: ★ new · ✎ changed · ✗ removed · = unchanged · **[MOBILE]** the app's own form. `wb.*` = `dict.whiteboard.*`, `ac.*` =
 `dict.apiCommon.whiteboard.*`, `st.*` = `dict.consent.student.*`. «File B / R» = `101-sync-board / -rest`. «Leader» = a teacher of the lesson or the
@@ -134,6 +134,9 @@ lower, and then the pen's note lay on its last lines. It counts on a tall phone 
 question of «Сдать», whom he watches, a banner): the sheet can be pulled down out from under it. Opening and the percent button do not know it. By itself the sheet goes down only as far as is needed for what the bar is about
 (`pullOut`), for what is seen of whom he follows, and for the first line of a sheet he only looks at (watching, locked, closed); when that bar goes the sheet goes back (`settle`). Nothing of it under a finger, and a banner over a
 sheet he writes on moves nothing.
+**CORRECTION 2**: when the bar goes and a banner stays, the sheet goes back all the way at once, as if the banner were not there; the banner moves nothing when it goes. The first line of a sheet he only looks at comes out from under the
+banner on **every** sheet that is opened under it. What the board moves by itself (`BoardViewStore.pull`) is «what he has last done» only in the window he has last done something in, never in one between two turns of the tablet. A
+sheet left scrolled past a note is opened there although the note comes a moment later (`openAt` takes the larger `below`). The line that goes by itself (the toast) takes no touch.
 
 ### 3.4 The hand
 
@@ -226,7 +229,7 @@ A pupil is in one of four states. `following`: `"leaders" | userId | null`; `sta
 | … in the middle of his stroke | finishes it → O here | finishes it → O here | O | M |
 | his own turn, the answer to «Новый лист», the sheet he waited for, a picture that has come — in the middle of his stroke (**CORRECTION**) | waits for the hand to be lifted | the same | the same | the same |
 | the teacher scrolls, same sheet | goes along, never while he writes | – | – | – |
-| the **guide's** view comes from another sheet | goes there | – | – | – (only of his member) |
+| the **guide's** view comes from another sheet | goes there | – | – | – (only of his member; a leader who writes at that moment goes after him once the hand is off, **CORRECTION 2**) |
 | «Все ко мне» | F, there | → F | → F | → F |
 | «Все по своим листам» | → O at his last own sheet; he has none — nothing | the same | the same | the same |
 | he presses the eye, or the note of the teacher | → O here | → F at once at his place | → F | → F |
@@ -236,7 +239,9 @@ A pupil is in one of four states. `following`: `"leaders" | userId | null`; `sta
 
 1. **Guide** — the device of a leader that has turned or called last. Sheets are changed only after it; unknown or gone — after any. So two leaders, or the laptop and the iPad of one, do not pull
    pupils to and fro. Views are kept by device, not by person. **CORRECTION**: unknown or gone, and several devices of leaders are there — only to the sheet the board itself names
-   (`teacherPage`): the app opens a leader where he had left, the site at `teacherPage`, so the view of a second teacher took away whoever had come after the last turn.
+   (`teacherPage`): the app opens a leader where he had left, the site at `teacherPage`, so the view of a second teacher took away whoever had come after the last turn. **CORRECTION 2**: unknown or gone — only to that sheet, **however many** devices
+   are there: by rule 6 every turn is named by the board, and a silent device (the phone beside the iPad) led the class to its own sheet while the one who leads was away for a moment. A turn a pupil learns of from a read of the board, not from an event,
+   makes the guide unknown: the device that had led before took him alone back to its sheet.
 2. **A call in the middle of a stroke** waits for the finger to be lifted and is then answered; a newer one replaces it; it never fires after a later gesture. An open window of «Сдать» is not closed
    by it: what it hands in is the frame of its own sheet. **CORRECTION**: a stroke is what `working` says — a finger that rests on the sheet, a scroll, a pinch, the laser keep nobody, he is there at once and the
    fingers go on with the new sheet. That the teacher is there is known at once (`teacherAt`, the guide); the one who was writing goes to where the teacher is **by then**.
@@ -244,10 +249,11 @@ A pupil is in one of four states. `following`: `"leaders" | userId | null`; `sta
 4. **A frame of «Сдать» belongs to its sheet**: turning, following and a call hide it and do not clear it. **CORRECTION**: on the sheet he was led to «Сдать» is the hand meanwhile (`toolInForce` `led`); on one he has chosen himself
    the earlier frame goes only for a new one that is really drawn.
 5. The own echo of `state` is applied too, in the order of the server; `pageCount` and the longer `owners` never shrink. **CORRECTION**: an answer of `getBoard` may be older than what has come or has been saved while it was on
-   its way — the last `state` event, the own lines, removals, moves and pictures lie over it. What a leader has pressed and the server has not confirmed stays.
+   its way — the last `state` event, the own lines, removals, moves and pictures lie over it. What a leader has pressed and the server has not confirmed stays. **CORRECTION 2**: until its own echo has come: what another leader says after
+   that is newer. Of a save of which something was skipped the rest lies over the answer, too (the line whose first answer was lost); what the server really has not says the next read, which begins after it. An answer asked for on an earlier visit of the page is no answer.
 6. A leader announces every change of his sheet, also one made by following a pupil, and reports no view before the first state of the server. **CORRECTION**: and once more after «Новый лист»; a turn and a lock do not outlive the
-   page (`park`): pressed without a connection they went out after he had left, and led the class from a device nobody held.
-7. A leader is led by nobody; he goes on watching a pupil while he marks on his sheet. **CORRECTION**: any row of the list, the open sheet's too, ends the watching.
+   page (`park`): pressed without a connection they went out after he had left, and led the class from a device nobody held. **CORRECTION 2**: with a connection they do go out, behind the line whose answer they wait for: he had seen the lock closed as he left.
+7. A leader is led by nobody; he goes on watching a pupil while he marks on his sheet. **CORRECTION**: any row of the list, the open sheet's too, ends the watching. **CORRECTION 2**: a photo put on the open sheet does not.
 
 **Where a board opens**, first that applies: a frame whose answer came after he had left → its sheet, O · left in this run as O → that sheet, O; as S → the teacher's, S · the own sheet of this device
 (§9) → O; not known to the kept answer yet → the board waits for the newer answer that is on its way, and without a connection its sheet waits for the first state of the server · else the
@@ -456,6 +462,7 @@ short form. **The site still sends the whole one** (§17).
 | ★ the own sheet `{ lessonId, userId, page }` | AsyncStorage `shbz-board-page`, one record, the last board | written at each → O on a sheet that is not foreign; erased by «К учителю», a sign-out, new demo data (`forgetParkedBoards`) |
 | places of the sheets, state F · S · O, what can be undone | `board-memory` | this run of the app, until the board closes |
 | lines that have not gone | `boardParking`, `boardDisk` | as now. ✎ No `state` op is kept any more (**CORRECTION**: nor in `boardParking`); one an older app has left is dropped **alone**, the lines beside it are sent. ✎ A line whose sheet has become somebody else's is not sent, and that is **said** (`ac.foreignSheet`): file B §2.8 |
+| a photo that has not gone (**CORRECTION 2**) | `BoardEngine`, `boardParking` | without a connection it stays on the sheet and goes by itself, as a line does (95 C8 took it off after the first failure; the site still does), while the app runs; not on the disk. Refused because drawing is off → `board-memory` `photos`, put once it is allowed again |
 | an answer of `getBoard` | the query cache | 7 days; **buster v6**, or a kept answer without `owners` reached the screen |
 | ✕ of the entry window | memory | R22 |
 | `getAiConsent` | memory, as every answer of `consent` | – |
@@ -474,10 +481,12 @@ homework). Refused → nothing more is sent, the number goes back to what the **
 is left does not drop it. Places: file R §2.4. `StatusOptionGroup` ★ `busy` → `accessibilityState.busy`, no paling.
 **CORRECTION**: the queue lives outside the page, one for each (★ `useLastPress(scope, same)` of `@/services/lost-marks`: `homework:<student>`, `card-lessons:<student>`, `lesson:<id>`): opened again while an answer was slow, the page
 knew nothing of the press that waited — the number stood without a mark, and the older press reached the server after the new one. What is on its way is drawn from there.
+**CORRECTION 2**: two keepers, not three: `homework:<student>` and `lesson:<id>`. «Занятия» of the card and the board of the lesson are one queue for each lesson (★ `lesson-marks` of `@/components/lessons`, `useLastPresses`): a mark on its way on the card was
+unknown to the board of the same lesson, and two requests ran at once. And the second tap of a double tap on a mark is not «take it off»: the same button is deaf for 400 ms after a press of its own; another mark goes at once.
 
 ### 10.2 The small ones
 
-`planRunning` (R24) · Enter of the broadcast (R28; **CORRECTION**: it counts those who are not ticked yet, and empties the field for the next name) · a picked number of «Добавить номер» that has reached the set is not picked any more
+`planRunning` (R24) · Enter of the broadcast (R28; **CORRECTION**: it empties the field for the next name; **CORRECTION 2**: it decides among **everybody found**, not among those who are not ticked yet: after one of two namesakes had been tapped it ticked the other) · a picked number of «Добавить номер» that has reached the set is not picked any more
 (**CORRECTION**, ★ `stillPicked`: it came back ticked when it was taken out again with the sheet open) · `MAX_TIMELINE_DAYS` 366, `STREAK_WINDOW_DAYS` its own 112 · the rest of file R §2.6 the app has right already or does not have. «Раздел временно
 недоступен» for a broken base: has it right.
 
@@ -704,3 +713,26 @@ What four reviewers found in the finished sync, each repeated, mended and held b
 | 17 | «Отменить» and «Вернуть» of a tablet moved | §6.2 | native `board-sheets` |
 | 18 | A new press overtaken by an older one after the page was opened again | §10.1 | `lost-marks`, native `staff-sync-101` |
 | 19 | Enter among ticked recipients; a picked number that came back | §10.2 | `developer-panel-logic`, native `developer-sync-101`; `lesson-number-picker-logic`, native `staff-sync-101` |
+
+### 18.2 The second look
+
+Four people looked at those repairs; what was still wrong or broken by them. «Site» — the site has it too.
+
+| | Was | Now | Held by |
+|---|---|---|---|
+| 1 | A finger rests on a condition with the pen, the drawing is switched off or the eraser taken, the finger moves: an endless call (made by 16) | it moves the sheet | `board-pointer`, native `board-follow` |
+| 2 | «Сдать» waited for every line of the sheet, those drawn after it too: with a slow save never | `saved(page)` waits for what stood there at the press | `board-engine`, native `board-follow` |
+| 3 | … and took a line that was refused for one that had arrived | false; of what was skipped the next read of the board says it | the same |
+| 4 | A lock or a turn pressed with a connection was thrown away when he left while a line was being saved (made by 7) | rule 6 | `board-engine` |
+| 5 | A photo whose lock fell while it was on its way, or was not known yet (Android: the camera), was lost (site) | §9 | the same, native `board-follow` |
+| 6 | A photo whose connection was lost was taken off; after «К занятию» without a word (site) | §9 | the same |
+| 7 | A photo taken off while it was on its way stayed with everybody else: the `remove` was before it at the server (site) | `remove` once more when it has arrived | `board-engine` |
+| 8 | Lines gone from the sheet, for seconds or for good: a save with a repeat in it, a line brought back while it was being saved, a board left and opened within one read | rule 5; what is unsent is read from the outbox itself, not kept beside it | `board-engine` |
+| 9 | Two leaders within one round trip: the first kept seeing his own press | rule 5 | `board-engine` |
+| 10 | A pupil who had missed a turn was led by the old device; a silent device led while the guide was away | rule 1 | `board-follow` |
+| 11 | A leader who was writing when his pupil turned stayed behind under «Вы следите»; a photo ended the watching | the table of §5, rule 7 | `board-follow`, native `board-follow` |
+| 12 | The sheet hung low after a bar beside a banner; another sheet opened under the banner; the last line under the note after a return; a split iPad did not come back; the toast took the touches | §3.3 | `board-places`, native `board-follow` |
+| 13 | One mark, two pages, two queues; a double tap took the mark off | §10.1 | `lost-marks`, native `staff-sync-101` |
+| 14 | Enter ticked the other namesake (made by 19) | §10.2 | `developer-panel-logic`, native `developer-sync-101` |
+
+Not changed, for the owner: in a **video call** a pupil still reads the whole names of the others («В звонке: Анна Петрова, Артём Кузнецов»), here and on the site, where the whiteboard of the same lesson says «Артём К.».

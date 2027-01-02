@@ -178,6 +178,50 @@ describe("the store of the view", () => {
     assert.equal(store.settle(), false);
   });
 
+  // «К занятию» and back, or «Учитель на листе 1» and back: the note comes a moment after the sheet, and the line he had just written lay under it.
+  it("a sheet left at its end, over the note, is opened where it was: the note is still to come", () => {
+    const store = open(SMALL);
+    store.setView(wideSheetView(SMALL));
+    store.setBelow(52);
+    store.setView({ ...store.view, y: -900 });
+    const left = store.place;
+    const again = open(SMALL);
+    again.openAt(left);
+    same(again.view, left.view);
+    again.setBelow(52);
+    again.setView({ ...again.view, y: again.view.y - 30 });
+    same(again.view, left.view);
+  });
+
+  // An iPad with the question of «Сдать» over the sheet, turned, split and turned back: the bar has another height in each window, and the sheet makes room for it.
+  it("what the board itself does in a window between is not what he has last seen; in his own it is", () => {
+    const store = open(UPRIGHT);
+    store.setView({ ...wideSheetView(UPRIGHT), y: -60 });
+    const before = store.view;
+    store.setSize(ON_SIDE.width, ON_SIDE.height);
+    store.setAbove(60);
+    store.pull({ ...store.view, y: store.view.y + 90 });
+    store.setSize(UPRIGHT.width, UPRIGHT.height);
+    same(store.view, before);
+    store.pull({ ...store.view, y: 900 });
+    const pulled = store.view;
+    assert.equal(pulled.y, UPRIGHT.insets.top + 60);
+    store.setSize(ON_SIDE.width, ON_SIDE.height);
+    store.setSize(UPRIGHT.width, UPRIGHT.height);
+    same(store.view, pulled);
+  });
+
+  it("the bar has gone and a banner is left: the sheet goes back all the way, and does not move when the banner goes", () => {
+    const store = open(SMALL);
+    store.setAbove(98);
+    store.pull({ ...wideSheetView(SMALL), y: 900 });
+    store.setAbove(40);
+    assert.equal(store.settle(0), true);
+    assert.equal(store.view.y, SMALL.insets.top);
+    store.setAbove(0);
+    assert.equal(store.settle(), false);
+  });
+
   it("a sheet that is opened again in another window shows the lines that were seen", () => {
     const store = open(ON_SIDE);
     store.openAt({ view: { ...wideSheetView(UPRIGHT), y: -200 }, size: UPRIGHT });

@@ -19,8 +19,8 @@ export type BoardMemory = {
   state: 'F' | 'S' | 'O';
   /** The last of his own sheets he was at. */
   ownSheet: number | null;
-  /** A photo that came back from the camera to a board on which drawing had been switched off: it is put once it is allowed again. */
-  photo: HeldPhoto | null;
+  /** Photos that came to a board on which drawing was switched off — from the camera, or refused by the server: they are put once it is allowed again. */
+  photos: readonly HeldPhoto[];
   /** The ids of the own additions, one list per press of «Отменить», the last one at the end. */
   added: readonly (readonly string[])[];
 };
@@ -32,6 +32,12 @@ export const recallBoard = (userId: string, lessonId: string): BoardMemory | nul
 
 export function rememberBoard(userId: string, lessonId: string, memory: BoardMemory): void {
   kept.set(keyOf(userId, lessonId), memory);
+}
+
+/** One that was refused after he had left: it waits for his next visit. */
+export function keepPhoto(userId: string, lessonId: string, photo: HeldPhoto): void {
+  const memory = recallBoard(userId, lessonId);
+  if (memory) rememberBoard(userId, lessonId, { ...memory, photos: [...memory.photos, photo] });
 }
 
 /**

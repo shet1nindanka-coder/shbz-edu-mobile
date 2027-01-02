@@ -48,6 +48,8 @@ import {
   SNAPSHOT_TIMEOUT_MS,
   batchTake,
   connectionOf,
+  markOps,
+  marksOf,
   mergeOps,
   opPoints,
   pushBounded,
@@ -60,7 +62,7 @@ import {
   type UndoChange,
   type UndoEntry,
 } from './board-logic';
-import { additionsLeft, additionsOf, type BoardMemory } from './board-memory';
+import { additionsLeft, additionsOf, type BoardMemory, type HeldPhoto } from './board-memory';
 
 /** The API calls the engine makes (a `BoardApi` slice, with the lesson id bound). */
 export type BoardEngineApi = {
@@ -212,11 +214,22 @@ export function writeFailureKind(error: unknown): ErrorKind {
 }
 
 /** See `BoardEngine.since`. */
-const newerThanRead = () => ({ state: null as StateEvent | null, created: new Set<string>(), removed: new Set<string>(), updated: new Map<string, WhiteboardItemData>() });
+const newerThanRead = () => ({ state: null as StateEvent | null, ...marksOf([]) });
+
+/** Something of a save was skipped, or all of it `refused`: whether this item is as it was left here says the next read of the board. `there` null — it cannot be: a move that was refused. */
+type Doubt = { id: string; page: number; there: boolean | null; refused: boolean };
+
+/** «Сдать» waits for these (`saved`). */
+type Hold = { ids: Set<string>; done: (saved: boolean) => void };
 
 /** «The board is busy» (too much written or read in a minute, a full queue): a wait, not a refusal. */
 function isBusy(error: unknown): boolean {
   return isApiError(error) && error.code === 'rateLimited' && error.details?.reason === 'busy';
+}
+
+/** No answer at all, or the server is being restarted: a picture goes again, as a line does. Anything else is said about this picture. */
+function isNoConnection(error: unknown): boolean {
+  return error instanceof BoardTimeoutError || (isApiError(error) && (error.code === 'network' || error.code === 'serviceUnavailable'));
 }
 
 function messageOf(error: unknown): string | null {
@@ -265,14 +278,12 @@ export class BoardEngine {
   private stateListener: StateListener | null = null;
   private callListener: ((call: BoardCall) => void) | null = null;
   private movedListener: (() => void) | null = null;
+  private photoListener: ((photo: HeldPhoto) => void) | null = null;
   /** The sheet that is open: drawing, «Отменить» and «Вернуть» are asked of it. */
   private page = 0;
   /** The server has told its state on this visit: a kept answer may know nothing of the last sheets. */
   private heard = false;
 
-  private readonly pendingCreate = new Set<string>();
-  private readonly pendingRemove = new Set<string>();
-  private readonly pendingUpdate = new Map<string, WhiteboardItemData>();
   private resyncing = false;
   private buffered: { items: WhiteboardItem[]; removed: string[] }[] = [];
   /** What has come and what has been saved while the board is being read: the answer on its way may be older than all of it. */
@@ -280,12 +291,14 @@ export class BoardEngine {
   private queue: ClientOp[] = [];
   /** The ops of the request that is on its way: nobody has confirmed them yet. */
   private batch: readonly ClientOp[] = [];
+  /** The turn and the lock of that request have been heard back (the own echo): whatever a leader says after it is newer. */
+  private echoed = false;
   private inFlight = false;
   private queueListener: ((unsent: readonly ClientOp[]) => void) | null = null;
   /** The outbox of an app that was closed is going out (`takeUp`): once it has, the board is read as the server has it. */
   private readsAfter = false;
-  /** Lines of a save of which the server has skipped something: whether they are lost says the next read of the board. */
-  private doubted: { id: string; page: number }[] = [];
+  /** In the order they were doubted; the next read of the board that BEGINS after it knows. */
+  private readonly doubted: Doubt[] = [];
   private flushTimer: unknown = null;
   private retryTimer: unknown = null;
   /** Saves failed in a row: the pause before the next try grows with them. */
@@ -303,9 +316,11 @@ export class BoardEngine {
   private readonly liveSender = { inFlight: 0, timer: null as unknown, lastAt: 0, draft: null as LiveDraft | null };
   private disposed = false;
   /** Pictures on their way to the server. */
-  private uploading = 0;
-  /** «Сдать» waits for the last of its sheet (`saved`): asked again at every answer. */
-  private readonly savedListeners = new Set<Listener>();
+  private readonly uploads = new Set<string>();
+  /** … that wait for the connection: called, they go at once. */
+  private readonly uploadPauses = new Set<Listener>();
+  /** Asked again at every answer. */
+  private readonly holds = new Set<Hold>();
   /** The page has been left and the outbox goes on (`park`): called once there is nothing more to send. */
   private onSent: (() => void) | null = null;
   /** The page came back to a parked engine: its undo stack is still here. */
@@ -363,6 +378,11 @@ export class BoardEngine {
   /** A leader gathers the students. */
   onCall(listener: ((call: BoardCall) => void) | null): void {
     this.callListener = listener;
+  }
+
+  /** The server has refused a picture because drawing is switched off: the page keeps it. Heard also once the page has been left. */
+  onPhotoBack(listener: ((photo: HeldPhoto) => void) | null): void {
+    this.photoListener = listener;
   }
 
   /** The lesson got another time: the page of the board has to be read again. */
@@ -433,7 +453,7 @@ export class BoardEngine {
       pageCount: Math.max(previous.pageCount, state.pageCount),
       owners: state.owners.length >= previous.owners.length ? state.owners : previous.owners,
     };
-    for (const op of this.unconfirmed) {
+    for (const op of this.echoed ? this.queue : this.unconfirmed) {
       if (op.type !== 'state') continue;
       next.studentsLocked = op.studentsLocked ?? next.studentsLocked;
       next.teacherPage = op.teacherPage ?? next.teacherPage;
@@ -456,7 +476,17 @@ export class BoardEngine {
   }
 
   private get unsent(): boolean {
-    return this.queue.length > 0 || this.inFlight;
+    return this.queue.length > 0 || this.inFlight || this.uploads.size > 0;
+  }
+
+  /** A write got no answer: it waits, and the pill says so. */
+  private noteNoConnection(): void {
+    if (this.snapshot.connection !== 'offline' || !this.snapshot.waiting) this.update({ connection: 'offline', waiting: true });
+  }
+
+  /** A write went through: the stream is alive, a temporary «offline» is over. */
+  private noteConnection(): void {
+    if (this.snapshot.connection === 'offline' && this.streamOpen) this.setConnection('live');
   }
 
   /**
@@ -518,22 +548,8 @@ export class BoardEngine {
   /* ───── outbox ───── */
 
   enqueue(op: ClientOp): void {
-    if (op.type === 'create') op.items.forEach((item) => this.pendingCreate.add(item.id));
-    if (op.type === 'remove') op.ids.forEach((id) => this.pendingRemove.add(id));
-    // An undone remove is visible again after a resync too, and the board may have been read while it was away.
-    if (op.type === 'restore') {
-      op.ids.forEach((id) => {
-        this.pendingRemove.delete(id);
-        this.since.removed.delete(id);
-        this.pendingCreate.add(id);
-      });
-    }
-    if (op.type === 'update') {
-      this.pendingUpdate.set(op.id, op.data);
-      this.queue = queueWithUpdate(this.queue, op);
-    } else {
-      this.queue.push(op);
-    }
+    if (op.type === 'update') this.queue = queueWithUpdate(this.queue, op);
+    else this.queue.push(op);
     // With a connection it is gone in a moment, and the page is not drawn anew for it.
     if (this.snapshot.connection === 'offline' && !this.snapshot.waiting) this.update({ waiting: true });
     this.scheduleFlush();
@@ -567,27 +583,17 @@ export class BoardEngine {
   takeUp(ops: readonly ClientOp[]): void {
     if (this.snapshot.closed || ops.length === 0) return;
     const createdAt = new Date(this.timers.now()).toISOString();
+    const moved = marksOf(this.unconfirmed).updated;
     for (const op of ops) {
       if (op.type === 'create') {
         for (const item of op.items) {
-          this.pendingCreate.add(item.id);
           if (!this.items.has(item.id)) this.items.set(item.id, { ...item, authorId: this.userId, createdAt });
         }
       } else if (op.type === 'update') {
         // Moved again while the disk was read: his hand is the newer one.
-        if (this.pendingUpdate.has(op.id)) continue;
-        this.pendingUpdate.set(op.id, op.data);
-        this.setItemData(op.id, op.data, false);
-      } else if (op.type === 'remove') {
-        op.ids.forEach((id) => this.pendingRemove.add(id));
-        this.removeLocal(op.ids);
-      } else if (op.type === 'restore') {
-        op.ids.forEach((id) => {
-          this.pendingRemove.delete(id);
-          this.pendingCreate.add(id);
-        });
-        this.restoreLocal(op.ids);
-      }
+        if (!moved.has(op.id)) this.setItemData(op.id, op.data, false);
+      } else if (op.type === 'remove') this.removeLocal(op.ids);
+      else if (op.type === 'restore') this.restoreLocal(op.ids);
     }
     this.queue = [...ops, ...this.queue];
     const added = ops.flatMap((op) => (op.type === 'create' ? [op.items.map((item) => item.id)] : []));
@@ -614,18 +620,18 @@ export class BoardEngine {
     if (this.inFlight || this.queue.length === 0 || this.snapshot.closed || this.disposed) return;
     const batch = this.queue.splice(0, batchTake(this.queue));
     this.batch = batch;
+    this.echoed = false;
     const ops = mergeOps(batch);
-    const created = ops.flatMap((op) => (op.type === 'create' ? op.items.map((item) => item.id) : op.type === 'restore' ? op.ids : []));
-    const removed = ops.flatMap((op) => (op.type === 'remove' ? op.ids : []));
     this.inFlight = true;
     let retry = false;
-    let skipped = false;
     try {
       const points = ops.reduce((sum, op) => sum + opPoints(op), 0);
       const result = await withTimeout(this.timers, this.api.applyOps({ clientId: this.clientId, ops }), SAVE_TIMEOUT_MS + points);
       if (this.disposed) return;
-      // A write went through: the stream is alive, a temporary «offline» is over.
-      if (this.snapshot.connection === 'offline' && this.streamOpen) this.setConnection('live');
+      this.noteConnection();
+      // A read of the board that is on its way may be older than this save: the own echo is skipped, and the line was gone from the sheet of the one who had
+      // drawn it. Also when something was skipped — most often a line that had been there already, its first answer lost.
+      if (this.resyncing) markOps(this.since, ops);
       // A stroke's id was taken by somebody else's item (picked up from live chunks): re-create it.
       for (const id of result.taken) {
         const local = this.items.get(id);
@@ -634,14 +640,13 @@ export class BoardEngine {
           this.items.delete(id);
           this.items.set(fresh.id, fresh);
           this.queue.push({ type: 'create', items: [{ id: fresh.id, page: fresh.page, kind: fresh.kind as 'STROKE' | 'TEXT', data: fresh.data as StrokeData | TextData }] });
-          this.pendingCreate.add(fresh.id);
+          for (const { ids } of this.holds) if (ids.delete(id)) ids.add(fresh.id);
           this.bump();
         }
       }
       // The server skipped something (foreign, locked, a page too far): show the board as it really is.
       if (result.skipped > 0) {
-        skipped = true;
-        this.doubted.push(...ops.flatMap((op) => (op.type === 'create' ? op.items.map(({ id, page }) => ({ id, page })) : [])));
+        this.doubt(ops, new Set(result.taken));
         this.requestSnapshot();
       }
     } catch (error) {
@@ -649,8 +654,8 @@ export class BoardEngine {
       if (kind === 'closed') this.setClosed('expired');
       else if (kind === 'retry') retry = true;
       else if (kind === 'other') {
-        skipped = true;
         this.toast({ kind: 'saveFailed', error: messageOf(error) });
+        this.doubt(ops, null);
         this.requestSnapshot();
       }
     } finally {
@@ -659,12 +664,13 @@ export class BoardEngine {
     }
 
     if (retry) {
-      this.queue.unshift(...batch);
+      // A turn that has been heard back was applied, only the answer is lost: once more, it would go over what another leader has said since.
+      this.queue.unshift(...(this.echoed ? batch.filter(isLasting) : batch));
       if (this.onSent) {
         this.dropFleeting();
         if (this.disposed) return;
       }
-      if (this.snapshot.connection !== 'offline' || !this.snapshot.waiting) this.update({ connection: 'offline', waiting: true });
+      this.noteNoConnection();
       if (!this.disposed && this.retryTimer === null) {
         this.retryTimer = this.timers.setTimeout(() => {
           this.retryTimer = null;
@@ -682,63 +688,85 @@ export class BoardEngine {
       this.timers.clearTimeout(this.retryTimer);
       this.retryTimer = null;
     }
-    const updated = ops.flatMap((op): [string, WhiteboardItemData][] => (op.type === 'update' ? [[op.id, op.data]] : []));
-    created.forEach((id) => this.pendingCreate.delete(id));
-    removed.forEach((id) => this.pendingRemove.delete(id));
-    // The update went through; unless a newer one replaced it, the snapshot no longer needs patching.
-    for (const [id, data] of updated) {
-      if (this.pendingUpdate.get(id) === data) this.pendingUpdate.delete(id);
-    }
-    // … but the one that left before this save does: the own echo is skipped, and the line was gone from the sheet of the one who had drawn it.
-    if (this.resyncing && !skipped) {
-      created.forEach((id) => this.since.created.add(id));
-      removed.forEach((id) => this.since.removed.add(id));
-      updated.forEach(([id, data]) => this.since.updated.set(id, data));
-    }
     if (this.queue.length > 0) this.scheduleFlush(0);
-    else if (this.snapshot.waiting) this.update({ waiting: false });
+    else if (this.snapshot.waiting && !this.unsent) this.update({ waiting: false });
     this.tellQueue();
     if (this.readsAfter && this.queue.length === 0) {
       this.readsAfter = false;
       this.requestSnapshot();
     }
-    this.settle();
     this.tellSaved();
+    this.settle();
   }
 
-  /** Something of this sheet is not at the server yet, a picture too. */
-  private isUnsaved(page: number): boolean {
-    const isHere = (id: string) => (this.items.get(id) ?? this.graveyard.get(id))?.page === page;
-    return !this.snapshot.closed && ([...this.pendingCreate].some(isHere) || this.unconfirmed.some((op) => (op.type === 'update' ? isHere(op.id) : op.type === 'remove' && op.ids.some(isHere))));
+  private pageOf(id: string): number | undefined {
+    return (this.items.get(id) ?? this.graveyard.get(id))?.page;
+  }
+
+  /** `taken` — those have gone out anew under another id; null — the whole save was refused. */
+  private doubt(ops: readonly ClientOp[], taken: ReadonlySet<string> | null): void {
+    const { created, removed, updated } = marksOf(ops);
+    const add = (ids: Iterable<string>, there: Doubt['there']) => {
+      for (const id of ids) {
+        const page = this.pageOf(id);
+        if (page !== undefined && !taken?.has(id)) this.doubted.push({ id, page, there, refused: taken === null });
+      }
+    };
+    add(created, true);
+    add(removed, false);
+    if (taken === null) add(updated.keys(), null);
+  }
+
+  /** Items the server has not got as they are here: a line, a move, something rubbed out, a picture. */
+  private get unsaved(): Set<string> {
+    const { created, removed, updated } = marksOf(this.unconfirmed);
+    return new Set([...created, ...removed, ...updated.keys(), ...this.uploads, ...(this.isLeft ? [] : this.doubted.map(({ id }) => id))]);
+  }
+
+  /** The page is not there, and the board is not read for nobody. */
+  private get isLeft(): boolean {
+    return this.disposed || this.onSent !== null;
   }
 
   /**
-   * «Сдать»: the server draws the picture from what it has, and the last lines may still be on their way to it. What waits for its next try goes now. false —
-   * they have not arrived in the time a save may take (`waitMs`); of a board that has closed the server says so itself.
+   * «Сдать»: the server draws the picture from what it has, and the last lines may still be on their way to it. Waited for is what stands on the sheet at the
+   * press, not what is drawn after it: with a save as long as the pause between two lines there was always one more. What waits for its next try goes now.
+   * false — it has not arrived in the time a save may take (`waitMs`), or was refused; of a board that has closed the server says so itself.
    */
   async saved(page: number, waitMs = SAVE_TIMEOUT_MS): Promise<boolean> {
-    if (!this.isUnsaved(page)) return true;
+    const ids = new Set([...this.unsaved].filter((id) => this.pageOf(id) === page));
+    if (this.snapshot.closed || ids.size === 0) return true;
     this.retryNow();
     return new Promise<boolean>((resolve) => {
-      const done = (saved: boolean) => {
-        this.timers.clearTimeout(timer);
-        this.savedListeners.delete(ask);
-        resolve(saved);
+      const hold: Hold = {
+        ids,
+        done: (saved) => {
+          this.timers.clearTimeout(timer);
+          this.holds.delete(hold);
+          resolve(saved);
+        },
       };
-      const ask = () => {
-        if (!this.isUnsaved(page)) done(true);
-      };
-      const timer = this.timers.setTimeout(() => done(false), waitMs);
-      this.savedListeners.add(ask);
+      const timer = this.timers.setTimeout(() => hold.done(false), waitMs);
+      this.holds.add(hold);
     });
   }
 
-  private tellSaved(): void {
-    [...this.savedListeners].forEach((listener) => listener());
+  /** `lost` — these will not arrive. */
+  private tellSaved(lost: readonly string[] = []): void {
+    if (this.holds.size === 0) return;
+    const { unsaved } = this;
+    // No read is going to settle what was doubted: refused, it has not arrived; what was skipped is taken for a repeat, as most of it is.
+    const gone = this.isLeft ? [...lost, ...this.doubted.flatMap(({ id, refused }) => (refused ? [id] : []))] : lost;
+    for (const hold of [...this.holds]) {
+      if (this.snapshot.closed) hold.done(true);
+      else if (gone.some((id) => hold.ids.has(id))) hold.done(false);
+      else if (![...hold.ids].some((id) => unsaved.has(id))) hold.done(true);
+    }
   }
 
   /** The connection is back: what waits goes now, not after the rest of its pause. */
   retryNow(): void {
+    this.hurryUploads();
     if (this.retryTimer === null) return;
     this.timers.clearTimeout(this.retryTimer);
     this.retryTimer = null;
@@ -767,6 +795,22 @@ export class BoardEngine {
    */
   restoreAdditions(added: BoardMemory['added']): void {
     if (added.length > 0 && !this.resumed) this.toRestore = added;
+  }
+
+  /** The item will never be on the board: there is nothing to take off or to bring back. */
+  private forgetSteps(id: string): void {
+    const without = (stack: readonly UndoEntry[]): UndoEntry[] =>
+      stack.flatMap((entry): UndoEntry[] => {
+        if (entry.kind === 'updates') {
+          const changes = entry.changes.filter((change) => change.id !== id);
+          return changes.length > 0 ? [{ ...entry, changes }] : [];
+        }
+        const ids = entry.ids.filter((other) => other !== id);
+        return ids.length > 0 ? [{ ...entry, ids }] : [];
+      });
+    this.undoStack = without(this.undoStack);
+    this.redoStack = without(this.redoStack);
+    this.syncUndo();
   }
 
   private restoreUndo(): void {
@@ -888,47 +932,97 @@ export class BoardEngine {
 
   /* ───── images ───── */
 
-  /** Puts a picture on the board at once (from the device) and uploads it; a failure removes it. */
+  /**
+   * Puts a picture on the board at once (from the device) and uploads it. Without a connection it stays and waits, as a line does — a shot of a solution may
+   * exist nowhere else —; refused, it is taken off.
+   */
   uploadImage(file: PhotoUpload, data: ImageData, page: number): string {
     const id = this.newId();
     this.localImageUris.set(id, file.uri);
     this.localImageFiles.set(id, file);
     this.items.set(id, { id, page, kind: 'IMAGE', authorId: this.userId, data, createdAt: new Date(this.timers.now()).toISOString() });
-    this.pendingCreate.add(id);
-    this.uploading += 1;
+    this.uploads.add(id);
+    if (this.snapshot.connection === 'offline') this.update({ waiting: true });
     this.bump();
     void (async () => {
       try {
         await this.sendImage({ clientId: this.clientId, id, page, ...data, file });
-        if (this.resyncing) this.since.created.add(id);
-      } catch (error) {
+        this.uploads.delete(id);
         if (this.disposed) return;
-        this.removeLocal([id]);
-        if (writeFailureKind(error) === 'closed') this.setClosed('expired');
-        this.toast({ kind: 'imageFailed', error: messageOf(error) });
-      } finally {
-        this.pendingCreate.delete(id);
-        this.uploading -= 1;
-        this.settle();
-        this.tellSaved();
+        this.noteConnection();
+        if (this.resyncing) this.since.created.add(id);
+        // What he has done with it while it was on its way — taken it off, moved it, made it larger — was before the server knew of it, and was skipped.
+        const item = this.items.get(id);
+        if (!item) this.enqueue({ type: 'remove', ids: [id] });
+        else if (item.data !== data) this.enqueue({ type: 'update', id, data: item.data });
+      } catch (error) {
+        this.uploads.delete(id);
+        if (!this.disposed) this.takeBack(id, { file, width: data.w, height: data.h, at: page }, error);
       }
+      if (this.snapshot.waiting && !this.unsent) this.update({ waiting: false });
+      this.tellSaved();
+      this.settle();
     })();
     return id;
   }
 
-  /** One upload; while the board is busy with the writes of the others it waits and asks again: the same id is recognised. */
+  /** The server does not take this picture. */
+  private takeBack(id: string, photo: HeldPhoto, error: unknown): void {
+    const isThere = this.items.has(id);
+    this.removeLocal([id]);
+    this.forgetSteps(id);
+    if (writeFailureKind(error) === 'closed') this.setClosed('expired');
+    this.tellSaved([id]);
+    const isLocked = isApiError(error) && error.code === 'boardLocked';
+    // The app may not know of the lock yet, or any more.
+    if (isLocked) this.requestSnapshot();
+    if (!isThere) return;
+    if (isLocked && this.photoListener) this.photoListener(photo);
+    else this.toast({ kind: 'imageFailed', error: messageOf(error) });
+  }
+
+  /**
+   * One upload, until the server has said something about it; the same id is recognised. Without a connection it is asked again after the pauses of a save, and at
+   * once when the connection is back; while the board is busy with the writes of the others — a few times.
+   */
   private async sendImage(input: Parameters<BoardEngineApi['uploadImage']>[0]): Promise<void> {
-    for (let attempt = 0; ; attempt += 1) {
+    let busy = 0;
+    let failures = 0;
+    for (;;) {
       try {
         await withTimeout(this.timers, this.api.uploadImage(input), LONG_TIMEOUT_MS);
         return;
       } catch (error) {
-        if (attempt >= IMAGE_BUSY_RETRIES || !isBusy(error) || this.disposed) throw error;
-        await new Promise<void>((resolve) => {
-          this.timers.setTimeout(resolve, IMAGE_BUSY_PAUSE_MS);
-        });
+        if (this.disposed) throw error;
+        if (isBusy(error) && busy < IMAGE_BUSY_RETRIES) {
+          busy += 1;
+          await new Promise<void>((resolve) => {
+            this.timers.setTimeout(resolve, IMAGE_BUSY_PAUSE_MS);
+          });
+        } else if (isNoConnection(error)) {
+          this.noteNoConnection();
+          await this.pauseUpload(saveRetryDelay(failures));
+          failures += 1;
+        } else throw error;
+        if (this.disposed) throw error;
       }
     }
+  }
+
+  private pauseUpload(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const go = () => {
+        this.timers.clearTimeout(timer);
+        this.uploadPauses.delete(go);
+        resolve();
+      };
+      const timer = this.timers.setTimeout(go, ms);
+      this.uploadPauses.add(go);
+    });
+  }
+
+  private hurryUploads(): void {
+    [...this.uploadPauses].forEach((go) => go());
   }
 
   /** Copies of items moved by `shift`: strokes and texts in one create, images by upload. */
@@ -983,12 +1077,16 @@ export class BoardEngine {
   /** One read of the board, laid under the own unconfirmed edits, and under everything that has come or has been saved while it was on its way. */
   private async readSnapshot(): Promise<SnapshotOutcome> {
     if (this.snapshot.closed) return 'stop';
+    // Of this visit: «К занятию» and back while it is on its way, and the board is read anew — this answer is older than all that, and ends nothing of it.
+    const { loader } = this;
+    const isOver = () => this.disposed || this.loader !== loader;
+    const asked = this.doubted.length;
     this.resyncing = true;
     this.buffered = [];
     this.since = newerThanRead();
     try {
       const view = await withTimeout(this.timers, this.api.getBoard(), SNAPSHOT_TIMEOUT_MS);
-      if (this.disposed) return 'stop';
+      if (isOver()) return 'stop';
       if (view.phase === 'closed') {
         this.setClosed('expired');
         return 'stop';
@@ -998,31 +1096,36 @@ export class BoardEngine {
         this.movedListener?.();
         return 'stop';
       }
+      const { created, removed, updated } = markOps(this.since, this.unconfirmed);
+      // Of a picture on its way: whether he has taken it off again.
+      for (const id of this.uploads) (this.items.has(id) ? created : removed).add(id);
       this.items = resyncItems({
         snapshot: view.snapshot.items,
         buffered: this.buffered,
         local: this.items,
-        pendingCreate: new Set([...this.since.created, ...this.pendingCreate]),
-        pendingRemove: new Set([...this.since.removed, ...this.pendingRemove]),
-        pendingUpdate: new Map([...this.since.updated, ...this.pendingUpdate]),
+        pendingCreate: created,
+        pendingRemove: removed,
+        pendingUpdate: updated,
       });
       this.bump();
       this.restoreUndo();
       // The teacher has turned, or has switched drawing off, while the answer was on its way: whoever followed him was led back.
       this.receiveState(this.since.state?.state ?? view.snapshot.state, this.since.state?.clientId ?? null);
-      this.sayLost();
+      this.sayLost(this.doubted.splice(0, asked));
       return 'ok';
     } catch (error) {
-      if (this.disposed) return 'stop';
+      if (isOver()) return 'stop';
       const kind = writeFailureKind(error);
       if (kind === 'closed') this.setClosed('expired');
       else if (isApiError(error) && error.status === 404) this.setClosed('noAccess');
       else if (kind !== 'session') return 'retry';
       return 'stop';
     } finally {
-      this.resyncing = false;
-      this.buffered = [];
-      this.since = newerThanRead();
+      if (this.loader === loader) {
+        this.resyncing = false;
+        this.buffered = [];
+        this.since = newerThanRead();
+      }
     }
   }
 
@@ -1030,12 +1133,15 @@ export class BoardEngine {
    * A line the server has skipped, as the board that was just read has it. Its sheet can be somebody else's only when the board was deleted and begun anew:
    * with «Отправим, когда появится связь» over it, it was lost without a word (round 10; 101-sync-board §2.8).
    */
-  private sayLost(): void {
-    const lost = this.doubted.splice(0).filter(({ id }) => !this.items.has(id));
+  private sayLost(doubted: readonly Doubt[]): void {
+    const { created, removed } = marksOf(this.unconfirmed);
+    // Touched again since: that is still on its way.
+    const lost = doubted.filter(({ id, there }) => !created.has(id) && !removed.has(id) && (there === null || this.items.has(id) !== there));
     const { state } = this.snapshot;
     const why = (page: number) => (page >= state.pageCount ? 'badPage' : isForeignSheet(this.role, this.userId, state, page) ? 'foreignSheet' : null);
-    const reason = lost.map(({ page }) => why(page)).find((found) => found !== null);
+    const reason = lost.map(({ page, there }) => (there ? why(page) : null)).find((found) => found !== null);
     if (reason) this.toast({ kind: 'lineLost', why: reason });
+    this.tellSaved(lost.map(({ id }) => id));
   }
 
   /* ───── the stream ───── */
@@ -1051,6 +1157,7 @@ export class BoardEngine {
       this.streamOpen = true;
       this.setConnection('live');
       this.requestSnapshot();
+      this.hurryUploads();
       void this.flush();
       return;
     }
@@ -1068,6 +1175,7 @@ export class BoardEngine {
     }
     if (event.type === 'state') {
       if (this.resyncing) this.since.state = event;
+      if (event.clientId === this.clientId && event.actorId === this.userId) this.echoed ||= this.isHeard(event.state);
       this.receiveState(event.state, event.clientId);
       return;
     }
@@ -1100,6 +1208,15 @@ export class BoardEngine {
       }
       this.bump();
     }
+  }
+
+  /** The echo is of the request on its way, and not of one before it: it says all that its ops say. */
+  private isHeard(state: WhiteboardState): boolean {
+    const said = this.batch.reduce<Partial<WhiteboardState>>(
+      (all, op) => (op.type === 'state' ? { studentsLocked: op.studentsLocked ?? all.studentsLocked, teacherPage: op.teacherPage ?? all.teacherPage } : all),
+      {},
+    );
+    return (said.studentsLocked ?? state.studentsLocked) === state.studentsLocked && (said.teacherPage ?? state.teacherPage) === state.teacherPage;
   }
 
   /** The stream left `open` (or the app went to the background). */
@@ -1304,22 +1421,30 @@ export class BoardEngine {
 
   /* ───── lifetime ───── */
 
-  /** The board has been left with nothing on its way that lasts: there is nothing to keep it for. */
+  /** Nothing can go out now: what was pressed here is going to wait. */
+  private get isDown(): boolean {
+    return this.snapshot.connection === 'offline' || this.retryTimer !== null;
+  }
+
+  /** The board has been left with nothing on its way that lasts, or that goes at once: there is nothing to keep it for. */
   get idle(): boolean {
-    return this.snapshot.closed || (this.uploading === 0 && !this.unconfirmed.some(isLasting));
+    return this.snapshot.closed || (this.uploads.size === 0 && !this.unconfirmed.some((op) => isLasting(op) || !this.isDown));
   }
 
   /**
    * The page is left while something drawn here has not been taken yet: the outbox (94 R6) goes on without it — the promise «правки
    * отправятся, когда она вернётся» was broken by «К занятию» — and everything that is for the eye stops. `onSent` — the last of it is
-   * at the server, or the board has closed; `start` takes the page back. A turn and a lock do not go on: they are of their minute, and by the time the
-   * connection is back the class may be led from another device.
+   * at the server, or the board has closed; `start` takes the page back. A turn and a lock do not wait for a connection: they are of their minute, and by the
+   * time it is back the class may be led from another device. With one they go out behind the line whose answer they wait for: the teacher has seen the lock
+   * closed as he left.
    */
   park(onSent: () => void): void {
     this.onSent = onSent;
     this.streamDropped();
     this.stopLooking();
-    this.dropFleeting();
+    this.tellSaved();
+    if (this.isDown) this.dropFleeting();
+    else this.settle();
   }
 
   private dropFleeting(): void {
@@ -1341,12 +1466,14 @@ export class BoardEngine {
   dispose(): void {
     this.disposed = true;
     this.onSent = null;
+    this.tellSaved();
     this.stopLooking();
     for (const handle of [this.flushTimer, this.retryTimer]) {
       if (handle !== null) this.timers.clearTimeout(handle);
     }
     this.flushTimer = null;
     this.retryTimer = null;
+    this.hurryUploads();
   }
 
   /** What only a page needs: the reads of the board, the live strokes and their reveal. */

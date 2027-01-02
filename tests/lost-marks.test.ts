@@ -8,7 +8,7 @@ import { beforeEach, describe, it } from "node:test";
 import { lostMarksText } from "@/components/lost-marks/logic";
 import { getMobileDictionary } from "@/i18n/mobile";
 import { forgetHomeworkMemory } from "@/services/homework-memory/homework-memory-store";
-import { lastPressOf } from "@/services/lost-marks/last-presses";
+import { lastPressOf, pressesOf } from "@/services/lost-marks/last-presses";
 import { clearLostMarks, dropLostMark, keepLostMark, lostMarksOf, settleLostMarks, subscribeLostMarks, type LostMark } from "@/services/lost-marks/lost-marks-store";
 
 const ru = getMobileDictionary("ru").common.marks;
@@ -107,11 +107,30 @@ describe("the marks on their way, outside the page (round of 01.01.2027)", () =>
     assert.equal(again, first);
     assert.deepEqual([...again.presses()], [["n1", "GREEN"]]);
     assert.equal(again.press("n1", "RED"), false, "it goes after what is on its way");
-    assert.equal(lastPressOf<string>("card-lessons:p", same).presses().size, 0);
+    assert.equal(lastPressOf<string>("lesson:p", same).presses().size, 0);
     const sent: string[] = [];
     await first.run("n1", { send: async (value) => void sent.push(value) });
     assert.deepEqual(sent, ["YELLOW", "RED"]);
     assert.equal(again.presses().size, 0);
+  });
+
+  // «Занятия» of a card marks the numbers of many lessons, each of which has a page of its own with the same queue.
+  it("several queues are looked at as one: every press is seen, and the map is the same until one of them changes", async () => {
+    const [first, second] = [lastPressOf<string>("lesson:one", same), lastPressOf<string>("lesson:two", same)];
+    const all = pressesOf([first, second]);
+    let told = 0;
+    const stop = all.subscribe(() => (told += 1));
+    assert.equal(all.presses().size, 0);
+    first.press("i1", "SOLVED");
+    second.press("i2", "PARTIAL");
+    assert.deepEqual([...all.presses()], [["i1", "SOLVED"], ["i2", "PARTIAL"]]);
+    assert.equal(all.presses(), all.presses());
+    await first.run("i1", { send: async () => undefined });
+    assert.deepEqual([...all.presses()], [["i2", "PARTIAL"]]);
+    assert.equal(told, 3);
+    stop();
+    await second.run("i2", { send: async () => undefined });
+    assert.equal(told, 3);
   });
 
   it("the next account begins with nothing on its way, and its press does not wait for that of the one before", () => {

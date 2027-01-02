@@ -87,6 +87,12 @@ function setup(opening: Partial<BoardOpening> = {}, role: "student" | "leader" =
       state = { ...state, ...patch, teacherPage };
       follow.onState(state, previous, { clientId: by.clientId, first: false });
     },
+    /** What a read of the board says: nobody knows by whom. */
+    missed: (teacherPage: number) => {
+      const previous = state;
+      state = { ...state, teacherPage };
+      follow.onState(state, previous, { clientId: null, first: false });
+    },
     first: (patch: Partial<WhiteboardState>) => {
       const previous = state;
       state = { ...state, ...patch };
@@ -188,9 +194,17 @@ describe("a student, state by state: F · S · O · M", () => {
     assert.deepEqual(board.seen, []);
   });
 
-  it("his view comes from another sheet: who follows goes there", () => {
-    assert.deepEqual(inEach((board) => board.follow.onView(LAPTOP, TOP, SECOND)), ["F3", "S0", "O2", "M1"]);
+  it("his view comes from another sheet, before the board has named it: who follows goes there — once it is known who leads", () => {
+    const LED = (board: Board) => {
+      board.turn(MINE_2);
+      board.turn(COMMON);
+      board.follow.onView(LAPTOP, TOP, SECOND);
+    };
+    assert.deepEqual(inEach(LED), ["F3", "S0", "O2", "M1"]);
+    assert.deepEqual(inEach((board) => board.follow.onView(LAPTOP, TOP, SECOND)), ["F0", "S0", "O2", "M1"]);
     const board = setup();
+    board.turn(SECOND);
+    board.turn(COMMON);
     board.follow.onView(LAPTOP, TOP, 9);
     assert.equal(board.at(), "F0", "a sheet that is not known here yet");
   });
@@ -323,10 +337,45 @@ describe("the guide", () => {
     board.turn(COMMON, LAPTOP);
     board.follow.onView(IPAD, TOP, SECOND);
     assert.equal(board.at(), "F0");
-    // It is gone, and the iPad is all there is.
+    // It is gone, and the iPad is all there is: it lies where it was left, and leads once it has turned.
     board.members(IPAD, ME);
     board.follow.onView(IPAD, TOP, SECOND);
+    assert.equal(board.at(), "F0");
+    board.turn(SECOND, IPAD);
     assert.equal(board.at(), "F3");
+  });
+
+  // He looks at a message on the iPad; the phone beside it is touched, its board open at sheet 1 — and the class jumped there and back.
+  it("the one who leads is away for a moment: a silent device of a leader takes nobody to its own sheet", () => {
+    const board = setup();
+    board.members(LAPTOP, IPAD, ME);
+    board.turn(SECOND, IPAD);
+    board.members(LAPTOP, ME);
+    board.follow.onView(LAPTOP, TOP, COMMON);
+    assert.equal(board.at(), "F3");
+    board.since();
+    board.follow.onView(LAPTOP, LOWER, SECOND);
+    assert.deepEqual(board.since(), ["view"], "at the sheet of the class he is as good as any");
+    board.members(LAPTOP, IPAD, ME);
+    board.follow.onView(IPAD, TOP, MINE_2);
+    assert.equal(board.at(), "F4");
+  });
+
+  // His phone slept while the teacher took the laptop: he has missed the turn, and the iPad, still «the one who leads», took him alone back to its sheet.
+  it("a turn he has missed, and learns of from a read of the board: who had led before leads no more", () => {
+    const board = setup();
+    board.members(LAPTOP, IPAD, ME);
+    board.turn(SECOND, IPAD);
+    board.follow.onView(IPAD, TOP, SECOND);
+    board.missed(MINE_2);
+    assert.equal(board.at(), "F4");
+    board.follow.onView(IPAD, LOWER, SECOND);
+    assert.equal(board.at(), "F4");
+    board.follow.onView(LAPTOP, LOWER, MINE_2);
+    board.follow.go(MINE);
+    board.follow.toTeacher();
+    assert.equal(board.at(), "F4");
+    assert.deepEqual(board.follow.viewOn(MINE_2), followSheetView(LOWER, SIZE));
   });
 
   it("who has called leads from then on", () => {
@@ -513,6 +562,24 @@ describe("a leader", () => {
     assert.equal(board.at(), "S0");
   });
 
+  // Анна underlines something of Полина's, and in that second Полина turns: the pill went on saying «Вы следите», over a sheet where she was not.
+  it("who watches a student goes after him once the pen is off, to where he is by then — unless he has turned himself", () => {
+    const board = setup({}, "leader");
+    board.follow.onView(ARTEM, TOP, ARTEMS);
+    board.follow.toggleMember("artem");
+    board.hand.working = true;
+    board.follow.onView(ARTEM, TOP, COMMON);
+    board.follow.onView(ARTEM, TOP, SECOND);
+    assert.equal(board.at(), "M1");
+    board.lift(true);
+    assert.equal(board.at(), "M3");
+    board.hand.working = true;
+    board.follow.go(MINE);
+    board.follow.onView(ARTEM, TOP, COMMON);
+    board.lift(true);
+    assert.equal(board.at(), "S2");
+  });
+
   it("the first state of the server moves him to the newer sheet of the teacher — not from the sheet he had left", () => {
     const fresh = setup({ atTeacher: true }, "leader");
     fresh.first({ teacherPage: SECOND });
@@ -566,7 +633,7 @@ describe("a leader", () => {
 
 describe("where a board opens", () => {
   const state = { pageCount: 5, teacherPage: SECOND, owners: OWNERS };
-  const memory = (patch: Partial<BoardMemory>): BoardMemory => ({ page: ARTEMS, places: new Map(), state: "F", ownSheet: null, photo: null, added: [], ...patch });
+  const memory = (patch: Partial<BoardMemory>): BoardMemory => ({ page: ARTEMS, places: new Map(), state: "F", ownSheet: null, photos: [], added: [], ...patch });
   const open = (patch: Partial<Parameters<typeof openingSheet>[0]>) => {
     const { page, following, stays } = openingSheet({ role: "student", userId: "polina", memory: null, framed: null, own: null, state, ...patch });
     return `${following === "leaders" ? "F" : stays ? "O" : "S"}${page}`;

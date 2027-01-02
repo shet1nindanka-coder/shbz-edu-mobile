@@ -43,4 +43,21 @@ describe('the recipients of a broadcast', () => {
     await enter(app);
     expect(count(app)).toBe('Выбрано: 2');
   });
+
+  // Two Егор Лебедев, told apart by their logins: he taps the one he means and presses «Найти» to put the keyboard away.
+  it('… nor the other namesake once one of them has been tapped', async () => {
+    const app = await visit({ as: 'dev@example.com', url: '/developer/panel?tab=broadcast' });
+    await tap(app, 'Выбранным');
+    await tap(app, '#broadcast-pick');
+    await app.settle();
+    await write(app, 'егор леб');
+    const [one] = app.mock.backend.store.users.filter((user) => user.name === 'Егор Лебедев');
+    await app.rntl.fireEvent.press(app.screen.getByTestId(`recipient-${one!.id}`));
+    await app.advance(100);
+    expect(count(app)).toBe('Выбрано: 1');
+    expect(keeps(app)).toBe('blurAndSubmit');
+    await enter(app);
+    expect(count(app)).toBe('Выбрано: 1');
+    expect((byTestId(app, 'recipients-search') as HostNode).props.value).toBe('егор леб');
+  });
 });

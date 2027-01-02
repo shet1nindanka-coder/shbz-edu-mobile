@@ -97,6 +97,9 @@ export class FakeBoardApi implements BoardEngineApi {
   /** What the next picture uploads fail with, in order. */
   imageFailures: unknown[] = [];
   readonly uploads: string[] = [];
+  /** A picture is on its way until the test lets it arrive (`arrive`), or fails it. */
+  holdUploads = false;
+  private readonly pictures: Answer<unknown>[] = [];
   /** A read answers with the board as it was when it was asked, and only when the test lets it (`answerRead`): as a real server does on a slow line. */
   holdReads = false;
   private readonly reads: (() => void)[] = [];
@@ -137,6 +140,11 @@ export class FakeBoardApi implements BoardEngineApi {
     this.waiting.shift()?.resolve(result);
   }
 
+  /** … with a refusal, or with no connection. */
+  refuse(error: unknown): void {
+    this.waiting.shift()?.reject(error);
+  }
+
   sendLive = async (input: { clientId: string } & WhiteboardLiveChunk): Promise<void> => {
     this.live.push(input);
   };
@@ -145,8 +153,16 @@ export class FakeBoardApi implements BoardEngineApi {
     this.uploads.push(input.id);
     const failure = this.imageFailures.shift();
     if (failure !== undefined) throw failure;
+    if (this.holdUploads) return new Promise((resolve, reject) => this.pictures.push({ resolve, reject }));
     return {};
   };
+
+  /** The oldest picture on its way has arrived; `error` — or has been refused. */
+  arrive(error?: unknown): void {
+    const picture = this.pictures.shift();
+    if (error === undefined) picture?.resolve({});
+    else picture?.reject(error);
+  }
 
   readImageFile = async (): Promise<PhotoUpload> => ({ uri: "file:///board.jpg", name: "board.jpg", mimeType: "image/jpeg", size: 10 });
 }

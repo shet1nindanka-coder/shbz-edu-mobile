@@ -228,7 +228,7 @@ Which memory for what:
 - **`isWorthKeeping`** (`persist-policy.ts`) — a query whose last read found no server is written to the disk with the data it still has, as a successful one; TanStack drops it,
   and a page read a minute ago was not there after a restart without the internet.
 - **`src/services/board-outbox`** — a whiteboard that is left with lines not sent yet hands its engine over; it goes on sending until the queue is empty or the board
-  is closed, and whoever comes back takes the same engine. `boardDisk.save(place, ops)` / `.read(place)` / `.forget(place)` keep what it has not sent for an app that is closed meanwhile (round 10; `board-disk.ts`): lines, shapes,
+  is closed, and whoever comes back takes the same engine. A photo that is on its way goes on with it (101 §9), but is not on the disk. `boardDisk.save(place, ops)` / `.read(place)` / `.forget(place)` keep what it has not sent for an app that is closed meanwhile (round 10; `board-disk.ts`): lines, shapes,
   texts, moves, removals and the pages he has added — no pictures, no lock; one write in half a second, 256 KB a board, a day. `forgetParkedBoards()` at a sign-out and a reset erases both, and resolves when the disk is empty.
 - `useDarkOfflineStrip(active)` (`@/services/network`) — the strip about the internet over a page that is dark in both themes. `useLessonChecks(lesson, live, epoch?)`
   (`student/work`) — follows the checks of a live lesson from any page of the student: «Занятие» and the page of one number. `NumberTile unsent?` — a solution that was
@@ -425,7 +425,9 @@ the pupil is asked about the AI as he comes in, a mark is not switched off while
   hit test (`boardCardLabelPoint`); `estimateBoardCardHeight(card)` (`@/components/math`) before it is laid out. Never a size of its own in one of them: what is written under a statement here lies on it at the teacher's.
 - ★ **`last-press`** [MOBILE] — `createLastPress(same)`: `press(key, value)` at the tap (true — start the mutation, false — it waits), `run(key, { send, taken, refused })` as its `mutationFn`. `taken` — what the number goes back to,
   `refused(last)` — what «Повторить» sends. The buttons get `busy`, never `disabled`. **A page takes its queue from `useLastPress(scope, same)` of `@/services/lost-marks`, never with `createLastPress`**: it lives outside the page, so a
-  page opened again shows what is on its way (`presses`, by key) and a new press goes after it; another session has queues of its own: after a sign-out the press that waits is not sent and a refusal is not kept. Three places: a homework (`sameMark` of `teacher/card/review-logic`: value, homework and newest photo seen), «Занятия» of the card, the board of a lesson.
+  page opened again shows what is on its way (`presses`, by key) and a new press goes after it; another session has queues of its own: after a sign-out the press that waits is not sent and a refusal is not kept. Two keepers: a homework (`sameMark` of `teacher/card/review-logic`: value, homework and newest photo seen), and a **lesson** — one queue for both pages that mark it,
+  «Занятия» of the card and its board: `LessonMark`, `sameLessonMark`, `putMarkOnBoard`, `putMarkOnCards` of `@/components/lessons`, `useLastPresses(scopes, same)` for a list of them. Whoever sends a mark may be sending the press of the other page, so the press carries
+  only what both draw, and the answer goes into what both have read.
 - ★ `plan-state` (`isPlanRunning`), ★ `count-bump`. ✎ the timeline reaches 366 days back, the streak its own 112.
 
 ### Mock
@@ -444,7 +446,7 @@ the pupil is asked about the AI as he comes in, a mark is not switched off while
   `dismissible` its backdrop is no button for a screen reader.
 - ★ `useNativeWindows()` (`@/ui`) — is a sheet, a dialog, a menu, the viewer, a modal route open; ★ `useSystemPicker()` (`@/services/photos`) — is a picker of the system. A window that comes without a press waits for both: iOS
   presents no modal over another one.
-- `StatusOptionGroup busy` · the stamp plays on the own press alone, 160 ms · `CountBadge armed`, `IconButton badgeArmed` (`bumpCounts`): the first piece of news jumps in, a start does not, nor does anything with reduced motion.
+- `StatusOptionGroup busy` · a button of it is deaf for 400 ms after its own press: the second tap of a double tap took the mark off · the stamp plays on the own press alone, 160 ms · `CountBadge armed`, `IconButton badgeArmed` (`bumpCounts`): the first piece of news jumps in, a start does not, nor does anything with reduced motion.
 - `beside-board`: ★ `setBoardNotes` / `useBoardNotes`, a pinned block of the floor for the window of a call.
 - ★ `boardOwnSheet` (`@/services/board-outbox`) — the sheet a student has chosen or begun to write on, one record, the last board (`shbz-board-page`); `forgetParkedBoards` erases it with what was not sent.
 - **The whiteboard's screen** (`src/screens/board`): `BoardViewStore.setView` is the one way to set a view and passes it through `clampSheetView`; `BoardFollow` (no React) holds the open sheet and who follows
@@ -452,7 +454,9 @@ the pupil is asked about the AI as he comes in, a mark is not switched off while
   A board whose kept answer does not know the own sheet yet waits for the newer one that is on its way (`BoardScreen`), 2 s at most, it does not open at the teacher's first.
 - **Nothing changes the sheet under a hand that writes**: what turns it or moves it goes through `follow.whenFree(act, turns?)` — at once, or when the hand is lifted. What counts as writing is `BoardPointer.working`. After something has been done on the
   sheet the page calls `worked()` (`BoardViewStore.see` and `BoardFollow.workDone`): that is the place a tablet is turned from. Whatever is laid over the top of the sheet goes into the column whose height is `above`, over the tools — into the notes (`below`).
-- `BoardEngine`: a read of the board is laid under everything that came or was saved while it was on its way (`since`); `saved(page)` — wait for it before the server is asked to look at a sheet; a `state` op does not outlive the page.
+- `BoardEngine`: a read of the board is laid under everything that came or was saved while it was on its way (`since`) and under what is unsent — asked of the outbox itself (`marksOf(unconfirmed)`), never kept beside it. `saved(page)` — wait for it before the server is
+  asked to look at a sheet: for what stands there at the press, false when it was refused. A `state` op does not wait for a connection once the page has been left. A photo the server refuses because drawing is off comes back by `onPhotoBack`.
+- `BoardViewStore.pull(view)` — the board moves the sheet by itself (from under a bar, back): not «what he has last done» in a window between two turns of the tablet. `setView` is for his own doing and for whom he follows.
 - ★ `stillPicked(picked, existingIds)` (`@/components/lesson-number-picker`) — every sheet «Добавить номер»: a number that has reached the set is not picked any more.
 - **The question at the entry**: ★ `AiConsentEntry` stands once in the root layout, its rules are pure (`entry-logic`). ★ `useSendAiAnswer` is the one write of a pupil's answer, `AI_CONSENT_KEY` the one place it is read from; `ask()` of
   a page looks there first. A native test that needs a pupil unasked calls `passEntry(userId)` (`native-tests/support/entry.ts`) inside `arrange`.

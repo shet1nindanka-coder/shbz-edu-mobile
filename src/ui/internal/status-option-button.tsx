@@ -28,6 +28,12 @@ export type StatusOptionButtonProps = {
   onPress: () => void;
 };
 
+/**
+ * For so long after its own press a button takes no other one: the second tap of a double tap was «pressed again — take it off», and the mark was gone. Another
+ * mark of the group is taken at once: that is a correction.
+ */
+const DOUBLE_TAP_MS = 400;
+
 /** One button of `StatusOptionGroup`; plays the "stamp" when his own press has made it active. */
 export function StatusOptionButton({
   label,
@@ -64,6 +70,16 @@ export function StatusOptionButton({
     );
   }, [active, reducedMotion, stamp, theme]);
 
+  // A timer, not the clock of the device, opens it again (as the backdrop of every sheet).
+  const deaf = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (deaf.current !== null) clearTimeout(deaf.current);
+      deaf.current = null;
+    },
+    [],
+  );
+
   const stampStyle = useAnimatedStyle(() => ({ transform: [{ scale: stamp.get() }] }));
 
   return (
@@ -74,6 +90,10 @@ export function StatusOptionButton({
         accessibilityState={{ checked: active, disabled, busy }}
         disabled={disabled}
         onPress={() => {
+          if (deaf.current !== null) return;
+          deaf.current = setTimeout(() => {
+            deaf.current = null;
+          }, DOUBLE_TAP_MS);
           pressed.current = !active;
           onPress();
         }}

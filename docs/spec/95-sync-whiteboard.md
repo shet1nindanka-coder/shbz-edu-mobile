@@ -218,7 +218,8 @@ the sheet, so the lit tool is the hand (`toolInForce`); the chosen one comes bac
 - A hung request no longer stops the outbox. Limits: save 10 s + 1 ms per point in the batch, live chunk 5 s,
   presence 5 s, read of the board 30 s, picture upload and «Сдать» 120 s. A timeout counts as «no connection».
 - A picture refused because the board is busy (`429 rateLimited` with `details.reason === "busy"`) is sent again up to
-  3 times, 5 s apart, before it is taken off the sheet.
+  3 times, 5 s apart, before it is taken off the sheet. `CORRECTION (101 §9)`: without a connection (`network`, `503`, a
+  timeout) it is not taken off: it waits and goes by itself, as a save does.
 
 ### C9. Pictures: 60 megapixels — [CODE] 0fe917a, `inspectWhiteboardImage`
 

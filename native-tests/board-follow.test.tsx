@@ -179,6 +179,99 @@ describe('a pen in the hand', () => {
     expect(hasTestId(app, 'board-card-sheet')).toBe(true);
     expect(own(app)).toHaveLength(before);
   });
+
+  it('a finger rests on the condition, and the drawing is switched off: led on, it moves the sheet', async () => {
+    const { app, lock } = await openBoard();
+    await turnTo(app, 4);
+    const { x, y } = app.mock.backend.store.boardItems.find((item) => item.lessonId === LIVE && item.page === 3 && item.kind === 'TEXT')!.data as { x: number; y: number };
+    const at = () => ({ x: viewOf().x + (x + 10) * viewOf().scale, y: viewOf().y + (y + 10) * viewOf().scale });
+    const before = own(app).length;
+    const from = at();
+    await app.rntl.act(async () => pointer().down(1, from.x, from.y, 'touch'));
+    await lock();
+    await app.rntl.act(async () => {
+      for (let step = 1; step <= 5; step++) pointer().move(1, from.x, from.y - 10 * step, 'touch');
+      pointer().end(1, false);
+    });
+    await wait(app, 1_000, 'nothing is sent');
+    expect(own(app)).toHaveLength(before);
+    expect(hasTestId(app, 'board-card-sheet')).toBe(false);
+  });
+});
+
+/** The first line of the sheet in the window, and where the islands end. */
+const topOf = () => viewOf().y;
+const islandsEnd = () => (pointer() as unknown as { viewStore: { size: { insets: { top: number } } } }).viewStore.size.insets.top;
+/** What stands at the top in the middle is laid out: under jest every such view is 56 high, and the gap under it is 8. */
+const BAR = 64;
+/** … and so is the sheet, each time the app settles: here it fills the window again, one of a small phone, where the first line lies right under the islands. */
+const fillWindow = (app: AppHandle) =>
+  app.rntl.act(async () => {
+    const { onLayout } = byTestId(app, 'board-sheet')!.props as { onLayout: (event: unknown) => void };
+    onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 375, height: 667 } } });
+  });
+
+describe('what stands at the top in the middle', () => {
+  it('a bar beside a banner has gone: the sheet is back under the islands at once, and does not move when the banner goes', async () => {
+    const { app } = await openBoard();
+    await turnTo(app, 4);
+    const { setSimulatedOffline } = require('@/services/network') as typeof import('@/services/network'); // eslint-disable-line @typescript-eslint/no-require-imports
+    await app.rntl.act(async () => setSimulatedOffline(true));
+    await begin(app);
+    await finish(app);
+    await app.settle();
+    expect(plain(visibleText(app))).toContain('Отправим, когда появится связь');
+    await tap(app, '#board-tool-select');
+    await fillWindow(app);
+    const before = topOf();
+    const { engine } = pointer() as unknown as { engine: { items: Map<string, { page: number; kind: string; authorId: string; data: { points: number[] } }> } };
+    const { points } = [...engine.items.values()].findLast((item) => item.kind === 'STROKE' && item.page === 3 && item.authorId === 'usr_polina')!.data;
+    const view = viewOf();
+    const at = { x: view.x + points[0]! * view.scale, y: view.y + points[1]! * view.scale };
+    // Up to the first lines, where the bar stands.
+    await app.rntl.act(async () => {
+      pointer().down(1, at.x, at.y, 'touch');
+      pointer().move(1, at.x, before + 20, 'touch');
+      pointer().end(1, false);
+    });
+    await app.advance(100);
+    expect(topOf()).toBeGreaterThan(before);
+    await app.rntl.act(async () => {
+      pointer().down(1, 200, 540, 'touch');
+      pointer().end(1, false);
+    });
+    expect(plain(visibleText(app))).toContain('Отправим, когда появится связь');
+    expect(topOf()).toBeCloseTo(before, 3);
+    await app.rntl.act(async () => setSimulatedOffline(false));
+    await app.advance(16_000);
+    expect(plain(visibleText(app))).not.toContain('Отправим, когда появится связь');
+    expect(topOf()).toBeCloseTo(before, 3);
+  });
+
+  it('the drawing is off: every sheet that is opened from the list has its first line under the banner', async () => {
+    const { app, lock } = await openBoard();
+    await turnTo(app, 4);
+    await lock();
+    await app.settle();
+    await fillWindow(app);
+    expect(topOf()).toBeCloseTo(islandsEnd() + BAR, 3);
+    for (const sheet of [1, 2]) {
+      await tap(app, '#board-sheets');
+      await fillWindow(app);
+      await app.rntl.fireEvent.press(app.screen.getByTestId(`board-sheet-${sheet}`));
+      await app.advance(600);
+      expect(sheetOf(app)).toBe(String(sheet));
+      expect(topOf()).toBeCloseTo(islandsEnd() + BAR, 3);
+    }
+  });
+
+  it('a message that goes by itself takes no touch: the condition and the first lines lie under it', async () => {
+    const { app, call } = await openBoard();
+    await call('own');
+    expect(toastOf(app)).not.toBeNull();
+    const { StyleSheet } = require('react-native') as typeof import('react-native'); // eslint-disable-line @typescript-eslint/no-require-imports
+    expect(StyleSheet.flatten(byTestId(app, 'board-toast')!.props.style as never)).toMatchObject({ pointerEvents: 'none' });
+  });
 });
 
 describe('«Сдать»', () => {
@@ -229,6 +322,64 @@ describe('«Сдать»', () => {
     expect(toastOf(app)).toBe('Решение не отправилось');
     expect(hasTestId(app, 'board-submit-send')).toBe(true);
     app.mock.controls.set('forceNextError', null);
+  });
+
+  // A save takes a second and he goes on writing: there was always one more line on its way, and after ten seconds nothing was handed in.
+  it('… and not for what he draws after the press', async () => {
+    const { app } = await openBoard();
+    await turnTo(app, 4);
+    const { board } = app.runtime.api;
+    const { engine } = pointer() as unknown as { engine: { unconfirmed: readonly unknown[] } };
+    /** How many lines were still on their way as the solution was handed in. */
+    const unsent: number[] = [];
+    const real = board.submitRegion.bind(board);
+    jest.spyOn(board, 'submitRegion').mockImplementation((...input) => {
+      unsent.push(engine.unconfirmed.length);
+      return real(...input);
+    });
+    const save = board.applyOps.bind(board);
+    jest.spyOn(board, 'applyOps').mockImplementation(async (...input) => {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      return save(...input);
+    });
+    await begin(app);
+    await finish(app);
+    await app.rntl.fireEvent.press(app.screen.getByTestId('board-tool-submit'));
+    await fillWindow(app);
+    await app.rntl.act(async () => {
+      pointer().down(1, 20, 150, 'touch');
+      pointer().move(1, 360, 420, 'touch');
+      pointer().end(1, false);
+    });
+    await app.rntl.fireEvent.press(app.screen.getByTestId('board-submit-send'));
+    await app.rntl.fireEvent.press(app.screen.getByTestId('board-tool-pen'));
+    for (let line = 0; line < 12; line++) {
+      await begin(app);
+      await finish(app);
+      await app.advance(400);
+    }
+    expect(unsent).toHaveLength(1);
+    expect(unsent[0]).toBeGreaterThan(0);
+    await app.advance(5_000);
+  });
+
+  it('the drawing is switched off as he presses it: without the last line nothing is handed in, and the frame stays', async () => {
+    const { app, lock } = await openBoard();
+    await turnTo(app, 4);
+    const { board } = app.runtime.api;
+    const submit = jest.spyOn(board, 'submitRegion');
+    const real = board.applyOps.bind(board);
+    let arrive = () => undefined as void;
+    jest.spyOn(board, 'applyOps').mockImplementationOnce((...input) => new Promise((resolve, reject) => (arrive = () => void real(...input).then(resolve, reject))));
+    await begin(app);
+    await finish(app);
+    await frame(app);
+    await app.rntl.fireEvent.press(app.screen.getByTestId('board-submit-send'));
+    await lock();
+    await app.rntl.act(async () => arrive());
+    await wait(app, 3_000, 'the line is refused, and the board is read');
+    expect(submit).not.toHaveBeenCalled();
+    expect(hasTestId(app, 'board-submit-send')).toBe(true);
   });
 
   it('a framed solution waits on its sheet while he is called away: a touch there scrolls, and the question is back with him', async () => {
@@ -305,6 +456,32 @@ describe('«Фото»', () => {
   });
 });
 
+describe('a leader who watches a student', () => {
+  it('goes on watching when he puts a photo on the sheet they are both on', async () => {
+    const { app } = await openBoard({ as: 'teacher@example.com', url: '/teacher/lessons' });
+    const { board, store } = app.mock.backend;
+    const polina = store.users.get('usr_polina')!;
+    const at = (page: number) =>
+      app.rntl.act(async () => {
+        board.sendPresence(polina, LIVE, { clientId: 'cPOLINA', page, view: { minX: 0, minY: 0, maxX: 840, maxY: 600 } } as never);
+      });
+    await app.rntl.act(async () => void leaving.push(board.subscribe(polina, LIVE, 'cPOLINA', () => undefined)));
+    await at(3);
+    await wait(app, 1_000, 'she is there');
+    await tap(app, '#board-menu');
+    await tap(app, 'Следить за участником (Полина М.): доска покажет ту же часть');
+    expect(sheetOf(app)).toBe('4');
+    await tap(app, '#board-tool-image');
+    await tap(app, 'Выбрать из галереи');
+    await app.rntl.act(async () => (globalThis as { choosePhoto?: () => void }).choosePhoto?.());
+    await wait(app, 2_000, 'the picture is at the server');
+    expect(store.boardItems.filter((item) => item.lessonId === LIVE && item.kind === 'IMAGE' && item.authorId === 'usr_anna' && item.page === 3)).toHaveLength(1);
+    await at(4);
+    await app.advance(500);
+    expect(sheetOf(app)).toBe('5');
+  });
+});
+
 describe('a photo that comes back to a board on which the drawing was switched off', () => {
   it('is kept and put on its sheet once it is allowed again', async () => {
     const { app, lock, unlock } = await openBoard();
@@ -320,6 +497,66 @@ describe('a photo that comes back to a board on which the drawing was switched o
     await unlock();
     await wait(app, 2_000, 'the picture is at the server');
     expect(photos()).toEqual([3]);
+  });
+
+  const photosOf = (app: AppHandle) => own(app).filter((item) => item.kind === 'IMAGE').map((item) => item.page);
+  const choose = async (app: AppHandle) => {
+    await tap(app, '#board-tool-image');
+    await tap(app, 'Выбрать из галереи');
+    await app.rntl.act(async () => (globalThis as { choosePhoto?: () => void }).choosePhoto?.());
+    await app.advance(50);
+  };
+
+  it('… switched off while the photo is on its way, or not known yet: the same', async () => {
+    const { app, lock, unlock } = await openBoard();
+    await turnTo(app, 4);
+    app.mock.controls.set('latency', { minMs: 800, maxMs: 800 });
+    await choose(app);
+    await lock();
+    await wait(app, 2_500, 'the server has refused it');
+    expect(toastOf(app)).toBe('Фото встанет на лист, когда рисование включат');
+    expect(photosOf(app)).toEqual([]);
+    await unlock();
+    await wait(app, 3_000, 'the picture is at the server');
+    expect(photosOf(app)).toEqual([3]);
+  });
+
+  it('… he has left the board by then: it is said as he comes back, and the photo is put once it is allowed', async () => {
+    const { app, lock, unlock } = await openBoard();
+    await turnTo(app, 4);
+    app.mock.controls.set('latency', { minMs: 1_500, maxMs: 1_500 });
+    await choose(app);
+    await lock();
+    await app.rntl.fireEvent.press(app.screen.getByTestId('board-back'));
+    await wait(app, 4_000, 'the server has refused it');
+    app.mock.controls.set('latency', { minMs: 0, maxMs: 0 });
+    await app.open(`/board/${LIVE}`);
+    await app.advance(500);
+    expect(toastOf(app)).toBe('Фото встанет на лист, когда рисование включат');
+    expect(photosOf(app)).toEqual([]);
+    await unlock();
+    await wait(app, 2_000, 'the picture is at the server');
+    expect(photosOf(app)).toEqual([3]);
+  });
+
+  it('a photo whose connection is lost goes by itself once it is back, also when he has left the board', async () => {
+    for (const isLeft of [false, true]) {
+      const { app } = await openBoard();
+      const { setSimulatedOffline } = require('@/services/network') as typeof import('@/services/network'); // eslint-disable-line @typescript-eslint/no-require-imports
+      await turnTo(app, 4);
+      await app.rntl.act(async () => setSimulatedOffline(true));
+      await choose(app);
+      await wait(app, 2_000, 'the upload has failed');
+      expect(photosOf(app)).toEqual([]);
+      if (isLeft) {
+        await app.rntl.fireEvent.press(app.screen.getByTestId('board-back'));
+        await wait(app, 1_000, 'he is at the lesson');
+      } else expect(plain(visibleText(app))).toContain('Отправим, когда появится связь');
+      await app.rntl.act(async () => setSimulatedOffline(false));
+      await wait(app, 4_000, 'the picture is at the server');
+      expect(photosOf(app)).toEqual([3]);
+      if (!isLeft) expect(toastOf(app)).toBeNull();
+    }
   });
 });
 

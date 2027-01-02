@@ -8,7 +8,7 @@ import { additionsLeft, additionsOf, forgetBoard, recallBoard, rememberBoard, ty
 
 import { BOARD_STATE, FakeBoardApi, ManualClock, openView, strokeItem } from "./board-support";
 
-const memory = (patch: Partial<BoardMemory> = {}): BoardMemory => ({ page: 1, places: new Map(), state: "F", ownSheet: null, photo: null, added: [], ...patch });
+const memory = (patch: Partial<BoardMemory> = {}): BoardMemory => ({ page: 1, places: new Map(), state: "F", ownSheet: null, photos: [], added: [], ...patch });
 
 describe("the memory of the board", () => {
   it("belongs to one person and one lesson, until the board closes", () => {

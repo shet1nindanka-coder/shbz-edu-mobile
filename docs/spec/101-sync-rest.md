@@ -146,7 +146,7 @@ On the site only the homework had it: a lesson's toggle is never switched off th
 1. A press is shown at once, whatever is on its way. One request per number at a time.
 2. A press during a save replaces the one that waits. The save is done → the waiting one goes, unless it says what has just been saved (value and, of a homework, `seen`).
 3. Refused → nothing more is sent; the number goes back to the last value the **server has taken**, not to the one before the first press; `keepLostMark` keeps the **last** press with its own `seen` / `answers` («Повторить» sends that one).
-4. The loop lives inside the `mutationFn`: a page that is left does not drop the press that waits. **CORRECTION (101 §10.1)**: and the queue outside the page, or the one opened again does not know of it. `invalidate…`, `savedAt` of `pendingMarks` and «Отметка снята · Вернуть» follow the last answer, not each.
+4. The loop lives inside the `mutationFn`: a page that is left does not drop the press that waits. **CORRECTION (101 §10.1)**: and the queue outside the page, or the one opened again does not know of it; **CORRECTION 2**: one for each lesson, whichever of the two pages a mark is pressed on. `invalidate…`, `savedAt` of `pendingMarks` and «Отметка снята · Вернуть» follow the last answer, not each.
 5. «Повторить» of a lost mark goes the same way. The cool-down after `429` (`blocked`, `resultWait`), a set that is being changed (`busy`) still lock.
 
 `StatusOptionGroup`: ★ `busy` → `accessibilityState.busy`; `saving` leaves `disabled`, so the buttons no longer pale for the time of a request. «Снимаем…» (`ClearedMark pending`) =.

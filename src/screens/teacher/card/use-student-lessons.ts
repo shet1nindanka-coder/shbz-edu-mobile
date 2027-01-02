@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { failedActionText, isNetworkError, isNotFoundError, qk, useApi } from '@/api';
 import type { LessonBoardModel, LessonItemResult, TeacherStudentLesson } from '@/api/types';
 import { POLLING } from '@/api/types/limits';
-import { notePlanRequested, planRequestedAtOf } from '@/components/lessons';
+import { lessonMark, notePlanRequested, planRequestedAtOf, putMarkOnBoard, sameLessonMark, type LessonMark } from '@/components/lessons';
 import { useLostPicks } from '@/components/lost-picks';
 import { useRetryWait } from '@/components/retry-wait';
 import { serverClockOffset } from '@/domain/server-clock';
@@ -30,15 +30,14 @@ import {
 } from './lessons-logic';
 import { useRefetchOnFocus, useScreenLive } from '@/navigation';
 import { useNowTick } from '@/services/clock';
-import { dropLostMark, keepLostMark, settleLostMarks, useLastPress } from '@/services/lost-marks';
+import { dropLostMark, keepLostMark, lastPressOf, settleLostMarks, useLastPresses } from '@/services/lost-marks';
 
 /** What one lesson is busy with: its set-editing controls are disabled meanwhile. */
 export type LessonBusy = 'items' | 'regenerate';
 
 type LessonsData = { lessons: TeacherStudentLesson[] };
 type Results = Record<string, LessonItemResult | null>;
-type ResultPress = { lesson: TeacherStudentLesson; item: LessonItem; result: LessonItemResult | null };
-const sameResult = (left: ResultPress, right: ResultPress) => left.result === right.result;
+const marksOf = (lessonId: string) => lastPressOf<LessonMark>(`lesson:${lessonId}`, sameLessonMark);
 
 function without<T>(record: Record<string, T>, ids: readonly string[]): Record<string, T> {
   const next = { ...record };
@@ -71,8 +70,9 @@ export function useStudentLessons(studentId: string, studentName: string) {
   const refetch = list.refetch;
   const data = list.data;
 
-  /** One request of a number at a time; what was pressed before the page was left and opened again waits with it. */
-  const { queue, presses } = useLastPress<ResultPress>(`card-lessons:${studentId}`, sameResult);
+  /** One request of a number at a time, whichever page it was pressed on: the board of the lesson has the same queue (`@/components/lessons`). */
+  const scopes = useMemo(() => data?.lessons.map(({ id }) => `lesson:${id}` as const) ?? [], [data]);
+  const presses = useLastPresses<LessonMark>(scopes, sameLessonMark);
   // Results of the presses that are in flight or wait for it; a settled one lives in the query cache instead.
   const resultOverrides = useMemo<Results>(() => Object.fromEntries([...presses].map(([id, press]) => [id, press.result])), [presses]);
   const savingItemIds = useMemo(() => [...presses.keys()], [presses]);
@@ -91,6 +91,16 @@ export function useStudentLessons(studentId: string, studentName: string) {
       queryClient.setQueryData<LessonsData>(qk('teacherStudents', 'listStudentLessons', studentId), (current) => (current ? update(current) : current));
     },
     [queryClient, studentId],
+  );
+
+  // A Retry accepted on the lesson board is converted to device time with the offset the board itself
+  // used (its cached read), so the board and this card call a plan "lost" at the same moment.
+  const boardOffsetOf = useCallback(
+    (lessonId: string): number | null => {
+      const state = queryClient.getQueryState<LessonBoardModel>(qk('planner', 'getLessonBoard', lessonId));
+      return state?.data ? serverClockOffset(state.data.serverNow, state.dataUpdatedAt) : null;
+    },
+    [queryClient],
   );
 
   const fail = useCallback((lessonId: string, error: unknown, fallback: string) => {
@@ -140,13 +150,16 @@ export function useStudentLessons(studentId: string, studentName: string) {
 
   const result = useMutation({
     // The loop is here, not in the callbacks: a page that is left does not drop the press that waits.
-    mutationFn: ({ item: { id } }: ResultPress) =>
-      queue.run(id, {
-        send: ({ lesson, result: pressed }) => api.planner.setItemResult(lesson.id, lesson.participantId, id, pressed),
+    mutationFn: ({ lesson, item }: { lesson: TeacherStudentLesson; item: LessonItem }) =>
+      marksOf(lesson.id).run(item.id, {
+        send: (mark) => api.planner.setItemResult(lesson.id, lesson.participantId, item.id, mark.result),
         // What the number goes back to when the next press is refused.
-        taken: ({ lesson }, response) => patch((current) => patchItemResult(current, lesson.id, id, response.result)),
-        refused: ({ lesson, item, result: value }) =>
-          keepLostMark(`lesson:${lesson.id}`, { key: id, number: item.number, who: { id: lesson.participantId, name: studentName }, value, at: Date.now() }),
+        taken: ({ markedAt }, { result: saved, studentStatus }) => {
+          patch((current) => patchItemResult(current, lesson.id, item.id, saved));
+          putMarkOnBoard(queryClient, lesson.id, item.id, { result: saved, studentStatus, markedAt });
+        },
+        refused: ({ result: value }) =>
+          keepLostMark(`lesson:${lesson.id}`, { key: item.id, number: item.number, who: { id: lesson.participantId, name: studentName }, value, at: Date.now() }),
       }),
     onError: (error, { lesson }) => {
       // invalidResult, itemNotFound, rateLimited, no connection: the optimistic mark is taken back, and the number says so itself (`refused`).
@@ -160,10 +173,9 @@ export function useStudentLessons(studentId: string, studentName: string) {
 
   /** A press is shown at once, whatever is on its way; what is on its way takes it along. */
   const markResult = (lesson: TeacherStudentLesson, item: LessonItem, value: LessonItemResult | null) => {
-    const press: ResultPress = { lesson, item, result: value };
     dropLostMark(`lesson:${lesson.id}`, item.id);
     setErrors((current) => without(current, [lesson.id]));
-    if (queue.press(item.id, press)) result.mutate(press);
+    if (marksOf(lesson.id).press(item.id, lessonMark(value, Date.now() + (boardOffsetOf(lesson.id) ?? 0)))) result.mutate({ lesson, item });
   };
 
   const readAt = list.dataUpdatedAt;
@@ -259,15 +271,6 @@ export function useStudentLessons(studentId: string, studentName: string) {
     [data, resultOverrides],
   );
 
-  // A Retry accepted on the lesson board is converted to device time with the offset the board itself
-  // used (its cached read), so the board and this card call a plan "lost" at the same moment.
-  const boardOffsetOf = useCallback(
-    (lessonId: string): number | null => {
-      const state = queryClient.getQueryState<LessonBoardModel>(qk('planner', 'getLessonBoard', lessonId));
-      return state?.data ? serverClockOffset(state.data.serverNow, state.dataUpdatedAt) : null;
-    },
-    [queryClient],
-  );
   const planStateOf = useCallback(
     (lesson: TeacherStudentLesson): LessonPlanState =>
       lesson.planPending && lost.has(lesson.id, lesson.participantId)

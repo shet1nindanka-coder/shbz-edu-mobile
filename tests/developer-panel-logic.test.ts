@@ -238,10 +238,11 @@ test("recipientOfEnter: the only one found, or a login typed in full; among name
   assert.equal(entered(students, "zzz"), null);
   // Nothing is typed: a school of one pupil as well.
   assert.equal(entered([namesakes[0]!], "  "), null);
-  // One of the two is ticked already: the other one is meant.
-  assert.equal(entered(namesakes, "петров", "1"), "2");
-  assert.equal(entered(namesakes, "ivan.petrov", "1"), "2");
-  assert.equal(entered(namesakes, "петров", "1", "2"), null);
+  // One of the two has been tapped, and «Найти» puts the keyboard away: the message does not go to the other one.
+  assert.equal(entered(namesakes, "петров", "1"), null);
+  assert.equal(entered(namesakes, "ivan.petrov", "1"), null);
+  assert.equal(entered(namesakes, "ivan.petrov2", "1"), "2");
+  assert.equal(entered(students, "орл", "d"), null);
 });
 
 test("loginShownIds: namesakes always, everybody while a search is typed", () => {

@@ -79,7 +79,7 @@ function setup(ui: Partial<BoardPointerUi> = {}, role: "leader" | "student" = "s
     pointer.end(1, false);
   };
   const last = () => [...engine.items.values()].at(-1)!;
-  return { api, clock, engine, presence, view, pointer, sent, selected, areas, told, draw, last };
+  return { api, clock, engine, presence, view, pointer, ui: base, sent, selected, areas, told, draw, last };
 }
 
 describe("the tool that is lit", () => {
@@ -168,6 +168,23 @@ describe("a pen in the hand, and a condition under the finger", () => {
     for (const { told, engine } of [turned, two]) {
       assert.ok(!told.includes("tapped card"));
       assert.equal(engine.items.size, 4);
+    }
+  });
+
+  // The finger rests on the condition; the teacher switches the drawing off, or the other hand takes the eraser. Every move after it was an endless call.
+  it("the pen is gone from the hand before the finger moves: it moves the sheet and draws nothing", () => {
+    for (const [tool, locked] of [["eraser", false], ["hand", true], ["pen", true]] as const) {
+      const board = setup({ tool: "pen" }, "student", false, { items: [card] });
+      const before = board.view.view;
+      board.pointer.down(1, 110, 310, "touch");
+      if (locked) board.engine.handleEvent({ type: "state", clientId: "cT", actorId: "teacher", state: { ...BOARD_STATE, studentsLocked: true } });
+      board.pointer.setUi({ ...board.ui, tool });
+      board.pointer.move(1, 110, 300, "touch");
+      board.pointer.move(1, 110, 280, "touch");
+      assert.equal(board.view.view.y, before.y - 20, `${tool} ${locked}`);
+      board.pointer.end(1, false);
+      assert.deepEqual(board.told, ["moved", "released"]);
+      assert.equal(board.engine.items.size, 4);
     }
   });
 });

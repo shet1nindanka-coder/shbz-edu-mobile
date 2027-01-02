@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { failedActionText, isNetworkError, isNotFoundError, qk, useApi } from '@/api';
 import type { AttendanceStatus, LessonBoardItem, LessonBoardModel, LessonBoardParticipant, LessonItemResult, ParticipantPlanRequest } from '@/api/types';
 import { POLLING } from '@/api/types/limits';
-import { lastPlanRequest, notePlanRequested } from '@/components/lessons';
+import { lastPlanRequest, lessonMark, notePlanRequested, putMarkOnCards, sameLessonMark, type LessonMark } from '@/components/lessons';
 import { useRetryWait } from '@/components/retry-wait';
 import type { PendingMark } from '@/domain/lesson-pending-marks';
 import { serverClockOffset } from '@/domain/server-clock';
@@ -50,8 +50,6 @@ export type UndoRemoval = { participantId: string; homeworkNumberId: string; pre
 
 /** What of a number of a set a mark changes. */
 type MarkedItem = Pick<LessonBoardItem, 'result' | 'studentStatus' | 'markedAt'>;
-type ResultPress = { participantId: string; itemId: string; result: LessonItemResult | null; markedAt: string | null };
-const sameResult = (left: ResultPress, right: ResultPress) => left.result === right.result;
 
 /** The minutes of the board («осталось 67 из 90 мин», «12 мин без сдач») lag behind by no more than this (96 R5). */
 const BOARD_TICK_MS = 15_000;
@@ -81,9 +79,9 @@ export function useLessonBoard(lessonId: string) {
   const lostScope = `lesson:${lessonId}` as const;
   /**
    * One request of a number at a time: a result is never switched off while it is being saved, the last press waits and goes next (101 §10.1) — also what was
-   * pressed before the page was left and opened again.
+   * pressed before the page was left and opened again, and what was pressed in «Занятия» of the student's card.
    */
-  const { queue, presses } = useLastPress<ResultPress>(lostScope, sameResult);
+  const { queue, presses } = useLastPress<LessonMark>(lostScope, sameLessonMark);
   const savingItemIds = useMemo(() => [...presses.keys()], [presses]);
   // The teacher's own marks: what is on its way lies over the board, and what has been saved over a board read that left before the server wrote it — by the
   // server's clock, so it also holds against a read that was sent earlier and arrives later.
@@ -465,7 +463,7 @@ export function useLessonBoard(lessonId: string) {
      * The loop is here, not in the callbacks: a page that is left does not drop the press that waits. `before` — the number as it stood before the first
      * press, the answer is the last one of the server. The cached board holds what has been taken, the last press lies over it (`withMarks`).
      */
-    mutationFn: async ({ participantId, itemId, before }: ResultPress & { before: MarkedItem | null }) => {
+    mutationFn: async ({ participantId, itemId, before }: { participantId: string; itemId: string; before: MarkedItem | null }) => {
       let kept = before;
       const put = (item: MarkedItem) => patchBoard((current) => patchBoardItem(current, participantId, itemId, item));
       const saved = await queue.run(itemId, {
@@ -473,6 +471,7 @@ export function useLessonBoard(lessonId: string) {
         taken: ({ markedAt }, { result, studentStatus }) => {
           kept = { result, studentStatus, markedAt };
           put(kept);
+          putMarkOnCards(queryClient, lessonId, itemId, result);
         },
         refused: ({ result: value }) => {
           // The number goes back to what the server has taken last — at first to what it was (the re-read may not get through either).
@@ -510,9 +509,7 @@ export function useLessonBoard(lessonId: string) {
   /** A press is shown at once, whatever is on its way — the traffic light lights up, the server catches up —, and what is on its way takes it along. */
   const markItem = useCallback(
     (participantId: string, itemId: string, result: LessonItemResult | null) => {
-      // «Не успел» has no time of its own: it does not change the colour, and the silence of the student is not counted from it.
-      const markedAt = result !== null && result !== 'SKIPPED' ? new Date(Date.now() + clockOffset).toISOString() : null;
-      const press: ResultPress = { participantId, itemId, result, markedAt };
+      const press = lessonMark(result, Date.now() + clockOffset);
       const stood = queryClient
         .getQueryData<LessonBoardModel>(boardKey)
         ?.participants.find((participant) => participant.id === participantId)
@@ -521,8 +518,8 @@ export function useLessonBoard(lessonId: string) {
       setSavedMarks((current) => new Map([...current].filter(([id]) => id !== itemId)));
       dropLostMark(lostScope, itemId);
       if (!queue.press(itemId, press)) return;
-      patchBoard((current) => patchBoardItem(current, participantId, itemId, { result, markedAt }));
-      sendMark({ ...press, before: stood ? { result: stood.result, studentStatus: stood.studentStatus, markedAt: stood.markedAt } : null });
+      patchBoard((current) => patchBoardItem(current, participantId, itemId, press));
+      sendMark({ participantId, itemId, before: stood ? { result: stood.result, studentStatus: stood.studentStatus, markedAt: stood.markedAt } : null });
     },
     // `boardKey` is rebuilt on every render from the same strings.
     // eslint-disable-next-line react-hooks/exhaustive-deps

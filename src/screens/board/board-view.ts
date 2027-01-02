@@ -29,13 +29,16 @@ export function sheetFit(view: WhiteboardView, size: ViewportSize): SheetFit {
   return isWholeSheet(wideSheetView(size), size) ? 'none' : 'width';
 }
 
+const isSameWindow = (from: BoardWindow, to: BoardWindow): boolean =>
+  from.width === to.width && from.height === to.height && from.insets.top === to.insets.top && from.insets.bottom === to.insets.bottom && from.insets.side === to.insets.side;
+
 /**
  * The place in a window of another size: the first line stays the first, full width stays full width, the whole sheet whole (`resizeSheetView`). Where both
  * are one view — a tall phone, half of an iPad — it was the full width: that is how a sheet opens (owner 01.01.2027), and it is what he writes at.
  */
 function placeIn({ view, size: from }: SheetPlace, to: BoardWindow): WhiteboardView {
-  const { top, bottom, side } = to.insets;
-  if (from.width === to.width && from.height === to.height && from.insets.top === top && from.insets.bottom === bottom && from.insets.side === side) return clampSheetView(view, to);
+  const { top, bottom } = to.insets;
+  if (isSameWindow(from, to)) return clampSheetView(view, to);
   // Down under a bar the sheet was pulled for the bar, not for the lines.
   const still = { ...to, above: 0 };
   const wide = wideSheetView(still);
@@ -126,14 +129,34 @@ export class BoardViewStore {
 
   /** A sheet is opened where it was left, maybe in another window: `moved` — as what has to be seen of it asks (`OnResize`). */
   openAt(place: SheetPlace, moved = this.placeOf(place)): void {
-    this.current = clampSheetView(moved, this.size);
+    this.current = clampSheetView(moved, this.sizeFor(place));
     this.seen = place;
     this.publish(false);
   }
 
   /** The same lines in the window of now. */
   placeOf(place: SheetPlace): WhiteboardView {
-    return placeIn(place, this.size);
+    return placeIn(place, this.sizeFor(place));
+  }
+
+  /**
+   * The note over the tools of this sheet comes a moment after the sheet: scrolled past it, the place was taken for one beyond the end, and the last line he had
+   * written lay under the note.
+   */
+  private sizeFor({ size: from }: SheetPlace): BoardWindow {
+    const { size } = this;
+    return isSameWindow(from, size) ? { ...size, below: Math.max(size.below, from.below) } : size;
+  }
+
+  /**
+   * The board itself moves the sheet: out from under a bar, and back. In the window in which he has last done something that is how he sees it from then on; in
+   * one between — the tablet is turned, or shares its screen — it is not, and turned back the sheet stands as it stood.
+   */
+  pull(view: WhiteboardView): void {
+    const isHis = isSameWindow(this.seen.size, this.size);
+    this.current = clampSheetView(view, this.room);
+    if (isHis) this.see();
+    this.publish(false);
   }
 
   setResizeHandler(handler: OnResize | null): void {
@@ -162,11 +185,14 @@ export class BoardViewStore {
     this.window = { ...this.window, above };
   }
 
-  /** What stood at the top has gone: the sheet pulled out from under it goes back, or a strip of the bare desk stays over its first line. False — it stands right. */
-  settle(): boolean {
-    const back = clampSheetView(this.current, { ...this.size, below: this.room.below });
+  /**
+   * What stood at the top has gone: the sheet pulled out from under it goes back, or a strip of the bare desk stays over its first line. `above` — of what is left
+   * there, how much counts. False — it stands right.
+   */
+  settle(above = this.size.above): boolean {
+    const back = clampSheetView(this.current, { ...this.size, above, below: this.room.below });
     if (back.y === this.current.y) return false;
-    this.setView(back);
+    this.pull(back);
     return true;
   }
 

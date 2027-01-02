@@ -31,6 +31,9 @@ async function hit(app: AppHandle, id: string): Promise<void> {
   await app.advance(200);
 }
 
+/** Later than this the same button is pressed on purpose, not by the second tap of a double tap. */
+const PAST_DOUBLE_TAP = 500;
+
 type Sent = { args: readonly unknown[]; answer: (error?: unknown) => Promise<void> };
 
 /** The server answers this method only when it is told to: `answer()` — it does what was asked, `answer(error)` — it refuses. */
@@ -157,6 +160,7 @@ describe('a mark pressed while another one is being saved', () => {
   it('… the lit one pressed again and put back: «Снимаем…» until the last answer, «Вернуть» after it', async () => {
     const { app, sent } = await openHomework();
     await hit(app, `${ROW}-GREEN`);
+    await app.advance(PAST_DOUBLE_TAP);
     // The lit one once more: it is taken off, after the first has been written.
     await hit(app, `${ROW}-GREEN`);
     expect(textAt(app, `review-number-cleared-${NUMBER}`)).toBe('Снимаем…');
@@ -166,6 +170,26 @@ describe('a mark pressed while another one is being saved', () => {
     await app.settle();
     expect(sent.map(({ args }) => args[2])).toEqual(['GREEN', null]);
     expect(textAt(app, `review-number-cleared-${NUMBER}`)).toContain('Вернуть');
+  });
+
+  // Until the queue the second tap fell on a button that was switched off.
+  it('a double tap sets it: its second tap does not take it off again, and another mark is taken at once', async () => {
+    const { app, sent } = await openHomework();
+    const twice = async (value: string) => {
+      await app.rntl.fireEvent.press(app.screen.getByTestId(`${ROW}-${value}`));
+      await app.advance(120);
+      await app.rntl.fireEvent.press(app.screen.getByTestId(`${ROW}-${value}`));
+      await app.advance(50);
+    };
+    await twice('YELLOW');
+    expect(stateOf(app, `${ROW}-YELLOW`).checked).toBe(true);
+    await twice('GREEN');
+    expect(stateOf(app, `${ROW}-GREEN`).checked).toBe(true);
+    await sent[0]!.answer();
+    await sent[1]!.answer();
+    await app.settle();
+    expect(sent.map(({ args }) => args[2])).toEqual(['YELLOW', 'GREEN']);
+    expect(statusOf(app)).toBe('GREEN');
   });
 
   it('in «Занятия» of the card', async () => {
@@ -190,6 +214,37 @@ describe('a mark pressed while another one is being saved', () => {
     expect(textAt(app, `lesson-item-lost-${item}`)).toBe('отметка не сохранилась');
     const { lostMarksOf } = require('@/services/lost-marks/lost-marks-store') as typeof import('@/services/lost-marks/lost-marks-store');
     expect(lostMarksOf('lesson:les_d2').map(({ key, value }) => [key, value])).toEqual([[item, second]]);
+  });
+
+  // Two queues for one number: the board of the lesson knew nothing of the press on the card, and the server kept whichever came last.
+  it('… on the card, and the lesson is opened: the mark is there, and the next press there goes after it', async () => {
+    const app = await visit({ as: ANNA, url: `${ILYA}/lessons` });
+    await tap(app, '#student-lessons-past');
+    await tap(app, '#student-lesson-toggle-les_d2');
+    await app.settle();
+    const item = idsOf(app, /^lesson-item-li_/)[0]!.replace('lesson-item-', '');
+    const number = app.mock.backend.store.lessonItems.get(item)!.homeworkNumberId.replace('num_', '');
+    const at = (value: string) => `lesson-item-result-${item}-${value}`;
+    const [first, second] = (['NOT_SOLVED', 'PARTIAL', 'SOLVED'] as const).filter((value) => !stateOf(app, at(value)).checked);
+    const sent = held(app, app.runtime.api.planner, 'setItemResult');
+    await hit(app, at(first!));
+    await app.rntl.act(async () => app.router.navigate('/teacher/lessons/les_d2'));
+    await app.advance(2_000);
+    if (!hasTestId(app, at(first!))) await hit(app, tileOf(app, number));
+    await app.advance(600);
+    expect(stateOf(app, at(first!))).toMatchObject({ checked: true, busy: true });
+    await hit(app, at(second!));
+    expect(stateOf(app, at(second!)).checked).toBe(true);
+    expect(sent).toHaveLength(1);
+    await sent[0]!.answer();
+    expect(stateOf(app, at(second!)).checked).toBe(true);
+    await sent[1]!.answer();
+    // Before anything has been read again: the page shows what the other one has sent for it.
+    expect(stateOf(app, at(second!))).toMatchObject({ checked: true, busy: false });
+    await app.settle();
+    expect(sent.map(({ args }) => args[3])).toEqual([first, second]);
+    expect(app.mock.backend.store.lessonItems.get(item)?.result).toBe(second);
+    expect(stateOf(app, at(second!)).checked).toBe(true);
   });
 
   describe('on the board of a lesson', () => {
