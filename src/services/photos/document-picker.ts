@@ -11,6 +11,7 @@ import { DEFAULT_LOCALE } from '@/lib/i18n/locale';
 
 import { getLocalFileSize } from './file-size';
 import type { PickOptions, PickResult } from './pick-result';
+import { whilePicking } from './system-picker';
 
 /** MIME types offered by the system browser — the upload whitelist. */
 export const DOCUMENT_PICKER_MIME_TYPES = allowedUploadExtensions
@@ -18,7 +19,11 @@ export const DOCUMENT_PICKER_MIME_TYPES = allowedUploadExtensions
   .filter((type, index, all) => all.indexOf(type) === index);
 
 /** Picks one topic file. The MIME type sent with the upload is derived from the extension, as the server does. */
-export async function pickDocument(options: PickOptions = {}): Promise<PickResult<FileUpload>> {
+export function pickDocument(options: PickOptions = {}): Promise<PickResult<FileUpload>> {
+  return whilePicking(() => chooseDocument(options));
+}
+
+async function chooseDocument(options: PickOptions): Promise<PickResult<FileUpload>> {
   const locale = options.locale ?? DEFAULT_LOCALE;
   let result: DocumentPicker.DocumentPickerResult;
   try {

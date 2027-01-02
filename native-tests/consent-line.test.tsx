@@ -23,7 +23,7 @@ afterEach(() => {
 describe('the line about the AI and the parent', () => {
   it('opens the message, which is read before it is sent: shared it is marked, and 45 seconds later the open card has the answer', async () => {
     const app = await open(card('usr_kirill'));
-    expect(text(app, 'consent-line')).toMatch(/^Нейросеть ученик разрешит сам, когда впервые отдаст ей решение\. Сообщение родителю подготовил Игорь Соколов .+, ответа нет$/);
+    expect(text(app, 'consent-line')).toMatch(/^О нейросети спросим ученика, когда он зайдёт на сайт\. Сообщение родителю подготовил Игорь Соколов .+, ответа нет$/);
     // The button sent at once, and a teacher who wanted to read it first wrote to a mother (round 9): now it opens the message whole.
     expect(text(app, 'consent-message')).toBe('Сообщение родителю');
     expect(hasTestId(app, 'consent-send')).toBe(false);

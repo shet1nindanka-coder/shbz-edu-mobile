@@ -102,6 +102,7 @@ export const apiPlannerRu = {
     deadlinePassed: "Срок уже прошёл — выберите новый и выдайте ДЗ ещё раз.",
     // message в списке failed — показывается учителю рядом с именем ученика.
     emptySet: "Набор пуст — добавьте номера.",
+    planRunning: "ИИ ещё подбирает номера — выдайте, когда закончит.",
     internalError: "Внутренняя ошибка — подробности в логах сервера."
   },
   // POST/DELETE /api/teacher/homeworks
@@ -221,6 +222,7 @@ export const apiPlannerEn: typeof apiPlannerRu = {
     missingTopicOrDeadline: "The draft has no deadline.",
     deadlinePassed: "The deadline has already passed — pick a new one and assign the homework again.",
     emptySet: "The set is empty — add problems.",
+    planRunning: "AI is still selecting problems — assign once it finishes.",
     internalError: "Internal error — see the server logs for details."
   },
   homeworks: {

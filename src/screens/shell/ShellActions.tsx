@@ -4,7 +4,7 @@ import { useCurrentUser } from '@/providers';
 import { useTheme } from '@/theme';
 import { Avatar, IconButton, PressableScale, navIcons } from '@/ui';
 
-import { useNotifications, useReadLessonNews } from './use-shell-data';
+import { useBell, useReadLessonNews } from './use-shell-data';
 
 /** The route of the student's «Занятие». */
 const LESSON_TAB = 'lesson';
@@ -19,11 +19,10 @@ export function ShellActions() {
   const { locale, dict, m } = useI18n();
   const navigation = useAppNavigation();
   const user = useCurrentUser();
-  const notifications = useNotifications();
+  const { unread, armed } = useBell();
   const tab = useCurrentTab();
   // Every tab has its own bell, and they all stay mounted.
   useReadLessonNews(useScreenFocused() && user.role === 'STUDENT' && tab === LESSON_TAB);
-  const unread = notifications.data?.unreadCount ?? 0;
   const t = dict.student.notifications;
 
   return (
@@ -40,6 +39,7 @@ export function ShellActions() {
         variant="glass"
         accessibilityLabel={unread > 0 ? plural(locale, unread, t.ariaUnreadForms) : t.aria}
         badge={unread}
+        badgeArmed={armed}
         onPress={navigation.openNotifications}
         testID="app-bar-bell"
       />

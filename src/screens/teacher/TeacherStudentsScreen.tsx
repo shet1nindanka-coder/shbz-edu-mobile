@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { View, type ScrollViewInstance } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import { errorText, isNetworkError, qk, useApi } from '@/api';
 import type { TeacherStudentRow } from '@/api/types';
@@ -167,11 +168,12 @@ export function TeacherStudentsScreen() {
 
   const announce = (next: ListNotice) => setNotice(next);
   // A banner is useless below the fold: every new one brings the page back to its top.
+  const reducedMotion = useReducedMotion();
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => scrollRef.current?.scrollTo({ y: 0, animated: true }), NOTICE_SCROLL_DELAY_MS);
+    const timer = setTimeout(() => scrollRef.current?.scrollTo({ y: 0, animated: !reducedMotion }), NOTICE_SCROLL_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [notice]);
+  }, [notice, reducedMotion]);
 
   const favorite = useMutation({
     mutationFn: (input: StarPress) => api.teacherStudents.setStudentFavorite(input.id, input.favorite),

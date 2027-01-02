@@ -1,11 +1,15 @@
 // Colours of the whiteboard SHEET (board data, not theme tokens): the sheet is white in both themes
-// (93-sync-whiteboard §3.8.3), so what is drawn on it keeps the site's `.wb-*` values (`app/globals.css`)
+// (101-sync-contract R3), so what is drawn on it keeps the site's `.wb-*` values (`app/globals.css`)
 // next to the pen palettes of `src/domain/whiteboard.ts`. The islands above the sheet use the theme.
-import { lightColors } from '@/theme';
+import { darkColors, lightColors } from '@/theme';
 
+/** The desk the sheet lies on: the app's own greys, not the site's blue ones — on those the dark islands had the colour of the desk (101 R2). */
+export const BOARD_DESK = { light: lightColors.soft2, dark: darkColors.pageBg } as const;
 export const BOARD_SHEET = '#ffffff';
-/** The islands' skeletons while the board loads: on the white sheet, so the light theme's tone in both themes. */
-export const BOARD_SKELETON = lightColors.skeleton;
+/** The ring round the sheet in the light theme. */
+export const BOARD_SHEET_EDGE = 'rgba(15, 23, 42, 0.1)';
+/** The name in the corner of a sheet (`.wb-sheet-name`). */
+export const BOARD_SHEET_NAME = '#868e96';
 /** `.wb-grid` lines. */
 export const BOARD_GRID_LINE = '#e3e8ef';
 /** `.wb-card`: the condition card's edge. */

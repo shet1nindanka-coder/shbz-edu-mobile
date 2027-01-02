@@ -10,6 +10,8 @@ export type MockPhotoIndex = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export type MockSampleKey =
   | 'pdfLong'
   | 'pdfShort'
+  /** A saved whiteboard (`board.downloadPdf`). */
+  | 'pdfBoard'
   | 'docx'
   | 'cheatsheet'
   /** The print version of a lesson handout (an HTML page, `planner.getHandoutUrl({ format: 'html' })`). */
@@ -71,6 +73,7 @@ export function pickMockPhoto(fileId: string, variant: 'original' | 'thumb' = 'o
 export const MOCK_SAMPLE_MIME: Record<MockSampleKey, string> = {
   pdfLong: 'application/pdf',
   pdfShort: 'application/pdf',
+  pdfBoard: 'application/pdf',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   cheatsheet: 'image/jpeg',
   printHtml: 'text/html',

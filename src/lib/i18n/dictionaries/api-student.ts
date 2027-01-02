@@ -56,6 +56,7 @@ export const apiStudentRu = {
     // Сдача с доски (решение владельца 19.12.2026).
     boardNothingToSubmit: "Сейчас нечего сдавать: все номера уже приняты или проверяются.",
     boardEmptyArea: "В рамке ничего нет — обведи своё решение.",
+    boardForeignSheet: "Это лист другого ученика — сдать можно решение со своего или общего листа.",
     boardSnapshotFailed: "Не получилось сделать снимок доски. Попробуй ещё раз или сдай фото на вкладке «Занятие».",
     boardBusy: "Сервер сейчас занят. Попробуй сдать ещё раз через минуту.",
     queueFull: "Очередь проверки переполнена. Попробуй через несколько минут.",
@@ -149,6 +150,7 @@ export const apiStudentEn: typeof apiStudentRu = {
   lessonSubmissions: {
     boardNothingToSubmit: "Nothing to submit right now: all problems are accepted or being checked.",
     boardEmptyArea: "There's nothing inside the frame — draw it around your solution.",
+    boardForeignSheet: "This is another student's sheet — you can submit a solution from your own or the shared sheet.",
     boardSnapshotFailed: "Couldn't capture the whiteboard. Try again or submit a photo on the Lesson tab.",
     boardBusy: "The server is busy right now. Try submitting again in a minute.",
     queueFull: "The check queue is full. Try again in a few minutes.",

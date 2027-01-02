@@ -8,7 +8,6 @@ import {
   canDrawOnWhiteboard,
   canEditWhiteboardItem,
   fitImageSize,
-  fitView,
   inspectWhiteboardImage,
   isWhiteboardItemId,
   itemBounds,
@@ -40,7 +39,6 @@ import {
   parsePage,
   strokeBounds,
   unionBounds,
-  whiteboardPageLimit,
   WHITEBOARD_PDF_KEEP_MS,
   whiteboardPdfExpiresAt
 } from "@/domain/whiteboard";
@@ -126,7 +124,7 @@ test("операции: разбираются целиком или откло�
     [
       { type: "create", items: [{ id: "abcdefgh12", page: 0, kind: "STROKE", data: stroke }] },
       { type: "remove", ids: ["abcdefgh12", "abcdefgh12"] },
-      { type: "state", studentsLocked: true, pageCount: 3, teacherPage: 2 }
+      { type: "state", studentsLocked: true, teacherPage: 2 }
     ],
     30
   );
@@ -138,7 +136,7 @@ test("операции: разбираются целиком или откло�
   assert.equal(parseWhiteboardOps([{ type: "create", items: [{ id: "abcdefgh12", page: 0, kind: "IMAGE", data: {} }] }], 30), null);
   assert.equal(parseWhiteboardOps([{ type: "create", items: [{ id: "x", page: 0, kind: "STROKE", data: stroke }] }], 30), null);
   assert.equal(parseWhiteboardOps([{ type: "create", items: [{ id: "abcdefgh12", page: 5, kind: "STROKE", data: stroke }] }], 2), null);
-  assert.equal(parseWhiteboardOps([{ type: "state", pageCount: 99 }], 30), null);
+  assert.equal(parseWhiteboardOps([{ type: "state", teacherPage: 99 }], 30), null);
   assert.equal(parseWhiteboardOps([{ type: "drop" }], 30), null);
   assert.equal(parseWhiteboardOps([], 30), null);
 });
@@ -177,18 +175,12 @@ test("масштаб вокруг точки оставляет её на мес
   assert.equal(zoomAt(view, 0, 0, 100).scale, 6);
 });
 
-test("«показать всё» вписывает содержимое и не раздувает мелкое выше предела", () => {
-  const view = fitView({ minX: 0, minY: 0, maxX: 1000, maxY: 500 }, 564, 400, 32);
-  assert.equal(view.scale, 0.5);
-  assert.equal(fitView({ minX: 0, minY: 0, maxX: 10, maxY: 10 }, 800, 600, 32, 1).scale, 1);
-});
-
 test("размер картинки на доске — в пределах, без увеличения", () => {
   assert.deepEqual(fitImageSize(1600, 1200, 800, 800), { w: 800, h: 600 });
   assert.deepEqual(fitImageSize(100, 50, 800, 800), { w: 100, h: 50 });
 });
 
-test("границы элементов для «показать всё»", () => {
+test("границы элементов: линия — с толщиной", () => {
   assert.deepEqual(itemBounds({ kind: "IMAGE", data: { x: 1, y: 2, w: 10, h: 20 } }), { minX: 1, minY: 2, maxX: 11, maxY: 22 });
   assert.deepEqual(itemBounds({ kind: "STROKE", data: { tool: "pen", color: "#000000", width: 4, points: [0, 0, 10, 10] } }), {
     minX: -2,
@@ -287,7 +279,7 @@ test("кусок линии во время письма: проверка ка�
   assert.deepEqual(parseLiveChunk({ ...chunk, cancel: true })?.points, []);
   assert.equal(parseLiveChunk({ ...chunk, points: [] }), null);
   assert.equal(parseLiveChunk({ ...chunk, strokeId: "bad id" }), null);
-  assert.equal(parseLiveChunk({ ...chunk, page: 30 }), null);
+  assert.equal(parseLiveChunk({ ...chunk, page: 60 }), null);
   assert.equal(parseLiveChunk({ ...chunk, seq: -1 }), null);
   assert.equal(parseLiveChunk({ ...chunk, points: new Array(2002).fill(1) }), null);
   assert.equal(parseLiveChunk({ ...chunk, color: "blue" }), null);
@@ -342,19 +334,14 @@ test("whiteboardPdfExpiresAt: 7 дней после закрытия доски"
   assert.equal(whiteboardPdfExpiresAt(closesAt).toISOString(), "2026-12-25T16:00:00.000Z");
 });
 
-test("whiteboardPageLimit: места учеников + 1 учителю", () => {
-  assert.equal(whiteboardPageLimit({ isOpen: false, capacity: null, participantCount: 1 }), 2);
-  assert.equal(whiteboardPageLimit({ isOpen: true, capacity: 6, participantCount: 2 }), 7);
-  assert.equal(whiteboardPageLimit({ isOpen: true, capacity: null, participantCount: 3 }), 4);
-  assert.equal(whiteboardPageLimit({ isOpen: false, capacity: null, participantCount: 0 }), 2);
-  assert.equal(whiteboardPageLimit({ isOpen: true, capacity: 100, participantCount: 0 }), 30);
-});
-
 test("parseBoardRegion: страница и рамка в пределах, мусор — null", () => {
   assert.deepEqual(parseBoardRegion(0, { minX: 10, minY: 20, maxX: 300, maxY: 400 }), { page: 0, box: { minX: 10, minY: 20, maxX: 300, maxY: 400 } });
   assert.equal(parseBoardRegion(-1, { minX: 0, minY: 0, maxX: 100, maxY: 100 }), null);
+  assert.equal(parseBoardRegion(60, { minX: 0, minY: 0, maxX: 100, maxY: 100 }), null);
+  assert.equal(parseBoardRegion(0, { minX: 999_950, minY: 0, maxX: 1_000_001, maxY: 100 }), null);
   assert.equal(parseBoardRegion(0, { minX: 0, minY: 0, maxX: 5, maxY: 100 }), null);
-  assert.equal(parseBoardRegion(0, { minX: 0, minY: 0, maxX: 9000, maxY: 100 }), null);
+  // Мимо листа ничего нет: рамка обрезается по нему.
+  assert.deepEqual(parseBoardRegion(0, { minX: 0, minY: 0, maxX: 9000, maxY: 100 }), { page: 0, box: { minX: 0, minY: 0, maxX: 840, maxY: 100 } });
   assert.equal(parseBoardRegion(0, { minX: "0", minY: 0, maxX: 100, maxY: 100 }), null);
   assert.equal(parseBoardRegion(0, { minX: Number.NaN, minY: 0, maxX: 100, maxY: 100 }), null);
 });
@@ -407,7 +394,7 @@ test("[MOBILE] границы, масштаб и id по заданному сл
     maxX: 3,
     maxY: 4
   });
-  assert.equal(clampScale(0.01), 0.2);
+  assert.equal(clampScale(0.01), 0.1);
   assert.equal(clampScale(2), 2);
   assert.equal(newWhiteboardItemId(() => 0), "a".repeat(20));
   assert.deepEqual(itemBounds({ kind: "TEXT", data: { x: 0, y: 0, text: "ab\ncd", color: "#000000", size: 10, card: true } }), {

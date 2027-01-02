@@ -6,6 +6,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import type { BoardPointer } from '@/screens/board/board-pointer';
 
 import { byTestId, hasTestId, tap, visibleText, visit, wait } from './support/drive';
+import { passEntry } from './support/entry';
 import { device } from './support/fakes';
 import type { AppHandle, LaunchOptions } from './support/launch';
 import { keepPickedPhotosWhole, showHomeworkNumber } from './support/student';
@@ -221,7 +222,7 @@ describe('«Занятие» (Полина, Софья, Мария, Артём, 
   });
 
   it('a shot of it goes after the question; kept on the phone it is said over the tiles, on its tile, and its number opens first', async () => {
-    const app = await visit({ as: KIRILL, url: '/student/lesson', consents: 'fixtures' });
+    const app = await visit({ as: KIRILL, url: '/student/lesson', consents: 'fixtures', arrange: () => passEntry('usr_kirill') });
     const numbers = (await lessonOf(app)).items.filter((item) => item.canSubmit && item.submission === null);
     const { number } = numbers[2];
     await takeShot(app, number);
@@ -262,6 +263,8 @@ describe('«Занятие» (Полина, Софья, Мария, Артём, 
     const pointer = () => (globalThis as unknown as { boardPointer: BoardPointer }).boardPointer;
     const app = await visit({ as: KIRILL, url: '/student/lesson', consents: 'all' });
     const lesson = await lessonOf(app);
+    // Nobody leads him: under jest the sheet is as low as a row, and the view of a teacher would make it a stamp.
+    app.mock.controls.set('boardScript', false);
     await go(app, `/board/${lesson.lessonId}`);
     await wait(app, 2_000, 'the board is open');
     await app.rntl.act(async () => {
@@ -333,6 +336,6 @@ describe('the whiteboard (Полина, Мария)', () => {
       if (hasTestId(app, 'board-toast')) said.add(textIn(app, 'board-toast'));
       if (seen(app).includes('Нет связи с сервером')) said.add('red');
     }
-    expect([...said]).toEqual(['Доска общая: все видят, что ты пишешь']);
+    expect([...said]).toEqual(['Все видят, что ты пишешь']);
   });
 });

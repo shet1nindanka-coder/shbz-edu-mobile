@@ -2,6 +2,8 @@
 //
 //   assets/mock-files/theory-12-pages.pdf     12-page theory hand-out (the paging / perf fixture)
 //   assets/mock-files/homework-1-page.pdf     one-page problem sheet
+//   assets/mock-files/board-pdf.pdf           the saved whiteboard of a lesson: two A4 sheets with the grid and their
+//                                             names, as the site prints them (docs/spec/101-sync-contract.md R16)
 //   assets/mock-files/homework-sample.docx    small Word file (the "download only" path)
 //   assets/mock-files/cheatsheet.jpg          a typeset formula sheet (image theory files)
 //   assets/mock-files/photo-{1..8}.jpg        "solution photos": handwriting on squared paper
@@ -11,7 +13,8 @@
 //   src/services/files/generated/mock-docx.ts the DOCX again as base64 — Metro does not treat .docx as
 //                                             an asset, so the app carries it inside the JS bundle
 //
-// Usage: node scripts/build-mock-files.mjs [--only call]   (`--only call`: the pictures of the video call alone)
+// Usage: node scripts/build-mock-files.mjs [--only call | --only board-pdf.pdf]   (the pictures of the video call, or that file, alone: the
+// others keep their bytes)
 // Needs Playwright with Chromium (the same one scripts/shot.mjs uses). Everything is drawn from a seeded
 // generator, so two runs produce the same pictures. Keep the total under ~2 MB: it ships in the app.
 import { Buffer } from 'node:buffer';
@@ -476,6 +479,73 @@ function homeworkHtml() {
 </body></html>`;
 }
 
+// ───────────────────────────────────────── the PDF of a whiteboard ─────────────────────────────────────────
+
+/** A sheet of the board, units (`src/domain/whiteboard-sheet.ts`), and its place on a page of A4 with margins of 8 mm (the site's `whiteboard-print-html`). */
+const SHEET = { width: 840, height: 1188, cell: 20 };
+const SHEET_PRINT_SCALE = 1030 / SHEET.height;
+
+const boardCard = (number, statement) => `<div class="card" style="left:40px;top:20px"><p>№ ${number} ${prose(statement)}</p></div>`;
+
+/** Handwriting of the board: lines under each other from `top`, every one a little askew. */
+function boardInk(color, left, top, lines, seed) {
+  const random = prng(seed);
+  return lines
+    .map(
+      (line, index) =>
+        `<div class="ink" style="left:${(left + random() * 8).toFixed(0)}px;top:${top + index * 52}px;color:${color};transform:rotate(${(random() * 1.6 - 0.8).toFixed(2)}deg)">${tex(line)}</div>`,
+    )
+    .join('');
+}
+
+const BOARD_SHEETS = [
+  {
+    head: 'Лист 1 · Общий лист',
+    world: [
+      boardCard('010203', 'Решите уравнение $\\log_2(x+1)=3$.'),
+      '<svg class="strokes" width="1" height="1"><path d="M64 226 H330" stroke="#ffd43b" stroke-width="24" stroke-opacity=".4"/>' +
+        '<rect x="44" y="96" width="420" height="226" rx="4" stroke="#2f9e44" stroke-width="2"/><path d="M72 306 L210 304" stroke="#e03131" stroke-width="4"/></svg>',
+      boardInk('#1f2328', 72, 104, ['x + 1 = 2^3', 'x + 1 = 8', '\\text{ОДЗ: } x > -1', 'x = 7'], 11),
+      boardInk('#1e66f5', 72, 380, ['\\log_a b = c', 'a^c = b'], 12),
+    ],
+  },
+  {
+    head: 'Лист 4 · Полина М.',
+    world: [
+      boardCard('010205', 'Найдите область определения функции $y=\\log_5(x-2)$.'),
+      boardInk('#1e66f5', 72, 104, ['x - 2 > 0', 'x > 2', 'D(y) = (2;\\, +\\infty)'], 13),
+    ],
+  },
+];
+
+function boardPdfHtml() {
+  const grid = [];
+  for (let x = SHEET.cell; x < SHEET.width; x += SHEET.cell) grid.push(`M${x} 0V${SHEET.height}`);
+  for (let y = SHEET.cell; y < SHEET.height; y += SHEET.cell) grid.push(`M0 ${y}H${SHEET.width}`);
+  const sheets = BOARD_SHEETS.map(
+    ({ head, world }) => `<section class="wb">
+<header><span>Доска занятия</span><span>${head}</span></header>
+<div class="frame"><div class="world"><svg class="grid" width="${SHEET.width}" height="${SHEET.height}"><path d="${grid.join('')}" fill="none" stroke="#e3e8ef"/></svg>${world.join('')}</div></div>
+</section>`,
+  );
+  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><style>
+${montserrat(400, '400Regular/Montserrat_400Regular.ttf')}${katexCss}
+@page{size:A4;margin:8mm}
+*{box-sizing:border-box}
+html,body,p{margin:0;padding:0}
+body{font-family:"Montserrat",sans-serif;color:#1f2328}
+.wb{width:${(SHEET.width * SHEET_PRINT_SCALE).toFixed(2)}px;margin:0 auto;break-after:page}
+.wb:last-child{break-after:auto}
+header{display:flex;justify-content:space-between;gap:16px;height:22px;font-size:11px;color:#6b7280}
+.frame{position:relative;width:${(SHEET.width * SHEET_PRINT_SCALE).toFixed(2)}px;height:1030px;overflow:hidden;outline:1px solid #cfd6df}
+.world{position:absolute;left:0;top:0;width:${SHEET.width}px;height:${SHEET.height}px;transform-origin:0 0;transform:scale(${SHEET_PRINT_SCALE})}
+.grid{position:absolute;left:0;top:0}
+.strokes{position:absolute;left:0;top:0;overflow:visible;fill:none;stroke-linecap:round}
+.card{position:absolute;width:560px;padding:12px;border-radius:16px;background:#fff;box-shadow:0 0 0 1px #dde3ea;font-size:14px;line-height:28px}
+.ink{position:absolute;white-space:nowrap;transform-origin:left center;font-size:26px}
+</style></head><body>${sheets.join('')}</body></html>`;
+}
+
 const CHEATSHEET_ROWS = [
   ['(C)\'', '0'],
   ['(x^n)\'', 'n x^{n-1}'],
@@ -622,10 +692,27 @@ async function drawCallPictures(browser) {
   }
 }
 
+async function printPdfs(browser, documents) {
+  const page = await browser.newPage();
+  for (const [name, html] of documents) {
+    await page.setContent(html, { waitUntil: 'load' });
+    await page.evaluate(() => document.fonts.ready);
+    save(name, await page.pdf({ preferCSSPageSize: true, printBackground: true }));
+  }
+  await page.close();
+}
+const BOARD_PDF = 'board-pdf.pdf';
+
 const browser = await chromium.launch();
-if (process.argv.includes('--only') && process.argv.includes('call')) {
-  await drawCallPictures(browser);
+const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
+if (only !== null) {
+  if (only === 'call') await drawCallPictures(browser);
+  else if (only === BOARD_PDF) await printPdfs(browser, [[BOARD_PDF, boardPdfHtml()]]);
   await browser.close();
+  if (written.length === 0) {
+    console.error(`--only ${only}: call | ${BOARD_PDF}`);
+    process.exit(1);
+  }
   for (const name of written) console.log(`${String(Math.round(statSync(join(outDir, name)).size / 1024)).padStart(5)} KB  ${name}`);
   process.exit(0);
 }
@@ -648,16 +735,11 @@ try {
   save('cheatsheet.jpg', await sheetPage.screenshot({ type: 'jpeg', quality: 72 }));
   await sheetPage.close();
 
-  const pdfPage = await browser.newPage();
-  for (const [name, html] of [
+  await printPdfs(browser, [
     ['theory-12-pages.pdf', theoryHtml()],
     ['homework-1-page.pdf', homeworkHtml()],
-  ]) {
-    await pdfPage.setContent(html, { waitUntil: 'load' });
-    await pdfPage.evaluate(() => document.fonts.ready);
-    save(name, await pdfPage.pdf({ preferCSSPageSize: true, printBackground: true }));
-  }
-  await pdfPage.close();
+    [BOARD_PDF, boardPdfHtml()],
+  ]);
 } finally {
   await browser.close();
 }

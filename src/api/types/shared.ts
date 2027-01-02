@@ -223,6 +223,9 @@ export type EndpointErrorCode =
   | "boardClosed" /* 410 60 min after the end the board is gone — the screen shows the closed state */
   | "boardLocked" /* 403 a student writes while «только смотрят» — an endpoint 403: no sign-out, no /me refetch */
   | "boardLeaderOnly" /* 403 a `state` op or a condition card from a student — an endpoint 403 */
+  | "boardForeignSheet" /* 403 another pupil's named sheet: he only watches there — an endpoint 403 */
+  | "boardPagesLimit" /* 403 a leader: no more sheets on this board — an endpoint 403 */
+  | "boardStudentPagesLimit" /* 403 a pupil: the last five are the leader's, or he has added ten — an endpoint 403 */
   | "boardTooMany" /* 413 caps of items, weight, images, bytes and cards */
   | "boardBadImage" /* 400 size / bytes / geometry of an uploaded image */
   | "boardTooManyPixels" /* 400 the frame of the image is over 60 Mpx */

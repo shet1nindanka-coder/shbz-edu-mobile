@@ -400,6 +400,64 @@ The rule of long lists is the design doc §7. Its pieces:
 - `@/domain/lesson-move`: of two rows of the bell written in one moment the one about the move, or the cancellation, is the later.
 - The scripted participant of a whiteboard (`rules/board-script.ts`) is, for a leader, a student who has come, never one marked as absent.
 
+## Sync of 01.01.2027 (101)
+
+What the sync to the site at `83601d6b` (`docs/spec/101-sync-contract.md`) added to the shared layers. Its themes: the whiteboard is A4 sheets with names,
+the pupil is asked about the AI as he comes in, a mark is not switched off while it is being saved.
+
+### API: 13 members, 147 methods, 44 screens
+
+- `board` 9 → 11: ★ `addPage(lessonId, { clientId })` → `{ page, owners }` — the server gives the number —, ★ `callStudents(lessonId, { clientId, to, page })`. Requests, not
+  ops: never queued, never repeated by themselves. ✎ a `state` op has no `pageCount`; a create on another pupil's sheet is skipped and not in `taken`.
+- ★ `WhiteboardState.owners: SheetOwners` (short names; `[]` — one to one), `WhiteboardMember.page?`, `WhiteboardConditionGroup.studentId`, the event `call`. Codes `boardForeignSheet`,
+  `boardPagesLimit`, `boardStudentPagesLimit`: each a `403` of its endpoint (no sign-out). `BoardView.pageLimit` is gone: `whiteboardPagesFor(role, owners)`.
+- ★ `StudentAiConsent.asksAtEntry` — the one field of the consent that knows the switches of the panel; the window at the entry reads it. ★ `failed[].code: "planRunning"` of `issueHomeworkPlan`.
+- `PERSIST_BUSTER` is `shbz-query-v6`: a kept answer without `owners` must not reach the board.
+
+### Domain (imported by path)
+
+- ★ **`whiteboard-sheet`** — the sheet, 840 × 1188, four units to a millimetre, and every function that puts something on it or looks at it. No view is set past `clampSheetView`, nothing is
+  put past `clampToSheet` / `fitImageOnSheet` / `placeCardOnSheet`. 1:1 but for `ViewportSize.insets`: the app gives its own, `boardInsets({ height, safe, phone })` (`screens/board/board-insets`).
+- ★ **`whiteboard-owners`** — whose a sheet is. **Who writes on a sheet is `canDrawOnSheet(role, userId, state, page)`** of `whiteboard`, asked in the app before anything is drawn and in the mock each time. `sheetNames(owners, pageCount,
+  common)` — the names of the list, null one to one; `ownSheets`. How many sheets — `whiteboardPagesFor(role, owners)`.
+- ★ `whiteboard-undo` (one history, taken by sheet), ★ `whiteboard-own-page` (the own sheet on the device; the storage is given by the caller and is asynchronous).
+- ★ **`whiteboard-card`** [MOBILE] — the one place of the sizes of a condition card, 14 / 28 as on the site: `boardCardLayout({ size, w })` for the screen (`BoardCardMath size w`), the picture of «Сдать» and the
+  hit test (`boardCardLabelPoint`); `estimateBoardCardHeight(card)` (`@/components/math`) before it is laid out. Never a size of its own in one of them: what is written under a statement here lies on it at the teacher's.
+- ★ **`last-press`** [MOBILE] — `createLastPress(same)`: `press(key, value)` at the tap (true — start the mutation, false — it waits), `run(key, { send, taken, refused })` as its `mutationFn`. `taken` — what the number goes back to,
+  `refused(last)` — what «Повторить» sends. The buttons get `busy`, never `disabled`. **A page takes its queue from `useLastPress(scope, same)` of `@/services/lost-marks`, never with `createLastPress`**: it lives outside the page, so a
+  page opened again shows what is on its way (`presses`, by key) and a new press goes after it; another session has queues of its own: after a sign-out the press that waits is not sent and a refusal is not kept. Three places: a homework (`sameMark` of `teacher/card/review-logic`: value, homework and newest photo seen), «Занятия» of the card, the board of a lesson.
+- ★ `plan-state` (`isPlanRunning`), ★ `count-bump`. ✎ the timeline reaches 366 days back, the streak its own 112.
+
+### Mock
+
+- `MockBoard.sheetOwners` holds the FULL names (alike ones are told apart by them); everything that leaves `rules/board.ts` is short: the sheets through `publicState`, the list of those who are there (`WhiteboardMember.name`) in `join`. ★ `ctx.board.giveSheets(lessonId)`: whoever makes a participant
+  calls it (sign-up, let in; `recheck` and `getBoard` do too); he gets his sheet once, nobody's is taken away.
+- `ctx.board.isForeignSheet(user, lessonId, page)` for a hand-in. `RATE_LIMITS["whiteboard:student-pages"]` is over by a code of its own, not by a `429`.
+- **The scripted participant** works on one sheet. A teacher turns the sheets after each round of scenes by the real op and in a group calls everybody twice a visit (`BOARD_SCRIPT_CALLS`: after the second round to their own sheets, after the
+  fourth to his); a pupil is on his own sheet and goes when he is called. Up to three more who have come are in the list and only move a pointer. «Участник на доске» in Demo data turns all of them off.
+- Fixtures: `FIXTURES_REVISION = 12` for the whole sync (do not bump again within it). `les_live` has six sheets (`fixtures/boards.ts`): shared, Артём, Кирилл, Полина, Полина · 2, shared · 2. **Кирилл alone is asked about the AI at
+  the entry**; Тимур and Вера have allowed it. ★ `board-pdf.pdf` (`node scripts/build-mock-files.mjs --only board-pdf.pdf`: the other samples keep their bytes).
+
+### Kit and services
+
+- `BottomSheet`: on its way out it takes no press; ★ `grabber={false}` and `showClose="room"` — a window that only an answer closes shows no way out and keeps the room of both, so nothing moves when they come; while it is not
+  `dismissible` its backdrop is no button for a screen reader.
+- ★ `useNativeWindows()` (`@/ui`) — is a sheet, a dialog, a menu, the viewer, a modal route open; ★ `useSystemPicker()` (`@/services/photos`) — is a picker of the system. A window that comes without a press waits for both: iOS
+  presents no modal over another one.
+- `StatusOptionGroup busy` · the stamp plays on the own press alone, 160 ms · `CountBadge armed`, `IconButton badgeArmed` (`bumpCounts`): the first piece of news jumps in, a start does not, nor does anything with reduced motion.
+- `beside-board`: ★ `setBoardNotes` / `useBoardNotes`, a pinned block of the floor for the window of a call.
+- ★ `boardOwnSheet` (`@/services/board-outbox`) — the sheet a student has chosen or begun to write on, one record, the last board (`shbz-board-page`); `forgetParkedBoards` erases it with what was not sent.
+- **The whiteboard's screen** (`src/screens/board`): `BoardViewStore.setView` is the one way to set a view and passes it through `clampSheetView`; `BoardFollow` (no React) holds the open sheet and who follows
+  whom; what the islands, the list and the notes know of the sheets is `BoardSheets` (`use-board-sheets`) and `sheetLabel`. `add('island' | 'list')`: only «+» of the top row is deaf for 600 ms after a turn.
+  A board whose kept answer does not know the own sheet yet waits for the newer one that is on its way (`BoardScreen`), 2 s at most, it does not open at the teacher's first.
+- **Nothing changes the sheet under a hand that writes**: what turns it or moves it goes through `follow.whenFree(act, turns?)` — at once, or when the hand is lifted. What counts as writing is `BoardPointer.working`. After something has been done on the
+  sheet the page calls `worked()` (`BoardViewStore.see` and `BoardFollow.workDone`): that is the place a tablet is turned from. Whatever is laid over the top of the sheet goes into the column whose height is `above`, over the tools — into the notes (`below`).
+- `BoardEngine`: a read of the board is laid under everything that came or was saved while it was on its way (`since`); `saved(page)` — wait for it before the server is asked to look at a sheet; a `state` op does not outlive the page.
+- ★ `stillPicked(picked, existingIds)` (`@/components/lesson-number-picker`) — every sheet «Добавить номер»: a number that has reached the set is not picked any more.
+- **The question at the entry**: ★ `AiConsentEntry` stands once in the root layout, its rules are pure (`entry-logic`). ★ `useSendAiAnswer` is the one write of a pupil's answer, `AI_CONSENT_KEY` the one place it is read from; `ask()` of
+  a page looks there first. A native test that needs a pupil unasked calls `passEntry(userId)` (`native-tests/support/entry.ts`) inside `arrange`.
+- ★ `bellNews` / `useBell` (`src/screens/shell`): what came with the bell closed is lit once when it opens, in memory until a sign-out.
+
 ## Sync of 27.12.2026 (100)
 
 What the sync to the site at `353c6d2b` (`docs/spec/100-sync-contract.md`) added to the shared layers. Its themes: a pupil's work goes to the AI
@@ -417,7 +475,7 @@ a teacher and the developer accept the rules of the platform once.
   `handedIn` / `photosReviewed` / `sentWithoutAi` of a homework (the last is the app's own: sent while somebody was against the AI, it stays handed in), `aiConsent` / `aiByNoteOnly` for the staff, `parentLink` of a created pupil, `callSeatsShort`, `callsEnabled`.
 - Refusals: `409 noConsent` (a homework check, the summary on request), `409 aiConsentBlocked`, `409 consentChanged`. A hand-in at a lesson has no `checkDisabled`.
 - **A parent's link is his right to answer.** It is in `parentLink` alone: never in a list, an event, a journal row, a notification, an error or a title; the
-  member `consent` is memory-only (`persist-policy`), and mutations are never written to the disk. `PERSIST_BUSTER` is `shbz-query-v5`.
+  member `consent` is memory-only (`persist-policy`), and mutations are never written to the disk. `PERSIST_BUSTER` was `shbz-query-v5`.
   An answer of the server lives on the disk 7 days from the day it was READ (`isPastItsTime`), however often the app is opened: what was erased after a «no» goes with it. What
   only the device knows (keys that are no `member.method`) has no such term.
 
@@ -447,7 +505,7 @@ a teacher and the developer accept the rules of the platform once.
   answer before that is put into `OPEN` of `tests/mock-legal-gate.test.ts` by hand.
 - `ctx.q.isHandedIn(assignmentId)` — sent in time and not looked at: the only «сдано», overdue nowhere; `ctx.q.arePhotosReviewed`.
   `ctx.notify.homeworkReviewed(studentId, numberId, assignmentId | null)` — «Учитель проверил ДЗ», right after `teacherMarked`.
-- Fixtures: `FIXTURES_REVISION = 11` for the whole sync (do not bump again within it). `fixtures/consents.ts` — a pupil for every state of the consent (table of
+- Fixtures: `FIXTURES_REVISION` was 11 for the whole sync. `fixtures/consents.ts` — a pupil for every state of the consent (table of
   100 §9); Лев is the pupil without the AI, Светлана (`teacher4@example.com`) has not accepted the rules. `createTestMock()` and `launch()` of the native
   tests give everybody a consent; `{ consents: "fixtures" }` — the demo data as they are.
 
@@ -1077,7 +1135,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - Interfaces `ApiClient`, `ShellApi`, `StudentStudyApi`, `StudentHomeworkLessonApi`, `TeacherStudentsApi`, `DeveloperAccountsApi`, `TeacherPlannerApi`, `ParentCallsApi`, `StatisticsApi`, `ContentApi`, `DeveloperApi`, `BoardApi`, `LessonCallsApi`, `ConsentApi`.
 - `FileService`, `PreferencesStore`, `AppServices`.
 - Helper types `Res<T>`, `Abortable`, `RealtimeSubscribeOptions`, `UploadFileOptions`, `DownloadableFile`, `ApiMember`, `ApiMethodName<M>`.
-- Values `API_MEMBERS`, `API_METHODS` (method names per member, compiler-checked against the interfaces — use it for the mock's 145-name completeness test), `API_METHOD_COUNT` (145).
+- Values `API_MEMBERS`, `API_METHODS` (method names per member, compiler-checked against the interfaces — use it for the mock's 147-name completeness test), `API_METHOD_COUNT` (147).
 
 **`@/api/errors`** (no React):
 - `class ApiError` — `new ApiError({ code, message, status, retryAfterSeconds?, params?, details? })`, `ApiError.fromBody(status, body)`, `ApiError.network(message)`, `.toBody()`.
@@ -1130,7 +1188,7 @@ Shared pieces the areas added while porting their screens (each small and additi
   - `controls`: `get`, `set(key, value)`, `resetDemoData`, `clearLimiters`, `exhaust(scope, id, rule?)`, `rearmSoonLesson`, `listLimiters`, `datasetInfo`, `setAutoReseed`
   - `backend: MockContext`
 - Clocks: `createSystemClock`, `createManualClock(start)` with `advance` / `set`.
-- Fixtures: `buildFixtures(t0)`, `USER`, `TOPIC`, `numberId(label)`, `DEMO_PASSWORDS`, `DEMO_PERSONAS` (20 rows for the demo screen), `MOCK_COVERAGE`, `FIXTURES_REVISION` (11).
+- Fixtures: `buildFixtures(t0)`, `USER`, `TOPIC`, `numberId(label)`, `DEMO_PASSWORDS`, `DEMO_PERSONAS` (20 rows for the demo screen), `MOCK_COVERAGE`, `FIXTURES_REVISION` (12).
 - Store: `MockStore`, `MockPersistence`, `createMemoryStorage`, `MockStorageAdapter`, row types (`MockUser`, `MockStoredFile`, `MockJob`, `MockRowScript`, `MockPlanScript`, `ScriptedResult`).
 - Controls and samples: `MockControls`, `MockControlActions`, `LimiterPin`, `ForcedError`; `MockFileSample`, `MOCK_DOCUMENT_SAMPLES`, `mockSampleUrl`, `parseMockSampleUrl`.
 - Rule V: `scriptVerdict`, `selectFoundNumbers`, `scriptHomeworkCheck`, `scriptLessonSubmission`, `scriptedResult`, `failedCheckError`, `failureRefundsBudget`, `MOCK_MODEL_NAME`.

@@ -244,7 +244,7 @@ describe("board rows in the cascade (whiteboard §3.6.7)", () => {
     const mock = createTestMock();
     const lesson = mock.store.lessons.all().find((row) => row.kind === "LESSON" && mock.store.participants.by("lessonId", row.id).length > 0)!;
     const studentId = mock.store.participants.by("lessonId", lesson.id)[0]!.studentId;
-    mock.store.boards.insert({ id: lesson.id, lessonId: lesson.id, pageCount: 1, studentsLocked: false, teacherPage: 0 });
+    mock.store.boards.insert({ id: lesson.id, lessonId: lesson.id, pageCount: 1, studentsLocked: false, teacherPage: 0, sheetOwners: [] });
     const byStudent = stroke(mock, lesson.id, studentId);
     stroke(mock, lesson.id, lesson.teacherId ?? studentId);
 

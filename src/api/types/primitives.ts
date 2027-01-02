@@ -100,7 +100,7 @@ export type ErrorKind = (typeof ERROR_KINDS)[number];
 
 /**
  * May the AI look at this pupil's solutions (site `lib/legal/consent.ts`, 100 §4): "on" — yes; "ask" — nobody has answered yet, the pupil
- * allows it himself at his first hand-in to the AI; "off" — somebody is against, or the check is switched off for everybody. Always for
+ * is asked as he comes in, and at a hand-in when he has not answered there (101 §7); "off" — somebody is against, or the check is switched off for everybody. Always for
  * one kind of work (homework / lesson) and a part of the answer it explains, never of `/me` (100 R12).
  */
 export type { AiMode } from "@/domain/consent";

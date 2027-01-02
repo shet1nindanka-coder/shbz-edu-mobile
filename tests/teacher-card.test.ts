@@ -67,7 +67,6 @@ import {
   applyStatuses,
   attachedPhotos,
   buildReviewRows,
-  claimWrites,
   countVerdicts,
   doubtCandidates,
   doubtKey,
@@ -102,7 +101,7 @@ import {
   markSeenOf,
   photoGalleryGroups,
   photosWait,
-  releaseWrites,
+  sameMark,
   rememberHomeworks,
   reviewAssignmentGroup,
   reviewOrder,
@@ -1183,23 +1182,20 @@ describe("student report viewer titles", () => {
   });
 });
 
-describe("review: who may release a number's in-flight colour (#317)", () => {
-  it("an accept that settles after its undo started does not release the undo's numbers", () => {
-    const owners = new Map<string, number>();
-    claimWrites(owners, ["n1", "n2"], 1); // accept
-    claimWrites(owners, ["n1", "n2"], 2); // undo, sent while the accept is in flight
-    assert.deepEqual(releaseWrites(owners, ["n1", "n2"], 1), []);
-    assert.deepEqual([...owners.entries()], [["n1", 2], ["n2", 2]]);
-    assert.deepEqual(releaseWrites(owners, ["n1", "n2"], 2), ["n1", "n2"]);
-    assert.equal(owners.size, 0);
+describe("review: which second press says what has just been saved (101 §10.1)", () => {
+  const press = (status: "GREEN" | "RED" | null, assignmentId = "hw1", photosSeenAt: string | null = "2026-12-24T10:00:00.000Z") => ({ status, seen: { assignmentId, photosSeenAt } });
+
+  it("the same colour over the same photos of the same homework is not sent again", () => {
+    assert.equal(sameMark(press("GREEN"), press("GREEN")), true);
+    assert.equal(sameMark(press(null), press(null)), true);
+    assert.equal(sameMark(press("GREEN"), press("RED")), false);
+    assert.equal(sameMark(press("RED"), press(null)), false);
   });
 
-  it("releases only the numbers the write still owns", () => {
-    const owners = new Map<string, number>();
-    claimWrites(owners, ["n1", "n2", "n3"], 1);
-    claimWrites(owners, ["n2"], 2); // a tap on one number of the batch
-    assert.deepEqual(releaseWrites(owners, ["n1", "n2", "n3"], 1), ["n1", "n3"]);
-    assert.deepEqual(releaseWrites(owners, ["n2"], 2), ["n2"]);
+  it("… but it is once a newer photo has been seen, or when it was pressed in another homework", () => {
+    assert.equal(sameMark(press("GREEN"), press("GREEN", "hw1", "2026-12-24T10:05:00.000Z")), false);
+    assert.equal(sameMark(press("GREEN", "hw1", null), press("GREEN")), false);
+    assert.equal(sameMark(press("GREEN"), press("GREEN", "hw2")), false);
   });
 });
 

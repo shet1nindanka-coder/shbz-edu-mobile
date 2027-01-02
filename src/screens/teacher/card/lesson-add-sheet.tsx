@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
-import { LessonNumberPicker, togglePickedId } from '@/components/lesson-number-picker';
+import { LessonNumberPicker, stillPicked, togglePickedId } from '@/components/lesson-number-picker';
 import { loadFailureOf } from '@/components/load-failure';
 import { PickedNumbers, pickedNumbersOf } from '@/components/picked-numbers';
 import { RetryWaitLine, type RetryWait } from '@/components/retry-wait';
@@ -70,8 +70,12 @@ export function LessonAddSheet({ visible, studentId, studentName, existingIds, m
     [bank.data, existingKey, settled, statusOf, inHomeworkUntil, noteOf],
   );
 
+  /** The part that is being written to; null — nothing is. */
+  const [adding, setAdding] = useState<'main' | 'extra' | null>(null);
   const [selected, setSelected] = useState<readonly string[]>([]);
-  // A number that left the bank (or joined the set meanwhile) is not added.
+  // A number that has meanwhile reached the set (another device, an AI pick) is no longer picked; one that has left the bank is not added.
+  const left = visible && adding === null ? stillPicked(selected, existingIds) : selected;
+  if (left !== selected) setSelected(left);
   const offered = useMemo(() => new Set(topics?.flatMap((topic) => topic.numbers.map((number) => number.id)) ?? []), [topics]);
   const picked = selected.filter((id) => offered.has(id));
 
@@ -88,8 +92,8 @@ export function LessonAddSheet({ visible, studentId, studentName, existingIds, m
         ? format(dict.planner.lessonCompose.limitReached, { max: MAX_PLAN_ITEMS })
         : null;
 
-  /** The part that is being written to; null — nothing is. */
-  const [adding, setAdding] = useState<'main' | 'extra' | null>(null);
+  /** What the last press has sent. */
+  const [sent, setSent] = useState<readonly string[]>([]);
   const [error, setError] = useState<string | null>(null);
   /** «Выбрать номера» was pressed: how it is done is said until the first number. */
   const [asks, setAsks] = useState(false);
@@ -102,6 +106,7 @@ export function LessonAddSheet({ visible, studentId, studentName, existingIds, m
   const add = async (toExtra: boolean) => {
     if (busy || picked.length === 0 || (toExtra ? extraBlocked : mainBlocked)) return;
     setAdding(toExtra ? 'extra' : 'main');
+    setSent(picked);
     setError(null);
     const refusal = await onAdd(picked, toExtra);
     setAdding(null);
@@ -109,7 +114,7 @@ export function LessonAddSheet({ visible, studentId, studentName, existingIds, m
     else setError(refusal);
   };
   // Only the answer was lost: the set, read again, has every one of them.
-  const arrived = visible && error !== null && !busy && selected.length > 0 && selected.every((id) => existingIds.includes(id));
+  const arrived = visible && error !== null && !busy && sent.every((id) => existingIds.includes(id)) && picked.length === 0;
   const finish = useEffectEvent(onClose);
   useEffect(() => {
     if (arrived) finish();

@@ -25,6 +25,7 @@ import {
   type PhotoEncoding,
 } from './photo-rules';
 import { preparedPick, type PickOptions, type PickResult } from './pick-result';
+import { whilePicking } from './system-picker';
 
 export type PickFromLibraryOptions = PickOptions & {
   /** Allow choosing several photos at once. Default false. */
@@ -109,7 +110,11 @@ async function preparePhotos(
  * rationale `m.common.photos.cameraPermissionTitle` / `cameraPermissionBody`). A running lesson call lends the
  * camera and gets it back (`@/services/camera`).
  */
-export async function pickFromCamera(options: PickOptions = {}): Promise<PickResult<PhotoUpload>> {
+export function pickFromCamera(options: PickOptions = {}): Promise<PickResult<PhotoUpload>> {
+  return whilePicking(() => takePhoto(options));
+}
+
+async function takePhoto(options: PickOptions): Promise<PickResult<PhotoUpload>> {
   const locale = options.locale ?? DEFAULT_LOCALE;
   try {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
@@ -139,7 +144,11 @@ export async function pickFromCamera(options: PickOptions = {}): Promise<PickRes
  * Opens the system photo picker. Modern iOS and Android pickers run out of process and need no
  * permission; if the system still refuses, the result is `denied`.
  */
-export async function pickFromLibrary(options: PickFromLibraryOptions = {}): Promise<PickResult<PhotoUpload>> {
+export function pickFromLibrary(options: PickFromLibraryOptions = {}): Promise<PickResult<PhotoUpload>> {
+  return whilePicking(() => choosePhotos(options));
+}
+
+async function choosePhotos(options: PickFromLibraryOptions): Promise<PickResult<PhotoUpload>> {
   const locale = options.locale ?? DEFAULT_LOCALE;
   const multiple = options.multiple ?? false;
   const limit = clampSelectionLimit(options.limit, multiple);

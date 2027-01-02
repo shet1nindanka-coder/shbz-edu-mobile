@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { makeStyles, useTheme } from '@/theme';
-import { Glass, Icon, PressableScale, hitSlopFor, type IconName } from '@/ui';
+import { Glass, Icon, PressableScale, Spinner, hitSlopFor, type IconName } from '@/ui';
 
 import { BOARD_SHEET } from './board-palette';
 
@@ -24,6 +24,7 @@ const useStyles = makeStyles((t) => ({
     gap: t.space.xxs,
   },
   toolOn: { backgroundColor: t.colors.textStrong },
+  toolMarked: { backgroundColor: t.colors.segBg },
   toolPressed: { backgroundColor: t.colors.segBg },
   disabled: { opacity: 0.35 },
   divider: { width: 1, height: 24, marginHorizontal: t.space.xxs, backgroundColor: t.colors.line2 },
@@ -44,11 +45,11 @@ const useStyles = makeStyles((t) => ({
   dot: { borderRadius: t.radii.full },
 }));
 
-export function BoardIsland({ children, wrap = false, style }: { children: ReactNode; wrap?: boolean; style?: StyleProp<ViewStyle> }) {
+export function BoardIsland({ children, wrap = false, style, testID }: { children: ReactNode; wrap?: boolean; style?: StyleProp<ViewStyle>; testID?: string }) {
   const styles = useStyles();
   const theme = useTheme();
   return (
-    <Glass variant="regular" interactive radius={theme.radii.lg} style={style} contentStyle={[styles.island, wrap ? styles.islandWrap : null]}>
+    <Glass variant="regular" interactive radius={theme.radii.lg} style={style} testID={testID} contentStyle={[styles.island, wrap ? styles.islandWrap : null]}>
       {children}
     </Glass>
   );
@@ -65,13 +66,19 @@ export type BoardToolButtonProps = {
   onPress: () => void;
   selected?: boolean;
   disabled?: boolean;
+  /** What it has asked for is on its way: a spinner in the place of the icon. It is `disabled` by its owner. */
+  busy?: boolean;
+  /** A soft fill: it has something to say («Учитель на листе 3 →»), and it is not switched on. */
+  marked?: boolean;
   /** 44, or 36 on a phone when the tool row would not fit (93-sync-whiteboard §3.8.3). */
   width?: number;
+  /** With `children`: a name in it gives way. */
+  maxWidth?: number;
   children?: ReactNode;
   testID?: string;
 };
 
-export function BoardToolButton({ icon, label, onPress, selected, disabled, width, children, testID }: BoardToolButtonProps) {
+export function BoardToolButton({ icon, label, onPress, selected, disabled, busy = false, marked = false, width, maxWidth, children, testID }: BoardToolButtonProps) {
   const styles = useStyles();
   const theme = useTheme();
   const size = width ?? theme.sizes.control.md;
@@ -81,13 +88,19 @@ export function BoardToolButton({ icon, label, onPress, selected, disabled, widt
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={selected === undefined ? { disabled: !!disabled } : { selected, disabled: !!disabled }}
+      accessibilityState={{ ...(selected === undefined ? null : { selected }), ...(busy ? { busy } : null), disabled: !!disabled }}
       hitSlop={hitSlopFor(size, theme.sizes.control.md)}
-      style={[styles.tool, { minWidth: size, paddingHorizontal: children ? theme.space.xs : 0 }, selected ? styles.toolOn : null, disabled ? styles.disabled : null]}
+      style={[
+        styles.tool,
+        { minWidth: size, maxWidth, paddingHorizontal: children ? theme.space.xs : 0 },
+        marked ? styles.toolMarked : null,
+        selected ? styles.toolOn : null,
+        disabled && !busy ? styles.disabled : null,
+      ]}
       pressedStyle={selected ? null : styles.toolPressed}
       testID={testID}
     >
-      {icon ? <Icon name={icon} size={20} color={selected ? 'pageBg' : 'textStrong'} /> : null}
+      {busy ? <Spinner size={20} color="textStrong" /> : icon ? <Icon name={icon} size={20} color={selected ? 'pageBg' : 'textStrong'} /> : null}
       {children}
     </PressableScale>
   );

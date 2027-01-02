@@ -26,7 +26,7 @@ export {
   type StoredCall,
 } from './call-storage';
 //   beside-board   where the floating window and the bars of a whiteboard stand, for each other
-export { callWindow, setBoardBar, setCallWindow, useBoardBar, type BoardBar, type WindowRect } from './beside-board';
+export { callWindow, setBoardBar, setBoardNotes, setCallWindow, useBoardBar, useBoardNotes, type BoardBar, type BoardNotes, type WindowRect } from './beside-board';
 export type {
   CallEnd,
   CallEngine,

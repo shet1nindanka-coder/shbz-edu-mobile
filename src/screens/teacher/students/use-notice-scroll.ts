@@ -1,4 +1,5 @@
 import { useEffect, type RefObject } from 'react';
+import { useReducedMotion } from 'react-native-reanimated';
 
 /** The part of a list ref this hook needs (FlashList, FlatList and ScrollView wrappers all have it). */
 type ScrollableList = { scrollToOffset: (params: { offset: number; animated?: boolean }) => void };
@@ -15,9 +16,10 @@ const NOTICE_SCROLL_DELAY_MS = 200;
  * object per announcement) brings the list back to its top.
  */
 export function useNoticeScroll(listRef: RefObject<ScrollableList | null>, notice: object | null): void {
+  const reducedMotion = useReducedMotion();
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }), NOTICE_SCROLL_DELAY_MS);
+    const timer = setTimeout(() => listRef.current?.scrollToOffset({ offset: 0, animated: !reducedMotion }), NOTICE_SCROLL_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [listRef, notice]);
+  }, [listRef, notice, reducedMotion]);
 }

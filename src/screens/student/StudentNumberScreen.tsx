@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ScrollViewInstance } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import { hasErrorCode, qk, useApi } from '@/api';
 import type { HomeworkNumberStatus, LessonItemDto, StudentNumberDetailResponse } from '@/api/types';
@@ -59,6 +60,7 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   const navigation = useAppNavigation();
   const scroll = useRef<ScrollViewInstance>(null);
   const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reducedMotion = useReducedMotion();
   // The number whose question has been opened on this visit.
   const [noteOpenOf, setNoteOpenOf] = useState<string | null>(null);
 
@@ -149,7 +151,7 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   const openNote = () => setNoteOpenOf(data?.number.id ?? null);
   const revealNote = () => {
     if (scrollTimer.current) clearTimeout(scrollTimer.current);
-    scrollTimer.current = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), KEYBOARD_SETTLE_MS);
+    scrollTimer.current = setTimeout(() => scroll.current?.scrollToEnd({ animated: !reducedMotion }), KEYBOARD_SETTLE_MS);
   };
 
   // The status of the page itself: the list of homeworks may be older or newer than it.

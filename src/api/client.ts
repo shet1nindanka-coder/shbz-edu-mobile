@@ -1,11 +1,12 @@
 /**
- * The `ApiClient` contract: thirteen members, 145 methods, one method per server operation.
+ * The `ApiClient` contract: thirteen members, 147 methods, one method per server operation.
  * Sources: docs/spec/00-unified-contract.md §2 (tables) and §2.13 (signatures); 90-addendum-5 Part B.4; changed by
  * the site syncs — docs/spec/91-sync-*.md reconciled in docs/spec/92-sync-contract.md, then docs/spec/93-sync-*.md
  * reconciled in docs/spec/94-sync-contract.md, then docs/spec/95-sync-*.md reconciled in
  * docs/spec/96-sync-contract.md, then docs/spec/97-sync-*.md reconciled in docs/spec/98-sync-contract.md, then
  * docs/spec/99-sync-contract.md, then docs/spec/100-sync-{consent,student,staff}.md reconciled in
- * docs/spec/100-sync-contract.md (authoritative on conflicts).
+ * docs/spec/100-sync-contract.md, then docs/spec/101-sync-{board,rest}.md reconciled in docs/spec/101-sync-contract.md
+ * (authoritative on conflicts).
  *
  * Conventions (apply to every method unless its comment says otherwise):
  * - Paths are relative to `/api/mobile/v1`. Roles: S = STUDENT, T = TEACHER, D = DEVELOPER. Students are shared by
@@ -24,7 +25,7 @@
  *   `503 serviceUnavailable` (`retryAfterSeconds: 5`), `503 migrationMissing`,
  *   `500 saveFailed | deleteFailed | internalError`, `501 notImplemented` (mock only, 92 R19), and the client-only
  *   `network` (`status: 0`: no response, timeout, aborted `signal`). An endpoint 403 (`deleteOnlyPrimary`,
- *   `boardLocked`, `boardLeaderOnly`, `lessonCallLeaderOnly` …) never signs out and never re-fetches `/me`.
+ *   `boardLocked`, `boardLeaderOnly`, `boardForeignSheet`, `boardPagesLimit`, `lessonCallLeaderOnly` …) never signs out and never re-fetches `/me`.
  * - Time limits (`REQUEST_TIMEOUTS`): 20 s without an answer → `network`; 120 s for the slow ones (topic import, broadcast
  *   and service actions, deletions with files, board image and submission); for uploads 120 s of silence.
  * - Three actions are safe to repeat by hand after a lost answer: `teacherStudents.createStudent` (2 min),
@@ -45,6 +46,7 @@ import type {
   AiProfileRequest,
   AiProfileResponse,
   AssignBoardResponse,
+  AddBoardPageResult,
   ApplyBoardOpsResult,
   AttendanceStatus,
   BoardImageFile,
@@ -199,6 +201,7 @@ import type {
   UploadHomeworkPhotosResult,
   WhiteboardItem,
   WhiteboardLiveChunk,
+  WhiteboardCall,
   WhiteboardOp,
   WhiteboardPresenceUpdate,
 } from "./types";
@@ -1057,20 +1060,21 @@ export interface DeveloperApi {
   exportJournal(query: JournalQuery, format: JournalExportFormat): Promise<DownloadedFile>;
 }
 
-// ───────────────────────────── 11. board — 93 / 95-sync-whiteboard §3.2 + 94 R6 (9 methods) ─────────────────────────────
+// ───────────────────────────── 11. board — 93 / 95-sync-whiteboard §3.2 + 94 R6 + 101 §8 (11 methods) ─────────────────────────────
 
 /**
  * The lesson whiteboard (site `app/api/lesson-boards/**`, `app/board/[lessonId]`). Roles S T D on every method:
  * DEVELOPER and the lesson's leaders are "leader", its participants "student"; anyone else → `404 lessonNotFound`.
  * Writes (`applyOps`, `sendLive`, `sendPresence`, `uploadImage`) go through the board's own idempotent outbox, which
  * retries after 2, 4, 8, 15 s on `rateLimited` / `serviceUnavailable` / `network` — not a TanStack mutation retry (96
- * R38). Any write may answer `429 rateLimited` with `details: { reason: "busy" }` (a real server only).
+ * R38). `addPage` and `callStudents` are requests, not ops: never queued, never repeated by themselves (101 R17). Any write may answer `429 rateLimited` with `details: { reason: "busy" }` (a real server only).
  * `clientId` matches `^[A-Za-z0-9_-]{4,40}$`; the screen makes one per mount: `"c" + newWhiteboardItemId()`.
  */
 export interface BoardApi {
   /**
-   * `GET /board/{lessonId}` · S T D · the board page: phase, window, role, `pageLimit`, `submitWindow` (a student);
-   * `snapshot` (and `conditions` for a leader) only when open. Also the resync read. Scope `api:whiteboard-read`.
+   * `GET /board/{lessonId}` · S T D · the board page: phase, window, role, `submitWindow` (a student);
+   * `snapshot` (and `conditions` for a leader) only when open. A participant who came after the board was opened gets his named sheet first. Also the
+   * resync read. Scope `api:whiteboard-read`.
    * Errors: `404 lessonNotFound` (no such lesson, kind ≠ LESSON, or the caller neither leads it, nor takes part,
    * nor is a DEVELOPER) · `429 rateLimited`.
    */
@@ -1078,8 +1082,9 @@ export interface BoardApi {
 
   /**
    * `POST /board/{lessonId}` · S T D · a batch of 1 … 200 ops, ≤ 30 000 points, ≤ 16 000 ids, validated all-or-nothing by
-   * `parseWhiteboardOps(ops, WHITEBOARD_MAX_PAGES)`; a TEXT is a condition card (`card: true`) that only a leader puts;
-   * pages up to `BoardView.pageLimit`. Scope `api:whiteboard-ops`. Publishes `items` / `state`.
+   * `parseWhiteboardOps(ops, WHITEBOARD_PAGE_CEILING)`; a TEXT is a condition card (`card: true`) that only a leader puts;
+   * what lies beside the sheet is cut or moved onto it. A create on a sheet that is not there, or on another pupil's, is skipped and NOT in `taken`. A `state`
+   * op has no `pageCount`: a sheet is added by `addPage`. Scope `api:whiteboard-ops`. Publishes `items` / `state`.
    * Errors: `404 lessonNotFound` · `409 boardNotOpenYet` · `409 boardUnscheduled` · `410 boardClosed` ·
    * `400 invalidData` · `403 boardLocked` · `403 boardLeaderOnly` (a `state` op or a card of a student) ·
    * `413 boardTooMany` (items, weight, images, bytes, cards) · `429 rateLimited`.
@@ -1090,12 +1095,12 @@ export interface BoardApi {
    * `POST /board/{lessonId}/live` · S T D · a chunk of the line being drawn; broadcast as `live`, stored nowhere.
    * A `cancel` chunk is accepted while locked. Scope `api:whiteboard-live`.
    * Errors: `404 lessonNotFound` · `409 boardNotOpenYet` · `409 boardUnscheduled` · `410 boardClosed` ·
-   * `400 invalidData` · `403 boardLocked` · `400 boardBadPage` · `429 rateLimited`.
+   * `400 invalidData` · `403 boardLocked` · `400 boardBadPage` · `403 boardForeignSheet` (not for a `cancel`) · `429 rateLimited`.
    */
   sendLive(lessonId: string, input: { clientId: string } & WhiteboardLiveChunk): Promise<void>;
 
   /**
-   * `POST /board/{lessonId}/presence` · S T D · pointer, laser trail, visible box; broadcast as `cursor`. The
+   * `POST /board/{lessonId}/presence` · S T D · pointer, laser trail, visible box; broadcast as `cursor`; the sheet is kept as `WhiteboardMember.page`. The
    * `clientId` must be joined by this user's open `subscribe`. Scope `api:whiteboard-presence`.
    * Errors: `404 lessonNotFound` · `409 boardNotOpenYet` · `409 boardUnscheduled` · `410 boardClosed` ·
    * `400 invalidData` · `429 rateLimited`.
@@ -1103,10 +1108,27 @@ export interface BoardApi {
   sendPresence(lessonId: string, input: { clientId: string } & WhiteboardPresenceUpdate): Promise<void>;
 
   /**
+   * ★ `POST /board/{lessonId}/pages` · S T D · a new sheet; its number is given by the server, so two who press at once have two. A pupil's is his own on a
+   * named board, a leader's is shared and becomes `teacherPage`. Scope `api:whiteboard-page`. Publishes `state`. Not an op: never queued, never repeated by
+   * itself; after a lost answer the board is read — the sheet may be there.
+   * Errors: `404 lessonNotFound` · `409 boardNotOpenYet` · `409 boardUnscheduled` · `410 boardClosed` · `403 boardLocked` · `403 boardPagesLimit` (a leader) ·
+   * `403 boardStudentPagesLimit` (a pupil: the last five, or his ten) · `429 rateLimited`.
+   */
+  addPage(lessonId: string, input: { clientId: string }): Promise<AddBoardPageResult>;
+
+  /**
+   * ★ `POST /board/{lessonId}/call` · leaders · «Все ко мне» (`teacher`) / «Все по своим листам» (`own`); reaches who is on the board now, stored nowhere. `page` —
+   * the caller's sheet. Scope `api:whiteboard-call`. Publishes `call`.
+   * Errors: `404 lessonNotFound` · `409 boardNotOpenYet` · `409 boardUnscheduled` · `410 boardClosed` · `403 boardLeaderOnly` · `400 invalidData` ·
+   * `429 rateLimited`.
+   */
+  callStudents(lessonId: string, input: { clientId: string; to: WhiteboardCall; page: number }): Promise<void>;
+
+  /**
    * `POST /board/{lessonId}/images` (multipart) · S T D · idempotent for a retry of the same id by the same author (an
    * existing id is looked at before the caps). ≤ 4 MiB, ≤ 60 Mpx, sniffed; `w` / `h` 8 … 20 000; page < pageCount. Scope `api:whiteboard-image`. Publishes `items`.
    * Errors: `404 lessonNotFound` · `409 boardNotOpenYet` · `409 boardUnscheduled` · `410 boardClosed` ·
-   * `400 boardBadImage` · `400 boardTooManyPixels` · `400 boardBadPage` · `403 boardLocked` · `413 boardTooMany` · `409 boardIdTaken` ·
+   * `400 boardBadImage` · `400 boardTooManyPixels` · `400 boardBadPage` · `403 boardLocked` · `403 boardForeignSheet` · `413 boardTooMany` · `409 boardIdTaken` ·
    * `429 rateLimited`.
    */
   uploadImage(lessonId: string, input: BoardImageUpload, opts?: UploadCallOptions): Promise<{ item: WhiteboardItem }>;
@@ -1125,7 +1147,7 @@ export interface BoardApi {
    * `studentWork.submitLessonItem`. Scope `api:lesson-checks`, shared with that method. Never retried by itself. Without the AI it is accepted
    * all the same (`checkSkipped`), and of several numbers that are open he is asked (`needsChoice`) before the picture is made (100 §7.2).
    * Errors: `503 queueFull` (`retryAfterSeconds: 120`; only when the AI is to check it) · `429 rateLimited` · `400 invalidData` ·
-   * `404 itemNotFound` · `409 lessonNotActive` · `409 boardNothingToSubmit` · `400 boardEmptyArea` · `503 boardBusy` (`retryAfterSeconds: 60`) ·
+   * `404 itemNotFound` · `409 lessonNotActive` · `403 boardForeignSheet` (the solution on another pupil's sheet is not his) · `409 boardNothingToSubmit` · `400 boardEmptyArea` · `503 boardBusy` (`retryAfterSeconds: 60`) ·
    * `503 boardSnapshotFailed` · `409 alreadyAccepted` (`params.number`) ·
    * `409 extraPartLocked` · `409 alreadyRunning` · `409 concurrentChange`.
    */
@@ -1199,7 +1221,7 @@ export interface LessonCallsApi {
  * Every change of an answer publishes `student-deadlines-changed`.
  */
 export interface ConsentApi {
-  /** `GET /student/ai-consent` · S · the answers alone, without the switches of the panel. Errors: — */
+  /** `GET /student/ai-consent` · S · the answers; only `asksAtEntry` knows the switches of the panel too (101 R18). Errors: — */
   getAiConsent(): Promise<StudentAiConsent>;
 
   /**
@@ -1327,7 +1349,7 @@ const API_METHOD_TABLE = {
     exportJournal: true,
   },
   board: {
-    getBoard: true, applyOps: true, sendLive: true, sendPresence: true, uploadImage: true, readImage: true,
+    getBoard: true, applyOps: true, sendLive: true, sendPresence: true, addPage: true, callStudents: true, uploadImage: true, readImage: true,
     submitRegion: true, downloadPdf: true, subscribe: true,
   },
   lessonCalls: { getCall: true, issueCallToken: true, moderateCall: true, reportCallFailure: true },
@@ -1344,7 +1366,7 @@ function methodNames<M extends ApiMember>(member: M): readonly ApiMethodName<M>[
 /** The thirteen member names, in composition order. */
 export const API_MEMBERS = Object.keys(API_METHOD_TABLE) as readonly ApiMember[];
 
-/** Method names per member — 13 + 10 + 11 + 24 + 4 + 31 + 3 + 3 + 19 + 7 + 9 + 4 + 7 = 145, each name unique within its member. */
+/** Method names per member — 13 + 10 + 11 + 24 + 4 + 31 + 3 + 3 + 19 + 7 + 11 + 4 + 7 = 147, each name unique within its member. */
 export const API_METHODS: { readonly [M in ApiMember]: readonly ApiMethodName<M>[] } = {
   shell: methodNames("shell"),
   studentStudy: methodNames("studentStudy"),
@@ -1361,7 +1383,7 @@ export const API_METHODS: { readonly [M in ApiMember]: readonly ApiMethodName<M>
   consent: methodNames("consent"),
 };
 
-export const API_METHOD_COUNT = 145;
+export const API_METHOD_COUNT = 147;
 
 // ───────────────────────────── services that live next to ApiClient ─────────────────────────────
 

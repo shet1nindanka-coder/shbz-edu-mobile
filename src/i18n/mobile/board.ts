@@ -1,23 +1,20 @@
 // Mobile-only strings of the lesson whiteboard (docs/spec/95-sync-whiteboard.md §3.9). The site texts of the
 // board stay in `dict.whiteboard` and `dict.apiCommon.whiteboard`; this file holds only what exists in the app:
-// accessibility names of the canvas, the photo source sheet, the condition actions the app keeps (96 R29), the way back to
-// the teacher, whose a line is, the number a frame is handed in as, and the Demo data switch. What only a student sees says
+// what is said once as the board opens, the photo source sheet, the condition actions the app keeps (96 R29), what was not
+// done without an answer, whose a line is, the number a frame is handed in as, and the Demo data switch. What only a student sees says
 // «ты» (`you`, `watching`, `shared.student`, `others`, `submit`); the staff keep the site's words. The board area owns this file.
 const ru = {
   a11y: {
-    canvas: "Лист доски",
-    page: "Страница {n} из {total}",
     // The «+N» circle after the avatars.
     morePeople: "Ещё {n} на доске"
   },
   // For a student in place of the site's «{name} — это вы», «Вы следите за участником…».
   you: "{name} — это ты",
   watching: "Ты смотришь: {name}",
-  // The button on the sheet of a student who has moved the board himself.
-  toTeacher: "К учителю",
   // Said once, as the board of a lesson is opened for the first time: everybody sees what is drawn «на пробу», and who is there stands under
   // «⋯». A consequence, not a hint. The staff hear it only before the lesson begins.
-  shared: { student: "Доска общая: все видят, что ты пишешь", staff: "Доска общая: кто войдёт, увидит всё" },
+  // «Доска общая» is gone: «Общий лист» is the name of one sheet, and with a sheet of his own it read as «mine is not seen» (101 R9).
+  shared: { student: "Все видят, что ты пишешь", staff: "Кто войдёт, увидит всё" },
   // Over the tools for a moment after a press: what it does, where the name of the tool alone does not tell; the others — `dict.whiteboard.tools`.
   toolHints: {
     laser: "Указка: след исчезнет сам",
@@ -27,15 +24,18 @@ const ru = {
   // Without the internet, once something has been drawn: in place of the site's red «Нет связи с сервером — …» under the strip that
   // says the same.
   queued: "Отправим, когда появится связь",
-  // At the head of «⋯»; the short one — in the title island of a wide tablet, spoken in full.
-  openUntil: "Открыта до {time}, потом PDF в расписании",
-  openUntilShort: "Открыта до {time}",
   menu: {
-    clear: "Очистить страницу",
+    clear: "Очистить лист",
     // A student's list of the numbers of the lesson with their statements.
     myNumbers: "Мои номера",
-    // The name of the button with the percent.
-    fit: "{percent} %, показать всё"
+    // On a tall phone the whole sheet is as wide as the window: in place of «Лист целиком», which would do nothing.
+    wholeAlready: "Лист уже виден целиком"
+  },
+  // A request that got no answer: what has not been done. In each case it may have been, and only the answer was lost.
+  notDone: {
+    addPage: "Новый лист не добавлен",
+    call: "Ученики не позваны",
+    handIn: "Решение не отправилось"
   },
   // Under «Доска ещё не открыта». The site's line names a time without its day and says twice as much; it is a hint.
   opens: {
@@ -44,7 +44,9 @@ const ru = {
   },
   photo: {
     // On the sheet, in the place of a picture that has not come.
-    failed: "Фото не загрузилось"
+    failed: "Фото не загрузилось",
+    // The teacher has switched drawing off while the camera was open; that he has, the banner says.
+    held: "Фото встанет на лист, когда рисование включат"
   },
   conditions: {
     openPdf: "Открыть PDF",
@@ -78,33 +80,34 @@ const ru = {
 
 const en: typeof ru = {
   a11y: {
-    canvas: "Board sheet",
-    page: "Page {n} of {total}",
     morePeople: "{n} more on the board"
   },
   you: "{name} — that's you",
   watching: "You are watching {name}",
-  toTeacher: "To the teacher",
-  shared: { student: "The board is shared: everyone sees what you write", staff: "The board is shared: whoever comes in sees everything" },
+  shared: { student: "Everyone sees what you write", staff: "Whoever comes in sees everything" },
   toolHints: {
     laser: "Pointer: the trace fades by itself",
     select: "Select: tap or draw a frame",
     hand: "Move the sheet"
   },
   queued: "Will be sent once you are back online",
-  openUntil: "Open until {time}, then a PDF in the schedule",
-  openUntilShort: "Open until {time}",
   menu: {
-    clear: "Clear page",
+    clear: "Clear sheet",
     myNumbers: "My problems",
-    fit: "{percent}%, show everything"
+    wholeAlready: "The whole sheet is in view"
+  },
+  notDone: {
+    addPage: "The sheet was not added",
+    call: "The students were not called",
+    handIn: "The solution wasn't sent"
   },
   opens: {
     today: "Opens at {time}",
     later: "Opens on {time}"
   },
   photo: {
-    failed: "Photo did not load"
+    failed: "Photo did not load",
+    held: "The photo goes on the sheet once drawing is on again"
   },
   conditions: {
     openPdf: "Open PDF",

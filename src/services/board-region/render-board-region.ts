@@ -55,9 +55,12 @@ function paragraphOf(text: string, size: number, lineHeight: number, color: stri
 
 function drawText(canvas: SkCanvas, text: BoardRegionRequest['texts'][number]): void {
   const metrics = textMetrics(text);
-  const blocks = textBlocks(text).map((block) => paragraphOf(block, text.size, metrics.lineHeight, metrics.color, metrics.contentWidth));
+  const blocks = textBlocks(text).map((block) => ({
+    gap: block.gap,
+    paragraph: paragraphOf(block.text, metrics.fontSize, metrics.lineHeight / metrics.fontSize, metrics.color, metrics.contentWidth),
+  }));
   if (metrics.card) {
-    const height = blocks.reduce((sum, block) => sum + block.getHeight(), 0) + metrics.gap * Math.max(0, blocks.length - 1) + metrics.padding * 2;
+    const height = blocks.reduce((sum, { gap, paragraph }) => sum + gap + paragraph.getHeight(), metrics.padding * 2);
     const card = Skia.RRectXY(Skia.XYWHRect(text.x, text.y, metrics.width, height), metrics.radius, metrics.radius);
     const fill = Skia.Paint();
     fill.setAntiAlias(true);
@@ -66,9 +69,9 @@ function drawText(canvas: SkCanvas, text: BoardRegionRequest['texts'][number]): 
     canvas.drawRRect(card, strokePaint(REGION_CARD_EDGE, 1));
   }
   let top = text.y + metrics.padding;
-  for (const block of blocks) {
-    block.paint(canvas, text.x + metrics.padding, top);
-    top += block.getHeight() + metrics.gap;
+  for (const { gap, paragraph } of blocks) {
+    paragraph.paint(canvas, text.x + metrics.padding, top + gap);
+    top += gap + paragraph.getHeight();
   }
 }
 
@@ -80,15 +83,14 @@ export async function renderBoardRegion(request: BoardRegionRequest): Promise<{ 
   const canvas = surface.getCanvas();
   canvas.clear(Skia.Color(REGION_SHEET));
 
-  const grid = strokePaint(REGION_GRID_LINE, 1);
-  const lines = gridLines(request);
-  for (const x of lines.x) canvas.drawLine(x + 0.5, 0, x + 0.5, request.height, grid);
-  for (const y of lines.y) canvas.drawLine(0, y + 0.5, request.width, y + 0.5, grid);
-
   // The world of the board: the layers of the sheet, in its order.
   canvas.save();
   canvas.scale(request.scale, request.scale);
   canvas.translate(-request.box.minX, -request.box.minY);
+  const grid = strokePaint(REGION_GRID_LINE, 1);
+  const lines = gridLines(request);
+  for (const x of lines.x) canvas.drawLine(x, request.box.minY, x, request.box.maxY, grid);
+  for (const y of lines.y) canvas.drawLine(request.box.minX, y, request.box.maxX, y, grid);
   for (const { picture, x, y, w, h } of images) {
     if (!picture) continue;
     canvas.drawImageRectOptions(picture, Skia.XYWHRect(0, 0, picture.width(), picture.height()), Skia.XYWHRect(x, y, w, h), FilterMode.Linear, MipmapMode.Linear, null);

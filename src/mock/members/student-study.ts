@@ -364,6 +364,8 @@ export function createStudentStudy(ctx: MockContext): StudentStudyApi {
       store.transaction(() => {
         store.participants.insert(readyParticipant(lesson.id, student.id, ctx.nowIso()));
       });
+      // The whiteboard is open already: his sheet is there for everybody at once, and the teacher has time to put the conditions on it.
+      ctx.board.giveSheets(lesson.id);
       announce(lesson, student.id);
       auditSignup(lesson, student, "open_lesson.signup", "open_lesson.signed_up");
     },

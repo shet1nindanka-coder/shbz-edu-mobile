@@ -361,8 +361,8 @@ test("строка у учителя: кто решил про нейросет�
   const line = (rows: ConsentAnswerRow[], { sentLink = null, name = "Илья Смирнов", chip = false }: { sentLink?: ConsentLinkRow | null; name?: string; chip?: boolean } = {}) =>
     consentStateText(consentOf(rows, sentLink), name, { texts: ru.teacher, locale: "ru", zone: SCHOOL_ZONE, now: NOW, chip });
 
-  assert.equal(line([]), "Нейросеть ученик разрешит сам, когда впервые отдаст ей решение. Родитель ещё не ответил");
-  assert.equal(line([], { name: "Вера Орлова" }), "Нейросеть ученица разрешит сама, когда впервые отдаст ей решение. Родитель ещё не ответил");
+  assert.equal(line([]), "О нейросети спросим ученика, когда он зайдёт на сайт. Родитель ещё не ответил");
+  assert.equal(line([], { name: "Вера Орлова" }), "О нейросети спросим ученицу, когда она зайдёт на сайт. Родитель ещё не ответил");
   assert.equal(line([own()]), "Нейросеть: можно, ученик разрешил её сам, 27 дек. Родитель ещё не ответил");
   assert.equal(
     line([own()], { name: "Вера Орлова", sentLink: sent(1) }),
@@ -432,7 +432,7 @@ test("учитель выключает нейросеть, включает о�
 test("ученику в настройках — можно ли нейросеть и кто так решил", () => {
   const text = (rows: ConsentAnswerRow[]) => studentConsentText(rows, ru.settings, "ru", SCHOOL_ZONE, NOW);
 
-  assert.equal(text([]), "Проверка нейросетью: спросим разрешение, когда впервые отдашь ей решение.");
+  assert.equal(text([]), "Проверка нейросетью: разрешения ещё нет.");
   assert.equal(text([own()]), "Проверка нейросетью: можно, разрешение от 27 декабря.");
   assert.equal(text([parent()]), "Проверка нейросетью: можно, родитель разрешил 28 декабря.");
   assert.equal(text([own(no), parent()]), "Проверка нейросетью выключена 27 декабря, решения проверяет учитель.");

@@ -104,7 +104,7 @@ describe("uploadImage: the request", () => {
     const mock = imagesMock();
     await as(mock, LOGIN.anna);
     await rejectsWith(mock.api.board.uploadImage(LIVE, upload("short")), "invalidData", 400);
-    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_anna_page_x", { page: 30 })), "invalidData");
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_anna_page_x", { page: 60 })), "invalidData");
     await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_anna_page_x", { page: 0.5 })), "invalidData");
     await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_anna_nofile", { file: { uri: "", name: "x.jpg", mimeType: "image/jpeg", size: 10 } })), "invalidData");
   });
@@ -159,12 +159,12 @@ describe("uploadImage: the write", () => {
   it("a locked student is 403 boardLocked; a page past pageCount is 400 boardBadPage", async () => {
     const mock = imagesMock();
     await as(mock, LOGIN.artem);
-    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_artem_page2", { page: 2 })), "boardBadPage", 400);
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_artem_page9", { page: 9 })), "boardBadPage", 400);
     await as(mock, LOGIN.anna);
     await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", studentsLocked: true }] });
     await as(mock, LOGIN.artem);
     // The lock is checked before the page, as on the site.
-    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_artem_page2", { page: 2 })), "boardLocked", 403);
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_artem_page9", { page: 9 })), "boardLocked", 403);
     await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_artem_lockd")), "boardLocked", 403);
     await as(mock, LOGIN.igor);
     await mock.api.board.uploadImage(LIVE, upload("wb_igor_locked", { page: 1 }));

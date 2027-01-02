@@ -266,7 +266,7 @@ export function createMockContext(input: CreateMockContextInput): MockContext {
   const files = createFiles(core, auth, input.fileHooks);
   const ai = createAi(core);
   const legal = createLegal(core);
-  const consent = createConsent(core, { q, jobs, emit: (event) => emit(event), sweepLegal: legal.sweep });
+  const consent = createConsent(core, { q, ai, jobs, emit: (event) => emit(event), sweepLegal: legal.sweep });
 
   // A stale call (a logout of the previous session) must not close or open the stream of the current one.
   const liveAuth = input.getLiveToken ? createAuth(core, input.getLiveToken) : auth;

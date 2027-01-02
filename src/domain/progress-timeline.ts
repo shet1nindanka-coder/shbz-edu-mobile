@@ -41,8 +41,8 @@ export function statusMarkedAt(row: {
   return row.status ? row.updatedAt : null;
 }
 
-/** The timeline never looks further back than this many days (the streak window). */
-export const MAX_TIMELINE_DAYS = 112;
+/** The timeline never looks further back than this many days: the report of a school year shows all of it (the site's limit since 28.12.2026). */
+export const MAX_TIMELINE_DAYS = 366;
 
 /** One current `StudentTopicNumberStatus` row, as far as the timeline cares. */
 export type TimelineStatusRow = {

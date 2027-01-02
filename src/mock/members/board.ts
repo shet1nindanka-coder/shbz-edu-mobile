@@ -1,6 +1,6 @@
 /**
  * Mock member `board` — the lesson whiteboard (docs/spec/93-sync-whiteboard.md §3.2, §3.6; 94 R6, R7;
- * 95-sync-whiteboard.md A1, A2, §3.5).
+ * 95-sync-whiteboard.md A1, A2, §3.5; sheets: 101-sync-contract.md §4, §8).
  *
  * The member is the site's routes `app/api/lesson-boards/**`: the session, the rate limit of the route's scope,
  * the lazy prune of expired boards (§3.6.4), then the board rules of `ctx.board` (`rules/board.ts`: access,
@@ -8,7 +8,7 @@
  *
  * Board writes are an idempotent outbox on the screen (94 R6): `applyOps` with an already written id counts it
  * in `skipped` (never an error), `uploadImage` of the same id by the same author resolves with the stored item.
- * Board 403s (`boardLocked`, `boardLeaderOnly`) are endpoint refusals: they never sign out (94 R7).
+ * Board 403s (`boardLocked`, `boardLeaderOnly`, `boardForeignSheet`, the limits of the sheets) are endpoint refusals: they never sign out (94 R7).
  *
  * Every successful call of a student counts as being at the lesson (`ctx.lessons.notePresence`, 96 R12); the scripted
  * participant does not come through here, so it marks nobody.
@@ -18,7 +18,7 @@ import { AI_QUEUES, RETRY_AFTER_SECONDS, type RealtimeConnectionState } from "@/
 import { canSubmitLessonItem, isExtraPartUnlocked } from "@/domain/lesson-live";
 import {
   WHITEBOARD_MAX_IMAGE_BYTES,
-  WHITEBOARD_MAX_PAGES,
+  WHITEBOARD_PAGE_CEILING,
   inspectWhiteboardImage,
   isWhiteboardItemId,
   parseBoardRegion,
@@ -125,6 +125,20 @@ export function createBoard(ctx: MockContext): BoardApi {
       noted(user, lessonId, board.sendPresence(user, lessonId, input));
     },
 
+    async addPage(lessonId, input) {
+      const user = auth.requireUser();
+      board.prune();
+      limits.enforce("api:whiteboard-page");
+      return noted(user, lessonId, board.addPage(user, lessonId, input));
+    },
+
+    async callStudents(lessonId, input) {
+      const user = auth.requireUser();
+      board.prune();
+      limits.enforce("api:whiteboard-call");
+      board.callStudents(user, lessonId, input);
+    },
+
     async uploadImage(lessonId, input, opts) {
       const user = auth.requireUser();
       ctx.throwIfAborted(opts?.signal);
@@ -136,7 +150,7 @@ export function createBoard(ctx: MockContext): BoardApi {
       // bytes are a bad image (93-sync-whiteboard §3.2: `boardBadImage` covers size / bytes / geometry).
       const file = input?.file;
       const page = input?.page;
-      if (!isWhiteboardItemId(input?.id) || typeof page !== "number" || !Number.isInteger(page) || page < 0 || page >= WHITEBOARD_MAX_PAGES) {
+      if (!isWhiteboardItemId(input?.id) || typeof page !== "number" || !Number.isInteger(page) || page < 0 || page >= WHITEBOARD_PAGE_CEILING) {
         throw errors.invalidData();
       }
       if (!file || typeof file.uri !== "string" || file.uri.length === 0) throw errors.invalidData();
@@ -198,6 +212,11 @@ export function createBoard(ctx: MockContext): BoardApi {
       if (!lesson || !participant) throw errors.notFound("itemNotFound", (dict) => dict.apiStudent.lessonSubmissions.itemNotFound);
       if (q.lessonStatus(lesson) !== "ACTIVE") {
         throw errors.make({ status: 409, code: "lessonNotActive", message: (dict) => dict.apiStudent.lessonSubmissions.lessonNotActive });
+      }
+
+      // Another pupil's named sheet he sees, but the neighbour's solution is not his to hand in.
+      if (board.isForeignSheet(user, lesson.id, frame.page)) {
+        throw errors.make({ status: 403, code: "boardForeignSheet", message: (dict) => dict.apiStudent.lessonSubmissions.boardForeignSheet });
       }
 
       const candidates = submittableItems(participant.id);

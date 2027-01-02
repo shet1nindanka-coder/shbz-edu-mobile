@@ -51,7 +51,8 @@ describe('review: a refused status mark takes its colour back and writes nothing
     // Pressed without settling: the request must stay in flight.
     await app.rntl.fireEvent.press(app.screen.getByTestId(`${GROUP}-${target === 'Решено' ? 'GREEN' : 'RED'}`));
     await app.advance(300);
-    expect(radios(app)).toEqual({ checked: target, disabled: true });
+    // Not switched off meanwhile: a second press waits for the first (101 §10.1).
+    expect(radios(app)).toEqual({ checked: target, disabled: false });
     await app.advance(3000);
     await app.settle();
 

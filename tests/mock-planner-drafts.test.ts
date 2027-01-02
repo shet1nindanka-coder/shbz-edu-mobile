@@ -893,11 +893,41 @@ describe("planner.issueHomeworkPlan", () => {
     const { planId } = await p.createHomeworkPlan(draftInput());
     const participant = mock.store.participants.by("lessonId", planId)[0]!;
     await p.saveLessonItems(planId, participant.id, [num("112")]);
-    assert.equal((await p.issueHomeworkPlan(planId)).issued.length, 1);
+    // «Выдать» refuses such a one (below), so he is stamped here.
+    mock.store.participants.update(participant.id, { issuedAssignmentId: "hw_elsewhere", issuedAt: mock.ctx.nowIso() });
     mock.clock.advance(5000);
     const status = await p.getHomeworkPlanStatus(planId);
     assert.deepEqual([status.issued, status.participants[0]!.planGeneratedAt, status.participants[0]!.planError, status.participants[0]!.itemsCount], [1, null, null, 1]);
     assert.deepEqual(labelsOf(mock, participant.id), ["112"]);
+  });
+
+  it("«Выдать всем» passes over a pupil whose numbers are being picked anew and says so; done, failed or lost — he gets his set (101 R24)", async () => {
+    const mock = await signedIn(ANNA);
+    const p = mock.api.planner;
+    const ilya = pid("hp_ready", "ilya");
+    const before = labelsOf(mock, ilya);
+    await p.regenerateParticipant("hp_ready", ilya);
+    const first = await p.issueHomeworkPlan("hp_ready");
+    assert.deepEqual(first.issued.map((entry) => entry.name), ["Мария Волкова"]);
+    assert.deepEqual(first.failed, [
+      { participantId: ilya, studentId: "usr_ilya", name: "Илья Смирнов", code: "planRunning", message: "ИИ ещё подбирает номера — выдайте, когда закончит." },
+    ]);
+    assert.deepEqual(labelsOf(mock, ilya), before, "the old numbers lie there still");
+
+    // A first pick that still runs says this too, not «Набор пуст».
+    const { planId } = await p.createHomeworkPlan(draftInput());
+    assert.deepEqual([...new Set((await p.issueHomeworkPlan(planId)).failed.map((entry) => entry.code))], ["planRunning"]);
+
+    // The pick is done.
+    mock.clock.advance(MINUTE_MS);
+    assert.deepEqual((await p.issueHomeworkPlan("hp_ready")).issued.map((entry) => entry.name), ["Илья Смирнов"]);
+
+    // Failed, or silent for more than a quarter of an hour: nobody is picking any more.
+    for (const [planError, ago] of [["failed", 0], [null, 15 * MINUTE_MS + 1]] as const) {
+      const other = await signedIn(ANNA);
+      other.store.participants.update(ilya, { planGeneratedAt: null, planError, updatedAt: new Date(other.ctx.now() - ago).toISOString() });
+      assert.equal((await other.api.planner.issueHomeworkPlan("hp_ready", [ilya])).issued.length, 1);
+    }
   });
 
   it("refuses a draft without a deadline and one whose deadline has passed; a draft without a topic issues", async () => {

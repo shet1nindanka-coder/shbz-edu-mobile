@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { View, type ScrollViewInstance } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { errorText } from '@/api';
@@ -127,9 +128,10 @@ export function PlannerDraftBoardScreen({ planId }: PlannerDraftBoardScreenProps
   const sheetScrollRef = useRef<ScrollViewInstance>(null);
   const panelScrollRef = useRef<ScrollViewInstance>(null);
   const handoutFailure = handout.failure;
+  const reducedMotion = useReducedMotion();
   useEffect(() => {
-    if (notice || issueFailures.length > 0 || handoutFailure) scrollRef.current?.scrollTo({ y: 0, animated: true });
-  }, [notice, issueFailures, handoutFailure]);
+    if (notice || issueFailures.length > 0 || handoutFailure) scrollRef.current?.scrollTo({ y: 0, animated: !reducedMotion });
+  }, [notice, issueFailures, handoutFailure, reducedMotion]);
 
   const { refreshing, refresh } = usePullRefresh([board]);
   const { scrollRef: listScrollRef, rowRef, answerRef, onAnswerLayout } = useAnswerReveal(notice);

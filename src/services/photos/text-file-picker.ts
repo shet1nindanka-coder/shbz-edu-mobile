@@ -6,6 +6,8 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { Platform } from 'react-native';
 
+import { whilePicking } from './system-picker';
+
 export type PickedText =
   | { status: 'picked'; name: string; text: string }
   | { status: 'cancelled' }
@@ -25,7 +27,11 @@ async function readAssetText(asset: DocumentPicker.DocumentPickerAsset): Promise
 }
 
 /** Opens the system file browser for one JSON / text file and returns its content. */
-export async function pickJsonFile(): Promise<PickedText> {
+export function pickJsonFile(): Promise<PickedText> {
+  return whilePicking(chooseJson);
+}
+
+async function chooseJson(): Promise<PickedText> {
   let result: DocumentPicker.DocumentPickerResult;
   try {
     result = await DocumentPicker.getDocumentAsync({ type: JSON_PICKER_MIME_TYPES, copyToCacheDirectory: true, multiple: false });

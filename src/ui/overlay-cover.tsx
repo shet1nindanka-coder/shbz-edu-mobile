@@ -11,13 +11,14 @@
  *   <OverlayCoverSlot />                // BottomSheet, FileViewerModal and the modal routes render it
  *   useOverlayCovered()                 // overlays ignore "close" requests (hardware back) while covered
  *   <View {...coveredAccessibilityProps(covered)}>…</View>   // what lies under the cover leaves the a11y tree
+ *   useNativeWindows()                  // whether such a window is open: every one of them renders a slot
  *
  * WHY the accessibility props: an opaque view on top does not remove its siblings from the accessibility
  * tree. Android (TalkBack, Switch Access, Voice Access) would still read and activate them, and iOS
  * `accessibilityViewIsModal` only hides the siblings of the modal view itself, not those of its slot. So
  * every window hides its own content (never the slot) while a cover is up.
  */
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { View, type ViewProps } from 'react-native';
 
 import { absoluteFill } from './internal/layout';
@@ -74,8 +75,40 @@ export function useOverlayCovered(): boolean {
   return useSyncExternalStore(subscribe, read, read) !== null;
 }
 
+let windows = 0;
+const windowListeners = new Set<() => void>();
+
+function subscribeWindows(listener: () => void): () => void {
+  windowListeners.add(listener);
+  return () => {
+    windowListeners.delete(listener);
+  };
+}
+const hasWindow = (): boolean => windows > 0;
+
+/**
+ * Whether another native window is open now: a sheet, a dialog, a menu, a select, the viewer, the crop, a modal route — each of them draws a slot. iOS refuses
+ * to present a modal while another one is presented, and a window that came by itself would then never be seen: who opens one without a press (the question
+ * about the AI at the entry, 101 §7.2) waits until there is none. A system picker is not among them: `useSystemPicker` of `@/services/photos`.
+ */
+export function useNativeWindows(): boolean {
+  return useSyncExternalStore(subscribeWindows, hasWindow, hasWindow);
+}
+
+function useCountedWindow(): void {
+  useEffect(() => {
+    windows += 1;
+    windowListeners.forEach((listener) => listener());
+    return () => {
+      windows -= 1;
+      windowListeners.forEach((listener) => listener());
+    };
+  }, []);
+}
+
 /** Renders the current cover over its parent; nothing when there is none. Place it last inside the window root. */
 export function OverlayCoverSlot() {
+  useCountedWindow();
   const current = useSyncExternalStore(subscribe, read, read);
   if (current === null) return null;
   return <View style={absoluteFill}>{current}</View>;

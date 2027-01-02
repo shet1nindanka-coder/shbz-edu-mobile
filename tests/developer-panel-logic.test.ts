@@ -23,6 +23,7 @@ import {
   loginShownIds,
   modelLines,
   pickedStudents,
+  recipientOfEnter,
   retentionQuestionTexts,
   statSections,
   toggleRecipient,
@@ -223,6 +224,24 @@ test("filterRecipients: a login typed in full comes first", () => {
   ];
   assert.deepEqual(filterRecipients(namesakes, " Ivan.Petrov ").map((student) => student.id), ["1", "2", "19"]);
   assert.deepEqual(filterRecipients(namesakes, "ivan.petr").map((student) => student.id), ["2", "19", "1"]);
+});
+
+test("recipientOfEnter: the only one found, or a login typed in full; among namesakes it chooses nobody (101 R28)", () => {
+  const namesakes = [
+    { id: "2", name: "Иван Петров", login: "ivan.petrov2" },
+    { id: "1", name: "Иван Петров", login: "ivan.petrov" },
+  ];
+  const entered = (list: typeof students, query: string, ...picked: string[]) => recipientOfEnter(filterRecipients(list, query), query, new Set(picked))?.id ?? null;
+  assert.equal(entered(students, "орл"), "d");
+  assert.equal(entered(namesakes, "петров"), null);
+  assert.equal(entered(namesakes, " Ivan.Petrov "), "1");
+  assert.equal(entered(students, "zzz"), null);
+  // Nothing is typed: a school of one pupil as well.
+  assert.equal(entered([namesakes[0]!], "  "), null);
+  // One of the two is ticked already: the other one is meant.
+  assert.equal(entered(namesakes, "петров", "1"), "2");
+  assert.equal(entered(namesakes, "ivan.petrov", "1"), "2");
+  assert.equal(entered(namesakes, "петров", "1", "2"), null);
 });
 
 test("loginShownIds: namesakes always, everybody while a search is typed", () => {

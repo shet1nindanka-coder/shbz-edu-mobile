@@ -15,11 +15,14 @@ DEVELOPER. UI is bilingual (ru default, en).
 ## Source of truth
 
 `docs/spec/` is the specification extracted from the site's code. Precedence:
-`100-sync-contract` > `100-sync-*` > `99` > `98` > `97-*` > `96` > `95-*` > `94` > `93-*` > `92` > `91-*` > `90-*` > `00`–`09`.
+`101-sync-contract` > `101-sync-*` > `100-sync-contract` > `100-sync-*` > `99` > `98` > `97-*` > `96` > `95-*` > `94` > `93-*` > `92` > `91-*` > `90-*` > `00`–`09`.
 
+- `docs/spec/101-sync-contract.md` — the sync to the site of 01.01.2027 (site commits `353c6d2b..83601d6b`): A4 sheets of the whiteboard, named sheets,
+  who follows whom, the AI question at the entry, a mark pressed twice. **Single source of truth for everything it names** (13 client members, 147 methods,
+  44 screens); `docs/spec/101-sync-{board,rest}.md` rule on their areas where it is silent.
 - `docs/spec/100-sync-contract.md` — the sync to the site of 27.12.2026 (site commits `f8b186bc..353c6d2b`): the pupil's consent to
   the AI, work without it, the teacher's side of the consent, the legal documents and the platform rules of the staff. **Single
-  source of truth for everything it names** (13 client members, 145 methods, 44 screens);
+  source of truth for everything it names** where 101 is silent;
   `docs/spec/100-sync-{consent,student,staff}.md` rule on their areas where it is silent.
 
 0. `docs/spec/99-sync-contract.md` — the sync to the site of 24.12.2026 (site commits `47513190..f8b186bc`): number
@@ -99,7 +102,7 @@ Path alias: `@/*` → `src/*`.
 src/app/            expo-router routes ONLY. Route files are thin: they read params and render a screen from
                     src/screens. Layouts (`_layout.tsx`) define navigators. Owned by the shell.
 src/api/            ApiClient contract: `types/` (canonical types), `client.ts` (interface, 13 members,
-                    145 methods: shell, consent, studentStudy, studentWork, teacherStudents, accounts, planner, calls —
+                    147 methods: shell, consent, studentStudy, studentWork, teacherStudents, accounts, planner, calls —
                     parent calls, stats, content, developer, board, lessonCalls — the video call), `errors.ts`
                     (ApiError), `index.ts` (`useApi()`, client factory).
 src/mock/           MockApiClient: `store` (in-memory rows + persistence), `clock`, `fixtures/`, `members/`
@@ -209,8 +212,8 @@ Every hand-in of a lesson solution goes through `ctx.submissions` (96 R13); the 
 `ctx.limits.takeStudentAiSlot` / `takeTeacherPlanSlots` (96 R14); the only «when was the student last active» is `ctx.q.lastActivityAt`, no member counts it itself (99 §5.1); a
 teacher's mark tells the student through `ctx.notify.teacherMarked`; a student's presence is `ctx.lessons.markPresence` /
 `notePresence` (96 R12). A method not written yet throws `ctx.errors.notImplemented(…)` (501). Fixtures
-(`src/mock/fixtures/**`) change only together with a `FIXTURES_REVISION` bump (11 since the sync of
-27.12.2026; one bump per pushed change). **May the AI see a pupil's work** is asked of `ctx.ai` alone (`mode`, `off`, `hasConsent`: before the slot of a
+(`src/mock/fixtures/**`) change only together with a `FIXTURES_REVISION` bump (12 since the sync of
+01.01.2027; one bump per pushed change). **May the AI see a pupil's work** is asked of `ctx.ai` alone (`mode`, `off`, `hasConsent`: before the slot of a
 limit and again when the job runs); answers are written by `ctx.consent.record` alone; `ctx.q.isHandedIn` is the only «сдано» (100 §4, §3).
 `createTestMock({ consents: "fixtures" })` where the consent itself is tested, else everybody has one. Member tests use `createTestMock()` from `@/mock/testing`.
 
@@ -340,10 +343,16 @@ Rules:
 - **Accessibility** — touch targets ≥ 44 pt (the one exception: whiteboard tool buttons on a phone may be 36 pt
   wide, 94 R26, owner 22.12.2026), `accessibilityRole` / `accessibilityLabel` on controls.
 
-- **Consent to the AI** (owner 27.12.2026, 100 §4–§6) — the AI is open from the first day, and the pupil allows it himself when he first gives it
-  a solution: every new place where a solution goes to the AI opens `useAiConsent` (`@/components/ai-consent`), two equal buttons. A «no» of a parent or of the
+- **Consent to the AI** (owner 27.12.2026, 100 §4–§6) — the AI is open from the first day, and the pupil allows it himself **when he comes in** (owner
+  01.01.2027, 101 §7): `<AiConsentEntry />` of the root layout asks whom the server names (`asksAtEntry`), and only an answer closes it. A place where a solution
+  goes to the AI still opens `useAiConsent` (`@/components/ai-consent`) for whoever has not answered; two equal buttons. A «no» of a parent or of the
   school no pupil can lift. Without the AI a solution is **accepted** and waits for the teacher: «сдано, ждёт проверки» — one word on every list, page,
   calendar and bell (`homeworkWait`, `src/domain/homework-wait.ts`), overdue nowhere, also when it was sent late («после срока», muted). An AI pick for such a pupil runs on the teacher's wish alone (`<AiByNoteOnly>`).
+- **The whiteboard is A4 sheets** (owner 01.01.2027, 101 §3–§5) — 840 × 1188, always the whole width: a view goes through `clampSheetView`, a thing that is put on it
+  through the functions of `src/domain/whiteboard-sheet.ts`; the word is «лист», never «страница». Every pupil has a named sheet, and who writes where is
+  `canDrawOnSheet`, asked in the app **and** in the mock; names leave the mock short. What turns the sheet under a person goes through `follow.whenFree`: never under a hand that writes.
+- **A mark is never switched off while it is saved** (101 §10.1) — the last press wins: a page takes its queue from `useLastPress` (`@/services/lost-marks`), it is `busy`, not `disabled`.
+  A window that is leaving takes no press.
 - **Legal texts** — the consent window, the four documents, the message to a parent — are verbatim, with their version: never shortened, never a `<Hint>`, never
   repeated in `m.*`; the text diet does not apply to them.
 - **The rules of the platform** — a teacher or a developer who has not accepted them gets `403 legalRequired`: the gate stands in the place of every page, nobody is

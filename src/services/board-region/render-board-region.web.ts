@@ -15,13 +15,12 @@ function readImage(uri: string): Promise<HTMLImageElement | null> {
 
 function drawText(context: CanvasRenderingContext2D, text: BoardRegionRequest['texts'][number]): void {
   const metrics = textMetrics(text);
-  context.font = `${metrics.card ? 400 : 500} ${text.size}px ${FONT}`;
+  const { lineHeight } = metrics;
+  context.font = `${metrics.card ? 400 : 500} ${metrics.fontSize}px ${FONT}`;
   context.textBaseline = 'middle';
-  const lineHeight = text.size * metrics.lineHeight;
-  const blocks = textBlocks(text).map((block) => wrapLines(block, metrics.contentWidth, (part) => context.measureText(part).width));
+  const blocks = textBlocks(text).map(({ text: block, gap }) => ({ gap, lines: wrapLines(block, metrics.contentWidth, (part) => context.measureText(part).width) }));
   if (metrics.card) {
-    const lines = blocks.reduce((sum, block) => sum + block.length, 0);
-    const height = lines * lineHeight + metrics.gap * Math.max(0, blocks.length - 1) + metrics.padding * 2;
+    const height = blocks.reduce((sum, { gap, lines }) => sum + gap + lines.length * lineHeight, metrics.padding * 2);
     context.beginPath();
     context.roundRect(text.x, text.y, metrics.width, height, metrics.radius);
     context.fillStyle = REGION_SHEET;
@@ -32,12 +31,12 @@ function drawText(context: CanvasRenderingContext2D, text: BoardRegionRequest['t
   }
   context.fillStyle = metrics.color;
   let top = text.y + metrics.padding;
-  for (const block of blocks) {
-    for (const line of block) {
+  for (const { gap, lines } of blocks) {
+    top += gap;
+    for (const line of lines) {
       context.fillText(line, text.x + metrics.padding, top + lineHeight / 2);
       top += lineHeight;
     }
-    top += metrics.gap;
   }
 }
 
@@ -52,15 +51,15 @@ export async function renderBoardRegion(request: BoardRegionRequest): Promise<{ 
   context.fillStyle = REGION_SHEET;
   context.fillRect(0, 0, request.width, request.height);
 
-  context.fillStyle = REGION_GRID_LINE;
-  const lines = gridLines(request);
-  for (const x of lines.x) context.fillRect(x, 0, 1, request.height);
-  for (const y of lines.y) context.fillRect(0, y, request.width, 1);
-
   // The world of the board: the layers of the sheet, in its order.
   context.save();
   context.scale(request.scale, request.scale);
   context.translate(-request.box.minX, -request.box.minY);
+  context.fillStyle = REGION_GRID_LINE;
+  const { box } = request;
+  const lines = gridLines(request);
+  for (const x of lines.x) context.fillRect(x - 0.5, box.minY, 1, box.maxY - box.minY);
+  for (const y of lines.y) context.fillRect(box.minX, y - 0.5, box.maxX - box.minX, 1);
   for (const { picture, x, y, w, h } of images) if (picture) context.drawImage(picture, x, y, w, h);
   for (const text of request.texts) drawText(context, text);
   context.lineCap = 'round';

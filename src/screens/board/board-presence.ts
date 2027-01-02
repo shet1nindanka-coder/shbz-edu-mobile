@@ -14,7 +14,7 @@ import {
 } from '@/domain/whiteboard-select';
 
 import { DEFAULT_TIMERS, withTimeout, type BoardTimers } from './board-engine';
-import { PRESENCE_TIMEOUT_MS } from './board-logic';
+import { PRESENCE_TIMEOUT_MS, type BoardMemberAt } from './board-logic';
 
 export const PRESENCE_INTERVAL_MS = 50;
 export const VIEW_INTERVAL_MS = 200;
@@ -68,7 +68,8 @@ export type BoardPresenceOptions = {
 type Listener = () => void;
 
 export class BoardPresence {
-  members: WhiteboardMember[] = [];
+  /** Who is there, and on which sheet: from the list, then from each pointer that comes from another one. */
+  members: BoardMemberAt[] = [];
   readonly cursors = new Map<string, BoardCursor>();
   readonly trails = new Map<string, LaserTrail>();
 
@@ -76,13 +77,14 @@ export class BoardPresence {
   private readonly send: (update: Outgoing) => Promise<void>;
   private onViewListener: BoardPresenceOptions['onView'];
   private readonly timers: BoardTimers;
-  private membersByClient = new Map<string, WhiteboardMember>();
+  private membersByClient = new Map<string, BoardMemberAt>();
   /** The own clientId is in the presence list: the server accepts the pointer. */
   private joined = false;
   private outgoing: Outgoing | null = null;
   private readonly sender = { timer: null as unknown, lastAt: -Infinity, lastViewAt: -Infinity, inFlight: false };
   private frame: unknown = null;
   private idleTimer: unknown = null;
+  private joinListener: (() => void) | null = null;
   private readonly memberListeners = new Set<Listener>();
   private readonly overlayListeners = new Set<Listener>();
   private overlay: BoardOverlay = { at: 0, cursors: [], trails: [] };
@@ -105,6 +107,11 @@ export class BoardPresence {
     this.onViewListener = listener;
   }
 
+  /** The server has this device in its list again, and knows nothing of its sheet: the own view is told once more. */
+  onJoined(listener: (() => void) | null): void {
+    this.joinListener = listener;
+  }
+
   /* ───── store ───── */
 
   subscribeMembers = (listener: Listener): (() => void) => {
@@ -112,7 +119,7 @@ export class BoardPresence {
     return () => this.memberListeners.delete(listener);
   };
 
-  getMembers = (): WhiteboardMember[] => this.members;
+  getMembers = (): BoardMemberAt[] => this.members;
 
   /** Cursors and laser trails change many times a second: the overlay layer listens on its own. */
   subscribeOverlay = (listener: Listener): (() => void) => {
@@ -306,21 +313,33 @@ export class BoardPresence {
     this.joined = false;
   }
 
+  /** He has turned the sheets: in the list his round goes to another row. A new list only then — the pointers go without React. */
+  private cameTo(clientId: string, page: number): BoardMemberAt | undefined {
+    const member = this.membersByClient.get(clientId);
+    if (!member || member.page === page) return member;
+    const moved = { ...member, page, pageAt: this.timers.now() };
+    this.membersByClient.set(clientId, moved);
+    this.members = [...this.membersByClient.values()];
+    this.memberListeners.forEach((listener) => listener());
+    return moved;
+  }
+
   /** `presence` and `cursor` events; true when the event was one of them. */
   handle = (event: BoardStreamEvent): boolean => {
     if (event.type === 'presence') {
-      this.members = event.members;
-      this.membersByClient = new Map(event.members.map((member) => [member.clientId, member]));
+      this.members = event.members.map((member) => ({ ...member, pageAt: this.membersByClient.get(member.clientId)?.pageAt }));
+      this.membersByClient = new Map(this.members.map((member) => [member.clientId, member]));
       const joined = event.members.some((member) => member.clientId === this.clientId);
       const justJoined = joined && !this.joined;
       this.joined = joined;
       this.memberListeners.forEach((listener) => listener());
+      if (justJoined) this.joinListener?.();
       if (justJoined && this.outgoing) this.schedule();
       return true;
     }
     if (event.type !== 'cursor') return false;
     if (event.clientId === this.clientId) return true;
-    const member = this.membersByClient.get(event.clientId);
+    const member = this.cameTo(event.clientId, event.page);
     this.placeCursor(event.clientId, member, event);
     const color = presenceColor(member?.userId ?? event.clientId);
     for (const segment of event.trail) {

@@ -131,7 +131,8 @@ export function TargetChooser({ header, searchPlaceholder, searchLabel = searchP
       {!data ? (
         noList
       ) : (
-        <View style={styles.section} testID={`${testID}-list`}>
+        // The students of the last search, pale until those of this one are here: as in «Ученики».
+        <View style={[styles.section, portion.switching ? styles.stale : null]} testID={`${testID}-list`}>
           {data.students.length > 0 ? (
             <ListCard>
               {linesOf(data.students, columns).map((line, index, lines) => (
@@ -200,5 +201,6 @@ const useStyles = makeStyles((t) => ({
   // As high as its neighbour with a login under the name: one hairline.
   row: { flexGrow: 1 },
   section: { gap: t.space.sm },
+  stale: { opacity: 0.55 },
   note: { paddingHorizontal: t.space.card },
 }));

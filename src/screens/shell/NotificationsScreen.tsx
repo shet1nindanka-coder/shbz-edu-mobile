@@ -10,6 +10,7 @@ import { useRole } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, EmptyState, FactLine, LoadingState, PressableScale, Text, TextButton, accessibilityLabelOf } from '@/ui';
 
+import { bellNews } from './bell-news';
 import { bellOrder, bodyFacts, heldTitle, newsKey, rowTime, staffRowText, studentRowTarget, studentRowText, unreadOfSameLesson } from './notification-row';
 import { useBellHomeworks, useBellLessons, useMarkNotificationsRead, useNotifications } from './use-shell-data';
 
@@ -47,8 +48,12 @@ export function NotificationsScreen() {
     void refetch();
   }, [refetch]);
 
-  // News that arrives while the sheet is open is highlighted for a moment, also a known row that has been raised again; the
-  // first load is not.
+  // News is highlighted for a moment: what has come while the bell was closed, as the sheet opens, and what arrives in the open sheet, also a known row that
+  // has been raised again. The first load is not.
+  useEffect(() => {
+    bellNews.setOpen(true);
+    return () => bellNews.setOpen(false);
+  }, []);
   const known = useRef<Set<string> | null>(null);
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   const items = notifications.data?.notifications;
@@ -61,14 +66,16 @@ export function NotificationsScreen() {
   if (items && (order === null || keys.join() !== order.join())) setOrder(keys);
   useEffect(() => {
     if (!items) return;
+    const rows = items.map(newsKey);
     if (known.current === null) {
-      known.current = new Set(items.map(newsKey));
-      return;
+      const waited = bellNews.take(items);
+      known.current = new Set(rows.filter((key) => !waited.has(key)));
     }
-    const arrived = items.map(newsKey).filter((key) => !known.current?.has(key));
+    const arrived = rows.filter((key) => !known.current?.has(key));
     if (arrived.length === 0) return;
     arrived.forEach((key) => known.current?.add(key));
-    setFresh(new Set(arrived));
+    // Beside those the sheet has opened with: its own reading comes within their moment.
+    setFresh((lit) => new Set([...lit, ...arrived]));
   }, [items]);
   // A clock of its own: the list may change while a row is lit («Прочитать все», a photo taken back), which must not leave
   // the row lit until the sheet is closed.

@@ -53,7 +53,7 @@ describe("board stream: the handshake", () => {
       anna.events.map((event) => event.type),
       ["connected", "presence"],
     );
-    assert.deepEqual(anna.of("presence")[0]?.members, [{ clientId: "c_anna", userId: ID.anna, name: mock.store.users.get(ID.anna)?.name, role: "leader" }]);
+    assert.deepEqual(anna.of("presence")[0]?.members, [{ clientId: "c_anna", userId: ID.anna, name: "Анна П.", role: "leader" }]);
     assert.deepEqual(mock.ctx.board.members(LIVE).map((member) => member.clientId), ["c_anna"]);
     anna.unsubscribe();
   });
@@ -430,7 +430,7 @@ describe("board stream: live chunks and cursors", () => {
   it("a live chunk on a missing page is 400 boardBadPage; a malformed chunk is 400 invalidData", async () => {
     const mock = boardMock();
     await as(mock, LOGIN.anna);
-    await rejectsWith(mock.api.board.sendLive(LIVE, chunk("c_anna", 0, { page: 2 })), "boardBadPage", 400);
+    await rejectsWith(mock.api.board.sendLive(LIVE, chunk("c_anna", 0, { page: 9 })), "boardBadPage", 400);
     await rejectsWith(mock.api.board.sendLive(LIVE, chunk("c_anna", 0, { strokeId: "bad" })), "invalidData", 400);
     await rejectsWith(mock.api.board.sendLive(LIVE, chunk("c_anna", 0, { color: "red" })), "invalidData", 400);
   });
@@ -452,7 +452,7 @@ describe("board stream: live chunks and cursors", () => {
     // Not joined, joined by someone else, malformed.
     await rejectsWith(mock.api.board.sendPresence(LIVE, cursor("c_nobody")), "invalidData", 400);
     await rejectsWith(mock.api.board.sendPresence(LIVE, cursor("c_artem")), "invalidData");
-    await rejectsWith(mock.api.board.sendPresence(LIVE, { ...cursor("c_anna"), page: 30 }), "invalidData");
+    await rejectsWith(mock.api.board.sendPresence(LIVE, { ...cursor("c_anna"), page: 60 }), "invalidData");
     anna.unsubscribe();
     // After leaving, the client id is not a member any more.
     await rejectsWith(mock.api.board.sendPresence(LIVE, cursor("c_anna")), "invalidData");

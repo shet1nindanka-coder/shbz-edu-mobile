@@ -6,7 +6,7 @@ export { Avatar, type AvatarProps } from './avatar';
 export { Badge, type BadgeProps, type BadgeTone } from './badge';
 export { BottomSheet, useSheetWide, type BottomSheetProps } from './bottom-sheet';
 export { SheetSplit, type SheetSplitProps } from './sheet-split';
-export { OverlayCoverSlot, coveredAccessibilityProps, isOverlayCovered, setOverlayCover, useOverlayCovered } from './overlay-cover';
+export { OverlayCoverSlot, coveredAccessibilityProps, isOverlayCovered, setOverlayCover, useNativeWindows, useOverlayCovered } from './overlay-cover';
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './button';
 export { Card, CardPressArea, SurfaceScope, useInsideSurface, useOnSheet, type CardPressAreaProps, type CardProps, type CardVariant } from './card';
 export {

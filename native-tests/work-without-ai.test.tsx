@@ -5,7 +5,8 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import type { BoardPointer } from '@/screens/board/board-pointer';
 
-import { byTestId, hasTestId, tap, visibleText, visit, wait } from './support/drive';
+import { byTestId, hasTestId, tap, visibleText, visit, wait, type VisitOptions } from './support/drive';
+import { passEntry } from './support/entry';
 import { device } from './support/fakes';
 import { T0, type AppHandle } from './support/launch';
 import { keepPickedPhotosWhole, showHomeworkNumber } from './support/student';
@@ -68,6 +69,17 @@ const dismiss = async (app: AppHandle) => {
   await app.rntl.fireEvent.press(close);
   await wait(app, 1_000, 'the window has gone');
 };
+/** Кирилл has passed the question at the entry by, his answer could not be recorded (101 §7.3): he is the one who is asked where he hands in. */
+const kirill = (url: string, arrange?: VisitOptions['arrange']) =>
+  visit({
+    as: KIRILL,
+    url,
+    consents: 'fixtures',
+    arrange: async (app) => {
+      passEntry('usr_kirill');
+      await arrange?.(app);
+    },
+  });
 /** One photo through the button of the page. With the AI it goes up by itself; without it — waits for the press (`handOver`). */
 const attach = async (app: AppHandle, index = 1) => {
   await tap(app, '#homework-hand-in');
@@ -94,7 +106,7 @@ const checksOf = (app: AppHandle, id: string) => app.mock.backend.store.homework
 
 describe('«Сдать на проверку» of one who has not been asked (100 §5.3)', () => {
   it('asks before the check; closed, nothing starts and the photo stays; allowed, the check starts by itself', async () => {
-    const app = await visit({ as: KIRILL, url: OPEN, consents: 'fixtures' });
+    const app = await kirill(OPEN);
     await attach(app);
     expect(asked(app)).toBe(false);
     await tap(app, '#homework-check-start');
@@ -111,7 +123,7 @@ describe('«Сдать на проверку» of one who has not been asked (10
   });
 
   it('«Без нейросети»: no check, the page says who checks and why; turned on under his photos, it checks them at once', async () => {
-    const app = await visit({ as: KIRILL, url: OPEN, consents: 'fixtures' });
+    const app = await kirill(OPEN);
     await attach(app);
     await tap(app, '#homework-check-start');
     await answer(app, 'decline');
@@ -142,7 +154,7 @@ describe('«Сдать на проверку» of one who has not been asked (10
   });
 
   it('without the internet he is not asked: the press is answered as ever', async () => {
-    const app = await visit({ as: KIRILL, url: OPEN, consents: 'fixtures' });
+    const app = await kirill(OPEN);
     await attach(app);
     await net(app, false);
     await tap(app, '#homework-check-start');
@@ -154,7 +166,7 @@ describe('«Сдать на проверку» of one who has not been asked (10
   });
 
   it('closed after «Разрешаю», before the check: the answer is there, and nothing starts by itself', async () => {
-    const app = await visit({ as: KIRILL, url: OPEN, consents: 'fixtures', arrange: ({ mock }) => mock.controls.set('forceNextError', { method: 'studentWork.startHomeworkCheck', error: 'serviceUnavailable', times: 1 }) });
+    const app = await kirill(OPEN, ({ mock }) => mock.controls.set('forceNextError', { method: 'studentWork.startHomeworkCheck', error: 'serviceUnavailable', times: 1 }));
     await attach(app);
     await tap(app, '#homework-check-start');
     await answer(app, 'allow');
@@ -258,7 +270,7 @@ describe('a homework without the AI (100 §5.6)', () => {
   // The review of round 9: with the AI on a shot nobody had sent stood like one the server has.
   it('a shot that is on the phone alone says so as soon as it is not held any more', async () => {
     const answerOf = (aiAllowed: boolean) => ({ studentId: 'usr_kirill', givenBy: 'student' as const, signerName: 'Кирилл Зайцев', aiAllowed });
-    const app = await visit({ as: KIRILL, url: OPEN, consents: 'fixtures', arrange: ({ mock }) => void mock.backend.consent.record(answerOf(false)) });
+    const app = await kirill(OPEN, ({ mock }) => void mock.backend.consent.record(answerOf(false)));
     await attach(app);
     expect(hasTestId(app, 'homework-photos-waiting')).toBe(false);
     app.mock.backend.consent.record(answerOf(true));
@@ -428,7 +440,7 @@ describe('a number of the lesson (100 §5.2)', () => {
   };
 
   it('asks over the open window with the shots; closed, they stay there; without the AI the solution waits for the teacher at once', async () => {
-    const app = await visit({ as: KIRILL, url: '/student/lesson', consents: 'fixtures' });
+    const app = await kirill('/student/lesson');
     const number = await takeShot(app);
     await tap(app, '#lesson-preview-send');
     expect(asked(app)).toBe(true);
@@ -443,7 +455,7 @@ describe('a number of the lesson (100 §5.2)', () => {
   });
 
   it('allowed, the solution goes to the check by itself', async () => {
-    const app = await visit({ as: KIRILL, url: '/student/lesson', consents: 'fixtures' });
+    const app = await kirill('/student/lesson');
     await takeShot(app);
     await tap(app, '#lesson-preview-send');
     await answer(app, 'allow');
@@ -452,7 +464,7 @@ describe('a number of the lesson (100 §5.2)', () => {
   });
 
   it('«Отправить ещё раз» asks beside the page, and the same shots go', async () => {
-    const app = await visit({ as: KIRILL, url: '/student/lesson', consents: 'fixtures' });
+    const app = await kirill('/student/lesson');
     const number = await openNumber(app);
     await net(app, false);
     await takeShot(app, number);
@@ -473,8 +485,10 @@ describe('the whiteboard (100 §5.2, §5.3)', () => {
   const pointer = () => (globalThis as unknown as { boardPointer: BoardPointer }).boardPointer;
   const lessonOf = async (app: AppHandle) => (await now(app, app.mock.studentWork.getLiveLesson())).active!;
   const openBoard = async (consents: 'fixtures' | 'all' = 'fixtures') => {
-    const app = await visit({ as: KIRILL, url: '/student/lesson', consents });
+    const app = await visit({ as: KIRILL, url: '/student/lesson', consents, arrange: () => passEntry('usr_kirill') });
     const lesson = await lessonOf(app);
+    // Nobody else draws: the tree settles at once, and the line that goes by itself is still there to be read.
+    app.mock.controls.set('boardScript', false);
     await app.open(`/board/${lesson.lessonId}`);
     return { app, lesson };
   };

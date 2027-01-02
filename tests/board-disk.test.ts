@@ -102,15 +102,23 @@ test("a day later, and of a broken value, there is nothing", async () => {
   }
 });
 
-test("a board that has grown too long keeps its beginning; a page he has added is kept, a lock is not", async () => {
+test("a board that has grown too long keeps its beginning; the lock and the sheet of the class are not kept", async () => {
   const { storage, rows } = phone();
   const disk = createBoardDisk({ storage, pauseMs: 2 });
-  disk.save(PLACE, [{ type: "state", pageCount: 2, studentsLocked: true }, { type: "state", teacherPage: 1 }, ...["a", "b", "c", "d"].map((id) => line(id, 20_000))]);
+  disk.save(PLACE, [{ type: "state", studentsLocked: true }, { type: "state", teacherPage: 1 }, ...["a", "b", "c", "d"].map((id) => line(id, 20_000))]);
   await wait(20);
   const kept = await createBoardDisk({ storage }).read(PLACE);
-  assert.deepEqual(kept[0], { type: "state", pageCount: 2 });
-  assert.deepEqual(ids(kept.slice(1)), ["a", "b", "c"]);
+  assert.deepEqual(ids(kept), ["a", "b", "c"]);
   assert.ok((rows.get(BOARD_DISK_STORAGE_KEY)?.length ?? 0) < 257 * 1024);
+});
+
+test("the page an older app has added is dropped alone: the lines beside it are still sent", async () => {
+  const { storage, rows } = phone();
+  const old = [{ type: "state", pageCount: 3 }, line("a", 10), line("b", 10)];
+  rows.set(BOARD_DISK_STORAGE_KEY, JSON.stringify({ [PLACE]: { at: Date.now(), ops: old } }));
+  assert.deepEqual(ids(await createBoardDisk({ storage }).read(PLACE)), ["a", "b"]);
+  rows.set(BOARD_DISK_STORAGE_KEY, JSON.stringify({ [PLACE]: { at: Date.now(), ops: old.slice(0, 1) } }));
+  assert.deepEqual(await createBoardDisk({ storage }).read(PLACE), []);
 });
 
 test("a storage that fails takes nothing down with it", async () => {

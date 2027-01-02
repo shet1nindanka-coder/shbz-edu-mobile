@@ -1,5 +1,5 @@
 /**
- * The scripted participant of the lesson whiteboard [MOBILE] (docs/spec/93-sync-whiteboard.md §3.6.6).
+ * The scripted participant of the lesson whiteboard [MOBILE] (docs/spec/93-sync-whiteboard.md §3.6.6, 101-sync-board.md §3.5).
  *
  * The owner's rule for this sync: realtime is simulated by a scripted fake participant on the mock clock, so that
  * one device shows everything the site shows between two browsers — someone else's cursor with a name, a line
@@ -9,11 +9,16 @@
  * - **Who.** When a real viewer's stream opens, ONE other person of that lesson joins (clientId `fake_<userId>`):
  *   for a student viewer the primary teacher, else the first co-teacher, else another participant; for a leader or
  *   developer viewer the first participant by name. Never the viewer himself. Listed in `presence` like a real
- *   member; it leaves when the last real stream of the lesson closes (or the Demo data switch is turned off).
+ *   member; it leaves when the last real stream of the lesson closes (or the Demo data switch is turned off). With it
+ *   come up to three quiet ones, participants who have come: they are in the list, each on his own sheet, move a pointer now and then and hear a
+ *   call; they draw nothing. Without them the list of sheets would show one person.
+ * - **Where.** On one A4 sheet, never beside it. A leader turns the sheets after each round of scenes — the real `state` op —, and in a group sends
+ *   everybody to their sheets once and calls them back once (R15): otherwise the toasts and «Мой лист» are never seen on one device. A student is on
+ *   his OWN sheet in a group, else on the leader's; called, he goes. What it shows of the sheet stands still and moves only for a place that is not
+ *   in it: whoever follows would otherwise see the sheet sway.
  * - **Rules.** It goes through the very functions a real caller does (`BoardScriptHost` = the board rules: access,
- *   phase, caps, `canDrawOnWhiteboard`, the presence check). A student fake does not draw while the students are
- *   locked (its cursor keeps moving); nobody's fake draws past 40 own items; it never changes the state; it is
- *   always on the leader's page (`state.teacherPage`), like a following student.
+ *   phase, caps, `canDrawOnSheet`, the presence check). A student fake does not draw while the students are
+ *   locked (its cursor keeps moving), nor on another pupil's sheet; nobody's fake draws past 40 own items.
  * - **Presence.** Being on the board counts as being at the lesson for a real student only: the script never marks
  *   attendance (96 R12).
  * - **Determinism.** Every random choice comes from one PRNG per lesson, seeded by the lesson id, and every delay
@@ -24,6 +29,7 @@ import type {
   PresenceView,
   StrokeData,
   TextData,
+  WhiteboardCall,
   WhiteboardConditionGroup,
   WhiteboardItem,
   WhiteboardMember,
@@ -33,13 +39,16 @@ import type {
 } from "@/api/types";
 import {
   WHITEBOARD_PEN_COLORS,
-  canDrawOnWhiteboard,
+  canDrawOnSheet,
   itemBounds,
   newWhiteboardItemId,
+  strokeBounds,
   thinStrokePoints,
-  unionBounds,
   type Box,
 } from "@/domain/whiteboard";
+import { BOARD_CARD, BOARD_CARD_BASE_SIZE } from "@/domain/whiteboard-card";
+import { ownSheets } from "@/domain/whiteboard-owners";
+import { SHEET, SHEET_CELL, clampToSheet, placeCardOnSheet } from "@/domain/whiteboard-sheet";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { format } from "@/lib/i18n/format";
 
@@ -59,8 +68,9 @@ export type BoardScriptHost = {
   applyOps(user: MockUser, lessonId: string, input: unknown): ApplyBoardOpsResult;
   sendLive(user: MockUser, lessonId: string, input: unknown): void;
   sendPresence(user: MockUser, lessonId: string, input: unknown): void;
+  callStudents(user: MockUser, lessonId: string, input: unknown): void;
   /** Joins the presence list; returns the leave function. */
-  join(lessonId: string, member: WhiteboardMember): () => void;
+  join(lessonId: string, user: Pick<MockUser, "id" | "name">, as: Pick<WhiteboardMember, "clientId" | "role">): () => void;
   /** Whether any board item (any lesson, removed ones included) has this id. */
   hasItem(id: string): boolean;
   /** The numbers of the lesson with their conditions, in the order of «Условие на доску» (`getWhiteboardConditions`). */
@@ -73,6 +83,8 @@ export interface MockBoardScript {
   /** The fake of the lesson leaves (no-op when none runs). */
   stop(lessonId: string): void;
   stopAll(): void;
+  /** A leader has called the students: to his sheet, or each to his own (`callStudents` of the board rules). */
+  called(lessonId: string, to: WhiteboardCall): void;
   /** The fake participant of the lesson now, or null. */
   participant(lessonId: string): WhiteboardMember | null;
 }
@@ -101,12 +113,51 @@ export const BOARD_SCRIPT_TIMINGS = {
   laserGapMs: 250,
   /** The fake stops drawing once it has this many items on the board. */
   maxOwnItems: 40,
-  /** More scripted lines than this on the board: the oldest one is erased. */
-  keepStrokes: 4,
+  /** More scripted lines than this on the open sheet: the oldest of it is erased. */
+  keepStrokes: 2,
+  /** After a leader has turned the sheet: who was with him has come along before the call is heard. */
+  callAfterTurnMs: 900,
+  /** A quiet one says on which sheet he is, and then moves his pointer every 12…20 s. */
+  quietFirstMs: 400,
+  quietMinMs: 12_000,
+  quietMaxMs: 20_000,
 } as const;
 
-/** The condition card as the site puts it (`putText`), and how far under the page's content the script lays it. */
-const CARD = { width: 560, size: 16, color: "#1f2328", gap: 48 } as const;
+/** After which round of scenes a leader of a group sends everybody to their own sheets, and after which he calls them to his (once a run each, R15). */
+export const BOARD_SCRIPT_CALLS: Readonly<Record<number, WhiteboardCall>> = { 2: "own", 4: "teacher" };
+
+/** Participants who have come beside the one that draws. */
+const MAX_QUIET = 3;
+
+/** Where a line may begin on the sheet: the shapes reach ~220 to the right and ~80 up and down of it. */
+const ORIGINS = { minX: 60, maxX: 560, minY: 100, maxY: 1080 } as const;
+/** How much of the sheet, at its full width, the fake has before its eyes. */
+const SEEN_HEIGHT = 900;
+/** Another place is tried this many times before a line may cross what is drawn. */
+const FREE_PLACE_TRIES = 12;
+
+/** The condition card as the site puts it (`putText`). */
+const CARD = { x: SHEET_CELL * 2, y: SHEET_CELL, w: BOARD_CARD.width, size: BOARD_CARD_BASE_SIZE, color: "#1f2328" } as const;
+/** Letters in a line of a card, roughly: the mock has no layout, and a card that is put a little lower covers nothing. */
+const CARD_LINE_LETTERS = 60;
+
+/** About how high a card is, board units (the screen measures it: `estimateBoardCardHeight`). */
+function cardHeight(text: string): number {
+  const lines = text.split("\n").filter((line) => line.trim().length > 0);
+  // The number and the statement make one line.
+  const joined = lines.length > 1 ? [`${lines[0]} ${lines[1]}`, ...lines.slice(2)] : lines;
+  const rows = joined.reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / CARD_LINE_LETTERS)), 0);
+  return rows * BOARD_CARD.lineHeight + Math.max(0, joined.length - 1) * BOARD_CARD.lineGap + BOARD_CARD.padding * 2;
+}
+
+/** The place of an item on the sheet; of a card by its text. */
+function placeOf(item: WhiteboardItem): Box {
+  const box = itemBounds(item);
+  return item.kind === "TEXT" ? { ...box, maxY: Math.max(box.maxY, box.minY + cardHeight((item.data as TextData).text)) } : box;
+}
+
+const touches = (left: Box, right: Box, air: number): boolean =>
+  left.minX < right.maxX + air && left.maxX > right.minX - air && left.minY < right.maxY + air && left.maxY > right.minY - air;
 
 /** The clientId of the fake: `fake_<userId>` passes the site's `parseClientId` for every fixture id. */
 export function boardScriptClientId(userId: string): string {
@@ -222,6 +273,9 @@ const CYCLE: readonly Scene[] = ["walk", "stroke", "laser", "walk", "stroke"];
 
 type LiveDraft = { strokeId: string; page: number; nextSeq: number; color: string; width: number };
 
+/** One who has come and only looks. */
+type Quiet = { user: MockUser; clientId: string; x: number; y: number; leave: () => void; gone: boolean };
+
 type Run = {
   lessonId: string;
   user: MockUser;
@@ -233,16 +287,21 @@ type Run = {
   x: number;
   y: number;
   page: number;
+  /** Called to the leader, or on his own sheet (a student of a group). */
+  called: WhiteboardCall;
   /** The scripted lines, oldest first. */
   strokes: string[];
-  /** Rounds of `CYCLE` played. */
+  /** Scenes of `CYCLE` played. */
   scene: number;
+  /** Rounds of `CYCLE` after which a leader has turned the sheet. */
+  rounds: number;
   /** The leader's card scene has been played in this run (it may have had no card to put). */
   carded: boolean;
   /** Laser touch number (`LaserSegment.s`). */
   touch: number;
-  /** Phase of the slow pan of the visible box. */
-  pan: number;
+  /** The first line of the sheet before its eyes. */
+  seenTop: number;
+  quiet: Quiet[];
   /** The line being written now (cancelled when the run stops half-way). */
   live: LiveDraft | null;
   stopped: boolean;
@@ -295,54 +354,71 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
     return found !== null && found.phase === "open";
   };
 
+  /** On which sheet he is: a student of a group on his own one until he is called, everybody else on the leader's. */
+  const sheetOf = (run: Run, user: MockUser, role: WhiteboardRole): number => {
+    const state = host.state(run.lessonId);
+    const own = role === "student" && run.called === "own" ? ownSheets(state.owners, user.id)[0] : undefined;
+    return own ?? state.teacherPage;
+  };
+
   const syncPage = (run: Run): number => {
-    run.page = host.state(run.lessonId).teacherPage;
-    return run.page;
+    const page = sheetOf(run, run.user, run.role);
+    if (page !== run.page) run.seenTop = 0;
+    run.page = page;
+    return page;
   };
 
-  /** Where the fake works: the content of its page (at least 1200 × 800 world units around its centre). */
-  const workBox = (run: Run): Box => {
-    const content = unionBounds(
-      host
-        .items(run.lessonId)
-        .filter((item) => item.page === run.page)
-        .map((item) => itemBounds(item)),
-    );
-    const centreX = content ? (content.minX + content.maxX) / 2 : 600;
-    const centreY = content ? (content.minY + content.maxY) / 2 : 400;
-    const halfWidth = Math.max(600, content ? (content.maxX - content.minX) / 2 + 40 : 0);
-    const halfHeight = Math.max(400, content ? (content.maxY - content.minY) / 2 + 40 : 0);
-    return { minX: centreX - halfWidth, minY: centreY - halfHeight, maxX: centreX + halfWidth, maxY: centreY + halfHeight };
+  /** The part of the sheet before its eyes (`view` — what «следить» follows): the full width, and still. */
+  const viewBox = (run: Run): PresenceView => ({ minX: 0, minY: run.seenTop, maxX: SHEET.width, maxY: run.seenTop + SEEN_HEIGHT });
+
+  /** The next place is not in sight: the sheet is scrolled to it, once. */
+  const lookAt = (run: Run, box: Box): void => {
+    if (box.minY >= run.seenTop && box.maxY <= run.seenTop + SEEN_HEIGHT) return;
+    run.seenTop = round1(Math.min(SHEET.height - SEEN_HEIGHT, Math.max(0, box.minY - SEEN_HEIGHT / 3)));
   };
 
-  /** A point in the inner part of the box (the shapes reach ~220 to the right and ~60 up / down). */
-  const pointIn = (run: Run, box: Box): Point => {
-    const width = box.maxX - box.minX;
-    const height = box.maxY - box.minY;
-    return { x: round1(box.minX + width * (0.15 + 0.5 * run.rng())), y: round1(box.minY + height * (0.2 + 0.6 * run.rng())) };
+  /** What lies on the open sheet. */
+  const taken = (run: Run): Box[] => host.items(run.lessonId).filter((item) => item.page === run.page).map(placeOf);
+
+  const randomPoint = (run: Run): Point => ({
+    x: round1(ORIGINS.minX + (ORIGINS.maxX - ORIGINS.minX) * run.rng()),
+    y: round1(ORIGINS.minY + (ORIGINS.maxY - ORIGINS.minY) * run.rng()),
+  });
+
+  /** A point of the sheet; it comes into sight. */
+  const pointIn = (run: Run): Point => {
+    const point = randomPoint(run);
+    lookAt(run, { minX: point.x, minY: point.y - 60, maxX: point.x, maxY: point.y + 60 });
+    return point;
   };
 
-  /** The visible box of the fake, panned slowly (`view` — what «следить» follows). */
-  const viewBox = (run: Run): PresenceView => {
-    const box = workBox(run);
-    run.pan += 0.15;
-    const dx = 48 * Math.sin(run.pan);
-    const dy = 24 * Math.sin(run.pan * 0.6);
-    return { minX: round1(box.minX + dx), minY: round1(box.minY + dy), maxX: round1(box.maxX + dx), maxY: round1(box.maxY + dy) };
+  /** A line on free paper: the first of a few places where it touches nothing, else the last of them. It comes into sight. */
+  const freeLine = (run: Run, shape: (origin: Point, rng: () => number) => number[]): number[] => {
+    const others = taken(run);
+    let points: number[] = [];
+    for (let attemptNo = 0; attemptNo < FREE_PLACE_TRIES; attemptNo += 1) {
+      points = shape(randomPoint(run), run.rng).map(round1);
+      const box = strokeBounds(points);
+      if (!others.some((other) => touches(box, other, SHEET_CELL / 2))) break;
+    }
+    lookAt(run, strokeBounds(points));
+    return points;
   };
 
+  /** His pointer never leaves the sheet: a curve of a walk may bend past its edge. */
   const sendCursor = (run: Run, extra: { page?: number; laser?: boolean; trail?: { s: number; p: number[] }[]; view?: PresenceView | null } = {}): boolean =>
-    attempt(() =>
+    attempt(() => {
+      const { x, y } = clampToSheet(run.x, run.y);
       host.sendPresence(run.user, run.lessonId, {
         clientId: run.clientId,
         page: extra.page ?? syncPage(run),
-        x: round1(run.x),
-        y: round1(run.y),
+        x: round1(x),
+        y: round1(y),
         laser: extra.laser ?? false,
         trail: extra.trail ?? [],
         view: extra.view ?? null,
-      }),
-    );
+      });
+    });
 
   /** The fake's batch through the real `applyOps`; null when refused (phase over, locked, caps …). */
   const applyOps = (run: Run, ops: WhiteboardOp[]): ApplyBoardOpsResult | null => {
@@ -361,14 +437,14 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
 
   const ownItems = (run: Run): WhiteboardItem[] => host.items(run.lessonId).filter((item) => item.authorId === run.user.id);
 
-  /** Scripted lines still on the board, oldest first. */
+  /** Scripted lines still on the open sheet, oldest first. */
   const liveStrokes = (run: Run): string[] => {
-    const present = new Set(host.items(run.lessonId).map((item) => item.id));
-    run.strokes = run.strokes.filter((id) => present.has(id));
-    return run.strokes;
+    const pages = new Map(host.items(run.lessonId).map((item) => [item.id, item.page]));
+    run.strokes = run.strokes.filter((id) => pages.has(id));
+    return run.strokes.filter((id) => pages.get(id) === run.page);
   };
 
-  const canDraw = (run: Run): boolean => canDrawOnWhiteboard(run.role, host.state(run.lessonId)) && ownItems(run).length < T.maxOwnItems;
+  const canDraw = (run: Run): boolean => canDrawOnSheet(run.role, run.user.id, host.state(run.lessonId), run.page) && ownItems(run).length < T.maxOwnItems;
 
   /** Moves the cursor along a soft curve; with `withView` every fourth event carries the visible box. */
   const move = (run: Run, target: Point, durationMs: number, withView: boolean, done: (completed: boolean) => void): void => {
@@ -416,14 +492,12 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
   const walk = (run: Run, done: () => void): void => {
     syncPage(run);
     const duration = T.walkMinMs + (T.walkMaxMs - T.walkMinMs) * run.rng();
-    move(run, pointIn(run, workBox(run)), duration, true, () => done());
+    move(run, pointIn(run), duration, true, () => done());
   };
 
   const stroke = (run: Run, done: () => void): void => {
     const page = syncPage(run);
-    const origin = pointIn(run, workBox(run));
-    const shape = SHAPES[Math.floor(run.rng() * SHAPES.length)] ?? SHAPES[0]!;
-    const points = shape(origin, run.rng).map(round1);
+    const points = freeLine(run, SHAPES[Math.floor(run.rng() * SHAPES.length)] ?? SHAPES[0]!);
     const color = WHITEBOARD_PEN_COLORS[Math.floor(run.rng() * WHITEBOARD_PEN_COLORS.length)] ?? WHITEBOARD_PEN_COLORS[0];
     const width = run.rng() < 0.75 ? 4 : 2;
     const strokeId = freshId(run);
@@ -487,7 +561,7 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
 
   const laser = (run: Run, done: () => void): void => {
     syncPage(run);
-    const centre = pointIn(run, workBox(run));
+    const centre = pointIn(run);
     const [circleMs, zigzagMs] = T.laserTouchMs;
     const touch = (shape: (t: number) => Point, durationMs: number, next: (completed: boolean) => void) => {
       const s = run.touch;
@@ -524,27 +598,30 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
     });
   };
 
-  /** A leader puts the condition of the first number that has none on the board yet; no such number — a walk. */
+  /**
+   * A leader puts the condition of the first number that has none on the board yet, of the pupil whose sheet is open first; no such number — a walk.
+   */
   const card = (run: Run, done: () => void): void => {
     const page = syncPage(run);
     const items = host.items(run.lessonId);
     const onBoard = new Set(items.flatMap((item) => (item.kind === "TEXT" ? [(item.data as TextData).text.split("\n", 1)[0]?.trim() ?? ""] : [])));
     // The script writes in the school's language, whatever language the viewer reads.
     const sign = getDictionary("ru").common.numberSign;
+    const owner = host.state(run.lessonId).owners[page]?.id;
     const next = host
       .conditions(run.lessonId)
+      .sort((left, right) => Number(right.studentId === owner) - Number(left.studentId === owner))
       .flatMap((group) => group.items)
       .find((item) => item.conditionLatex && !onBoard.has(format(sign, { n: item.number })));
     if (!next) return walk(run, done);
 
-    // Below everything on the page, at its left edge: the card covers nothing.
-    const content = unionBounds(items.filter((item) => item.page === page).map((item) => itemBounds(item)));
-    const at = { x: Math.round(content?.minX ?? 80), y: Math.round((content?.maxY ?? 0) + CARD.gap) };
-    move(run, at, T.approachMs, false, (completed) => {
-      if (completed) {
-        const data: TextData = { ...at, text: `${format(sign, { n: next.number })}\n\n${next.conditionLatex}`, color: CARD.color, size: CARD.size, card: true, w: CARD.width };
-        applyOps(run, [{ type: "create", items: [{ id: freshId(run), page, kind: "TEXT", data }] }]);
-      }
+    const text = `${format(sign, { n: next.number })}\n\n${next.conditionLatex}`;
+    const box: Box = { minX: CARD.x, minY: CARD.y, maxX: CARD.x + CARD.w, maxY: CARD.y + cardHeight(text) };
+    // On free paper from the first line it sees (the site's `placeCardOnSheet`).
+    const data = placeCardOnSheet({ ...CARD, text, card: true }, box, taken(run), run.seenTop);
+    lookAt(run, { minX: data.x, minY: data.y, maxX: data.x + CARD.w, maxY: data.y + (box.maxY - box.minY) });
+    move(run, { x: data.x, y: data.y }, T.approachMs, false, (completed) => {
+      if (completed) applyOps(run, [{ type: "create", items: [{ id: freshId(run), page, kind: "TEXT", data }] }]);
       done();
     });
   };
@@ -554,6 +631,7 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
     const item = oldest ? host.items(run.lessonId).find((entry) => entry.id === oldest) : undefined;
     if (!oldest || !item) return done();
     const points = (item.data as StrokeData).points;
+    lookAt(run, strokeBounds(points));
     move(run, { x: points[0] ?? run.x, y: points[1] ?? run.y }, T.approachMs, false, (completed) => {
       if (completed && applyOps(run, [{ type: "remove", ids: [oldest] }]) !== null) {
         run.strokes = run.strokes.filter((id) => id !== oldest);
@@ -571,6 +649,7 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
     store.boardItems.by("lessonId", run.lessonId).some((row) => row.kind === "TEXT" && row.authorId === run.user.id && !row.id.startsWith("wb_"));
 
   const pickScene = (run: Run): Scene => {
+    syncPage(run);
     const drawing = canDraw(run);
     if (drawing && liveStrokes(run).length > T.keepStrokes) return "erase";
     if (drawing && run.role === "leader" && run.scene >= 2 && !run.carded && !hasOwnCard(run)) {
@@ -584,11 +663,54 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
 
   const SCENES: Record<Scene, (run: Run, done: () => void) => void> = { walk, stroke, laser, card, erase };
 
+  /**
+   * The round is over: a leader turns to the next sheet, like a teacher who goes from one to another, and in a group gathers the class once and sends it
+   * away once. The turn is his real op, so whoever follows comes along.
+   */
+  const turnSheet = (run: Run): void => {
+    if (run.role !== "leader" || Math.floor(run.scene / CYCLE.length) === run.rounds) return;
+    run.rounds += 1;
+    const { pageCount, teacherPage, owners } = host.state(run.lessonId);
+    if (pageCount > 1) applyOps(run, [{ type: "state", teacherPage: (teacherPage + 1) % pageCount }]);
+    syncPage(run);
+    sendCursor(run, { view: viewBox(run) });
+    const to = owners.some(Boolean) ? BOARD_SCRIPT_CALLS[run.rounds] : undefined;
+    if (!to) return;
+    after(run, T.callAfterTurnMs, () => attempt(() => host.callStudents(run.user, run.lessonId, { clientId: run.clientId, to, page: run.page })));
+  };
+
+  // ───────────────────────────── the quiet ones ─────────────────────────────
+
+  /** He moves his pointer a little on his sheet: the others see him there, the list of sheets says where he is. */
+  const showQuiet = (run: Run, quiet: Quiet): void => {
+    const to = { x: quiet.x + (run.rng() - 0.5) * 120, y: quiet.y + (run.rng() - 0.5) * 120 };
+    const point = clampToSheet(to.x, to.y);
+    quiet.x = round1(point.x);
+    quiet.y = round1(point.y);
+    attempt(() =>
+      host.sendPresence(quiet.user, run.lessonId, { clientId: quiet.clientId, page: sheetOf(run, quiet.user, "student"), x: quiet.x, y: quiet.y, laser: false, trail: [], view: null }),
+    );
+  };
+
+  const leaveQuiet = (quiet: Quiet): void => {
+    if (quiet.gone) return;
+    quiet.gone = true;
+    quiet.leave();
+  };
+
+  const watch = (run: Run, quiet: Quiet, delayMs: number): void =>
+    after(run, delayMs, () => {
+      if (quiet.gone) return;
+      showQuiet(run, quiet);
+      watch(run, quiet, T.quietMinMs + (T.quietMaxMs - T.quietMinMs) * run.rng());
+    });
+
   function nextScene(run: Run): void {
     if (!alive(run)) return stopRun(run);
     const scene = pickScene(run);
     SCENES[scene](run, () => {
       if (run.stopped) return;
+      turnSheet(run);
       const gap = T.sceneGapMinMs + (T.sceneGapMaxMs - T.sceneGapMinMs) * run.rng();
       after(run, gap, () => nextScene(run));
     });
@@ -602,6 +724,7 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
     run.timers.clear();
     if (runs.get(run.lessonId) === run) runs.delete(run.lessonId);
     run.leave();
+    run.quiet.forEach(leaveQuiet);
   }
 
   // ───────────────────────────── who joins ─────────────────────────────
@@ -627,9 +750,23 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
     return (expected.find((entry) => entry.hasCome) ?? expected[0])?.user ?? leaders[0] ?? null;
   };
 
+  /** Up to three more who have come: not the viewer, not the one that draws. */
+  const pickQuiet = (lessonId: string, except: readonly string[]): MockUser[] =>
+    q
+      .participants(lessonId)
+      .filter((row) => (row.joinedAt !== null || row.attendance === "PRESENT" || row.attendance === "LATE") && row.attendance !== "ABSENT" && row.attendance !== "EXCUSED")
+      .flatMap((row) => q.user(row.studentId) ?? [])
+      .filter((user) => !except.includes(user.id))
+      .slice(0, MAX_QUIET);
+
   return {
     start(lessonId, viewer) {
-      if (runs.has(lessonId)) return;
+      const running = runs.get(lessonId);
+      if (running) {
+        // A quiet one has come himself (another account of this device): he is not there twice.
+        running.quiet.filter((quiet) => quiet.user.id === viewer.id).forEach(leaveQuiet);
+        return;
+      }
       const fake = pickFake(lessonId, viewer);
       const found = fake ? host.access(fake, lessonId) : null;
       if (!fake || !found || found.phase !== "open") return;
@@ -647,23 +784,29 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
         rng,
         timers: new Set(),
         leave: () => undefined,
-        x: 0,
-        y: 0,
+        x: SHEET.width / 2,
+        y: SEEN_HEIGHT / 2,
         page: 0,
+        called: "own",
         strokes: [],
         scene: 0,
+        rounds: 0,
         carded: false,
         touch: 0,
-        pan: 0,
+        seenTop: 0,
+        quiet: [],
         live: null,
         stopped: false,
       };
       runs.set(lessonId, run);
       syncPage(run);
-      const box = workBox(run);
-      run.x = round1((box.minX + box.maxX) / 2);
-      run.y = round1((box.minY + box.maxY) / 2);
-      run.leave = host.join(lessonId, { clientId, userId: fake.id, name: fake.name, role: found.role });
+      run.leave = host.join(lessonId, fake, { clientId, role: found.role });
+      pickQuiet(lessonId, [viewer.id, fake.id]).forEach((user, index) => {
+        const quiet: Quiet = { user, clientId: boardScriptClientId(user.id), x: SHEET.width * 0.6, y: 320 + index * 160, leave: () => undefined, gone: false };
+        quiet.leave = host.join(lessonId, user, { clientId: quiet.clientId, role: "student" });
+        run.quiet.push(quiet);
+        watch(run, quiet, T.quietFirstMs * (index + 1));
+      });
       after(run, T.firstSceneMs, () => nextScene(run));
     },
     stop(lessonId) {
@@ -672,6 +815,13 @@ export function createBoardScript(core: MockCore, deps: { q: MockQueries; host: 
     },
     stopAll() {
       for (const run of [...runs.values()]) stopRun(run);
+    },
+    called(lessonId, to) {
+      const run = runs.get(lessonId);
+      if (!run) return;
+      run.called = to;
+      // They go at once, and the list of sheets shows it; the one that draws finishes his line first.
+      for (const quiet of run.quiet) if (!quiet.gone) showQuiet(run, quiet);
     },
     participant(lessonId) {
       const run = runs.get(lessonId);

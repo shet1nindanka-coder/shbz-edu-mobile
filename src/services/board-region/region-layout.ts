@@ -2,47 +2,60 @@
 // site's picture (`renderWhiteboardRegionHtml`), the grid, and the layout of a condition card. Pure, no canvas:
 // `tests/board-region.test.ts`. The sheet is white in both themes, so nothing here is a theme token.
 import { mergeSoftWrappedLines } from '@/domain/latex-line-items';
+import { boardCardLayout } from '@/domain/whiteboard-card';
+import { SHEET, SHEET_CELL } from '@/domain/whiteboard-sheet';
 import type { MockBoardRegionRequest } from '@/mock';
 
 export type BoardRegionRequest = MockBoardRegionRequest;
 type RegionText = BoardRegionRequest['texts'][number];
 
 export const REGION_SHEET = '#ffffff';
-/** The site's `.wb-region` grid: a little paler than the grid of the sheet on screen. */
-export const REGION_GRID_LINE = '#eef1f5';
+/** The grid of the sheet (the site's `.wb-grid`), as on the screen. */
+export const REGION_GRID_LINE = '#e3e8ef';
 export const REGION_CARD_EDGE = '#dde3ea';
 /** The text of a card is black ink whatever its item colour (the site's `.wb-card`). */
 export const REGION_CARD_TEXT = '#1f2328';
 
-const GRID_STEP = 32;
-/** The item size at which a card is drawn 1:1 (`zoom: size / 16`). */
-const CARD_BASE_SIZE = 16;
+/** A line of the old free text of a board made before 18.12.2026 (the site's `.wb-text`). */
+const FREE_TEXT_LINE = 1.4;
 
-/** Where the grid lines of the area stand in the picture, pixels (the site's `background-position`). */
-export function gridLines(request: Pick<BoardRegionRequest, 'box' | 'scale' | 'width' | 'height'>): { x: number[]; y: number[] } {
-  const step = GRID_STEP * request.scale;
-  const along = (origin: number, length: number): number[] => {
-    const first = (((-origin * request.scale) % step) + step) % step;
+/** Where the grid lines that meet the area stand on the sheet, board units: 5 mm from its corner, one unit wide, drawn in the world of the board. */
+export function gridLines({ box }: Pick<BoardRegionRequest, 'box'>): { x: number[]; y: number[] } {
+  const along = (from: number, to: number, end: number): number[] => {
     const lines: number[] = [];
-    for (let at = first; at < length; at += step) lines.push(at);
+    for (let at = Math.max(1, Math.ceil(from / SHEET_CELL)) * SHEET_CELL; at <= to && at < end; at += SHEET_CELL) lines.push(at);
     return lines;
   };
-  return { x: along(request.box.minX, request.width), y: along(request.box.minY, request.height) };
+  return { x: along(box.minX, box.maxX, SHEET.width), y: along(box.minY, box.maxY, SHEET.height) };
 }
 
-/** The sizes of a text on the sheet, world units: the card grows with its size as a whole. */
-export function textMetrics(text: RegionText): { card: boolean; padding: number; radius: number; contentWidth: number; width: number; lineHeight: number; gap: number; color: string } {
-  const k = text.size / CARD_BASE_SIZE;
-  if (!text.card) return { card: false, padding: 0, radius: 0, contentWidth: text.w, width: text.w, lineHeight: 1.4, gap: 0, color: text.color };
-  const width = text.w * k;
-  const padding = 12 * k;
-  return { card: true, padding, radius: 16 * k, contentWidth: Math.max(1, width - padding * 2), width, lineHeight: 1.5, gap: 8 * k, color: REGION_CARD_TEXT };
+export type RegionTextMetrics = { card: boolean; padding: number; radius: number; contentWidth: number; width: number; fontSize: number; lineHeight: number; color: string };
+
+/** The sizes of a text on the sheet, board units. A card is set as everywhere (`whiteboard-card.ts`). */
+export function textMetrics(text: RegionText): RegionTextMetrics {
+  if (!text.card) {
+    return { card: false, padding: 0, radius: 0, contentWidth: text.w, width: text.w, fontSize: text.size, lineHeight: text.size * FREE_TEXT_LINE, color: text.color };
+  }
+  const { padding, radius, contentWidth, width, fontSize, lineHeight } = boardCardLayout(text);
+  return { card: true, padding, radius, contentWidth, width, fontSize, lineHeight, color: REGION_CARD_TEXT };
 }
 
-/** The paragraphs of a text: a card breaks where the sheet breaks it (the statement's own rule), so what is drawn under it stays under it. */
-export function textBlocks(text: RegionText): string[] {
-  const blocks = text.card ? mergeSoftWrappedLines(text.text).split(/\n+/) : [text.text];
-  return blocks.map((block) => block.trim()).filter((block) => block.length > 0);
+/** One paragraph line of a text and the air over it. */
+export type RegionTextBlock = { text: string; gap: number };
+
+/**
+ * The lines of a text that break by themselves: a card breaks where the sheet breaks it (the statement's own rule) with the same air between, so
+ * what is drawn under it stays under it.
+ */
+export function textBlocks(text: RegionText): RegionTextBlock[] {
+  if (!text.card) return text.text.trim() ? [{ text: text.text.trim(), gap: 0 }] : [];
+  const { blockGap, lineGap } = boardCardLayout(text);
+  return mergeSoftWrappedLines(text.text)
+    .trim()
+    .split(/\n{2,}/)
+    .map((block) => block.split('\n').map((line) => line.trim()).filter(Boolean))
+    .filter((lines) => lines.length > 0)
+    .flatMap((lines, block) => lines.map((line, index) => ({ text: line, gap: index > 0 ? lineGap : block > 0 ? blockGap : 0 })));
 }
 
 /** Breaks a block into lines no wider than `maxWidth`: at spaces, and inside a word only when it alone does not fit. */

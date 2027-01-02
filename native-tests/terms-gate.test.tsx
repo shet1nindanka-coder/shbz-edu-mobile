@@ -95,12 +95,31 @@ describe('the rules of the platform', () => {
     expect([app.path(), hasTestId(app, 'dock')]).toEqual(['/teacher', true]);
     expect(app.mock.backend.store.legalAcceptances.filter((row) => row.userLogin === SVETLANA).map((row) => row.version)).toEqual([TERMS_VERSION]);
     await app.open('/legal');
-    // Short for the eye, the site's sentence for the ear; the one date of all four stands once, under the list (round 9).
+    // Short for the eye, the site's sentence for the ear. The editions are of two days since 1 January 2027: each row says its own.
     const spoken = (id: string) => String(byTestId(app, id)?.props.accessibilityLabel).replaceAll('\u00a0', ' ');
-    expect(textAt(app, 'legal-row-terms')).toMatch(/платформойприняты \d+ \S+$/);
+    expect(textAt(app, 'legal-row-terms')).toMatch(/платформойРедакция от 1 января 2027 г\.приняты \d+ \S+$/);
     expect(spoken('legal-row-terms')).toMatch(/Редакция от \d+ \S+ \d{4} г\. Правила приняты \d+ \S+\.$/);
-    expect(textAt(app, 'legal-row-privacy')).toBe('Политика обработки персональных данных');
-    expect(textAt(app, 'legal-version')).toMatch(/^Редакция от \d+ \S+ \d{4} г\.$/);
+    expect(textAt(app, 'legal-row-privacy')).toBe('Политика обработки персональных данныхРедакция от 1 января 2027 г.');
+    expect(textAt(app, 'legal-row-recommendations')).toBe('Правила применения рекомендательных технологийРедакция от 27 декабря 2026 г.');
+    expect(hasTestId(app, 'legal-version')).toBe(false);
+  });
+
+  it('one date of all four documents stands once, under the list (round 9)', async () => {
+    const app = await visit({
+      as: 'ilya@example.com',
+      url: '/legal',
+      arrange: ({ runtime }) => {
+        const { shell } = runtime.api;
+        const read = shell.getLegalDocuments;
+        shell.getLegalDocuments = async () => {
+          const answer = await read();
+          return { ...answer, documents: answer.documents.map((document) => ({ ...document, version: TERMS_VERSION })) };
+        };
+      },
+    });
+    expect(textAt(app, 'legal-row-terms')).toBe('Правила пользования платформой');
+    expect(textAt(app, 'legal-row-recommendations')).toBe('Правила применения рекомендательных технологий');
+    expect(textAt(app, 'legal-version')).toBe('Редакция от 1 января 2027 г.');
   });
 
   it('a refusal says that nothing was saved and keeps the tick; a lost answer that was saved lets him in by itself', async () => {
@@ -167,8 +186,7 @@ describe('the documents', () => {
     const app = await visit({ as: 'ilya@example.com', url: '/settings' });
     await tap(app, '#settings-documents');
     expect(app.path()).toBe('/legal');
-    expect(textAt(app, 'legal-row-terms')).toBe('Правила пользования платформой');
-    expect(textAt(app, 'legal-version')).toMatch(/Редакция от/);
+    expect(textAt(app, 'legal-row-terms')).toBe('Правила пользования платформойРедакция от 1 января 2027 г.');
     await tap(app, '#legal-row-consent');
     expect(app.path()).toBe('/legal/consent');
   });

@@ -30,13 +30,15 @@ import {
 } from './lessons-logic';
 import { useRefetchOnFocus, useScreenLive } from '@/navigation';
 import { useNowTick } from '@/services/clock';
-import { dropLostMark, keepLostMark, settleLostMarks } from '@/services/lost-marks';
+import { dropLostMark, keepLostMark, settleLostMarks, useLastPress } from '@/services/lost-marks';
 
 /** What one lesson is busy with: its set-editing controls are disabled meanwhile. */
 export type LessonBusy = 'items' | 'regenerate';
 
 type LessonsData = { lessons: TeacherStudentLesson[] };
 type Results = Record<string, LessonItemResult | null>;
+type ResultPress = { lesson: TeacherStudentLesson; item: LessonItem; result: LessonItemResult | null };
+const sameResult = (left: ResultPress, right: ResultPress) => left.result === right.result;
 
 function without<T>(record: Record<string, T>, ids: readonly string[]): Record<string, T> {
   const next = { ...record };
@@ -49,7 +51,8 @@ function without<T>(record: Record<string, T>, ids: readonly string[]): Record<s
  * the student's lessons, the 2.5 s plan-status poll while a plan is being built, optimistic lesson
  * results, set editing and "Retry" of the AI selection. Errors are kept per lesson — they are shown
  * inside the card the action was taken in. A result that was not saved is remembered in the memory of the lesson's own page
- * (`@/services/lost-marks`): both pages say it, whichever it was pressed on.
+ * (`@/services/lost-marks`): both pages say it, whichever it was pressed on. While one is being saved the next press is shown, waits and goes after it
+ * (`@/domain/last-press`, 101 §10.1).
  */
 export function useStudentLessons(studentId: string, studentName: string) {
   const api = useApi();
@@ -68,9 +71,11 @@ export function useStudentLessons(studentId: string, studentName: string) {
   const refetch = list.refetch;
   const data = list.data;
 
-  // Results of the writes that are in flight; a settled write lives in the query cache instead.
-  const [resultOverrides, setResultOverrides] = useState<Results>({});
-  const [savingItemIds, setSavingItemIds] = useState<readonly string[]>([]);
+  /** One request of a number at a time; what was pressed before the page was left and opened again waits with it. */
+  const { queue, presses } = useLastPress<ResultPress>(`card-lessons:${studentId}`, sameResult);
+  // Results of the presses that are in flight or wait for it; a settled one lives in the query cache instead.
+  const resultOverrides = useMemo<Results>(() => Object.fromEntries([...presses].map(([id, press]) => [id, press.result])), [presses]);
+  const savingItemIds = useMemo(() => [...presses.keys()], [presses]);
   const [busy, setBusy] = useState<Record<string, LessonBusy>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   // One countdown per rate-limit bucket: results 240 / 60 s, set saves 60 / 60 s, plan 10 / 60 s.
@@ -134,30 +139,32 @@ export function useStudentLessons(studentId: string, studentName: string) {
   // ───────────────────────────── lesson result of one item ─────────────────────────────
 
   const result = useMutation({
-    mutationFn: (input: { lesson: TeacherStudentLesson; item: LessonItem; result: LessonItemResult | null }) =>
-      api.planner.setItemResult(input.lesson.id, input.lesson.participantId, input.item.id, input.result),
-    onMutate: (input) => {
-      dropLostMark(`lesson:${input.lesson.id}`, input.item.id);
-      setResultOverrides((current) => ({ ...current, [input.item.id]: input.result }));
-      setSavingItemIds((current) => [...current.filter((id) => id !== input.item.id), input.item.id]);
-      setErrors((current) => without(current, [input.lesson.id]));
-    },
-    onSuccess: (response, input) => patch((current) => patchItemResult(current, input.lesson.id, input.item.id, response.result)),
-    onError: (error, input) => {
-      // invalidResult, itemNotFound, rateLimited, no connection: the optimistic mark is taken back, and the number says so itself.
+    // The loop is here, not in the callbacks: a page that is left does not drop the press that waits.
+    mutationFn: ({ item: { id } }: ResultPress) =>
+      queue.run(id, {
+        send: ({ lesson, result: pressed }) => api.planner.setItemResult(lesson.id, lesson.participantId, id, pressed),
+        // What the number goes back to when the next press is refused.
+        taken: ({ lesson }, response) => patch((current) => patchItemResult(current, lesson.id, id, response.result)),
+        refused: ({ lesson, item, result: value }) =>
+          keepLostMark(`lesson:${lesson.id}`, { key: id, number: item.number, who: { id: lesson.participantId, name: studentName }, value, at: Date.now() }),
+      }),
+    onError: (error, { lesson }) => {
+      // invalidResult, itemNotFound, rateLimited, no connection: the optimistic mark is taken back, and the number says so itself (`refused`).
       // What the server said about it stands at the lesson.
-      const { lesson, item } = input;
-      keepLostMark(`lesson:${lesson.id}`, { key: item.id, number: item.number, who: { id: lesson.participantId, name: studentName }, value: input.result, at: Date.now() });
       if (!isNetworkError(error)) fail(lesson.id, error, t.errors.saveResult);
       noteResultWait(error);
     },
-    onSettled: (_response, _error, input) => {
-      setResultOverrides((current) => without(current, [input.item.id]));
-      setSavingItemIds((current) => current.filter((id) => id !== input.item.id));
-      // The result mirrors onto the number's colour: the review, the assign board and the lesson board.
-      invalidateStudentData(queryClient);
-    },
+    // The result mirrors onto the number's colour: the review, the assign board and the lesson board.
+    onSettled: () => invalidateStudentData(queryClient),
   });
+
+  /** A press is shown at once, whatever is on its way; what is on its way takes it along. */
+  const markResult = (lesson: TeacherStudentLesson, item: LessonItem, value: LessonItemResult | null) => {
+    const press: ResultPress = { lesson, item, result: value };
+    dropLostMark(`lesson:${lesson.id}`, item.id);
+    setErrors((current) => without(current, [lesson.id]));
+    if (queue.press(item.id, press)) result.mutate(press);
+  };
 
   const readAt = list.dataUpdatedAt;
   useEffect(() => {
@@ -283,7 +290,7 @@ export function useStudentLessons(studentId: string, studentName: string) {
     errors,
     waits: { result: resultWait, items: itemsWait, plan: planWait },
     planStateOf,
-    markResult: (lesson: TeacherStudentLesson, item: LessonItem, value: LessonItemResult | null) => result.mutate({ lesson, item, result: value }),
+    markResult,
     removeItem: (lesson: TeacherStudentLesson, item: LessonItem) =>
       void saveItems(lesson, setWithoutNumber(lessonSetIds(lesson.items), item.homeworkNumberId)),
     addNumbers: (lesson: TeacherStudentLesson, homeworkNumberIds: readonly string[], toExtra: boolean) =>

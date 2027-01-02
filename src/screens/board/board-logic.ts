@@ -22,9 +22,9 @@ import type { PresenceView } from '@/domain/whiteboard-select';
 
 /* ───────────── constants of the site's client, verbatim ───────────── */
 
-/** The grid step of the sheet, world units. */
-export const GRID_STEP = 32;
 export const MAX_UNDO = 100;
+/** A second touch of the same point of the screen comes sooner than this: on a phone «+» comes to stand where «›» was, and a sheet cannot be deleted. */
+export const PAGE_TAP_GUARD_MS = 600;
 /** The eraser's reach on screen; divided by the zoom it is the world radius. */
 export const ERASER_RADIUS_PX = 10;
 export const OPS_PER_REQUEST = 150;
@@ -66,16 +66,25 @@ export const MAX_AVATARS = 4;
 export const DUPLICATE_OFFSET = 24;
 /** A group drag sends intermediate positions only for groups up to this size. */
 export const LIVE_MOVE_MAX_ITEMS = 20;
-/** The view a page with nothing on it starts at. */
-export const EMPTY_PAGE_VIEW = { x: 24, y: 24, scale: 1 } as const;
-/** Width of a condition card, world units (the site's `w: 560`). */
-export const CONDITION_CARD_WIDTH = 560;
 /** Width limit of an old free text without its own width (`max-width: text.w ?? 900`). */
 export const TEXT_MAX_WIDTH = 900;
 /** The site's tablet layout starts at 900 px (`wb-md-up`); below it leader actions and zoom go into «⋯». */
 export const BOARD_WIDE_TABLET = 900;
-/** «Хранится до …» is shown in the title island from this width. */
-export const BOARD_KEPT_UNTIL_WIDTH = 1100;
+/** «До 22:51, потом в PDF» is shown in the title island from this width. */
+const BOARD_KEPT_UNTIL_WIDTH = 1100;
+/** From here on a tablet has room for «Учитель на листе 3» on a board of numbered sheets, and for a longer name of a sheet … */
+const BOARD_ROOMY_WIDTH = 1024;
+/** … and from here on for «Учитель на листе «Полина З.»» beside «Мой лист». */
+const BOARD_NAMED_WORDS_WIDTH = 1180;
+/** The button with the name of a sheet: «Александра М. · 2» is 114 wide. */
+const SHEET_BUTTON = 190;
+const SHEET_BUTTON_NARROW = 150;
+/** An iPhone SE of the first size, a window of 320: less than this between the edges, and a row that fits every other phone does not fit. */
+export const BOARD_TIGHT = 334;
+/** The island's padding (4 + 4), the gap between its buttons, and the air between two islands. */
+export const ISLAND_PAD = 8;
+export const ISLAND_GAP = 2;
+const ISLANDS_APART = 8;
 
 /* ───────────── ops ───────────── */
 
@@ -87,7 +96,7 @@ export type ClientOp =
   | { type: 'update'; id: string; data: WhiteboardItemData }
   | { type: 'remove'; ids: string[] }
   | { type: 'restore'; ids: string[] }
-  | { type: 'state'; studentsLocked?: boolean; pageCount?: number; teacherPage?: number };
+  | { type: 'state'; studentsLocked?: boolean; teacherPage?: number };
 
 /** Glues consecutive creates of one batch: fewer ops per request (≤ 150 items per create). */
 export function mergeOps(ops: readonly ClientOp[]): ClientOp[] {
@@ -141,11 +150,13 @@ export function saveRetryDelay(failures: number): number {
 
 export type ItemChange = { id: string; before: WhiteboardItemData; after: WhiteboardItemData };
 
-export type UndoEntry =
+export type UndoChange =
   | { kind: 'add'; ids: string[] }
   | { kind: 'remove'; ids: string[] }
-  | { kind: 'update'; id: string; before: WhiteboardItemData; after: WhiteboardItemData }
   | { kind: 'updates'; changes: ItemChange[] };
+
+/** A step knows its sheet: «Отменить» takes the last one of the sheet that is open (`@/domain/whiteboard-undo`). */
+export type UndoEntry = UndoChange & { page: number };
 
 /** Pushes an entry, dropping the oldest above `MAX_UNDO`. */
 export function pushBounded<T>(stack: readonly T[], entry: T, limit = MAX_UNDO): T[] {
@@ -271,6 +282,17 @@ export function shouldRefetchAfterAway(awayMs: number): boolean {
 
 export type BoardPerson = { userId: string; name: string; role: WhiteboardRole; self: boolean };
 
+/** A member with the moment he came to his sheet: a person may be there from two devices. */
+export type BoardMemberAt = WhiteboardMember & { pageAt?: number };
+
+/** On which sheet somebody is: by the device on which he has turned last; null — he has not said. */
+export function sheetOfPerson(members: readonly BoardMemberAt[], userId: string): number | null {
+  const last = members
+    .filter((member) => member.userId === userId && member.page !== undefined)
+    .reduce<BoardMemberAt | null>((best, member) => (!best || (member.pageAt ?? 0) > (best.pageAt ?? 0) ? member : best), null);
+  return last?.page ?? null;
+}
+
 /** Who is online: one row per user (several tabs / devices), oneself first. */
 export function onlinePeople(members: readonly WhiteboardMember[], selfUserId: string): BoardPerson[] {
   const seen = new Map<string, BoardPerson>();
@@ -292,40 +314,18 @@ export function avatarRow<T>(people: readonly T[], max = MAX_AVATARS): { shown: 
 
 export type FollowTarget = 'leaders' | string | null;
 
-/** A student follows the leaders from the start; a leader follows nobody. */
-export function initialFollow(role: WhiteboardRole): FollowTarget {
-  return role === 'student' ? 'leaders' : null;
-}
+/** What a device of a member has last told of his screen. */
+export type LastView = { view: PresenceView; page: number; leader: boolean; userId: string; at: number };
 
-/** The followed person left the board: back to the leaders (a student) or nobody. */
-export function followAfterMembers(following: FollowTarget, members: readonly WhiteboardMember[], role: WhiteboardRole): FollowTarget {
-  if (following && following !== 'leaders' && !members.some((member) => member.userId === following)) {
-    return initialFollow(role);
-  }
-  return following;
-}
-
-/** «К учителю» stands on the sheet: the student has moved the board himself, and there is somebody to go back to. */
-export function hasWayBack(input: { role: WhiteboardRole; following: FollowTarget; members: readonly Pick<WhiteboardMember, 'role'>[] }): boolean {
-  return input.role === 'student' && input.following === null && input.members.some((member) => member.role === 'leader');
-}
-
-export type LastView = { view: PresenceView; page: number; leader: boolean; at: number };
-
-/** The most recent view of whoever is followed, to show it at once when following is switched on. */
-export function latestFollowedView(views: ReadonlyMap<string, LastView>, following: FollowTarget): LastView | null {
+/** The most recent view of whoever is followed, to show it at once when following is switched on; `views` — by device, of the leaders only that of the guide counts. */
+export function latestFollowedView(views: ReadonlyMap<string, LastView>, following: FollowTarget, leads: (clientId: string, page: number) => boolean = () => true): LastView | null {
   if (!following) return null;
   let best: LastView | null = null;
-  for (const [userId, entry] of views) {
-    const match = following === 'leaders' ? entry.leader : userId === following;
-    if (match && (!best || entry.at > best.at)) best = entry;
+  for (const [clientId, entry] of views) {
+    const match = following === 'leaders' ? entry.leader && leads(clientId, entry.page) : entry.userId === following;
+    if (match && (!best || entry.at >= best.at)) best = entry;
   }
   return best;
-}
-
-/** A member's view counts for the current follow target. */
-export function followsMember(following: FollowTarget, member: Pick<WhiteboardMember, 'userId' | 'role'>): boolean {
-  return (following === 'leaders' && member.role === 'leader') || (following !== null && following === member.userId);
 }
 
 /* ───────────── pen preferences ───────────── */
@@ -363,19 +363,15 @@ export function parsePenPrefs(raw: string | null | undefined): PenPrefs {
 /* ───────────── selection ───────────── */
 
 /** The corner handle scales by the larger of the two ratios, never below 0.05 (the site's rule). */
-export function groupScaleFactor(world: { x: number; y: number }, anchor: { x: number; y: number }, size: { width: number; height: number }): number {
-  return Math.max(0.05, Math.max((world.x - anchor.x) / size.width, (world.y - anchor.y) / size.height));
+export function groupScaleFactor(world: { x: number; y: number }, box: Box): number {
+  const width = Math.max(1, box.maxX - box.minX);
+  const height = Math.max(1, box.maxY - box.minY);
+  return Math.max(0.05, Math.max((world.x - box.minX) / width, (world.y - box.minY) / height));
 }
 
 /** A point inside a box (inclusive). */
 export function boxContains(box: Box, x: number, y: number): boolean {
   return x >= box.minX && x <= box.maxX && y >= box.minY && y <= box.maxY;
-}
-
-export function sameBox(a: Box | null, b: Box | null): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  return a.minX === b.minX && a.minY === b.minY && a.maxX === b.maxX && a.maxY === b.maxY;
 }
 
 /* ───────────── conditions ───────────── */
@@ -387,11 +383,12 @@ export function conditionCardText(numberSign: string, latex: string | null): str
 
 /**
  * The numbers of «Условие на доску», each once: the set of the first student in its order, then what the others add. A number whose
- * statement or file only another set has is taken from there.
+ * statement or file only another set has is taken from there. `first` — the student whose sheet is open: his numbers stand at the top.
  */
-export function lessonConditions(groups: readonly WhiteboardConditionGroup[]): WhiteboardConditionItem[] {
+export function lessonConditions(groups: readonly WhiteboardConditionGroup[], first: string | null = null): WhiteboardConditionItem[] {
   const byNumber = new Map<string, WhiteboardConditionItem>();
-  for (const item of groups.flatMap((group) => group.items)) {
+  const ordered = [...groups.filter((group) => group.studentId === first), ...groups.filter((group) => group.studentId !== first)];
+  for (const item of ordered.flatMap((group) => group.items)) {
     const known = byNumber.get(item.number);
     byNumber.set(item.number, known ? { ...known, conditionLatex: known.conditionLatex ?? item.conditionLatex, homeworkFile: known.homeworkFile ?? item.homeworkFile } : item);
   }
@@ -422,16 +419,92 @@ export function boardBackLink(role: UserRole, lessonId: string): { screen: 'stud
   return role === 'STUDENT' ? { screen: 'student.lesson' } : { screen: 'planner.lessonBoard', lessonId };
 }
 
+/** What the button that leads to the teacher says while he is on another sheet: nothing (the notes over the tools do), «К учителю», or where he is. */
+export type TeacherWords = 'none' | 'short' | 'full';
+
 export type BoardLayout = {
   phone: boolean;
-  /** Leader actions, zoom and the online people live in «⋯» (phone, tablet below 900 pt). */
+  /** «Мой лист», «Новый лист», the lock and the bin, the words of who leads live in «⋯» and in the notes (phone, tablet below 900 pt). */
   compact: boolean;
-  /** «Хранится до …» fits the title island. */
+  /** «До 22:51, потом в PDF» fits the title island. */
   keptUntil: boolean;
+  /** On a board of named sheets there is «Мой лист» and the name of a sheet beside it, so the words come later. */
+  teacherWords: { named: TeacherWords; numbered: TeacherWords };
+  /** The most the button with the name of a sheet takes. */
+  sheetButton: number;
 };
 
 export function boardLayout(width: number, tablet: boolean): BoardLayout {
-  return { phone: !tablet, compact: !tablet || width < BOARD_WIDE_TABLET, keptUntil: tablet && width >= BOARD_KEPT_UNTIL_WIDTH };
+  const compact = !tablet || width < BOARD_WIDE_TABLET;
+  const wordsFrom = (full: number): TeacherWords => (compact ? 'none' : width < full ? 'short' : 'full');
+  return {
+    phone: !tablet,
+    compact,
+    keptUntil: tablet && width >= BOARD_KEPT_UNTIL_WIDTH,
+    teacherWords: { named: wordsFrom(BOARD_NAMED_WORDS_WIDTH), numbered: wordsFrom(BOARD_ROOMY_WIDTH) },
+    sheetButton: tablet && width < BOARD_ROOMY_WIDTH ? SHEET_BUTTON_NARROW : SHEET_BUTTON,
+  };
+}
+
+/**
+ * «Назад», «Отменить», «Вернуть» of a phone: 44 wide, 36 where the two islands of the top row would not stand beside each other — at 320 they lay on
+ * one another by 14 points and covered a part of «Вернуть» (101 R12; the owner's answer for the tools). `available` — of the window between its edges.
+ */
+export function boardTitleButton(available: number): number {
+  return available < BOARD_TIGHT ? 36 : 44;
+}
+
+/** Of a phone: what the title island and «⋯» leave to the button with the name of the sheet (101 §6.1). */
+export function phoneSheetButton(available: number): number {
+  const title = 3 * boardTitleButton(available) + 2 * ISLAND_GAP + ISLAND_PAD;
+  const menu = 44 + ISLAND_GAP + ISLAND_PAD;
+  return Math.min(SHEET_BUTTON, available - title - ISLANDS_APART - menu);
+}
+
+/**
+ * What stands over the tools, the notes first of all, is as wide as the window; on a tablet whose scale stands one row higher — between it and the other edge,
+ * so that it stays in the middle and never lies on the scale. `zoom` — the width of the scale, null — it stands in the row of the tools or is not there.
+ */
+export function middleWidth(available: number, zoom: number | null): number {
+  return zoom === null ? available : Math.max(available / 2, available - 2 * (zoom + ISLANDS_APART));
+}
+
+/** What stands over the tools (101 §6.3): the state of the open sheet, and the ways out of it. Two rows at most, by the widths of the words. */
+export type BoardNotesShown = {
+  /** Another student's sheet is open. */
+  watchOnly: boolean;
+  /** «Мой лист →» */
+  mine: boolean;
+  /** … in the island of `watchOnly`; on the narrowest phones it is one of its own. */
+  together: boolean;
+  /** `at` — «Учитель на листе 3 →», `short` — «К учителю» with the eye: under 350 points, and when he is on this very sheet [MOBILE]. */
+  teacher: 'at' | 'short' | null;
+};
+
+/** null — nothing to say. `teacher` — as in `BoardSheets`, null also while there is no stream: nobody leads anywhere then. */
+export function boardNotes(input: {
+  /** Of the window between its edges; with larger letters of the device — by as much less. */
+  available: number;
+  compact: boolean;
+  sheets: { foreign: boolean; mine: number | null; onMine: boolean };
+  teacher: { here: boolean } | null;
+}): BoardNotesShown | null {
+  const { compact, sheets, teacher } = input;
+  const narrow = input.available < BOARD_TIGHT;
+  const shown: BoardNotesShown = {
+    watchOnly: sheets.foreign,
+    // With room for a button of its own it stands at the top; on another's sheet it is the way out on every device.
+    mine: sheets.mine !== null && !sheets.onMine && (compact || sheets.foreign),
+    together: sheets.foreign && !narrow,
+    teacher: !compact || !teacher ? null : teacher.here || narrow ? 'short' : 'at',
+  };
+  return shown.watchOnly || shown.mine || shown.teacher ? shown : null;
+}
+
+/** A name of a sheet for a place that may be too narrow for it: the person gives way, the number of his sheet never does (101 R13). */
+export function sheetNameParts(name: string): { who: string; nth: string } {
+  const [, who = name, nth = ''] = /^(.*) (· \d+)$/.exec(name) ?? [];
+  return { who, nth };
 }
 
 /**
@@ -443,9 +516,4 @@ export function toolButtonWidth(available: number, count: number, chrome: number
   if (count <= 0 || count * 44 + chrome <= available) return 44;
   if (count * 36 + chrome <= available) return 36;
   return Math.max(32, Math.floor((available - chrome) / count));
-}
-
-/** The page counter «2 / 3». */
-export function pageCounter(page: number, pageCount: number): { n: number; total: number } {
-  return { n: page + 1, total: Math.max(1, pageCount) };
 }

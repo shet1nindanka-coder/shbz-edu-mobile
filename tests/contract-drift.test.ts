@@ -64,7 +64,9 @@ import { NUMBER_SUGGEST_LIMIT, parseNumberQuery } from "../src/domain/number-sug
 import { MAX_NUMBERS_PER_INPUT } from "../src/domain/numbers";
 import { PARENT_CALL_DUE_DAYS, PARENT_CALL_HISTORY_LIMIT, PARENT_CALL_OVERDUE_DAYS } from "../src/domain/parent-call-state";
 import { MAX_PASSWORD_LENGTH } from "../src/domain/password-policy";
-import { MAX_TIMELINE_DAYS } from "../src/domain/progress-timeline";
+import { STALE_PLAN_MS } from "../src/domain/plan-state";
+import { STREAK_WINDOW_DAYS } from "../src/domain/student-streak";
+import { WHITEBOARD_MAX_PAGES_PER_STUDENT } from "../src/domain/whiteboard";
 import { JOURNAL_SECTIONS as DOMAIN_JOURNAL_SECTIONS } from "../src/domain/journal-query";
 import { TEACHER_SORTS as DOMAIN_TEACHER_SORTS } from "../src/domain/platform-statistics";
 import { STATS_PRESETS as DOMAIN_STATS_PRESETS } from "../src/domain/stats-period";
@@ -260,7 +262,8 @@ describe("limits: the API table equals the constants of the ported rules", () =>
     assert.equal(LIMITS.parentCallDueDays, PARENT_CALL_DUE_DAYS);
     assert.equal(LIMITS.parentCallOverdueDays, PARENT_CALL_OVERDUE_DAYS);
     assert.equal(LIMITS.parentCallHistoryShown, PARENT_CALL_HISTORY_LIMIT);
-    assert.equal(LIMITS.streakWindowDays, MAX_TIMELINE_DAYS);
+    assert.equal(LIMITS.streakWindowDays, STREAK_WINDOW_DAYS);
+    assert.equal(LIMITS.stalePlanMs, STALE_PLAN_MS);
     assert.equal(LIMITS.completedChecksKeptDefault, MAX_COMPLETED_CHECKS_PER_STUDENT);
     assert.equal(SERVER_TIME_ZONE, SCHOOL_TIME_ZONE);
   });
@@ -319,9 +322,9 @@ export type LessonManagePairs = [
   Assert<Same<Api.ScheduleLessonDto["manage"], Api.LessonManageAccess | null>>,
 ];
 
-// The `ApiClient` contract (100 §7.1): thirteen members, 145 methods. The compiler checks the method table against the
+// The `ApiClient` contract (101 §8.1): thirteen members, 147 methods. The compiler checks the method table against the
 // interfaces; this pins the totals so a member cannot gain or lose a method without the spec changing.
-describe("ApiClient contract: members and methods (100 §7.1)", () => {
+describe("ApiClient contract: members and methods (101 §8.1)", () => {
   it("has thirteen members, in composition order", () => {
     assert.deepEqual(
       [...API_MEMBERS],
@@ -329,14 +332,14 @@ describe("ApiClient contract: members and methods (100 §7.1)", () => {
     );
   });
 
-  it("has 145 methods: 13 + 10 + 11 + 24 + 4 + 31 + 3 + 3 + 19 + 7 + 9 + 4 + 7", () => {
+  it("has 147 methods: 13 + 10 + 11 + 24 + 4 + 31 + 3 + 3 + 19 + 7 + 11 + 4 + 7", () => {
     const counts = Object.fromEntries(API_MEMBERS.map((member) => [member, API_METHODS[member].length]));
     assert.deepEqual(counts, {
       shell: 13, studentStudy: 10, studentWork: 11, teacherStudents: 24, accounts: 4, planner: 31, calls: 3, stats: 3,
-      content: 19, developer: 7, board: 9, lessonCalls: 4, consent: 7,
+      content: 19, developer: 7, board: 11, lessonCalls: 4, consent: 7,
     });
     const total = API_MEMBERS.reduce((sum, member) => sum + API_METHODS[member].length, 0);
-    assert.equal(total, 145);
+    assert.equal(total, 147);
     assert.equal(API_METHOD_COUNT, total);
   });
 
@@ -352,7 +355,7 @@ describe("ApiClient contract: members and methods (100 §7.1)", () => {
     assert.ok(API_METHODS.developer.includes("getServerMonitor"));
     assert.deepEqual(
       [...API_METHODS.board].sort(),
-      ["applyOps", "downloadPdf", "getBoard", "readImage", "sendLive", "sendPresence", "submitRegion", "subscribe", "uploadImage"],
+      ["addPage", "applyOps", "callStudents", "downloadPdf", "getBoard", "readImage", "sendLive", "sendPresence", "submitRegion", "subscribe", "uploadImage"],
     );
   });
 
@@ -381,6 +384,10 @@ describe("ApiClient contract: members and methods (100 §7.1)", () => {
       ["api:lesson-call-moderate", 60, 60], ["api:lesson-call-report", 20, 60], ["api:number-suggest", 240, 60],
     ];
     for (const [scope, limit, seconds] of fixedPerUser) assert.deepEqual(numbers(scope), [limit, seconds, "fixed", "user"], scope);
+    // 101 §8.3: a new sheet, a call of the students, and the sheets one pupil may add to one board.
+    assert.deepEqual(numbers("api:whiteboard-page"), [40, 600, "fixed", "user"]);
+    assert.deepEqual(numbers("api:whiteboard-call"), [60, 60, "fixed", "user"]);
+    assert.deepEqual(numbers("whiteboard:student-pages"), [WHITEBOARD_MAX_PAGES_PER_STUDENT, 12 * 60 * 60, "sliding", "user"]);
     // Handing a solution in from the board and by photos is one bucket.
     assert.deepEqual([...RATE_LIMITS["api:lesson-checks"].methods], ["studentWork.submitLessonItem", "board.submitRegion"]);
   });

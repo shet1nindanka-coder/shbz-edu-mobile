@@ -4,7 +4,7 @@ import { View } from 'react-native';
 
 import { failedActionText, isNetworkError, qk, useApi } from '@/api';
 import type { StudentAiConsent } from '@/api/types';
-import { useAiConsent } from '@/components/ai-consent';
+import { AI_CONSENT_KEY, useAiConsent } from '@/components/ai-consent';
 import { studentConsentLine } from '@/domain/consent-text';
 import { keepWhen } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
@@ -16,8 +16,6 @@ import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Button, Card, Notice, Skeleton, Text, TextButton } from '@/ui';
 
 import { homeworkNames, isWithTeacherStill, photosForTeacher } from './ai-setting-model';
-
-const KEY = qk('consent', 'getAiConsent');
 
 export type AiSetting = {
   /** The student's card; null — another role, or his answer could not be read: then nothing is said about it. */
@@ -46,7 +44,7 @@ export function useAiSetting(): AiSetting {
   const isStudent = useCurrentUser().role === 'STUDENT';
   const [asking, setAsking] = useState(false);
 
-  const query = useQuery({ queryKey: KEY, queryFn: () => api.consent.getAiConsent(), enabled: isStudent });
+  const query = useQuery({ queryKey: AI_CONSENT_KEY, queryFn: () => api.consent.getAiConsent(), enabled: isStudent });
   // One entry with «дз»; the card does not wait for it.
   const homeworks = useQuery({
     queryKey: qk('studentWork', 'listHomeworks'),
@@ -81,7 +79,7 @@ export function useAiSetting(): AiSetting {
     },
     onSuccess: (answer) => {
       setTurnedOn(false);
-      queryClient.setQueryData<StudentAiConsent>(KEY, answer);
+      queryClient.setQueryData<StudentAiConsent>(AI_CONSENT_KEY, answer);
       // Everything of his carries `aiMode`, and what the AI wrote about him will go.
       for (const member of ['studentWork', 'studentStudy'] as const) void queryClient.invalidateQueries({ queryKey: qk(member) });
     },
@@ -90,13 +88,8 @@ export function useAiSetting(): AiSetting {
 
   const turnOn = async () => {
     turnOff.reset();
-    if ((await consent.ask()) !== 'on') return;
-    // The sentence changes with the button, not when it has been read again (the window has asked for that).
-    queryClient.setQueryData<StudentAiConsent>(KEY, (known) =>
-      known && known.mode !== 'on' ? { ...known, mode: 'on', state: 'ownYes', decidedAt: new Date().toISOString() } : known,
-    );
-    setTurnedOn(true);
-    void queryClient.invalidateQueries({ queryKey: KEY });
+    // The window has written the answer where the sentence is read from, so it changes with the button.
+    if ((await consent.ask()) === 'on') setTurnedOn(true);
   };
 
   if (!isStudent) return { card: null, windows: null };

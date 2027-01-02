@@ -5,17 +5,18 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { failedActionText, hasErrorCode, isNetworkError, qk, useApi, type GetLessonResponse, type SubmitBoardRegionResult } from '@/api';
+import { ApiError, failedActionText, hasErrorCode, isNetworkError, qk, useApi, type GetLessonResponse, type SubmitBoardRegionResult } from '@/api';
 import type { LessonSubmissionDto } from '@/api/types';
 import type { Box } from '@/domain/whiteboard';
 import { format, useI18n } from '@/i18n';
+import { isOnline } from '@/services/network';
 import { mergeQueryData } from '@/services/query';
 
 import { keepBoardAnswer, type BoardAnswer } from '../student/work/board-answer';
 import { handInReason } from '../student/work/hand-in-failure';
 import { applySubmission, latestHandIn } from '../student/work/logic';
 import { DEFAULT_TIMERS, withTimeout, type BoardEngine } from './board-engine';
-import { LONG_TIMEOUT_MS } from './board-logic';
+import { LONG_TIMEOUT_MS, SAVE_TIMEOUT_MS } from './board-logic';
 
 export type BoardSubmitArea = { page: number; box: Box };
 export type BoardSubmitChoice = Extract<SubmitBoardRegionResult, { status: 'needsChoice' }>['items'];
@@ -32,7 +33,7 @@ export type BoardSubmit = {
   /** The frame waiting for «Сдать»; null — nothing is framed. */
   area: BoardSubmitArea | null;
   setArea: (area: BoardSubmitArea | null) => void;
-  /** Takes the frame off the sheet: «Отмена», another tool or page, the window closed. */
+  /** Takes the frame off the sheet: «Отмена», another tool, the window closed. Another sheet only hides it: a call of the teacher would throw a framed solution away. */
   clear: () => void;
   busy: boolean;
   /** … without a number: the server looks which one it is, and may come back with a question. */
@@ -98,8 +99,11 @@ export function useBoardSubmit(input: {
   const handInsOf = (lesson: GetLessonResponse | undefined) => (lesson?.active?.lessonId === lessonId ? (latestHandIn(lesson.active.items)?.atMs ?? 0) : 0);
 
   const mutation = useMutation({
-    mutationFn: ({ page, box, itemId }: BoardSubmitArea & { itemId?: string }) =>
-      withTimeout(
+    mutationFn: async ({ page, box, itemId }: BoardSubmitArea & { itemId?: string }) => {
+      // The server draws the picture from the lines it has: with the last ones still on their way a solution without its end was «сдано». Not waited for without
+      // the internet: nothing arrives then.
+      if (!(await engine.saved(page, isOnline() ? SAVE_TIMEOUT_MS : 0))) throw ApiError.network(m.board.notDone.handIn);
+      return withTimeout(
         DEFAULT_TIMERS,
         api.board.submitRegion(lessonId, {
           page,
@@ -107,7 +111,8 @@ export function useBoardSubmit(input: {
           ...(itemId ? { itemId } : {}),
         }),
         LONG_TIMEOUT_MS,
-      ),
+      );
+    },
     onMutate: () => {
       forget();
       return { before: handInsOf(queryClient.getQueryData(qk('studentWork', 'getLiveLesson'))) };
@@ -138,7 +143,7 @@ export function useBoardSubmit(input: {
       if (!isHere.current) {
         keepBoardAnswer(queryClient, lessonId, { area: { page, box }, items: null, reason, after: reason === null ? (context?.before ?? 0) : null, spoken: false });
       }
-      const text = isNetworkError(error) ? failedActionText(error, dict.whiteboard.errors.generic) : (reason ?? dict.whiteboard.errors.generic);
+      const text = reason ?? dict.whiteboard.errors.generic;
       // Only the answer may have been lost: the lesson shows the hand-in then.
       if (isNetworkError(error)) void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'getLiveLesson') });
       // There is nothing to press «Сдать» for once more: the frame goes, and the sentence of the server says it all.
@@ -146,7 +151,7 @@ export function useBoardSubmit(input: {
         if (isHere.current) clear();
         void queryClient.invalidateQueries({ queryKey: qk('studentWork', 'getLiveLesson') });
         onToast(text);
-      } else onToast(format(t.failed, { error: afterColon(text) }));
+      } else onToast(isNetworkError(error) ? failedActionText(error, m.board.notDone.handIn) : format(t.failed, { error: afterColon(text) }));
     },
   });
 

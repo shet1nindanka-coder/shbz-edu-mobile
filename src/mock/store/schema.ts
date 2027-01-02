@@ -48,6 +48,7 @@ import type {
 import type { StoredSource } from "@/domain/availability-sources";
 import { DAY_MS, HOUR_MS } from "@/domain/moscow-time";
 import { normalizeHomeworkNumber } from "@/domain/numbers";
+import type { SheetOwner } from "@/domain/whiteboard-owners";
 
 import type { MockFileSample } from "../assets";
 import type { MockControls } from "../controls";
@@ -221,11 +222,16 @@ export interface MockBoard {
   /** = `lessonId`. */
   id: string;
   lessonId: string;
-  /** Only grows (`max(stored, given)`), 1 … `WHITEBOARD_MAX_PAGES`. */
+  /** Only grows: a sheet cannot be deleted. */
   pageCount: number;
   studentsLocked: boolean;
   /** The leader's page («следить»), `[0, pageCount − 1]`. */
   teacherPage: number;
+  /**
+   * Whose each sheet is, by page; null — shared. `[]` — no named sheets (one to one). FULL names, by which alike ones are told apart: they leave the mock
+   * only through `publicState` of `rules/board.ts`, short.
+   */
+  sheetOwners: (SheetOwner | null)[];
 }
 
 /**

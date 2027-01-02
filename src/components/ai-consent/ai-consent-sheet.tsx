@@ -12,6 +12,11 @@ export type AiConsentAnswer = 'on' | 'off' | 'dismissed';
 
 export type AiConsentSheetProps = {
   visible: boolean;
+  /**
+   * The window over the page he has come in on (101 §7): only an answer closes it — no ✕, no handle, nothing beside it is a button — until an answer could
+   * not be recorded. Then both are there: the window must not lock him out. Their room is kept from the first frame, so nothing moves.
+   */
+  atEntry?: boolean;
   /** Writes the answer down; resolves with the text of the refusal, null — it is written. */
   send: (allow: boolean) => Promise<string | null>;
   /** The window goes. */
@@ -24,16 +29,16 @@ export type AiConsentSheetProps = {
 const DOUBLE_TAP_MS = 400;
 
 /**
- * The student's one question about the AI (100 §5.1, site `components/student-ai-consent.tsx`). LEGAL TEXT: the title, the three paragraphs and both
+ * The student's one question about the AI (100 §5.1, 101 §7.1, site `components/student-ai-consent.tsx`). LEGAL TEXT: the title, the three paragraphs and both
  * buttons are `dict.consent.student`, whole and word for word, at any width and font size — the text scrolls, the buttons are pinned under it and are
  * never cut. The two buttons are the same in everything: a consent is a free choice, so none of them is the main one, and nothing answers by itself.
  *
  * The full text opens in a window over this one. While the answer is on its way the pressed one spins and nothing closes the window. ✕, the tap beside,
- * the drag, back, another page — nothing is sent.
+ * the drag, back, another page — nothing is sent. `atEntry` takes these ways out until an answer has failed.
  *
  * A sibling of `<Screen>`; over another window it lies inside that one (`overlay` of the lesson's sheet), or iOS would not show it.
  */
-export function AiConsentSheet({ visible, send, onSettle, onClosed }: AiConsentSheetProps) {
+export function AiConsentSheet({ visible, atEntry = false, send, onSettle, onClosed }: AiConsentSheetProps) {
   const styles = useStyles();
   const { dict } = useI18n();
   const t = dict.consent.student;
@@ -41,6 +46,9 @@ export function AiConsentSheet({ visible, send, onSettle, onClosed }: AiConsentS
   const [pending, setPending] = useState<'on' | 'off' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
+  // For good, also while he tries again: a ✕ that comes and goes under the finger would be another window each time.
+  const [failedOnce, setFailedOnce] = useState(false);
+  const closable = !atEntry || failedOnce;
 
   // Closed for a moment after it was asked to open: a timer, not the clock of the device, opens it (as the backdrop of every sheet).
   const tooEarly = useRef(true);
@@ -61,8 +69,12 @@ export function AiConsentSheet({ visible, send, onSettle, onClosed }: AiConsentS
     setError(null);
     const refusal = await send(choice === 'on');
     setPending(null);
-    if (refusal === null) onSettle(choice);
-    else setError(refusal);
+    if (refusal === null) {
+      onSettle(choice);
+      return;
+    }
+    setError(refusal);
+    setFailedOnce(true);
   };
 
   // Both as high as the higher one: one of the two labels takes a second line on a narrow phone, and the other must not look like the lesser choice.
@@ -100,16 +112,19 @@ export function AiConsentSheet({ visible, send, onSettle, onClosed }: AiConsentS
       onClose={() => onSettle('dismissed')}
       onClosed={() => {
         setError(null);
+        setFailedOnce(false);
         setReading(false);
         onClosed?.();
       }}
       closeLabel={t.close}
       title={t.title}
-      dismissible={pending === null}
+      showClose={closable ? true : 'room'}
+      grabber={closable}
+      dismissible={closable && pending === null}
       holdHeight={error !== null}
       // The whole question is before his eyes on a phone of 375 × 667: at the usual 0.88 its last line was cut in half by the buttons (round 9).
       maxHeightRatio={0.97}
-      testID="ai-consent"
+      testID={atEntry ? 'ai-consent-entry' : 'ai-consent'}
       footer={
         <View style={styles.footer}>
           {error ? <Notice tone="error" text={error} testID="ai-consent-error" /> : null}

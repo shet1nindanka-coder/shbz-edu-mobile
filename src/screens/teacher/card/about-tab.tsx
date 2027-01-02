@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, View, type ScrollViewInstance } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import { qk, useApi } from '@/api';
 import { useListPageStyle } from '@/components/list-page';
@@ -71,9 +72,10 @@ export function AboutTab({ studentId, chrome, consentChanges }: AboutTabProps) {
     return () => clearTimeout(timer);
   }, [settled]);
 
+  const reducedMotion = useReducedMotion();
   useEffect(() => {
-    if (consentChanges > 0) scrollRef.current?.scrollTo({ y: 0, animated: true });
-  }, [consentChanges]);
+    if (consentChanges > 0) scrollRef.current?.scrollTo({ y: 0, animated: !reducedMotion });
+  }, [consentChanges, reducedMotion]);
 
   useToTop(chrome.toTop, (animated) => scrollRef.current?.scrollTo({ y: 0, animated }));
 

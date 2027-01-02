@@ -1,7 +1,8 @@
-// The board mock: the scripted participant (`rules/board-script.ts`, 93-sync-whiteboard §3.6.6). One other person
+// The board mock: the scripted participant (`rules/board-script.ts`, 93-sync-whiteboard §3.6.6, 101-sync-board §3.5). One other person
 // of the lesson joins the board with the first real viewer, moves a cursor, writes lines chunk by chunk, points with
 // the laser, a leader puts one condition card, the oldest lines go — through the same rules as a real caller — and it
-// leaves with the last viewer (95-sync-whiteboard §3.6). Everything runs on the manual clock and is deterministic.
+// leaves with the last viewer (95-sync-whiteboard §3.6). On A4 sheets: a leader turns them and gathers a group once, a
+// student works on his own. Everything runs on the manual clock and is deterministic.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -9,7 +10,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { BoardStreamEvent, TextData } from "../src/api/types";
-import { itemBounds, unionBounds } from "../src/domain/whiteboard";
+import { itemBounds } from "../src/domain/whiteboard";
+import { fitsSheet, isOnSheet } from "../src/domain/whiteboard-sheet";
 import { BOARD_SCRIPT_TIMINGS, boardScriptClientId } from "../src/mock/rules/board-script";
 import type { TestMock } from "../src/mock/testing";
 import { ID, LIVE, LOGIN, as, boardMock, flush, lastPresence, record, type Recorder } from "./mock-board-support";
@@ -40,9 +42,15 @@ function fromFake(recorder: Recorder, userId: string): BoardStreamEvent[] {
 }
 
 /** Ids of the items the fake wrote (not fixtures). */
-function scriptedRows(mock: TestMock, authorId: string) {
-  return mock.store.boardItems.by("lessonId", LIVE).filter((row) => row.authorId === authorId && !row.id.startsWith("wb_live_"));
+function scriptedRows(mock: TestMock, authorId: string, lessonId = LIVE) {
+  return mock.store.boardItems.by("lessonId", lessonId).filter((row) => row.authorId === authorId && !row.id.startsWith("wb_live_"));
 }
+const cursorsOf = (recorder: Recorder, userId: string) =>
+  fromFake(recorder, userId).filter((event): event is Extract<BoardStreamEvent, { type: "cursor" }> => event.type === "cursor");
+
+/** Sheets of `les_live`: 1 Артём, 2 Кирилл, 3 and 4 Полина; the others are shared. */
+const ARTEM = 1;
+const POLINA = 3;
 
 describe("the scripted participant: who", () => {
   it("a student sees the primary teacher join with him", async () => {
@@ -50,10 +58,11 @@ describe("the scripted participant: who", () => {
     await as(mock, LOGIN.artem);
     const artem = record(mock, LIVE, "c_artem");
     await flush();
-    assert.deepEqual(lastPresence(artem), ["c_artem", boardScriptClientId(ID.anna)]);
+    // … and Полина, who has come: she only looks.
+    assert.deepEqual(lastPresence(artem), ["c_artem", boardScriptClientId(ID.anna), "fake_usr_polina"]);
     const fake = artem.of("presence").at(-1)?.members[1];
-    assert.deepEqual(fake, { clientId: "fake_usr_anna", userId: ID.anna, name: mock.store.users.get(ID.anna)?.name, role: "leader" });
-    assert.deepEqual(mock.ctx.board.members(LIVE).map((member) => member.clientId), ["c_artem", "fake_usr_anna"]);
+    assert.deepEqual(fake, { clientId: "fake_usr_anna", userId: ID.anna, name: "Анна П.", role: "leader" });
+    assert.deepEqual(mock.ctx.board.members(LIVE).map((member) => member.clientId), ["c_artem", "fake_usr_anna", "fake_usr_polina"]);
     artem.unsubscribe();
   });
 
@@ -106,6 +115,7 @@ describe("the scripted participant: who", () => {
     await as(mock, LOGIN.polina);
     const polina = record(mock, LIVE, "c_polina");
     await flush();
+    // She was there as a quiet one: come herself, she is not there twice.
     assert.deepEqual(lastPresence(polina), ["c_anna", "fake_usr_artem", "c_polina"]);
     anna.unsubscribe();
     polina.unsubscribe();
@@ -166,31 +176,75 @@ describe("the scripted participant: what it does", () => {
     assert.ok(cursors.length > 100);
     assert.ok(cursors.some((event) => event.view !== null));
     assert.ok(cursors.some((event) => event.laser && event.trail.length > 0));
-    // The fake never changes the board's state.
-    assert.equal(events.filter((event) => event.type === "state").length, 0);
+    // Everything is on the sheet, and what it has before its eyes is the full width of it.
+    assert.ok(stored.flatMap((event) => event.items).every((item) => fitsSheet(itemBounds(item))));
+    assert.ok(cursors.every((event) => event.x !== null && event.y !== null && isOnSheet(event.x, event.y)));
+    assert.ok(cursors.every(({ view }) => view === null || (view.minX === 0 && view.maxX === 840 && view.minY >= 0 && view.maxY <= 1188)));
     artem.unsubscribe();
   });
 
-  it("a leader fake puts one condition card below the page and erases its oldest lines", async () => {
+  it("what it sees stands still: it moves only for a place that is not in it", async () => {
     const mock = boardMock({ script: true });
     await as(mock, LOGIN.artem);
-    const before = unionBounds(mock.store.boardItems.by("lessonId", LIVE).filter((row) => row.page === 0).map((row) => itemBounds(row)));
     const artem = record(mock, LIVE, "c_artem");
-    await run(mock, 5 * 60_000);
+    await run(mock, 40_000);
+    const views = cursorsOf(artem, ID.anna).flatMap((event) => (event.view ? [`${event.page} ${event.view.minY}`] : []));
+    assert.ok(views.length > 20);
+    // Once a scene at most, not with every event.
+    assert.ok(new Set(views).size <= 5, [...new Set(views)].join(", "));
+    artem.unsubscribe();
+  });
+
+  it("a leader turns the sheets after each round, and in a group sends everybody to their own once and calls them once", async () => {
+    const mock = boardMock({ script: true });
+    await as(mock, LOGIN.artem);
+    const artem = record(mock, LIVE, "c_artem");
+    await run(mock, 6 * 60_000);
+    const turns = artem.of("state").filter((event) => event.actorId === ID.anna).map((event) => event.state.teacherPage);
+    assert.deepEqual(turns.slice(0, 5), [1, 2, 3, 4, 5]);
+    const calls = artem.of("call");
+    assert.deepEqual(calls.map((event) => [event.to, event.guide, event.page]), [["own", "fake_usr_anna", 2], ["teacher", "fake_usr_anna", 4]]);
+    // … and the call comes after the turn, so that whoever follows is there already.
+    assert.ok(artem.events.indexOf(calls[0]!) > artem.events.findIndex((event) => event.type === "state" && event.state.teacherPage === 2));
+    artem.unsubscribe();
+  });
+
+  it("one to one nobody is called, and there is nowhere to turn", async () => {
+    const mock = boardMock({ script: true });
+    await as(mock, LOGIN.dasha);
+    await mock.api.board.getBoard("les_dasha_soon");
+    const dasha = record(mock, "les_dasha_soon", "c_dasha");
+    await run(mock, 6 * 60_000);
+    assert.ok(scriptedRows(mock, ID.anna, "les_dasha_soon").length > 0);
+    assert.deepEqual([dasha.of("state"), dasha.of("call")], [[], []]);
+    dasha.unsubscribe();
+  });
+
+  it("a leader fake puts one condition card on free paper of the open sheet and erases its oldest lines there", async () => {
+    const mock = boardMock({ script: true });
+    await as(mock, LOGIN.artem);
+    const artem = record(mock, LIVE, "c_artem");
+    await run(mock, 10 * 60_000);
     const cards = scriptedRows(mock, ID.anna).filter((row) => row.kind === "TEXT");
     assert.equal(cards.length, 1);
     const card = cards[0]?.data as TextData;
-    // № 010203 and № 010205 have their cards in the fixtures: the next number of the set that has a condition.
+    // Three numbers have their cards in the fixtures: the next number of the set that has a condition.
     assert.equal(card.card, true);
     assert.equal(card.w, 560);
     assert.equal(card.size, 16);
     assert.match(card.text, /^№ \d{6}\n\n\S/);
-    assert.ok(!["№ 010203", "№ 010205"].includes(card.text.split("\n")[0] ?? ""));
-    assert.ok(before && card.y >= before.maxY + 48, "it covers nothing");
+    assert.ok(!["№ 010203", "№ 010205", "№ 010213"].includes(card.text.split("\n")[0] ?? ""));
+    assert.equal(card.x, 40);
+    const place = itemBounds(cards[0]!);
+    const others = mock.store.boardItems.by("lessonId", LIVE).filter((row) => row.page === cards[0]?.page && row.createdAt < cards[0].createdAt).map((row) => itemBounds(row));
+    assert.ok(others.length > 0);
+    assert.ok(others.every((box) => box.maxY < place.minY || box.minY > place.maxY || box.minX > place.maxX), "it covers nothing");
     const strokes = scriptedRows(mock, ID.anna).filter((row) => row.kind === "STROKE");
     const alive = strokes.filter((row) => row.deletedAt === null);
     assert.ok(strokes.length > alive.length, "some lines were erased");
-    assert.ok(alive.length <= BOARD_SCRIPT_TIMINGS.keepStrokes + 1);
+    for (const page of new Set(alive.map((row) => row.page))) {
+      assert.ok(alive.filter((row) => row.page === page).length <= BOARD_SCRIPT_TIMINGS.keepStrokes + 1, `sheet ${page + 1}`);
+    }
     const removed = fromFake(artem, ID.anna).filter((event) => event.type === "items" && event.removed.length > 0);
     assert.ok(removed.length > 0);
     artem.unsubscribe();
@@ -284,23 +338,77 @@ describe("the scripted participant: what it does", () => {
     anna.unsubscribe();
   });
 
-  it("follows the leader's page", async () => {
+  it("a student of a group works on his own sheet; called, he goes to the leader and with him, and back when he is sent", async () => {
     const mock = boardMock({ script: true });
     await as(mock, LOGIN.anna);
     const anna = record(mock, LIVE, "c_anna");
-    await run(mock, 10_000);
-    await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", teacherPage: 1 }] });
-    // A line already being written finishes on its page.
+    await run(mock, 30_000);
+    assert.ok(cursorsOf(anna, ID.artem).every((event) => event.page === ARTEM));
+    assert.ok(scriptedRows(mock, ID.artem).every((row) => row.page === ARTEM));
+    // The leader turns: one who works on his own sheet stays there.
+    await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", teacherPage: 5 }] });
+    anna.clear();
+    await run(mock, 20_000);
+    assert.ok(cursorsOf(anna, ID.artem).every((event) => event.page === ARTEM));
+
+    await mock.api.board.callStudents(LIVE, { clientId: "c_anna", to: "teacher", page: 5 });
+    // A line already being written finishes on its sheet.
     await run(mock, 3_000);
     anna.clear();
-    const before = new Set(scriptedRows(mock, ID.artem).map((row) => row.id));
     await run(mock, 40_000);
-    const cursors = fromFake(anna, ID.artem).filter((event): event is Extract<BoardStreamEvent, { type: "cursor" }> => event.type === "cursor");
+    assert.ok(cursorsOf(anna, ID.artem).length > 0);
+    assert.ok(cursorsOf(anna, ID.artem).every((event) => event.page === 5));
+    await mock.api.board.callStudents(LIVE, { clientId: "c_anna", to: "own", page: 5 });
+    await run(mock, 3_000);
+    anna.clear();
+    await run(mock, 30_000);
+    assert.ok(cursorsOf(anna, ID.artem).every((event) => event.page === ARTEM));
+    anna.unsubscribe();
+  });
+
+  it("called to another pupil's sheet he only looks: nothing of his is drawn there", async () => {
+    const mock = boardMock({ script: true });
+    await as(mock, LOGIN.anna);
+    const anna = record(mock, LIVE, "c_anna");
+    await flush();
+    await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", teacherPage: POLINA }] });
+    await mock.api.board.callStudents(LIVE, { clientId: "c_anna", to: "teacher", page: POLINA });
+    await run(mock, 60_000);
+    assert.ok(cursorsOf(anna, ID.artem).some((event) => event.page === POLINA));
+    assert.deepEqual(scriptedRows(mock, ID.artem), []);
+    anna.unsubscribe();
+  });
+
+  it("one to one he is on the leader's sheet", async () => {
+    const mock = boardMock({ script: true });
+    await as(mock, LOGIN.anna);
+    await mock.api.board.addPage("les_dasha_soon", { clientId: "c_anna" });
+    const anna = record(mock, "les_dasha_soon", "c_anna");
+    await run(mock, 30_000);
+    const cursors = cursorsOf(anna, "usr_dasha");
     assert.ok(cursors.length > 0);
     assert.ok(cursors.every((event) => event.page === 1));
-    const fresh = scriptedRows(mock, ID.artem).filter((row) => !before.has(row.id));
-    assert.ok(fresh.every((row) => row.page === 1));
     anna.unsubscribe();
+  });
+
+  it("the quiet ones are on their own sheets, go when they are called, draw nothing, and leave with the last viewer", async () => {
+    const mock = boardMock({ script: true });
+    await as(mock, LOGIN.anna);
+    const anna = record(mock, LIVE, "c_anna");
+    await run(mock, 60_000);
+    const pageOf = () => mock.ctx.board.members(LIVE).find((member) => member.userId === ID.polina)?.page;
+    assert.equal(pageOf(), POLINA);
+    assert.ok(cursorsOf(anna, ID.polina).length >= 3 && cursorsOf(anna, ID.polina).length < 12);
+    await mock.api.board.callStudents(LIVE, { clientId: "c_anna", to: "teacher", page: 0 });
+    assert.equal(pageOf(), 0);
+    await mock.api.board.callStudents(LIVE, { clientId: "c_anna", to: "own", page: 0 });
+    assert.equal(pageOf(), POLINA);
+    assert.deepEqual(scriptedRows(mock, ID.polina), []);
+    // Кирилл has not come: he is not there.
+    assert.ok(!mock.ctx.board.members(LIVE).some((member) => member.userId === ID.kirill));
+    anna.unsubscribe();
+    await flush();
+    assert.deepEqual(mock.ctx.board.members(LIVE), []);
   });
 
   it("leaves with the last real viewer and does nothing more", async () => {

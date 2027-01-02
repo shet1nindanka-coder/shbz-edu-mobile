@@ -17,6 +17,8 @@ export const MOCK_FILE_SAMPLES = [
   "pdfLong",
   /** A one-page PDF. */
   "pdfShort",
+  /** A saved whiteboard: two A4 sheets with the grid and their names. */
+  "pdfBoard",
   /** A small Word file — the "download only" path. */
   "docx",
   /** A typeset formula sheet — an image used as a theory file. */
@@ -53,7 +55,7 @@ export const MOCK_DOCUMENT_SAMPLES = {
    */
   boardImage: { sample: "photo3", mimeType: "image/jpeg" },
   /** `board.downloadPdf` — the PDF of a closed whiteboard (95-sync-whiteboard §3.5.5). */
-  boardPdf: { sample: "pdfShort", mimeType: "application/pdf" },
+  boardPdf: { sample: "pdfBoard", mimeType: "application/pdf" },
 } as const satisfies Record<string, { sample: MockFileSample; mimeType: string }>;
 
 export type MockDocumentKind = keyof typeof MOCK_DOCUMENT_SAMPLES;

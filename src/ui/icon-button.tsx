@@ -36,6 +36,11 @@ export type IconButtonProps = {
   loading?: boolean;
   /** Unread counter in the top-right corner (hidden at 0, `9+` above 9). */
   badge?: number;
+  /**
+   * Whether `badge` is known (`CountBadge.armed`): the first piece of news jumps in, a start does not. Without it the badge is there from 1 on and every growth
+   * jumps.
+   */
+  badgeArmed?: boolean;
   /** Glyph size override (default 20; 16 for danger). */
   iconSize?: number;
   /** Raw glyph colour, for a button that sits on a tinted surface (a notice). */
@@ -57,6 +62,7 @@ export function IconButton({
   disabled = false,
   loading = false,
   badge,
+  badgeArmed,
   iconSize,
   tint,
   filled = false,
@@ -139,7 +145,7 @@ export function IconButton({
             ) : (
               glyph
             )}
-            {badge ? <CountBadge count={badge} style={styles.badge} /> : null}
+            {badge || (badge === 0 && badgeArmed) ? <CountBadge count={badge} armed={badgeArmed} style={styles.badge} /> : null}
           </>
         );
       }}

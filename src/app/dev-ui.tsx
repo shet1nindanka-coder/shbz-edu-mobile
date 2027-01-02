@@ -2,13 +2,14 @@
 // themes. Not linked from the app. Plain English labels are fine in this one file.
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
-import { useState, type ReactNode } from 'react';
+import { useState, type ComponentType, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AiConsentSheet } from '@/components/ai-consent';
 import { TileGrid } from '@/components/numbers';
 import { ScheduleRowTime } from '@/components/schedule-row-time';
+import { BoardNotesGallery, BoardSheetsGallery } from '@/screens/board';
 import { HeadingSwitch } from '@/screens/shell/HeadingSwitch';
 
 import {
@@ -963,15 +964,19 @@ function ConsentWindow() {
   );
 }
 
+/** The addresses of the pictures that stand still; without one — the gallery of the kit. */
+const PICTURES: Record<string, ComponentType> = { 'ai-consent': ConsentWindow, 'board-sheets': BoardSheetsGallery, 'board-notes': BoardNotesGallery };
+
 export default function DevUiRoute() {
   const { open } = useLocalSearchParams<{ open?: string }>();
   const { loaded, error } = useAppFonts();
   const [mode, setMode] = useState<ThemeMode>('system');
   if (!loaded && !error) return null;
+  const Picture = open ? PICTURES[open] : undefined;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider mode={mode}>
-        {open === 'ai-consent' ? <ConsentWindow /> : <Gallery mode={mode} onModeChange={setMode} />}
+        {Picture ? <Picture /> : <Gallery mode={mode} onModeChange={setMode} />}
       </ThemeProvider>
     </GestureHandlerRootView>
   );

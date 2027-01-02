@@ -26,7 +26,7 @@ const closesAtOf = (mock: TestMock, lessonId: string): number => whiteboardWindo
 const notices = (mock: TestMock, lessonId: string) => mock.store.notifications.filter((row) => row.type === "whiteboard-pdf" && row.href === `/board/${lessonId}/pdf`);
 
 describe("the PDF of a closed board", () => {
-  it("closing saves the pages with something on them for 7 days and tells every student", async () => {
+  it("closing saves the sheets with something on them for 7 days and tells every student", async () => {
     const mock = boardMock();
     await as(mock, LOGIN.artem);
     const artem = record(mock, LIVE, "c_artem");
@@ -37,7 +37,7 @@ describe("the PDF of a closed board", () => {
     assert.equal(mock.ctx.board.prune(), 1);
     const until = new Date(closesAt + WHITEBOARD_PDF_KEEP_MS).toISOString();
     const pdf = mock.store.boardPdfs.get(LIVE);
-    assert.deepEqual(pdf, { id: LIVE, lessonId: LIVE, pageCount: 2, createdAt: mock.ctx.nowIso(), expiresAt: until });
+    assert.deepEqual(pdf, { id: LIVE, lessonId: LIVE, pageCount: 5, createdAt: mock.ctx.nowIso(), expiresAt: until });
     assert.equal(mock.ctx.board.pdfUntil(LIVE), until);
     assert.equal(mock.store.boards.has(LIVE), false);
     const sent = notices(mock, LIVE);
@@ -89,9 +89,9 @@ describe("the PDF of a closed board", () => {
     for (const login of [LOGIN.artem, LOGIN.anna, LOGIN.dev]) {
       await as(mock, login);
       const file = await mock.api.board.downloadPdf("les_g_unfinalized");
-      assert.deepEqual(file, { uri: "file:///cache/pdfShort.pdf", fileName: `Доска занятия ${day}.pdf` }, login);
+      assert.deepEqual(file, { uri: "file:///cache/pdfBoard.pdf", fileName: `Доска занятия ${day}.pdf` }, login);
     }
-    assert.deepEqual(requests[0], { kind: "boardPdf", sample: "pdfShort", mimeType: "application/pdf", fileName: `Доска занятия ${day}.pdf` });
+    assert.deepEqual(requests[0], { kind: "boardPdf", sample: "pdfBoard", mimeType: "application/pdf", fileName: `Доска занятия ${day}.pdf` });
     await as(mock, LOGIN.maria);
     await rejectsWith(mock.api.board.downloadPdf("les_g_unfinalized"), "lessonNotFound", 404);
     // No PDF yet (the board is open), no such lesson.

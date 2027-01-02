@@ -3,6 +3,7 @@
 import { describe, expect, it, type jest } from '@jest/globals';
 
 import { byTestId, hasTestId, tap, visit } from './support/drive';
+import { passEntry } from './support/entry';
 import type { AppHandle } from './support/launch';
 import { all, textOf, type HostNode } from './support/tree';
 
@@ -26,7 +27,10 @@ describe('the full text over the window of the consent', () => {
       as: 'kirill@example.com',
       url: '/settings',
       consents: 'fixtures',
-      arrange: ({ mock }) => void mock.backend.store.patchSettings({ photoRetentionDays: 90 }),
+      arrange: ({ mock }) => {
+        passEntry('usr_kirill');
+        mock.backend.store.patchSettings({ photoRetentionDays: 90 });
+      },
     });
     await tap(app, '#settings-ai-on');
     await app.advance(600);
@@ -49,7 +53,7 @@ describe('the full text over the window of the consent', () => {
 
   // Мария, round 9: «Назад» was grey text at the top of nine screens, and the consent she had half read began anew.
   it('«‹ Назад» is in the head of the window and returns to the place the link was pressed at; so does the back button of Android; ✕ closes all', async () => {
-    const app = await visit({ as: 'kirill@example.com', url: '/settings', consents: 'fixtures' });
+    const app = await visit({ as: 'kirill@example.com', url: '/settings', consents: 'fixtures', arrange: () => passEntry('usr_kirill') });
     const { Platform, ScrollView } = require('react-native') as typeof import('react-native'); // eslint-disable-line @typescript-eslint/no-require-imports
     const { scrollTo } = (ScrollView as unknown as { prototype: { scrollTo: jest.Mock } }).prototype;
     const { fireEvent, act } = app.rntl;

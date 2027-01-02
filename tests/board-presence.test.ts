@@ -1,9 +1,7 @@
 // Presence and following on the whiteboard (docs/spec/93-sync-whiteboard.md §3.8.5, §3.8.6, §6): nothing is
 // sent before the own client is in the presence list, a stream drop stops sending until the next join, the
 // pointer goes out at most every 50 ms and the view every 200 ms; the laser trail holds while the touch is held and fades
-// from its start once it is let go (95-sync-whiteboard C4); following
-// applies the followed member's view (switching the page first), stops when the viewer moves the board and
-// falls back to the leaders when the followed member leaves.
+// from its start once it is let go (95-sync-whiteboard C4); on which sheet everybody is (101-sync-board §3.4). Who follows whom — `board-follow.test.ts`.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
 /// <reference path="../node_modules/@types/node/test.d.ts" />
@@ -11,10 +9,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { WhiteboardMember, WhiteboardPresenceUpdate } from "../src/api/types";
-import { fitView } from "../src/domain/whiteboard";
-import { BoardFollow } from "../src/screens/board/board-follow";
 import { BoardPresence, LASER_HOLD_MAX_MS, LASER_MAX_POINTS, LASER_RELEASE_MS } from "../src/screens/board/board-presence";
-import { BoardViewStore } from "../src/screens/board/board-view";
 import { ManualClock } from "./board-support";
 
 const SELF = "cSELF1";
@@ -231,121 +226,37 @@ describe("board presence", () => {
     presence.handle(cursorEvent(teacher, { page: 1, view: { minX: 0, minY: 0, maxX: 100, maxY: 100 } }));
     assert.deepEqual(views, [["teacher", 1]]);
   });
-});
 
-describe("board following", () => {
-  function followSetup(role: "student" | "leader" = "student") {
-    const clock = new ManualClock();
-    const store = new BoardViewStore(clock);
-    store.setSize(400, 400);
-    const follow = new BoardFollow(store, role, clock);
-    let page = 0;
-    const pages: number[] = [];
-    let told = 0;
-    const focuses: ({ x: number; y: number } | null)[] = [];
-    follow.setHost({
-      page: () => page,
-      pageCount: () => 3,
-      setPage: (next) => {
-        page = next;
-        pages.push(next);
-      },
-      viewChanged: () => {
-        told += 1;
-      },
-      viewOf: (seen, focus) => {
-        focuses.push(focus);
-        return fitView(seen, 400, 400, 0, 6);
-      },
-    });
-    follow.onMembers([me, teacher, pupil]);
-    return { follow, store, pages, focuses, told: () => told, setPage: (next: number) => (page = next) };
-  }
-
-  const box = { minX: 0, minY: 0, maxX: 200, maxY: 200 };
-
-  it("shows what the leader sees, on the leader's page first", () => {
-    const { follow, store, pages, told } = followSetup();
-    assert.equal(follow.getSnapshot(), "leaders");
-    follow.onView(teacher, box, 1);
-    assert.deepEqual(pages, [1], "another page: go there first");
-    follow.onView(pupil, { minX: 500, minY: 500, maxX: 600, maxY: 600 }, 1);
-    follow.onView(teacher, box, 1);
-    assert.equal(store.view.scale, 2, "the leader's 200 units fill the 400-pt sheet");
-    assert.equal(told(), 1);
+  it("knows on which sheet everybody is: from the list, then from the first pointer that comes from another one", async () => {
+    const { clock, presence } = setup();
+    let lists = 0;
+    presence.subscribeMembers(() => (lists += 1));
+    presence.handle({ type: "presence", members: [me, teacher, { ...pupil, page: 2 }] });
+    const sheets = () => presence.getMembers().map((member) => member.page);
+    assert.deepEqual([sheets(), lists], [[undefined, undefined, 2], 1]);
+    await clock.advance(1000);
+    presence.handle(cursorEvent(teacher, { page: 1 }));
+    presence.handle(cursorEvent(teacher, { page: 1, x: 90 }));
+    assert.deepEqual([sheets(), lists], [[undefined, 1, 2], 2], "a pointer on the same sheet draws no list anew");
+    const turnedAt = presence.getMembers()[1].pageAt;
+    assert.equal(turnedAt, clock.now());
+    // Somebody comes: who has turned when is still known.
+    await clock.advance(1000);
+    presence.handle({ type: "presence", members: [me, { ...teacher, page: 1 }, { ...pupil, page: 2 }] });
+    assert.equal(presence.getMembers()[1].pageAt, turnedAt);
+    presence.handle(cursorEvent(pupil, { page: 0, x: null, y: null }));
+    assert.deepEqual(sheets(), [undefined, 1, 0], "also from one whose pointer has left the sheet");
   });
 
-  it("stops when the viewer moves the board and shows the latest view when following again", () => {
-    const { follow, store } = followSetup();
-    follow.onView(teacher, box, 0);
-    follow.stop();
-    assert.equal(follow.getSnapshot(), null);
-    store.setView({ x: 0, y: 0, scale: 1 });
-    follow.onView(teacher, { minX: 0, minY: 0, maxX: 100, maxY: 100 }, 0);
-    assert.equal(store.view.scale, 1, "not followed any more");
-    follow.toggleLeaders();
-    assert.equal(follow.getSnapshot(), "leaders");
-    assert.equal(store.view.scale, 4, "the latest leader view at once");
-  });
-
-  it("follows a tapped member, untaps to stop, and falls back when they leave", () => {
-    const { follow } = followSetup();
-    follow.toggleMember("pupil");
-    assert.equal(follow.getSnapshot(), "pupil");
-    follow.onMembers([me, teacher]);
-    assert.equal(follow.getSnapshot(), "leaders");
-  });
-
-  it("a tap on the teacher is «Следить за учителем», and never switches it off", () => {
-    const { follow, store } = followSetup();
-    follow.onView(teacher, box, 0);
-    follow.stop();
-    store.setView({ x: 0, y: 0, scale: 1 });
-    follow.toggleMember("teacher");
-    assert.equal(follow.getSnapshot(), "leaders");
-    assert.equal(store.view.scale, 2);
-    follow.toggleMember("teacher");
-    assert.equal(follow.getSnapshot(), "leaders");
-    // A leader may follow one person, as on the site.
-    const leader = followSetup("leader").follow;
-    leader.toggleMember("teacher");
-    assert.equal(leader.getSnapshot(), "teacher");
-  });
-
-  it("«К учителю» is at his place at once, on another page too; where nobody has looked yet it says so", () => {
-    const { follow, pages, store } = followSetup();
-    follow.stop();
-    assert.equal(follow.toLeaders(), false);
-    follow.stop();
-    follow.onView(teacher, box, 2);
-    assert.deepEqual(pages, []);
-    assert.equal(follow.toLeaders(), true);
-    assert.deepEqual(pages, [2]);
-    // The page opens at the place he sees, not at everything on it.
-    assert.equal(follow.viewOn(2)?.scale, 2);
-    assert.equal(follow.viewOn(0), null);
-    assert.equal(store.view.scale, 1);
-  });
-
-  it("shows the part where he writes: the newest of his points on the page, and nobody else's", () => {
-    const { follow, focuses } = followSetup();
-    const at = (userId: string, x: number, time: number, page = 0) => follow.onPoint({ userId, page, x, y: 10, writes: false, at: time });
-    follow.onView(teacher, box, 0);
-    assert.equal(focuses.at(-1), null);
-    at("teacher", 50, 100);
-    assert.equal(focuses.at(-1)?.x, 50);
-    const asked = focuses.length;
-    at("pupil", 300, 110);
-    at("teacher", 40, 90);
-    at("teacher", 60, 120, 1);
-    assert.equal(focuses.length, asked, "another person, an older point, another page");
-  });
-
-  it("starts a leader on nobody", () => {
-    const { follow, store } = followSetup("leader");
-    assert.equal(follow.getSnapshot(), null);
-    const before = store.view;
-    follow.onView(teacher, box, 0);
-    assert.equal(store.view, before);
+  it("says when the server has taken this device into its list again: it knows nothing of its sheet by then", () => {
+    const { presence } = setup();
+    let joined = 0;
+    presence.onJoined(() => (joined += 1));
+    presence.handle({ type: "presence", members: [me] });
+    presence.handle({ type: "presence", members: [me, teacher] });
+    assert.equal(joined, 1);
+    presence.disconnected();
+    presence.handle({ type: "presence", members: [me, teacher] });
+    assert.equal(joined, 2);
   });
 });

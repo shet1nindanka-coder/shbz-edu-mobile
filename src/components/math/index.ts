@@ -4,6 +4,7 @@ export { MathContent, type MathContentProps } from './math-content';
 export { type MathSize } from './math-metrics';
 export { MathInlineText, type MathInlineTextProps } from './math-inline-text';
 export { BoardCardMath, type BoardCardMathProps } from './board-card-math';
+export { estimateBoardCardHeight } from './board-card-height';
 export { MathPreview, type MathPreviewProps } from './math-preview';
 export {
   hasMath,

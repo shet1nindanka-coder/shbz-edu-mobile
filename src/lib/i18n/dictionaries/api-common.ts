@@ -31,13 +31,17 @@ export const apiCommonRu = {
     notOpenYet: "Доска откроется за 30 минут до начала занятия.",
     closed: "Доска закрыта: она хранится час после занятия.",
     unscheduled: "У занятия нет времени — доска появится, когда его назначат.",
-    locked: "Ведущий выключил рисование для учеников.",
+    locked: "Учитель выключил рисование для учеников.",
     forbidden: "Это может только ведущий занятия.",
-    tooMany: "На доске слишком много всего. Очистите страницу или удалите лишние картинки.",
+    tooMany: "На доске слишком много всего. Очистите лист или удалите лишние картинки.",
     badImage: "Нужна картинка PNG или JPEG до 4 МБ.",
     // MAX_DECODED_PIXELS — тот же потолок, что у фото решений.
     tooManyPixels: "У картинки слишком большое разрешение — можно до 60 мегапикселей.",
-    badPage: "Такой страницы на доске нет."
+    badPage: "Такого листа на доске нет.",
+    // WHITEBOARD_MAX_PAGES; ученикам — раньше (WHITEBOARD_MAX_PAGES_PER_STUDENT и WHITEBOARD_LEADER_PAGE_RESERVE).
+    pagesLimit: "Больше листов на доску не добавить.",
+    studentPagesLimit: "Листы для учеников закончились. Ещё лист может добавить учитель.",
+    foreignSheet: "Это лист другого ученика: писать можно на своём и на общем."
   },
   // Видеозвонок занятия (app/api/lesson-calls/**).
   lessonCall: {
@@ -80,10 +84,13 @@ export const apiCommonEn: typeof apiCommonRu = {
     unscheduled: "The lesson has no time yet — the whiteboard appears once it is scheduled.",
     locked: "The teacher has turned off drawing for students.",
     forbidden: "Only the lesson's teacher can do this.",
-    tooMany: "There is too much on the whiteboard. Clear the page or delete some images.",
+    tooMany: "There is too much on the whiteboard. Clear the sheet or delete some images.",
     badImage: "A PNG or JPEG image up to 4 MB is required.",
     tooManyPixels: "The image resolution is too high — up to 60 megapixels is allowed.",
-    badPage: "There is no such page on the whiteboard."
+    badPage: "There is no such sheet on the whiteboard.",
+    pagesLimit: "No more sheets can be added to the whiteboard.",
+    studentPagesLimit: "There are no more sheets for students. The teacher can add another one.",
+    foreignSheet: "This is another student's sheet: you can write on your own and on the shared one."
   },
   lessonCall: {
     disabled: "Video calls aren't turned on for this lesson.",

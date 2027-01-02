@@ -8,9 +8,11 @@ import { useState } from 'react';
 import { isApiError, useApi } from '@/api';
 import { FileViewer } from '@/components/files';
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
+import { SHEET } from '@/domain/whiteboard-sheet';
 import { useI18n } from '@/i18n';
 import type { ScreenParams } from '@/navigation';
 import { DetailAppBar } from '@/screens/shell';
+import { makeStyles } from '@/theme';
 import { Screen, Skeleton, Text } from '@/ui';
 
 import { BoardNotFound } from './board-not-found';
@@ -21,11 +23,13 @@ export type BoardPdfScreenProps = ScreenParams['board.pdf'] & {
   onBack: () => void;
 };
 
-/** Height of the placeholder of a sheet. */
-const SKELETON_HEIGHT = 240;
+/** The placeholder is a sheet as well: portrait A4, as wide as the page of a phone, and of a tablet no wider than it is read at. */
+const SHEET_WIDTH = 560;
+const useStyles = makeStyles(() => ({ sheet: { width: '100%', maxWidth: SHEET_WIDTH, height: 'auto', alignSelf: 'center', aspectRatio: SHEET.width / SHEET.height } }));
 
 export function BoardPdfScreen({ lessonId, onBack }: BoardPdfScreenProps) {
   const api = useApi();
+  const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const queryClient = useQueryClient();
   // Which board it is: by its lesson, which the app has read before it came here. Looked up once: the title does not change under him.
@@ -70,7 +74,7 @@ export function BoardPdfScreen({ lessonId, onBack }: BoardPdfScreenProps) {
       }
       testID={isLoadFailed(query) ? 'board-pdf-error' : 'board-pdf-loading'}
     >
-      {isLoadFailed(query) ? <LoadFailure query={query} /> : <Skeleton width="100%" height={SKELETON_HEIGHT} radius="lg" />}
+      {isLoadFailed(query) ? <LoadFailure query={query} /> : <Skeleton radius="sm" style={styles.sheet} />}
     </Screen>
   );
 }

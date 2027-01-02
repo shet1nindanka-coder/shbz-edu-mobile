@@ -7,20 +7,13 @@
  */
 import type { StrokeData, TextData, WhiteboardBox, WhiteboardImageData, WhiteboardItem } from "@/api/types";
 import { WHITEBOARD_HIGHLIGHTER_OPACITY, strokePath } from "@/domain/whiteboard";
+import { BOARD_CARD, boardCardLabelPoint } from "@/domain/whiteboard-card";
 import { whiteboardRegionLayout } from "@/domain/whiteboard-region";
 import { straightPath } from "@/domain/whiteboard-select";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { format } from "@/lib/i18n/format";
 
 import type { MockBoardRegionRequest } from "./board";
-
-/** Width of a condition card without its own one, world units (the site's `text.w ?? 560`). */
-const CARD_WIDTH = 560;
-/** The item size at which a card is drawn 1:1 (`zoom: size / 16`) and its padding at that size. */
-const CARD_BASE_SIZE = 16;
-const CARD_PADDING = 12;
-/** An average glyph of the label, in font sizes — the estimate of the site's `itemBounds`. */
-const GLYPH_WIDTH = 0.6;
 
 /** The first line of a condition card, «№ 010205»: null for anything else. */
 function cardLabel(item: WhiteboardItem): string | null {
@@ -31,11 +24,8 @@ function cardLabel(item: WhiteboardItem): string | null {
 
 /** The middle of the label: the number is readable in the picture only when the frame holds it. */
 function labelInside(item: WhiteboardItem, label: string, box: WhiteboardBox): boolean {
-  const { x, y, size } = item.data as TextData;
-  const padding = CARD_PADDING * (size / CARD_BASE_SIZE);
-  const centreX = x + padding + (label.length * size * GLYPH_WIDTH) / 2;
-  const centreY = y + padding + size * 0.75;
-  return centreX >= box.minX && centreX <= box.maxX && centreY >= box.minY && centreY <= box.maxY;
+  const { x, y } = boardCardLabelPoint(item.data as TextData, label);
+  return x >= box.minX && x <= box.maxX && y >= box.minY && y <= box.maxY;
 }
 
 /**
@@ -72,7 +62,7 @@ export function boardRegionRequest(items: readonly WhiteboardItem[], box: Whiteb
     texts: ordered.flatMap((item) => {
       if (item.kind !== "TEXT") return [];
       const { text, x, y, w, size, color, card } = item.data as TextData;
-      return [{ text, x, y, w: w ?? CARD_WIDTH, size, color, card: card === true }];
+      return [{ text, x, y, w: w ?? BOARD_CARD.width, size, color, card: card === true }];
     }),
     strokes: ordered.flatMap((item) => {
       if (item.kind !== "STROKE") return [];

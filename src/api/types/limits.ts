@@ -366,6 +366,11 @@ export const RATE_LIMITS = {
   "api:whiteboard-live": { limit: 4000, windowSeconds: 60, window: "fixed", per: "user", methods: ["board.sendLive"] },
   "api:whiteboard-presence": { limit: 3000, windowSeconds: 60, window: "fixed", per: "user", methods: ["board.sendPresence"] },
   "api:whiteboard-image": { limit: 40, windowSeconds: 600, window: "fixed", per: "user", methods: ["board.uploadImage"] },
+  // A new sheet and «Все ко мне» / «Все по своим листам»: requests, not ops (101 §8).
+  "api:whiteboard-page": { limit: 40, windowSeconds: 600, window: "fixed", per: "user", methods: ["board.addPage"] },
+  "api:whiteboard-call": { limit: 60, windowSeconds: 60, window: "fixed", per: "user", methods: ["board.callStudents"] },
+  // Of one pupil on one board (identifier `{lessonId}:{userId}`, `WHITEBOARD_MAX_PAGES_PER_STUDENT`); over it is `403 boardStudentPagesLimit`, not a 429.
+  "whiteboard:student-pages": { limit: 10, windowSeconds: 43_200, window: "sliding", per: "user", methods: ["board.addPage"] },
   "api:whiteboard-image-read": { limit: 600, windowSeconds: 60, window: "fixed", per: "user", methods: ["board.readImage"] },
   // The board stream's handshake; a refusal goes to `onState` and is retried after 5 s.
   "api:whiteboard-connect": { limit: 40, windowSeconds: 60, window: "fixed", per: "user", methods: ["board.subscribe"] },

@@ -11,21 +11,22 @@ export const whiteboardRu = {
   // {time} — когда откроется (за 30 минут до начала).
   upcoming: "Доска откроется в {time} — за 30 минут до начала занятия. Страница обновится сама.",
   closedTitle: "Доска закрыта",
-  closed: "Доска хранится час после занятия, потом удаляется вместе со всем, что на ней было.",
+  closed: "Доска закрывается через час после занятия. Листы с записями остаются в PDF: он 7 дней лежит в расписании у этого занятия.",
   unscheduledTitle: "У занятия нет времени",
   unscheduled: "Доска появится, когда занятию назначат время.",
-  // {time} — когда доска удалится.
-  keptUntil: "Хранится до {time}",
+  // {time} — когда доска закроется. Коротко — в шапке, целиком — в подсказке к ней и в «⋯» на узком экране.
+  keptUntil: "До {time}, потом в PDF",
+  keptUntilFull: "В {time} доска закроется, а листы с записями придут в PDF. Он 7 дней будет в расписании у этого занятия.",
   status: {
     live: "Онлайн",
     connecting: "Подключение…",
     offline: "Нет связи"
   },
   banners: {
-    locked: "Ведущий выключил рисование для учеников — можно смотреть и листать страницы.",
+    locked: "Учитель выключил рисование для учеников — можно смотреть и листать листы.",
     // Почему доска закрылась у того, кто на ней (WhiteboardCloseReason).
     closed: {
-      expired: "Доска закрылась: она хранилась час после занятия.",
+      expired: "Доска закрылась: прошёл час после занятия. Листы с записями придут в PDF — он будет в расписании у этого занятия.",
       cancelled: "Занятие отменено — доски больше нет.",
       noAccess: "Доска недоступна: занятие отменено или доступ к нему закрыт."
     },
@@ -57,12 +58,38 @@ export const whiteboardRu = {
   follow: {
     on: "Слежу за учителем",
     off: "Следить за учителем",
-    hint: "Доска показывает то же, что видит учитель. Сдвинете доску сами — слежение выключится.",
+    // Видит только ученик.
+    hint: "Доска показывает то же, что видит учитель. Сдвинешь, перелистнёшь или начнёшь писать — слежение выключится.",
+    // Ученик остался на своём листе. {n} — лист, на котором сейчас учитель.
+    teacherAt: "Учитель на листе {n}",
+    go: "Перейти к учителю",
+    // На узком экране вместо «Учитель на листе 3».
+    goShort: "К учителю",
     // {name} — участник доски.
     user: "Следить за участником ({name}): доска покажет ту же часть",
     self: "{name} — это вы",
     watching: "Вы следите за участником: {name}",
     stop: "Перестать следить"
+  },
+  /** Именные листы группового занятия (решение владельца 01.01.2027). */
+  sheets: {
+    common: "Общий лист",
+    title: "Листы",
+    // {name} — имя листа.
+    pageLabel: "Лист {n} из {total}: {name}",
+    clearTitle: "Очистить лист «{name}»?",
+    teacherAt: "Учитель на листе «{name}»",
+    // Ученику; он видит чужой лист, но не пишет на нём.
+    mine: "Мой лист",
+    watchOnly: "Здесь можно только смотреть",
+    // {names} — кто сейчас на этом листе.
+    here: "Сейчас здесь: {names}",
+    // Ведущему: собрать учеников.
+    callToMe: "Все ко мне",
+    callToOwn: "Все по своим листам",
+    // Ученику, которого позвали.
+    calledToTeacher: "Учитель зовёт всех на свой лист.",
+    calledToOwn: "Учитель отправил всех по своим листам."
   },
   menu: "Ещё",
   // {names} — кто сейчас на доске.
@@ -77,32 +104,33 @@ export const whiteboardRu = {
       select: "Ctrl+A — выбрать всё · Ctrl+C / Ctrl+V — копировать и вставить · Ctrl+D — дублировать · Delete — удалить",
       shift: "Shift — квадрат, круг, ровный угол; с Shift клик добавляет к выбору",
       follow: "Нажмите на кружок участника вверху — доска покажет ту же часть, что на его экране",
-      move: "Пробел + мышь или два пальца — двигать доску · Ctrl + колесо или щипок — масштаб",
+      move: "Пробел + мышь или два пальца — двигать лист · Ctrl + колесо или щипок — масштаб",
       marquee: "«Выбрать»: протяните рамку по пустому месту — выберется всё, что она задела; тяните за уголок — крупнее или мельче"
     }
   },
   actions: {
     undo: "Отменить",
     redo: "Вернуть",
-    fit: "Показать всё",
+    fit: "Лист целиком",
+    fitWidth: "Во всю ширину",
     zoomIn: "Крупнее",
     zoomOut: "Мельче",
     grid: "Клетка",
-    // {n} — номер страницы, {total} — всего страниц.
+    // {n} — номер листа, {total} — всего листов.
     page: "{n} / {total}",
-    pageLabel: "Страница {n} из {total}",
-    prevPage: "Предыдущая страница",
-    nextPage: "Следующая страница",
-    addPage: "Новая страница",
-    // {n} — сколько страниц можно.
-    pagesLimit: "Страниц не больше {n}",
+    pageLabel: "Лист {n} из {total}",
+    prevPage: "Предыдущий лист",
+    nextPage: "Следующий лист",
+    addPage: "Новый лист",
+    // {n} — сколько листов можно.
+    pagesLimit: "Листов не больше {n}",
     studentsDraw: "Ученики рисуют",
     studentsWatch: "Ученики смотрят",
     lockStudents: "Запретить ученикам рисовать",
     allowStudents: "Разрешить ученикам рисовать",
     clearPage: "Очистить",
-    clearTitle: "Очистить страницу {n}?",
-    clearDescription: "Всё на странице исчезнет у всех участников. Вернуть можно кнопкой «Отменить».",
+    clearTitle: "Очистить лист {n}?",
+    clearDescription: "Всё на листе исчезнет у всех участников. Вернуть можно кнопкой «Отменить».",
     clearConfirm: "Очистить"
   },
   colorNames: {
@@ -171,19 +199,20 @@ export const whiteboardEn: typeof whiteboardRu = {
   upcomingTitle: "The whiteboard isn't open yet",
   upcoming: "The whiteboard opens at {time}, 30 minutes before the lesson. This page will refresh by itself.",
   closedTitle: "The whiteboard is closed",
-  closed: "The whiteboard is kept for an hour after the lesson and is then deleted with everything on it.",
+  closed: "The whiteboard closes an hour after the lesson. Sheets with notes stay in a PDF: find it next to this lesson in the schedule for 7 days.",
   unscheduledTitle: "The lesson has no time yet",
   unscheduled: "The whiteboard appears once the lesson is scheduled.",
-  keptUntil: "Kept until {time}",
+  keptUntil: "Until {time}, then a PDF",
+  keptUntilFull: "The whiteboard closes at {time}, and sheets with notes are saved as a PDF. It stays next to this lesson in the schedule for 7 days.",
   status: {
     live: "Online",
     connecting: "Connecting…",
     offline: "Offline"
   },
   banners: {
-    locked: "The teacher has turned off drawing for students — you can still watch and flip pages.",
+    locked: "The teacher has turned off drawing for students — you can still watch and flip the sheets.",
     closed: {
-      expired: "The whiteboard has closed: it was kept for an hour after the lesson.",
+      expired: "The whiteboard has closed: an hour has passed since the lesson. Sheets with notes will be saved as a PDF next to this lesson in the schedule.",
       cancelled: "The lesson was cancelled — the whiteboard is gone.",
       noAccess: "The whiteboard isn't available: the lesson was cancelled or you no longer have access to it."
     },
@@ -214,11 +243,28 @@ export const whiteboardEn: typeof whiteboardRu = {
   follow: {
     on: "Following the teacher",
     off: "Follow the teacher",
-    hint: "The whiteboard shows what the teacher sees. Move it yourself and following stops.",
+    hint: "The whiteboard shows what the teacher sees. Move it, flip the sheet or start writing, and following stops.",
+    teacherAt: "Teacher is on sheet {n}",
+    go: "Go to the teacher",
+    goShort: "To teacher",
     user: "Follow {name}: the whiteboard shows what they see",
     self: "{name} — that's you",
     watching: "Viewing as {name}",
     stop: "Stop following"
+  },
+  sheets: {
+    common: "Shared sheet",
+    title: "Sheets",
+    pageLabel: "Sheet {n} of {total}: {name}",
+    clearTitle: "Clear the sheet “{name}”?",
+    teacherAt: "Teacher is on “{name}”",
+    mine: "My sheet",
+    watchOnly: "You can only watch here",
+    here: "Here now: {names}",
+    callToMe: "Everyone to me",
+    callToOwn: "Everyone to their own sheet",
+    calledToTeacher: "The teacher has called everyone to their sheet.",
+    calledToOwn: "The teacher has sent everyone to their own sheets."
   },
   menu: "More",
   online: "On the whiteboard: {names}",
@@ -239,23 +285,24 @@ export const whiteboardEn: typeof whiteboardRu = {
   actions: {
     undo: "Undo",
     redo: "Redo",
-    fit: "Show everything",
+    fit: "Whole sheet",
+    fitWidth: "Full width",
     zoomIn: "Zoom in",
     zoomOut: "Zoom out",
     grid: "Grid",
     page: "{n} / {total}",
-    pageLabel: "Page {n} of {total}",
-    prevPage: "Previous page",
-    nextPage: "Next page",
-    addPage: "New page",
-    pagesLimit: "No more than {n} pages",
+    pageLabel: "Sheet {n} of {total}",
+    prevPage: "Previous sheet",
+    nextPage: "Next sheet",
+    addPage: "New sheet",
+    pagesLimit: "No more than {n} sheets",
     studentsDraw: "Students draw",
     studentsWatch: "Students watch",
     lockStudents: "Stop students drawing",
     allowStudents: "Let students draw",
     clearPage: "Clear",
-    clearTitle: "Clear page {n}?",
-    clearDescription: "Everything on the page disappears for all participants. Undo brings it back.",
+    clearTitle: "Clear sheet {n}?",
+    clearDescription: "Everything on the sheet disappears for all participants. Undo brings it back.",
     clearConfirm: "Clear"
   },
   colorNames: {

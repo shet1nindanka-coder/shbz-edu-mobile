@@ -56,8 +56,11 @@ export type BottomSheetProps = {
   back?: { label: string; onPress: () => void; testID?: string };
   /** What the sheet is about, small and muted right under the title and read with it; facts joined by a dot wrap between them. */
   subtitle?: string;
-  /** Show the "×" button in the title row. Default: on when there is a title. */
-  showClose?: boolean;
+  /**
+   * Show the "×" button in the title row. Default: on when there is a title. `"room"` — it is not there, but its room is: a window that gets its «×» later
+   * (the question at the entry, when the answer could not be recorded) does not break its title anew.
+   */
+  showClose?: boolean | 'room';
   /**
    * A control in the title row, to the left of the «×» and well away from it («Прочитать все»). Where the title and it do not fit one
    * line it stands under the title, at the left edge.
@@ -75,8 +78,13 @@ export type BottomSheetProps = {
    * `center`. A sheet that is drawn `wide` stays in the middle.
    */
   place?: 'center' | 'bottom' | 'topRight';
-  /** `false` blocks every way of closing (a request is pending). Default `true`. */
+  /**
+   * `false` blocks every way of closing (a request is pending, or only an answer closes it). Default `true`. The backdrop is then no button «Закрыть» for a
+   * screen reader.
+   */
   dismissible?: boolean;
+  /** The handle on top. `false` — not drawn, its height stays: a sheet that cannot be dragged away does not show one. Default `true`. */
+  grabber?: boolean;
   /** Wrap the content in a ScrollView (default). Pass `false` when the content owns a list. */
   scroll?: boolean;
   /**
@@ -152,6 +160,7 @@ export function BottomSheet({
   size = 'card',
   place = 'center',
   dismissible = true,
+  grabber = true,
   scroll = true,
   scrollKey,
   scrollRef,
@@ -275,11 +284,12 @@ export function BottomSheet({
   const steady = wide && footer !== undefined && scrollKey !== undefined;
   const highest = Math.round((window.height - insets.top) * maxHeightRatio);
   const maxHeight = drops ? Math.min(highest, window.height - underButtons - insets.bottom - theme.space.gutter) : highest;
-  const closeVisible = showClose ?? Boolean(title);
+  const closeVisible = showClose === 'room' ? false : (showClose ?? Boolean(title));
+  const closeRoom = closeVisible || showClose === 'room';
   const maxWidth = twoColumns ? theme.sizes.dialogWideMaxWidth : theme.sizes.dialogMaxWidth;
   const sheetWidth = wide ? Math.min(maxWidth, window.width - 2 * theme.space.gutter) : window.width;
   const titleGap = titleAction ? theme.space.lg : theme.space.md;
-  const titleRoom = sheetWidth - 2 * theme.space.card - (closeVisible ? theme.sizes.minTouch + titleGap : 0);
+  const titleRoom = sheetWidth - 2 * theme.space.card - (closeRoom ? theme.sizes.minTouch + titleGap : 0);
   const titleSize = theme.typography.dialogTitle.fontSize * effectiveFontScale(window.fontScale);
   const heading = title ? titleLines(title, titleRoom, titleSize) : title;
   // The room the title asks for beside its action: a title that has not got it keeps the row, and the action goes under it.
@@ -315,7 +325,8 @@ export function BottomSheet({
         else if (dismissible && !covered) back.onPress();
       }}
     >
-      <GestureHandlerRootView style={styles.root}>
+      {/* What is leaving takes no press: for the 160 ms of its way out the second tap on «Удалить» was taken as well (101 §10.3). */}
+      <GestureHandlerRootView style={[styles.root, visible ? null : styles.leaving]}>
         {/*
           The keyboard takes the bottom of this box (padding) and the status bar its top, and the sheet may
           shrink (`flexShrink`), so it always stays inside what is left: the title row keeps its place and
@@ -333,6 +344,7 @@ export function BottomSheet({
         >
           <Animated.View style={[absoluteFill, styles.backdrop, backdropStyle]}>
             <Pressable
+              {...coveredAccessibilityProps(!dismissible)}
               accessibilityRole="button"
               accessibilityLabel={closeLabel}
               focusable={false}
@@ -364,7 +376,7 @@ export function BottomSheet({
             <Glass variant="surface" flat radius={theme.radii.xl} style={wide ? styles.glassWide : styles.glassPhone} />
             <GestureDetector gesture={pan}>
               <View style={styles.header}>
-                <View style={styles.grabber} />
+                <View style={[styles.grabber, grabber ? null : styles.unseen]} />
                 {back ? (
                   <PressableScale
                     accessibilityRole="button"
@@ -383,7 +395,7 @@ export function BottomSheet({
                     </Text>
                   </PressableScale>
                 ) : null}
-                {title || closeVisible || titleAction ? (
+                {title || closeRoom || titleAction ? (
                   <View style={[styles.titleRow, { gap: titleGap }]}>
                     <View style={[styles.titleBox, titleAction ? styles.titleBoxWraps : null]}>
                       <View style={[styles.titles, titleBasis]}>
@@ -412,6 +424,8 @@ export function BottomSheet({
                         onPress={requestClose}
                         style={styles.close}
                       />
+                    ) : closeRoom ? (
+                      <View style={styles.closeRoom} />
                     ) : null}
                   </View>
                 ) : null}
@@ -554,6 +568,7 @@ const ROOT_AT = { edge: 'rootPhone', center: 'rootWide', bottom: 'rootBottom', t
 
 const useStyles = makeStyles((t) => ({
   root: { flex: 1 },
+  leaving: { pointerEvents: 'none' },
   rootPhone: { justifyContent: 'flex-end' },
   rootWide: { justifyContent: 'center', alignItems: 'center', padding: t.space.gutter },
   rootBottom: { justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: t.space.gutter },
@@ -572,6 +587,7 @@ const useStyles = makeStyles((t) => ({
     borderRadius: t.radii.full,
     backgroundColor: t.colors.line2,
   },
+  unseen: { opacity: 0 },
   // Its own height and the gap over the title make the 44 points of a touch.
   back: {
     alignSelf: 'flex-start',
@@ -597,6 +613,7 @@ const useStyles = makeStyles((t) => ({
   titles: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, minHeight: t.sizes.minTouch, justifyContent: 'center', gap: t.space.xxxs },
   titleAction: { flexShrink: 1, minHeight: t.sizes.minTouch, justifyContent: 'center' },
   close: { alignSelf: 'flex-start' },
+  closeRoom: { width: t.sizes.iconCircle },
   // Over the scroller, which is drawn after it.
   upperEdge: { height: 0, zIndex: 1 },
   // Cut off at the line: nothing of the shadow lies on the title.

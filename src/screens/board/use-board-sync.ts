@@ -15,7 +15,7 @@ import { BoardEngine, type BoardEngineSnapshot } from './board-engine';
 import { boardPlace, keepOutbox } from './board-kept-outbox';
 import { closingDelay, shouldRefetchAfterAway } from './board-logic';
 import { BoardPresence } from './board-presence';
-import { BoardViewStore } from './board-view';
+import { BoardViewStore, type BoardWindow } from './board-view';
 
 /** The site's pause before a refused stream is opened again. */
 const STREAM_REOPEN_MS = 5000;
@@ -45,8 +45,10 @@ export function useBoardSync(input: {
   view: BoardView & { snapshot: { state: WhiteboardState; items: WhiteboardItem[] } };
   /** When the view was received (device clock), for the server offset. */
   receivedAt: number;
+  /** The window as the board opens. */
+  window: Pick<BoardWindow, 'width' | 'height' | 'insets'>;
 }): BoardSync {
-  const { lessonId, userId, view, receivedAt } = input;
+  const { lessonId, userId, view, receivedAt, window } = input;
   const api = useApi();
   const queryClient = useQueryClient();
 
@@ -80,7 +82,7 @@ export function useBoardSync(input: {
       send: (update) => api.board.sendPresence(lessonId, { clientId, ...update }),
       onView: () => undefined,
     });
-    return { place, era, clientId, engine, presence, viewStore: new BoardViewStore() };
+    return { place, era, clientId, engine, presence, viewStore: new BoardViewStore(undefined, window) };
   });
   const { place, era, clientId, engine, presence, viewStore } = parts;
 

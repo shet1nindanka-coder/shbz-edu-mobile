@@ -16,6 +16,8 @@ import { IMAGE_BUSY_PAUSE_MS, LIVE_STALE_MS, LONG_TIMEOUT_MS, SAVE_TIMEOUT_MS, S
 import { createBoardParking } from "../src/services/board-outbox/board-parking";
 import { BOARD_STATE, FakeBoardApi, ManualClock, apiError, openView, settle, strokeItem } from "./board-support";
 
+/** Copies lie 24 to the right and under. */
+const SHIFT = { dx: 24, dy: 24 };
 const PEN: StrokeData = { tool: "pen", color: "#1f2328", width: 4, points: [0, 0, 5, 5, 10, 10] };
 
 function setup(options: { role?: "leader" | "student"; state?: WhiteboardState } = {}) {
@@ -257,6 +259,252 @@ describe("board engine undo", () => {
     engine.undo();
     assert.ok(engine.items.has("old") && engine.items.has("id1") && engine.items.has("id2"));
   });
+
+  it("is of the open sheet alone: a step on another one is not seen and stays for it", async () => {
+    const { engine } = setup();
+    const counts = () => [engine.getSnapshot().undo, engine.getSnapshot().redo];
+    engine.create("STROKE", 0, PEN);
+    engine.create("STROKE", 1, PEN);
+    engine.create("STROKE", 1, PEN);
+    assert.deepEqual(counts(), [1, 0]);
+    engine.undo();
+    assert.deepEqual([engine.items.has("id1"), engine.items.has("id3")], [false, true]);
+    engine.showPage(1);
+    assert.deepEqual(counts(), [2, 0]);
+    engine.undo();
+    assert.equal(engine.items.has("id3"), false);
+    // A new line here takes «Вернуть» of this sheet, not of the other one.
+    engine.create("STROKE", 1, PEN);
+    assert.deepEqual(counts(), [2, 0]);
+    engine.showPage(0);
+    assert.deepEqual(counts(), [0, 1]);
+    engine.redo();
+    assert.ok(engine.items.has("id1"));
+  });
+
+  it("a photo that was put on the sheet it was chosen for is a step of that sheet", () => {
+    const { engine } = setup();
+    const id = engine.uploadImage({ uri: "file:///a.jpg", name: "a.jpg", mimeType: "image/jpeg", size: 1 }, { x: 0, y: 0, w: 10, h: 10 }, 1);
+    engine.pushUndo({ kind: "add", ids: [id] });
+    assert.equal(engine.getSnapshot().undo, 0);
+    engine.showPage(1);
+    assert.equal(engine.getSnapshot().undo, 1);
+  });
+});
+
+describe("the sheets of the board", () => {
+  const NAMED: WhiteboardState = { pageCount: 3, studentsLocked: false, teacherPage: 0, owners: [null, { id: "me", name: "Я" }, { id: "artem", name: "Артём К." }] };
+  const state = (patch: Partial<WhiteboardState>, clientId = "cT", actorId = "teacher") => ({ type: "state" as const, clientId, actorId, state: { ...NAMED, ...patch } });
+
+  it("a student draws on his own sheet and on the shared one, on another's nothing", () => {
+    const { engine } = setup({ role: "student", state: NAMED });
+    assert.deepEqual([0, 1, 2].map((page) => engine.canDraw(page)), [true, true, false]);
+    engine.showPage(2);
+    assert.equal(engine.canDraw(), false);
+    assert.equal(setup({ state: NAMED }).engine.canDraw(2), true, "a leader everywhere");
+  });
+
+  it("the own echo of a state is applied, in the order of the server; sheets and names never get fewer", () => {
+    const { engine } = setup({ role: "student", state: NAMED });
+    const heard: [number, boolean, string | null][] = [];
+    engine.onState((next, _previous, { clientId, first }) => heard.push([next.pageCount, first, clientId]));
+    // He has added a sheet a moment before the lock: the event of it came after, and the lock looked open.
+    engine.addSheet({ page: 3, owners: [...NAMED.owners, { id: "me", name: "Я" }] });
+    assert.equal(heard.length, 0, "what is done here is not news of the server");
+    engine.handleEvent(state({ studentsLocked: true }));
+    assert.deepEqual([engine.state.pageCount, engine.state.owners.length, engine.state.studentsLocked], [4, 4, true]);
+    engine.handleEvent(state({ pageCount: 4, studentsLocked: false }, "cAAAA1", "me"));
+    assert.equal(engine.state.studentsLocked, false);
+    assert.deepEqual(heard, [[4, true, "cT"], [4, false, "cAAAA1"]]);
+  });
+
+  it("what a leader has pressed and not sent yet is not taken back by an older event", async () => {
+    const { clock, api, engine } = setup({ state: NAMED });
+    api.manual = true;
+    engine.sendState({ teacherPage: 1 });
+    await clock.advance(0);
+    engine.sendState({ teacherPage: 2 });
+    engine.handleEvent(state({ teacherPage: 1 }, "cAAAA1", "me"));
+    assert.equal(engine.state.teacherPage, 2);
+  });
+
+  it("the answer to «Новый лист»: a leader's is where the teacher is, a student's is not", () => {
+    for (const role of ["leader", "student"] as const) {
+      const { engine } = setup({ role, state: NAMED });
+      engine.addSheet({ page: 3, owners: [...NAMED.owners, null] });
+      assert.deepEqual([engine.state.pageCount, engine.state.teacherPage], [4, role === "leader" ? 3 : 0]);
+      // The event of it has come first: nothing is taken away.
+      engine.addSheet({ page: 2, owners: NAMED.owners });
+      assert.deepEqual([engine.state.pageCount, engine.state.owners.length], [4, 4]);
+    }
+  });
+
+  it("a turn that waits behind a line does not take the class back from the new sheet of a leader", async () => {
+    const { clock, api, engine } = setup({ state: NAMED });
+    api.manual = true;
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    engine.sendState({ teacherPage: 2, studentsLocked: true });
+    engine.addSheet({ page: 3, owners: [...NAMED.owners, null] });
+    api.answer();
+    await clock.advance(0);
+    const told = api.applied.slice(1).flat().filter((op) => op.type === "state");
+    assert.equal(told.findLast((op) => op.teacherPage !== undefined)?.teacherPage, 3, "the last word is where he is");
+    assert.ok(told.some((op) => op.studentsLocked === true), "the lock beside it is not lost");
+    assert.ok(!told.some((op) => op.teacherPage === 2));
+  });
+
+  it("… nor one that is on its way while the sheet is added: he says once more where he is; a student says nothing", async () => {
+    for (const role of ["leader", "student"] as const) {
+      const { clock, api, engine } = setup({ role, state: NAMED });
+      api.manual = true;
+      if (role === "leader") engine.sendState({ teacherPage: 2 });
+      await clock.advance(0);
+      engine.addSheet({ page: 3, owners: [...NAMED.owners, null] });
+      api.answer();
+      await clock.advance(0);
+      assert.deepEqual(api.applied.flat(), role === "leader" ? [{ type: "state", teacherPage: 2 }, { type: "state", teacherPage: 3 }] : []);
+    }
+  });
+
+  it("until the server has told its state on this visit nobody knows whether the kept answer is right; after a pause of the page again", async () => {
+    const { clock, api, engine } = setup({ state: NAMED });
+    assert.equal(engine.stateReceived, false);
+    api.board = openView([], NAMED);
+    engine.handleEvent({ type: "connected" });
+    await clock.advance(0);
+    assert.equal(engine.stateReceived, true);
+    engine.dispose();
+    engine.start();
+    assert.equal(engine.stateReceived, false);
+  });
+
+  it("a call goes to the one who follows, not to the board", () => {
+    const { engine } = setup({ role: "student", state: NAMED });
+    const calls: unknown[] = [];
+    engine.onCall((call) => calls.push(call));
+    engine.handleEvent({ type: "call", to: "teacher", guide: "cT", page: 2 });
+    assert.deepEqual([calls, engine.state.teacherPage], [[{ to: "teacher", guide: "cT", page: 2 }], 0]);
+    engine.noteTeacherPage(2);
+    assert.equal(engine.state.teacherPage, 2);
+  });
+
+  // The lesson was moved, its board swept and begun anew: the sheet of his line is somebody else's now.
+  it("a line the server has skipped is said once the board has been read: another's sheet, no such sheet; anything else is not", async () => {
+    for (const [page, why] of [[2, "foreignSheet"], [7, "badPage"], [1, null]] as const) {
+      const { clock, api, engine, toasts } = setup({ role: "student", state: { ...NAMED, owners: [] } });
+      api.nextResult = { skipped: 1, taken: [] };
+      api.board = openView([], NAMED);
+      engine.create("STROKE", page, PEN);
+      await clock.advance(0);
+      assert.equal(engine.items.has("id1"), false);
+      assert.deepEqual(toasts, why ? [{ kind: "lineLost", why }] : []);
+      api.nextResult = { skipped: 0, taken: [] };
+      engine.requestSnapshot();
+      await clock.advance(0);
+      assert.equal(toasts.length, why ? 1 : 0, "once");
+    }
+  });
+});
+
+// A real server reads the board when the request comes, and the answer may be seconds on its way: what has happened since is newer than it.
+describe("a read of the board whose answer is late", () => {
+  const LOCKED: WhiteboardState = { ...BOARD_STATE, pageCount: 7, teacherPage: 5, studentsLocked: true };
+  async function reading(role: "leader" | "student" = "student") {
+    const room = setup({ role });
+    const { api, clock, engine } = room;
+    api.board = openView([strokeItem("old", "me")]);
+    api.holdReads = true;
+    engine.handleEvent({ type: "connected" });
+    await clock.advance(0);
+    const answer = async () => {
+      api.answerRead();
+      await clock.advance(0);
+    };
+    return { ...room, answer };
+  }
+
+  it("does not take back a turn and a lock that came while it was on its way", async () => {
+    const { engine, answer } = await reading();
+    const heard: [number, string | null, boolean][] = [];
+    engine.onState((next, _previous, { clientId, first }) => heard.push([next.teacherPage, clientId, first]));
+    engine.handleEvent({ type: "state", clientId: "cT", actorId: "teacher", state: LOCKED });
+    await answer();
+    assert.deepEqual([engine.state.teacherPage, engine.state.studentsLocked, engine.state.pageCount], [5, true, 7]);
+    assert.deepEqual(heard.map(([page]) => page), [5, 5], "nobody is led back");
+    // The next read begins after them: it is the truth again.
+    engine.requestSnapshot();
+    await answer();
+    assert.equal(engine.state.teacherPage, 0);
+  });
+
+  it("does not take back what a leader has just pressed, also while the press is on its way", async () => {
+    const { api, clock, engine, answer } = await reading("leader");
+    api.manual = true;
+    engine.sendState({ teacherPage: 1 });
+    await clock.advance(0);
+    await answer();
+    assert.equal(engine.state.teacherPage, 1);
+  });
+
+  it("keeps the line that was saved meanwhile, does not bring back what was rubbed out, and leaves a move where it was made", async () => {
+    const { api, clock, engine, answer } = await reading();
+    engine.create("STROKE", 0, PEN);
+    engine.addLocal(strokeItem("gone", "me"));
+    api.board = openView([strokeItem("gone", "me")]);
+    engine.remove(["old"]);
+    await clock.advance(0);
+    const moved: StrokeData = { ...PEN, points: [100, 100, 110, 110] };
+    engine.applyChanges([{ id: "id1", before: PEN, after: moved }]);
+    await clock.advance(0);
+    assert.equal(engine.queued.length, 0);
+    await answer();
+    assert.deepEqual(engine.items.get("id1")?.data, moved, "on the sheet of the one who has drawn it, as the server has it");
+    assert.equal(engine.items.has("old"), false);
+  });
+
+  it("keeps a line brought back by «Отменить» and a picture that has arrived", async () => {
+    const { api, clock, engine } = setup({ role: "student" });
+    engine.addLocal(strokeItem("mine", "me"));
+    engine.remove(["mine"]);
+    await clock.advance(0);
+    api.board = openView([]);
+    api.holdReads = true;
+    engine.handleEvent({ type: "connected" });
+    await clock.advance(0);
+    engine.undo();
+    const picture = engine.uploadImage({ uri: "file:///p.jpg", name: "p.jpg", mimeType: "image/jpeg", size: 10 } as PhotoUpload, { x: 0, y: 0, w: 1, h: 1 } as ImageData, 0);
+    await clock.advance(0);
+    assert.equal(engine.queued.length, 0);
+    api.answerRead();
+    await clock.advance(0);
+    assert.deepEqual([...engine.items.keys()].sort(), ["mine", picture].sort());
+  });
+
+  it("what somebody else has done to the line since is newer than both", async () => {
+    const { clock, engine, answer } = await reading();
+    engine.create("STROKE", 0, PEN);
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    engine.applyChanges([{ id: "id1", before: PEN, after: { ...PEN, color: "#ff0000" } }]);
+    await clock.advance(0);
+    const theirs = { ...engine.items.get("id1")!, data: { ...PEN, points: [7, 7, 8, 8] } };
+    engine.handleEvent({ type: "items", clientId: "cT", actorId: "teacher", items: [theirs], removed: ["id2"] });
+    await answer();
+    assert.deepEqual(engine.items.get("id1")?.data, theirs.data);
+    assert.equal(engine.items.has("id2"), false, "the teacher has rubbed it out");
+  });
+
+  it("is over with that read: a line the server has lost since is gone after the next one", async () => {
+    const { clock, engine, answer } = await reading();
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    await answer();
+    assert.ok(engine.items.has("id1"));
+    engine.requestSnapshot();
+    await answer();
+    assert.equal(engine.items.has("id1"), false);
+  });
 });
 
 describe("board engine stream", () => {
@@ -360,6 +608,70 @@ describe("board engine stream", () => {
     assert.equal(moved, 2);
     assert.equal(engine.getSnapshot().closed, false);
     assert.ok(engine.items.has("old"), "nothing disappears before the page has changed");
+  });
+});
+
+// The server draws the picture of «Сдать» from what it has.
+describe("«Сдать» waits for what it is going to show", () => {
+  it("until the last line of that sheet is at the server; the lines of another sheet are not waited for", async () => {
+    const { api, clock, engine } = setup({ role: "student" });
+    assert.equal(await engine.saved(0), true, "nothing waits");
+    api.failWith = apiError("serviceUnavailable", 503);
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    const said: string[] = [];
+    void engine.saved(1).then((saved) => said.push(`1 ${saved}`));
+    void engine.saved(0).then((saved) => said.push(`0 ${saved}`));
+    assert.equal(api.applied.length, 2, "at once, not after the rest of the pause");
+    await clock.advance(0);
+    assert.deepEqual(said, ["1 true", "0 true"]);
+  });
+
+  it("a rubbed out line, a move and a picture count, too", async () => {
+    const { api, clock, engine } = setup({ role: "student" });
+    engine.addLocal(strokeItem("mine", "me"));
+    api.manual = true;
+    for (const act of [
+      () => engine.applyChanges([{ id: "mine", before: PEN, after: PEN }]),
+      () => engine.remove(["mine"]),
+      () => engine.undo(),
+    ]) {
+      act();
+      const said: boolean[] = [];
+      void engine.saved(0).then((saved) => said.push(saved));
+      await clock.advance(0);
+      assert.deepEqual(said, []);
+      api.answer();
+      await clock.advance(0);
+      assert.deepEqual(said, [true]);
+    }
+    api.imageFailures = [apiError("rateLimited", 429, { reason: "busy" })];
+    engine.uploadImage({ uri: "file:///p.jpg", name: "p.jpg", mimeType: "image/jpeg", size: 10 } as PhotoUpload, { x: 0, y: 0, w: 1, h: 1 } as ImageData, 0);
+    const said: boolean[] = [];
+    void engine.saved(0).then((saved) => said.push(saved));
+    await clock.advance(0);
+    assert.deepEqual(said, []);
+    await clock.advance(IMAGE_BUSY_PAUSE_MS);
+    assert.deepEqual(said, [true]);
+  });
+
+  it("no longer than a save may take; of a board that has closed the server says it", async () => {
+    const { api, clock, engine } = setup({ role: "student" });
+    api.hang = true;
+    engine.create("STROKE", 0, PEN);
+    await clock.advance(0);
+    const said: boolean[] = [];
+    void engine.saved(0).then((saved) => said.push(saved));
+    await clock.advance(SAVE_TIMEOUT_MS - 1);
+    assert.deepEqual(said, []);
+    await clock.advance(1);
+    assert.deepEqual(said, [false]);
+    const other = setup({ role: "student" });
+    other.api.failWith = apiError("boardClosed", 410);
+    other.engine.create("STROKE", 0, PEN);
+    const end = other.engine.saved(0);
+    await other.clock.advance(0);
+    assert.equal(await end, true);
   });
 });
 
@@ -561,7 +873,7 @@ describe("board engine duplicate of a picture", () => {
     const id = engine.uploadImage(PHOTO, BOX, 0);
     const original = engine.items.get(id);
     assert.ok(original);
-    const copies = await engine.cloneItems([original], 24, 0);
+    const copies = await engine.cloneItems([original], SHIFT, 0);
     await settle();
     assert.equal(copies.length, 1);
     assert.equal(reads(), 0);
@@ -576,7 +888,7 @@ describe("board engine duplicate of a picture", () => {
   it("reads someone else's picture from the server, and shows a toast when that fails", async () => {
     const { engine, uploads, reads, toasts } = withUploads();
     const foreign = { id: "img1", page: 0, kind: "IMAGE" as const, authorId: "teacher", data: BOX, createdAt: "2026-12-21T09:00:00.000Z" };
-    const copies = await engine.cloneItems([foreign], 24, 0);
+    const copies = await engine.cloneItems([foreign], SHIFT, 0);
     assert.equal(reads(), 1);
     assert.deepEqual(copies, []);
     assert.deepEqual(uploads, []);
@@ -659,6 +971,37 @@ describe("a board left before its lines have arrived (round 5)", () => {
     engine.create("STROKE", 0, PEN);
     await clock.advance(0);
     assert.deepEqual(createdIds(api.applied.at(-1) ?? []), ["id2"]);
+  });
+
+  // The teacher's phone had no internet as he turned on it; a minute later it took the class away from the sheet his laptop had led it to.
+  it("a turn and a lock are of their minute: they do not go out after he has left, the line beside them does", async () => {
+    const { api, clock, engine, parking, leave, online, drawOffline } = phone();
+    await drawOffline();
+    engine.sendState({ teacherPage: 1, studentsLocked: true });
+    // … and while the request with both of them is on its way.
+    api.manual = true;
+    online();
+    await clock.advance(2000);
+    leave();
+    assert.equal(parking.find("artem les_live"), engine, "the line waits");
+    api.manual = false;
+    const sent = api.applied.length;
+    await clock.advance(60_000);
+    assert.ok(api.applied.length > sent);
+    assert.deepEqual(api.applied.slice(sent).flat().map((op) => op.type), ["create"]);
+    assert.equal(parking.find("artem les_live"), null);
+  });
+
+  it("… and alone they keep no board", async () => {
+    const { api, clock, engine, parking, leave, online } = phone();
+    api.failWith = apiError("network", 0);
+    engine.sendState({ teacherPage: 1 });
+    await clock.advance(0);
+    leave();
+    assert.equal(parking.find("artem les_live"), null);
+    online();
+    await clock.advance(60_000);
+    assert.equal(api.applied.length, 1);
   });
 
   it("a board that has closed takes nothing more, and nothing is asked of it again", async () => {

@@ -29,11 +29,14 @@ const SHARE = "api:lesson-checks:student-day";
 const BUDGET = "api:lesson-checks:global";
 const hits = (mock: TestMock, scope: string, identifier: string) => mock.store.limiterBuckets.get(`${scope}|${identifier}`)?.hits ?? 0;
 
-/** The card «№ 010205» with Полина's two lines under it; the lines alone; Артём's own line (the fixtures, §3.7). */
-const CARD_AND_LINES: WhiteboardBox = { minX: 60, minY: 460, maxX: 700, maxY: 680 };
-const LINES: WhiteboardBox = { minX: 90, minY: 585, maxX: 340, maxY: 665 };
-const ARTEM_LINE: WhiteboardBox = { minX: 130, minY: 410, maxX: 210, maxY: 450 };
-const EMPTY: WhiteboardBox = { minX: 5000, minY: 5000, maxX: 5200, maxY: 5200 };
+/** Полина's sheet and Артём's (101-sync-contract §11); what is shared is sheet 1. */
+const POLINA_SHEET = 3;
+const ARTEM_SHEET = 1;
+/** The card «№ 010205» with Полина's two lines under it; the lines alone; Артём's own line. */
+const CARD_AND_LINES: WhiteboardBox = { minX: 20, minY: 0, maxX: 660, maxY: 220 };
+const LINES: WhiteboardBox = { minX: 50, minY: 125, maxX: 300, maxY: 205 };
+const ARTEM_LINE: WhiteboardBox = { minX: 50, minY: 130, maxX: 130, maxY: 170 };
+const EMPTY: WhiteboardBox = { minX: 700, minY: 900, maxX: 820, maxY: 1100 };
 
 const itemId = (mock: TestMock, studentId: string, label: string): string => {
   const participant = mock.ctx.q.participantOf(LIVE, studentId);
@@ -54,7 +57,7 @@ describe("submitRegion: which number it is", () => {
     await as(mock, LOGIN.artem);
     const artem = itemId(mock, ID.artem, "010213");
     // The extra part: № 010212 is being checked, only № 010213 can be handed in.
-    const result = submitted(await mock.api.board.submitRegion(LIVE, { page: 0, box: ARTEM_LINE }));
+    const result = submitted(await mock.api.board.submitRegion(LIVE, { page: ARTEM_SHEET, box: ARTEM_LINE }));
     assert.equal(result.number, "010213");
     assert.equal(result.identified, true);
     assert.equal(result.submission.itemId, artem);
@@ -68,7 +71,7 @@ describe("submitRegion: which number it is", () => {
   it("several numbers and one card in the frame: that number, for one more AI call", async () => {
     const mock = boardMock();
     await as(mock, LOGIN.polina);
-    const result = submitted(await mock.api.board.submitRegion(LIVE, { page: 0, box: CARD_AND_LINES }));
+    const result = submitted(await mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: CARD_AND_LINES }));
     assert.equal(result.number, "010205");
     assert.equal(result.identified, true);
     assert.equal(hits(mock, SHARE, ID.polina), 2);
@@ -81,7 +84,7 @@ describe("submitRegion: which number it is", () => {
     await as(mock, LOGIN.polina);
     const before = mock.store.submissions.size;
     const files = mock.store.files.size;
-    const asked = await mock.api.board.submitRegion(LIVE, { page: 0, box: LINES });
+    const asked = await mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: LINES });
     assert.equal(asked.status, "needsChoice");
     assert.ok(asked.status === "needsChoice");
     assert.deepEqual(asked.items.map((item) => item.number), ["010205", "010206", "010207", "010209"]);
@@ -90,7 +93,7 @@ describe("submitRegion: which number it is", () => {
     assert.equal(mock.store.files.size, files);
 
     const picked = asked.items[2]!;
-    const result = submitted(await mock.api.board.submitRegion(LIVE, { page: 0, box: LINES, itemId: picked.id }));
+    const result = submitted(await mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: LINES, itemId: picked.id }));
     assert.equal(result.number, "010207");
     assert.equal(result.identified, false);
     assert.equal(result.submission.itemId, picked.id);
@@ -103,10 +106,10 @@ describe("submitRegion: which number it is", () => {
     assert.ok(card && "text" in card.data);
     await mock.api.board.applyOps(LIVE, {
       clientId: "c_anna",
-      ops: [{ type: "create", items: [{ id: "wb_card_010206", page: 0, kind: "TEXT", data: { ...card.data, y: card.data.y + 80, text: "№ 010206\n\nУсловие" } }] }],
+      ops: [{ type: "create", items: [{ id: "wb_card_010206", page: POLINA_SHEET, kind: "TEXT", data: { ...card.data, y: card.data.y + 80, text: "№ 010206\n\nУсловие" } }] }],
     });
     await as(mock, LOGIN.polina);
-    assert.equal((await mock.api.board.submitRegion(LIVE, { page: 0, box: CARD_AND_LINES })).status, "needsChoice");
+    assert.equal((await mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: CARD_AND_LINES })).status, "needsChoice");
     assert.equal(hits(mock, SHARE, ID.polina), 1);
   });
 
@@ -120,15 +123,13 @@ describe("submitRegion: which number it is", () => {
       },
     });
     await as(mock, LOGIN.polina);
-    const result = await mock.api.board.submitRegion(LIVE, { page: 0, box: CARD_AND_LINES });
+    const result = await mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: CARD_AND_LINES });
     assert.deepEqual([drawn, result.status], [1, "needsChoice"]);
     assert.deepEqual([hits(mock, SHARE, ID.polina), hits(mock, BUDGET, "global")], [0, 0], "no call of the AI is counted");
   });
 
   it("a picture drawn whole for the teacher never goes to the AI, though it is allowed meanwhile", async () => {
     const requests: MockBoardRegionRequest[] = [];
-    // Her card and lines with Артём's own line over them.
-    const WITH_ARTEM: WhiteboardBox = { ...CARD_AND_LINES, minY: ARTEM_LINE.minY };
     const mock: TestMock = boardMock({
       renderBoardRegion: async (request) => {
         requests.push(request);
@@ -138,13 +139,15 @@ describe("submitRegion: which number it is", () => {
     });
     mock.store.patchSettings({ lessonCheckEnabled: false });
     mock.api.controls.answerAsParent(ID.artem, "withoutAi");
+    // A board from before the named sheets: Артём's line lies among hers.
+    mock.store.boardItems.update("wb_live_artem_line", { page: POLINA_SHEET });
     await as(mock, LOGIN.polina);
-    const whole = submitted(await mock.api.board.submitRegion(LIVE, { page: 0, box: WITH_ARTEM, itemId: itemId(mock, ID.polina, "010205") }));
+    const whole = submitted(await mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: CARD_AND_LINES, itemId: itemId(mock, ID.polina, "010205") }));
     assert.equal(mock.ctx.submissions.aiCheckOf(ID.polina), true, "allowed while the picture was drawn");
     assert.deepEqual([whole.submission.status, whole.submission.checkSkipped], ["DONE", true]);
     assert.deepEqual([hits(mock, SHARE, ID.polina), hits(mock, BUDGET, "global")], [0, 0]);
     // The other way round: drawn for the AI, and it is off by the time of the hand-in.
-    const refused = submitted(await mock.api.board.submitRegion(LIVE, { page: 0, box: WITH_ARTEM, itemId: itemId(mock, ID.polina, "010206") }));
+    const refused = submitted(await mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: CARD_AND_LINES, itemId: itemId(mock, ID.polina, "010206") }));
     assert.deepEqual([refused.submission.status, refused.submission.checkSkipped], ["DONE", true]);
     assert.ok(requests[0]!.strokes.length > requests[1]!.strokes.length, "only the picture for the teacher holds the line of Артём, whose parent is against the AI");
   });
@@ -158,11 +161,11 @@ describe("submitRegion: which number it is", () => {
       mock.api.controls.exhaust(scope, identifier);
       await as(mock, LOGIN.polina);
       const share = hits(mock, SHARE, ID.polina);
-      const asked = await mock.api.board.submitRegion(LIVE, { page: 0, box: CARD_AND_LINES });
+      const asked = await mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: CARD_AND_LINES });
       assert.equal(asked.status, "needsChoice", scope);
       // A refused budget gives the personal slot back.
       assert.equal(hits(mock, SHARE, ID.polina), share, scope);
-      const result = submitted(await mock.api.board.submitRegion(LIVE, { page: 0, box: CARD_AND_LINES, itemId: itemId(mock, ID.polina, "010205") }));
+      const result = submitted(await mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: CARD_AND_LINES, itemId: itemId(mock, ID.polina, "010205") }));
       assert.equal(result.submission.checkSkipped, true, scope);
       assert.equal(result.submission.status, "DONE");
     }
@@ -179,7 +182,7 @@ describe("submitRegion: the hand-in", () => {
       },
     });
     await as(mock, LOGIN.polina);
-    const result = submitted(await mock.api.board.submitRegion(LIVE, { page: 0, box: CARD_AND_LINES }));
+    const result = submitted(await mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: CARD_AND_LINES }));
     const photo = mock.store.submissionPhotos.by("submissionId", result.submission.id)[0];
     assert.ok(photo);
     const file = mock.store.files.get(photo.fileId);
@@ -216,7 +219,7 @@ describe("submitRegion: the hand-in", () => {
     anna.clear();
     const rows = mock.store.boardItems.by("lessonId", LIVE).length;
     await as(mock, LOGIN.artem);
-    submitted(await mock.api.board.submitRegion(LIVE, { page: 0, box: ARTEM_LINE }));
+    submitted(await mock.api.board.submitRegion(LIVE, { page: ARTEM_SHEET, box: ARTEM_LINE }));
     await flush();
     assert.equal(mock.store.boardItems.by("lessonId", LIVE).length, rows);
     assert.deepEqual(anna.of("items"), []);
@@ -226,34 +229,34 @@ describe("submitRegion: the hand-in", () => {
   it("the extra part opens after the main one: its numbers are not offered and cannot be picked before", async () => {
     const mock = boardMock();
     await as(mock, LOGIN.polina);
-    const asked = await mock.api.board.submitRegion(LIVE, { page: 0, box: LINES });
+    const asked = await mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: LINES });
     assert.ok(asked.status === "needsChoice");
     assert.ok(!asked.items.some((item) => ["010210", "010211"].includes(item.number)));
-    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 0, box: LINES, itemId: itemId(mock, ID.polina, "010210") }), "extraPartLocked", 409);
+    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: LINES, itemId: itemId(mock, ID.polina, "010210") }), "extraPartLocked", 409);
   });
 
   it("a picked number is checked by the acceptance: accepted already, being checked, somebody else's", async () => {
     const mock = boardMock();
     await as(mock, LOGIN.polina);
-    const error = await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 0, box: LINES, itemId: itemId(mock, ID.polina, "010203") }), "alreadyAccepted", 409);
+    const error = await rejectsWith(mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: LINES, itemId: itemId(mock, ID.polina, "010203") }), "alreadyAccepted", 409);
     assert.equal(error.params?.number, "010203");
-    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 0, box: LINES, itemId: itemId(mock, ID.artem, "010213") }), "itemNotFound", 404);
+    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: LINES, itemId: itemId(mock, ID.artem, "010213") }), "itemNotFound", 404);
     const free = itemId(mock, ID.polina, "010207");
-    submitted(await mock.api.board.submitRegion(LIVE, { page: 0, box: LINES, itemId: free }));
-    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 0, box: LINES, itemId: free }), "alreadyRunning", 409);
+    submitted(await mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: LINES, itemId: free }));
+    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: LINES, itemId: free }), "alreadyRunning", 409);
   });
 });
 
 describe("submitRegion: refusals", () => {
-  it("an empty frame, a frame under 16 or over 6000, a page that cannot be", async () => {
+  it("an empty frame, a frame under 16 or beside the sheet, a sheet that cannot be", async () => {
     const mock = boardMock();
     await as(mock, LOGIN.artem);
     await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 0, box: EMPTY }), "boardEmptyArea", 400);
-    // Page 1 has only Игорь's lines, far from this frame.
-    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 1, box: CARD_AND_LINES }), "boardEmptyArea");
+    // The second shared sheet has only Игорь's lines, far from this frame.
+    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 5, box: EMPTY }), "boardEmptyArea");
     await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 0, box: { minX: 0, minY: 0, maxX: 15, maxY: 200 } }), "invalidData", 400);
-    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 0, box: { minX: 0, minY: 0, maxX: 6001, maxY: 200 } }), "invalidData");
-    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 30, box: ARTEM_LINE }), "invalidData");
+    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 0, box: { minX: 900, minY: 0, maxX: 1100, maxY: 200 } }), "invalidData");
+    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 60, box: ARTEM_LINE }), "invalidData");
     // @ts-expect-error — the mock accepts unknown input, like the route.
     await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 0 }), "invalidData");
     assert.equal(submissionsOf(mock, itemId(mock, ID.artem, "010213")), 0);
@@ -263,15 +266,15 @@ describe("submitRegion: refusals", () => {
     const mock = boardMock();
     for (const login of [LOGIN.anna, LOGIN.dev]) {
       await as(mock, login);
-      await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 0, box: ARTEM_LINE }), "unauthorized", 403);
+      await rejectsWith(mock.api.board.submitRegion(LIVE, { page: ARTEM_SHEET, box: ARTEM_LINE }), "unauthorized", 403);
     }
     await as(mock, LOGIN.ilya);
-    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 0, box: ARTEM_LINE }), "itemNotFound", 404);
-    await rejectsWith(mock.api.board.submitRegion("les_nope", { page: 0, box: ARTEM_LINE }), "itemNotFound", 404);
+    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: ARTEM_SHEET, box: ARTEM_LINE }), "itemNotFound", 404);
+    await rejectsWith(mock.api.board.submitRegion("les_nope", { page: ARTEM_SHEET, box: ARTEM_LINE }), "itemNotFound", 404);
     // The board of the lesson is open already, the lesson itself is not.
     await as(mock, LOGIN.dasha);
     await mock.api.board.getBoard("les_dasha_soon");
-    await rejectsWith(mock.api.board.submitRegion("les_dasha_soon", { page: 0, box: ARTEM_LINE }), "lessonNotActive", 409);
+    await rejectsWith(mock.api.board.submitRegion("les_dasha_soon", { page: ARTEM_SHEET, box: ARTEM_LINE }), "lessonNotActive", 409);
   });
 
   it("the queue is full — 503 queueFull with a pause, before the limit; without the AI nothing waits in it", async () => {
@@ -279,38 +282,38 @@ describe("submitRegion: refusals", () => {
     await as(mock, LOGIN.artem);
     const spent = hits(mock, "api:lesson-checks", ID.artem);
     mock.api.controls.set("checkQueueFull", true);
-    const full = await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 0, box: ARTEM_LINE }), "queueFull", 503);
+    const full = await rejectsWith(mock.api.board.submitRegion(LIVE, { page: ARTEM_SHEET, box: ARTEM_LINE }), "queueFull", 503);
     assert.equal(full.retryAfterSeconds, 120);
     assert.equal(hits(mock, "api:lesson-checks", ID.artem), spent);
     mock.store.patchSettings({ lessonCheckEnabled: false });
-    const taken = await mock.api.board.submitRegion(LIVE, { page: 0, box: ARTEM_LINE });
+    const taken = await mock.api.board.submitRegion(LIVE, { page: ARTEM_SHEET, box: ARTEM_LINE });
     assert.ok(taken.status === "needsChoice" || taken.submission.checkSkipped);
   });
 
   it("every call counts, the second one too, in the hourly limit shared with photos", async () => {
     const mock = boardMock();
     await as(mock, LOGIN.polina);
-    await mock.api.board.submitRegion(LIVE, { page: 0, box: LINES });
-    await mock.api.board.submitRegion(LIVE, { page: 0, box: LINES, itemId: itemId(mock, ID.polina, "010207") });
+    await mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: LINES });
+    await mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: LINES, itemId: itemId(mock, ID.polina, "010207") });
     assert.equal(hits(mock, "api:lesson-checks", ID.polina), 2);
     await mock.api.studentWork.submitLessonItem(LIVE, itemId(mock, ID.polina, "010205"), [{ uri: "file:///a.jpg", name: "a.jpg", mimeType: "image/jpeg", size: 1000 }]);
     assert.equal(hits(mock, "api:lesson-checks", ID.polina), 3);
     mock.api.controls.exhaust("api:lesson-checks", ID.polina);
-    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 0, box: LINES }), "rateLimited", 429);
+    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: POLINA_SHEET, box: LINES }), "rateLimited", 429);
   });
 
   it("nothing left to hand in — 409 boardNothingToSubmit", async () => {
     const mock = boardMock();
     await as(mock, LOGIN.artem);
-    submitted(await mock.api.board.submitRegion(LIVE, { page: 0, box: ARTEM_LINE }));
-    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 0, box: ARTEM_LINE }), "boardNothingToSubmit", 409);
+    submitted(await mock.api.board.submitRegion(LIVE, { page: ARTEM_SHEET, box: ARTEM_LINE }));
+    await rejectsWith(mock.api.board.submitRegion(LIVE, { page: ARTEM_SHEET, box: ARTEM_LINE }), "boardNothingToSubmit", 409);
   });
 
   it("a picture that could not be drawn — 503 boardSnapshotFailed, nothing stored, no AI spent", async () => {
     for (const renderBoardRegion of [async () => null, () => Promise.reject(new Error("no surface"))]) {
       const mock = boardMock({ renderBoardRegion });
       await as(mock, LOGIN.artem);
-      await rejectsWith(mock.api.board.submitRegion(LIVE, { page: 0, box: ARTEM_LINE }), "boardSnapshotFailed", 503);
+      await rejectsWith(mock.api.board.submitRegion(LIVE, { page: ARTEM_SHEET, box: ARTEM_LINE }), "boardSnapshotFailed", 503);
       assert.equal(submissionsOf(mock, itemId(mock, ID.artem, "010213")), 0);
       assert.equal(hits(mock, SHARE, ID.artem), 0);
     }

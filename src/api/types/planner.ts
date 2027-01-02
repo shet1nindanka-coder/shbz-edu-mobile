@@ -561,6 +561,8 @@ export type IssueHomeworkPlanRequest = { participantIds?: string[] };
 /** Per-participant failure of an issue (a field value of a 200 response, not an envelope code). */
 export type IssueFailureCode =
   | "emptySet"
+  /** The AI is picking his numbers again right now: what lies there is not final, and issuing it would be a mistake. */
+  | "planRunning"
   | "solvedConflict"
   | "studentOrNumberNotFound"
   | "invalidData"

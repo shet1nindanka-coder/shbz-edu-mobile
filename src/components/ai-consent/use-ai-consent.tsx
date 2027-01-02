@@ -1,30 +1,19 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 
-import { failedActionText, isNetworkError, qk, useApi } from '@/api';
-import type { AiMode } from '@/api/types';
+import type { AiMode, StudentAiConsent } from '@/api/types';
 import { syncPageAiMode, type PageAiMode } from '@/domain/consent';
-import { useI18n } from '@/i18n';
-import { CONSENT_VERSION } from '@/lib/legal/documents/consent';
 
 import { AiConsentSheet, type AiConsentAnswer } from './ai-consent-sheet';
-
-/** What is read again once the student has answered: everything of his that carries `aiMode`. */
-const AFTER_ANSWER = [
-  qk('consent'),
-  qk('studentWork', 'listHomeworks'),
-  qk('studentWork', 'getHomework'),
-  qk('studentWork', 'getLiveLesson'),
-  qk('studentStudy', 'getHomeworkDeadlines'),
-  qk('studentStudy', 'getNumberDetail'),
-] as const;
+import { AI_CONSENT_KEY, useSendAiAnswer } from './use-send-ai-answer';
 
 export type AiConsent = {
   /** What is true on this page now: his own answer, until the server sends another value. */
   mode: AiMode;
   /**
    * Shows the window and waits until it has gone. «dismissed» — closed without an answer: nothing is sent, he is asked at the next press. The caller goes
-   * on with what was begun only after «on» or «off».
+   * on with what was begun only after «on» or «off». One who has just answered as he came in, before the page was read again, is not asked twice: his
+   * answer comes at once.
    */
   ask: () => Promise<AiConsentAnswer>;
   /** He has answered in another way («Выключить проверку нейросетью» in his settings). */
@@ -35,13 +24,12 @@ export type AiConsent = {
 
 /**
  * The student's consent to the AI on a page that gives it his work (100 §5): `serverMode` — `aiMode` of the page's data, null while it is not read. While
- * it is «ask» the page calls `ask()` at the press that would send a solution, and then does what was pressed.
+ * it is «ask» the page calls `ask()` at the press that would send a solution, and then does what was pressed. Most are asked as they come in
+ * (`AiConsentEntry`, 101 §7); this is for the rest: a board opened by a link, an answer that could not be recorded, an only permission that was cancelled.
  */
 export function useAiConsent(serverMode: AiMode | null | undefined): AiConsent {
-  const api = useApi();
   const queryClient = useQueryClient();
-  const { dict } = useI18n();
-  const failed = dict.consent.student.failed;
+  const send = useSendAiAnswer();
 
   // Not read yet: as it was before the consents — nobody is asked, the server decides.
   const server = serverMode ?? 'on';
@@ -61,30 +49,22 @@ export function useAiConsent(serverMode: AiMode | null | undefined): AiConsent {
   // The page was left with the window open: closed without an answer. Answered a moment ago — the answer.
   useEffect(() => finish, [finish]);
 
+  const answered = useCallback((mode: 'on' | 'off') => setRemembered((known) => ({ ...known, answered: mode })), []);
+
+  const mode = page.answered ?? page.server;
   const ask = useCallback(() => {
     finish();
+    // Of a page that would ask him, and only of it: «Включить проверку нейросетью» after an own «no» is a question again.
+    const known = mode === 'ask' ? queryClient.getQueryData<StudentAiConsent>(AI_CONSENT_KEY)?.mode : undefined;
+    if (known === 'on' || known === 'off') {
+      answered(known);
+      return Promise.resolve<AiConsentAnswer>(known);
+    }
     return new Promise<AiConsentAnswer>((resolve) => {
       waiting.current = resolve;
       setAsking(true);
     });
-  }, [finish]);
-
-  const answered = useCallback((mode: 'on' | 'off') => setRemembered((known) => ({ ...known, answered: mode })), []);
-
-  const send = async (allow: boolean): Promise<string | null> => {
-    try {
-      const saved = await api.consent.setAiConsent({ allow, version: CONSENT_VERSION });
-      // Written, and yet it has not turned the AI on: the words of this app are older than the oldest ones that count (100 R7). Gone on as after a
-      // «yes», the check would be refused, and he would be asked the same thing at every press.
-      if (allow && saved.mode !== 'on') return failed;
-    } catch (error) {
-      // Only the answer may have been lost: when the server has what he pressed, it is written.
-      const known = isNetworkError(error) ? await api.consent.getAiConsent().catch(() => null) : null;
-      if (known?.mode !== (allow ? 'on' : 'off')) return failedActionText(error, failed);
-    }
-    for (const queryKey of AFTER_ANSWER) void queryClient.invalidateQueries({ queryKey });
-    return null;
-  };
+  }, [answered, finish, mode, queryClient]);
 
   const settle = (answer: AiConsentAnswer) => {
     settled.current = answer;
@@ -93,7 +73,7 @@ export function useAiConsent(serverMode: AiMode | null | undefined): AiConsent {
   };
 
   return {
-    mode: page.answered ?? page.server,
+    mode,
     ask,
     answered,
     // The answer is told when the window has gone: what comes next may be a window too, and iOS shows only one at a time.

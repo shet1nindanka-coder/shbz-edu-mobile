@@ -9,9 +9,10 @@ import { checkedHomeworkIds } from '@/domain/check-record';
 import { correctedNow } from '@/domain/server-clock';
 import { mskToday } from '@/domain/moscow-time';
 import { useI18n } from '@/i18n';
-import { useBellRows, useKeptCheckRecords, useLessonMoves, useRole, useSession } from '@/providers';
+import { getAppRuntime, useBellRows, useCurrentUser, useKeptCheckRecords, useLessonMoves, useRole, useSession } from '@/providers';
 import { useNowTick } from '@/services/clock';
 
+import { bellNews } from './bell-news';
 import {
   bellHomeworkName,
   homeworkChange,
@@ -43,6 +44,25 @@ export function useNotifications() {
     queryFn: () => api.shell.listNotifications(),
     enabled: status === 'signedIn',
   });
+}
+
+/** Start of this run: rows that were read before it came from the disk. */
+const RUN_STARTED_AT = Date.now();
+
+/**
+ * The bell of a header: how much is unread, and whether that is known — `armed`, the list has been read in this run. The counter jumps when it grows from
+ * then on, the first piece of news of all included; what it shows at a start, off the disk or as the first answer, is no growth. What comes while the bell is
+ * closed is kept for its opening (`bellNews`). Every section has a header of its own, and the one that sees a row first has it noted.
+ */
+export function useBell(): { unread: number; armed: boolean } {
+  const { id } = useCurrentUser();
+  const { data, dataUpdatedAt } = useNotifications();
+  const rows = data?.notifications;
+  const armed = rows !== undefined && dataUpdatedAt >= RUN_STARTED_AT;
+  useEffect(() => {
+    if (armed) bellNews.read(`${id}|${getAppRuntime().sessionGeneration()}`, rows);
+  }, [armed, id, rows]);
+  return { unread: data?.unreadCount ?? 0, armed };
 }
 
 /** The deadlines the app has read, for the name of a homework and for the server's clock: this observer never fetches. */

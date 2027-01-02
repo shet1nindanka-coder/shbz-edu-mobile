@@ -1,20 +1,22 @@
-// The «⋯» sheet of the whiteboard (93-sync-whiteboard §3.8.10): the title, the status and until when the board is open head it where the
-// title island has no room for them; then who is online (tap = follow), the follow toggle of a student, the leader's
-// actions (phone and tablet portrait), zoom with the percent (phone), «Показать всё» and «Клетка». A student has «Мои номера» over them.
+// The «⋯» sheet of the whiteboard (docs/spec/101-sync-contract.md §6.1): the lesson — its whole name, which the title island cuts on a tablet —, the status and
+// until when the board is open head it; then who is online (tap = follow), the follow toggle of a student, «Новый лист» and the leader's
+// actions (phone and tablet portrait), zoom with the percent (phone), «Лист целиком» / «Во всю ширину» and «Клетка». A student has «Мои номера» over them.
 import { useState } from 'react';
 import { View } from 'react-native';
 
 import { SheetActionSeparator } from '@/components/action-sheet';
-import { presenceColor, presenceInitials, presenceLabel } from '@/domain/whiteboard-select';
+import { presenceLabel } from '@/domain/whiteboard-select';
 import { format, useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { BottomSheet, Icon, ListRow, Text, type IconName, type ListRowProps } from '@/ui';
 
 import { BoardToolButton } from './board-controls';
-import { BoardZoomPercent, type BoardLeaderActions } from './board-islands';
+import { BoardZoomPercent, useFitLabel, type BoardLeaderActions } from './board-islands';
 import type { BoardConnection, BoardLayout, BoardPerson, FollowTarget } from './board-logic';
+import { BoardRound } from './board-round';
 import { BoardStatus, type BoardUntil } from './board-status';
 import type { BoardViewStore } from './board-view';
+import type { BoardSheets } from './use-board-sheets';
 
 /** As a row of every other «⋯» (`SheetActionRow`). */
 const ROW_HEIGHT = 48;
@@ -22,16 +24,8 @@ const ROW_HEIGHT = 48;
 const useStyles = makeStyles((t) => ({
   body: { gap: t.space.sm },
   row: { minHeight: ROW_HEIGHT, marginHorizontal: -t.space.md, borderRadius: t.radii.md },
-  avatar: {
-    width: t.sizes.control.xs,
-    height: t.sizes.control.xs,
-    borderRadius: t.radii.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  // As wide as an avatar: the names and the actions start on one line.
+  // As wide as a round: the names and the actions start on one line.
   icon: { width: t.sizes.control.xs, alignItems: 'center' },
-  avatarText: { color: t.colors.cardBg },
   // A panel of the card's colour, not an island: the sheet is glass itself, and two glasses are never nested.
   zoom: {
     alignSelf: 'flex-start',
@@ -63,7 +57,7 @@ export type BoardMenuSheetProps = {
   following: FollowTarget;
   onFollow: (userId: string) => void;
   student: boolean;
-  onToggleLeaders: () => void;
+  sheets: BoardSheets;
   leader: BoardLeaderActions | null;
   store: BoardViewStore;
   onZoomOut: () => void;
@@ -79,7 +73,8 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.whiteboard;
-  const { layout, leader, onNumbers } = props;
+  const { layout, leader, onNumbers, sheets } = props;
+  const fit = useFitLabel(props.store);
   // iOS opens a window only when the one before it has gone.
   const [next, setNext] = useState<(() => void) | null>(null);
   const self = props.student ? m.board.you : t.follow.self;
@@ -101,7 +96,7 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
         setNext(null);
       }}
       closeLabel={m.common.actions.close}
-      title={layout.phone ? props.title : t.menu}
+      title={props.title}
       scroll
     >
       <View style={styles.body}>
@@ -127,13 +122,7 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
               key={person.userId}
               title={person.self ? format(self, { name: presenceLabel(person.name) }) : presenceLabel(person.name)}
               accessibilityLabel={person.self ? format(self, { name: person.name }) : format(t.follow.user, { name: person.name })}
-              left={
-                <View style={[styles.avatar, { backgroundColor: presenceColor(person.userId) }]}>
-                  <Text variant="counter" style={styles.avatarText}>
-                    {presenceInitials(person.name)}
-                  </Text>
-                </View>
-              }
+              left={<BoardRound userId={person.userId} name={person.name} />}
               selected={props.following === person.userId}
               onPress={person.self ? undefined : run(() => props.onFollow(person.userId))}
             />
@@ -145,27 +134,29 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
               left={icon('eye')}
               right={props.following === 'leaders' ? <Icon name="check" size={20} color="textStrong" /> : undefined}
               selected={props.following === 'leaders'}
-              onPress={run(props.onToggleLeaders)}
+              onPress={run(sheets.toggleTeacher)}
             />
           ) : null}
         </View>
 
-        {leader && layout.compact ? (
+        {layout.compact ? (
           <>
             <SheetActionSeparator />
             <View>
               <MenuRow
-                title={leader.canAdd ? t.actions.addPage : format(t.actions.pagesLimit, { n: leader.pageLimit })}
+                title={sheets.pageCount < sheets.limit ? t.actions.addPage : format(t.actions.pagesLimit, { n: sheets.limit })}
                 left={icon('plus')}
-                disabled={!leader.canAdd || leader.disabled}
-                onPress={run(leader.onAdd)}
+                disabled={!sheets.canAdd}
+                onPress={run(() => sheets.add('list'))}
               />
-              <MenuRow
-                title={leader.locked ? t.actions.allowStudents : t.actions.lockStudents}
-                left={icon(leader.locked ? 'unlock' : 'lock')}
-                disabled={leader.disabled}
-                onPress={run(leader.onLock)}
-              />
+              {leader ? (
+                <MenuRow
+                  title={leader.locked ? t.actions.allowStudents : t.actions.lockStudents}
+                  left={icon(leader.locked ? 'unlock' : 'lock')}
+                  disabled={leader.disabled}
+                  onPress={run(leader.onLock)}
+                />
+              ) : null}
             </View>
           </>
         ) : null}
@@ -180,7 +171,7 @@ export function BoardMenuSheet(props: BoardMenuSheetProps) {
           </View>
         ) : null}
         <View>
-          <MenuRow title={t.actions.fit} left={icon('maximize')} onPress={run(props.onFit)} />
+          <MenuRow title={fit.label} left={icon('maximize')} disabled={fit.fit === 'none'} onPress={run(props.onFit)} />
           {/* As on the site the menu closes, so the grid is seen to come or go; the check says it is on. */}
           <MenuRow
             title={t.actions.grid}

@@ -92,13 +92,11 @@ export type FreeArea = { left: number; top: number; right: number; bottom: numbe
 
 /** One row of the round buttons at the top of the whiteboard. */
 const BOARD_ISLAND = 52;
-/**
- * [MOBILE] Under it, in the middle, stands «К учителю» — the one sign that the pupil goes his own way. On a phone the window is as wide
- * as the way past it, so nothing of a call stands in that row; on a tablet it goes to the side.
- */
-const BOARD_WAY_BACK = 44;
 /** The whiteboard of a phone, by its width. */
 const PHONE_BOARD = 640;
+
+/** As a page tells of it. */
+export type PinnedBlock = { left: number; right: number } & ({ height: number } | { top: number });
 
 export function freeArea(input: {
   screen: Size;
@@ -111,8 +109,11 @@ export function freeArea(input: {
   onBoard?: boolean;
   /** The bar or the line at its top: the window stands under it for as long as it is there. */
   boardBar?: BoardBar | null;
-  /** The buttons pinned under the page in front, over the dock, with their edges (`usePinnedFooters`). */
-  footers?: readonly { height: number; left: number; right: number }[];
+  /**
+   * What is pinned at the bottom of the page in front, with its edges: its buttons, by their height over the dock (`usePinnedFooters`); on the whiteboard the
+   * notes over the tools, by their upper edge (`useBoardNotes`, 101 §6.4).
+   */
+  footers?: readonly PinnedBlock[];
 }): FreeArea {
   const { screen, insets, dock, keyboardTop, onBoard = false, boardBar = null, footers = [] } = input;
   const over = (footer: number) =>
@@ -121,13 +122,13 @@ export function freeArea(input: {
       // The room of the dock already has a gap over it.
       dock > 0 ? screen.height - dock - (footer > 0 ? footer + EDGE : 0) : Infinity,
     );
-  const islands = onBoard ? BOARD_ISLAND + EDGE + (screen.width < PHONE_BOARD ? BOARD_WAY_BACK + EDGE : 0) : 0;
+  const islands = onBoard ? BOARD_ISLAND + EDGE : 0;
   return {
     left: insets.left + EDGE,
     top: insets.top + EDGE + islands,
     right: screen.width - insets.right - EDGE,
     bottom: Math.min(onBoard ? screen.height - insets.bottom - boardGap(screen.width) : over(0), keyboardTop === null ? Infinity : keyboardTop - EDGE),
-    blocks: onBoard ? [] : footers.map(({ height, left, right }) => ({ left, right, top: over(height) })),
+    blocks: footers.map((pinned) => ({ left: pinned.left, right: pinned.right, top: "top" in pinned ? pinned.top - EDGE : over(pinned.height) })),
     ...(boardBar ? { lid: { ...boardBar, bottom: boardBar.bottom + EDGE } } : null),
   };
 }

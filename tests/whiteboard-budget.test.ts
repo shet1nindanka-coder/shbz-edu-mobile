@@ -40,8 +40,7 @@ const plan = (ops: WhiteboardOp[], rows: WhiteboardRow[] = [], part: Partial<Par
     lessonId: "l1",
     role: "student",
     userId: "s1",
-    state: { pageCount: 1, studentsLocked: false, teacherPage: 0 },
-    maxPages: 3,
+    state: { pageCount: 1, studentsLocked: false, teacherPage: 0, owners: [] },
     ...part
   });
 const create = (id: string, pairs = 5, page = 0): WhiteboardOp => ({ type: "create", items: [{ id, page, kind: "STROKE", data: stroke(pairs) }] });
@@ -126,14 +125,25 @@ test("план: чужое ученик не трогает, занятый id �
   assert.equal(repeated.creates.length, 0);
 });
 
-test("план: страница появляется той же пачкой и не выходит за лимит занятия", () => {
-  const leader = { role: "leader" as const, userId: "t1" };
-  const added = plan([{ type: "state", pageCount: 2, teacherPage: 1 }, create("line0001", 5, 1), create("line0002", 5, 2)], [], leader);
-  assert.deepEqual(added.state, { pageCount: 2, studentsLocked: false, teacherPage: 1 });
-  assert.deepEqual(added.creates.map((item) => item.id), ["line0001"]);
-  assert.equal(added.skipped, 1);
-  assert.equal(plan([{ type: "state", pageCount: 30 }], [], leader).state.pageCount, 3);
-  assert.equal(plan([{ type: "state", pageCount: 1 }], [], { ...leader, state: { pageCount: 5, studentsLocked: true, teacherPage: 4 } }).state.pageCount, 5);
+test("план: на лист, которого нет, не пишется, и ведущий на него не переходит; листы правками не добавить", () => {
+  const leader = { role: "leader" as const, userId: "t1", state: { pageCount: 2, studentsLocked: false, teacherPage: 0, owners: [] } };
+  const moved = plan([{ type: "state", teacherPage: 7 }, create("line0001", 5, 1), create("line0002", 5, 2)], [], leader);
+  assert.deepEqual(moved.state, { pageCount: 2, studentsLocked: false, teacherPage: 1, owners: [] });
+  assert.deepEqual(moved.creates.map((item) => item.id), ["line0001"]);
+  assert.equal(moved.skipped, 1);
+  assert.deepEqual(parseWhiteboardOps([{ type: "state", pageCount: 30, studentsLocked: true }], 30), [{ type: "state", studentsLocked: true }]);
+});
+
+test("план: на листе другого ученика не пишут, на своём и общем — пишут; ведущему можно всюду", () => {
+  const state = { pageCount: 3, studentsLocked: false, teacherPage: 0, owners: [null, { id: "s1", name: "Полина Зайцева" }, { id: "s2", name: "Артём Никитин" }] };
+  const ops = [create("common01", 5, 0), create("mine0001", 5, 1), create("foreign1", 5, 2)];
+
+  const student = plan(ops, [], { state });
+  assert.deepEqual(student.creates.map((item) => item.id), ["common01", "mine0001"]);
+  assert.equal(student.skipped, 1);
+  // Это отказ, а не занятый id: браузер не должен пересоздавать линию.
+  assert.deepEqual(student.taken, []);
+  assert.equal(plan(ops, [], { state, role: "leader", userId: "t1" }).creates.length, 3);
 });
 
 test("запрос: очистить полную доску можно, гонять по ней стереть-вернуть — нет", () => {

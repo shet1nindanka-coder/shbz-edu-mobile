@@ -83,17 +83,17 @@ describe("applyOps: creating", () => {
     assert.equal(mock.store.boardItems.get("wb_other_lesson")?.lessonId, "les_dasha_soon");
   });
 
-  it("one id twice in a batch: the first is written; a page past pageCount is skipped", async () => {
+  it("one id twice in a batch: the first is written; a sheet the board does not have is skipped", async () => {
     const mock = boardMock();
     await as(mock, LOGIN.anna);
     const result = await mock.api.board.applyOps(LIVE, {
       clientId: "c_anna",
-      ops: [{ type: "create", items: [...strokeOp("wb_twice_once", 0, [1, 1, 2, 2]).items, ...strokeOp("wb_twice_once", 1, [5, 5, 6, 6]).items] }, strokeOp("wb_page_five", 5)],
+      ops: [{ type: "create", items: [...strokeOp("wb_twice_once", 0, [1, 1, 2, 2]).items, ...strokeOp("wb_twice_once", 1, [5, 5, 6, 6]).items] }, strokeOp("wb_page_nine", 9)],
     });
     assert.deepEqual(result, { skipped: 2, taken: [] });
     const row = mock.store.boardItems.get("wb_twice_once");
     assert.equal(row?.page, 0);
-    assert.equal(mock.store.boardItems.has("wb_page_five"), false);
+    assert.equal(mock.store.boardItems.has("wb_page_nine"), false);
   });
 
   it("a malformed batch is 400 invalidData as a whole", async () => {
@@ -104,8 +104,8 @@ describe("applyOps: creating", () => {
       [{ type: "create", items: [{ id: "short", page: 0, kind: "STROKE", data: { tool: "pen", color: "#1f2328", width: 4, points: [1, 1, 2, 2] } }] }],
       [{ type: "create", items: [{ id: "wb_bad_image", page: 0, kind: "IMAGE", data: { x: 0, y: 0, w: 10, h: 10 } }] }],
       [{ type: "create", items: [{ id: "wb_bad_points", page: 0, kind: "STROKE", data: { tool: "pen", color: "#1f2328", width: 4, points: [1] } }] }],
-      [{ type: "create", items: [{ id: "wb_bad_page30", page: 30, kind: "STROKE", data: { tool: "pen", color: "#1f2328", width: 4, points: [1, 1, 2, 2] } }] }],
-      [{ type: "state", pageCount: 31 }],
+      [{ type: "create", items: [{ id: "wb_bad_page60", page: 60, kind: "STROKE", data: { tool: "pen", color: "#1f2328", width: 4, points: [1, 1, 2, 2] } }] }],
+      [{ type: "state", teacherPage: 60 }],
       [{ type: "state", teacherPage: 1.5 }],
       [{ type: "paint" }],
       [strokeOp("wb_good_first"), { type: "remove", ids: [] }],
@@ -234,37 +234,17 @@ describe("applyOps: rights", () => {
 });
 
 describe("applyOps: the board state", () => {
-  it("pages are only added and never past the student seats + 1; teacherPage stays inside the pages", async () => {
+  it("teacherPage stays inside the sheets there are; no op adds or takes away a sheet", async () => {
     const mock = boardMock();
     await as(mock, LOGIN.anna);
-    await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", pageCount: 1 }] });
-    assert.equal(mock.store.boards.get(LIVE)?.pageCount, 2);
-    await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", pageCount: 4, teacherPage: 3 }] });
-    assert.deepEqual((await mock.api.board.getBoard(LIVE)).snapshot?.state, { pageCount: 4, studentsLocked: false, teacherPage: 3 });
+    await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", teacherPage: 3 }] });
+    assert.deepEqual([mock.store.boards.get(LIVE)?.pageCount, mock.store.boards.get(LIVE)?.teacherPage], [6, 3]);
     await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", teacherPage: 29 }] });
-    assert.equal(mock.store.boards.get(LIVE)?.teacherPage, 3);
-    // An open lesson of eight seats: nine pages.
-    await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", pageCount: 30, teacherPage: 29 }] });
-    const view = await mock.api.board.getBoard(LIVE);
-    assert.deepEqual(view.snapshot?.state, { pageCount: 9, studentsLocked: false, teacherPage: 8 });
-    assert.equal(view.pageLimit, 9);
-  });
-
-  it("pages above the limit stay: the board had them before the limit", async () => {
-    const mock = boardMock();
-    mock.store.boards.update(LIVE, { pageCount: 12 });
-    await as(mock, LOGIN.anna);
-    assert.equal((await mock.api.board.getBoard(LIVE)).pageLimit, 12);
-    await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", pageCount: 13, teacherPage: 11 }] });
-    assert.deepEqual((await mock.api.board.getBoard(LIVE)).snapshot?.state, { pageCount: 12, studentsLocked: false, teacherPage: 11 });
-  });
-
-  it("a page added in a batch can be drawn on later in the same batch", async () => {
-    const mock = boardMock();
-    await as(mock, LOGIN.anna);
-    const result = await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", pageCount: 3 }, strokeOp("wb_new_page_line", 2)] });
-    assert.deepEqual(result, { skipped: 0, taken: [] });
-    assert.equal(mock.store.boardItems.get("wb_new_page_line")?.page, 2);
+    assert.equal(mock.store.boards.get(LIVE)?.teacherPage, 5);
+    // What an older app still sends: the count of pages is not read.
+    const older = [{ type: "state", pageCount: 9, studentsLocked: true }] as unknown as Parameters<typeof mock.api.board.applyOps>[1]["ops"];
+    await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: older });
+    assert.deepEqual([mock.store.boards.get(LIVE)?.pageCount, mock.store.boards.get(LIVE)?.studentsLocked], [6, true]);
   });
 });
 
@@ -375,7 +355,7 @@ describe("applyOps: events", () => {
 
     await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", studentsLocked: true }] });
     await flush();
-    assert.deepEqual(artem.of("state"), [{ type: "state", clientId: "c_anna", actorId: ID.anna, state: { pageCount: 2, studentsLocked: true, teacherPage: 0 } }]);
+    assert.deepEqual(artem.of("state"), [{ type: "state", clientId: "c_anna", actorId: ID.anna, state: { pageCount: 6, studentsLocked: true, teacherPage: 0, owners: (await mock.api.board.getBoard(LIVE)).snapshot?.state.owners } }]);
     assert.equal(artem.of("items").length, 1);
     artem.unsubscribe();
   });

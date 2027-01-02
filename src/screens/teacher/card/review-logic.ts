@@ -508,26 +508,11 @@ export function nextToMark(
 }
 
 /**
- * Which write a number's in-flight colour and lock belong to. A number can be written by several requests
- * in a row (two quick taps): only the LAST one that took the number may release it, so an earlier request that settles later does not unlock the number or bring back its colour
- * while the newer write is still on its way.
+ * Two presses that ask the server for the same: the second of them is not sent after the first (`@/domain/last-press`). The same colour pressed after a newer
+ * photo has come, or in another homework, is another mark: it closes what the teacher has seen there (99 §5.2).
  */
-export type WriteOwners = Map<string, number>;
-
-/** The write `token` takes these numbers over. */
-export function claimWrites(owners: WriteOwners, ids: readonly string[], token: number): void {
-  for (const id of ids) owners.set(id, token);
-}
-
-/** The write `token` has settled: returns the numbers it still owned (now released); the others were taken over. */
-export function releaseWrites(owners: WriteOwners, ids: readonly string[], token: number): string[] {
-  const released: string[] = [];
-  for (const id of ids) {
-    if (owners.get(id) !== token) continue;
-    owners.delete(id);
-    released.push(id);
-  }
-  return released;
+export function sameMark(left: Pick<StatusChangeEntry, 'status'> & { seen: HomeworkMarkSeen }, right: Pick<StatusChangeEntry, 'status'> & { seen: HomeworkMarkSeen }): boolean {
+  return left.status === right.status && left.seen.assignmentId === right.seen.assignmentId && left.seen.photosSeenAt === right.seen.photosSeenAt;
 }
 
 function percent(done: number, total: number): number {

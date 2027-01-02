@@ -8,6 +8,7 @@ type AssetModule = number;
 export const MOCK_SAMPLE_MODULES: Record<Exclude<MockSampleKey, 'docx' | 'printHtml'>, AssetModule> = {
   pdfLong: require('../../../assets/mock-files/theory-12-pages.pdf'),
   pdfShort: require('../../../assets/mock-files/homework-1-page.pdf'),
+  pdfBoard: require('../../../assets/mock-files/board-pdf.pdf'),
   cheatsheet: require('../../../assets/mock-files/cheatsheet.jpg'),
   photo1: require('../../../assets/mock-files/photo-1.jpg'),
   photo2: require('../../../assets/mock-files/photo-2.jpg'),

@@ -79,6 +79,7 @@ import { compareHomeworkNumbers } from "@/domain/numbers";
 import { leaderNamesExceptViewer, normalizeCapacity, OPEN_LESSON_DEFAULT_CAPACITY, resolveLeadState, seatsLeft } from "@/domain/open-lesson";
 import { planErrorValue, planSelectionCounts } from "@/domain/plan-error";
 import { planItemsOverLimit } from "@/domain/plan-items-limit";
+import { isPlanRunning } from "@/domain/plan-state";
 import { clippedText, isStorableDate } from "@/domain/storable";
 import { countByDay, daySpan, monthSpan, parseScheduleAddress, type TimeSpan } from "@/domain/schedule-address";
 import { matchesUserSearch, nextStudentListShow, parseStudentListParams, resolveStudentListScope } from "@/domain/student-list";
@@ -2183,6 +2184,11 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         const who = { participantId: participant.id, studentId: participant.studentId, name: studentName(participant.studentId) };
         // Idempotent: an issued participant (by the STORED stamp) is skipped silently.
         if (participant.issuedAssignmentId !== null) continue;
+        // «Подобрать заново» has been pressed: the numbers that lie there are about to change, and he would get the wrong set (101 R24).
+        if (isPlanRunning({ ...participant, requestedAt: participant.updatedAt }, ctx.now())) {
+          failed.push({ ...who, code: "planRunning", message: texts.planRunning });
+          continue;
+        }
         const homeworkNumberIds = q.items(participant.id).map((item) => item.homeworkNumberId);
         if (homeworkNumberIds.length === 0) {
           failed.push({ ...who, code: "emptySet", message: texts.emptySet });
@@ -2480,6 +2486,8 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         }
         store.joinRequests.update(request.id, { status: decision === "approve" ? "APPROVED" : "DECLINED", decidedAt: now });
       });
+      // The whiteboard is open already: who was let in has his sheet there at once.
+      if (decision === "approve") ctx.board.giveSheets(lesson.id);
       ctx.announceScheduleChange(lesson.id);
       ctx.emit({ kind: "lesson-activity", lessonId: lesson.id, teacherId: lesson.teacherId, studentId: request.studentId });
       // The bell: the «Занятие» tab refreshes by itself only while the student sits on it. Never fails the decision.

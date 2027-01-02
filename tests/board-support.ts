@@ -55,7 +55,7 @@ export async function settle(): Promise<void> {
   for (let index = 0; index < 10; index += 1) await Promise.resolve();
 }
 
-export const BOARD_STATE: WhiteboardState = { pageCount: 2, studentsLocked: false, teacherPage: 0 };
+export const BOARD_STATE: WhiteboardState = { pageCount: 2, studentsLocked: false, teacherPage: 0, owners: [] };
 
 export function strokeItem(id: string, authorId = "me", page = 0): WhiteboardItem {
   const data: StrokeData = { tool: "pen", color: "#1f2328", width: 4, points: [0, 0, 10, 10] };
@@ -73,7 +73,6 @@ export function openView(items: WhiteboardItem[] = [], state: WhiteboardState = 
     closesAt: "2026-12-21T12:00:00.000Z",
     snapshot: { state, items },
     conditions: [],
-    pageLimit: 5,
     submitWindow: null,
     aiMode: "off",
   };
@@ -98,6 +97,9 @@ export class FakeBoardApi implements BoardEngineApi {
   /** What the next picture uploads fail with, in order. */
   imageFailures: unknown[] = [];
   readonly uploads: string[] = [];
+  /** A read answers with the board as it was when it was asked, and only when the test lets it (`answerRead`): as a real server does on a slow line. */
+  holdReads = false;
+  private readonly reads: (() => void)[] = [];
   private readonly waiting: Answer<ApplyBoardOpsResult>[] = [];
 
   getBoard = async (): Promise<BoardView> => {
@@ -105,8 +107,15 @@ export class FakeBoardApi implements BoardEngineApi {
     const failure = this.boardFailures.shift();
     if (failure === "hang") return new Promise(() => undefined);
     if (failure !== undefined) throw failure;
-    return this.board;
+    const { board } = this;
+    if (this.holdReads) await new Promise<void>((resolve) => this.reads.push(resolve));
+    return board;
   };
+
+  /** Answers the oldest read that is held. */
+  answerRead(): void {
+    this.reads.shift()?.();
+  }
 
   applyOps = (input: { clientId: string; ops: ClientOp[] }): Promise<ApplyBoardOpsResult> => {
     this.applied.push(input.ops);

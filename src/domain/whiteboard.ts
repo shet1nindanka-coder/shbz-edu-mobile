@@ -3,19 +3,23 @@
 // (`src/api/types/board.ts`), so the domain and the wire cannot drift (docs/spec/95-sync-whiteboard.md §3.4).
 /* eslint-disable @typescript-eslint/array-type -- the site writes `Array<…>`; the body stays verbatim to re-port */
 import { MAX_DECODED_PIXELS, readImageSize } from "./solution-photo-format";
+import { countSheetOwners, isForeignSheet, type SheetOwners } from "./whiteboard-owners";
+import { clampToSheet, fitImageOnSheet, MAX_SHEET_SCALE, MIN_SHEET_SCALE, SHEET, SHEET_BLEED, sheetPart } from "./whiteboard-sheet";
 
 /*
  * Доска занятия — чистые правила (без БД и браузера; тесты — tests/whiteboard.test.ts).
  *
  * Решения владельца 15.12.2026:
  * - одна общая доска на занятие: рисуют ведущие и все участники, ведущий может выключить
- *   рисование ученикам («только смотрят») и очистить страницу;
+ *   рисование ученикам («только смотрят») и очистить страницу; с 01.01.2027 на групповом занятии у каждого
+ *   ученика свой лист, на чужом он только смотрит (lib/whiteboard-owners.ts);
  * - доска живёт недолго: открывается за 30 минут до начала по расписанию и держится час после
  *   конца по расписанию, потом удаляется целиком. Досрочное завершение урока (finishedAt) окно
  *   не сокращает — доской можно пользоваться, пока она не удалена;
  * - инструменты: перо, маркер, ластик, фото и картинки, условие номера (текст — только в его карточке).
  *
- * Координаты — «мир» доски в пикселях при масштабе 1; у каждой страницы свой бесконечный лист.
+ * Координаты — в пикселях при масштабе 1, от угла листа. Страница доски — лист А4 (lib/whiteboard-sheet.ts): за его край не
+ * пишут, и записи с него не уходят.
  */
 
 export const WHITEBOARD_OPEN_BEFORE_MS = 30 * 60_000;
@@ -29,18 +33,23 @@ export function whiteboardPdfExpiresAt(closesAt: Date) {
   return new Date(closesAt.getTime() + WHITEBOARD_PDF_KEEP_MS);
 }
 
-/** Абсолютный потолок страниц (разбор запросов); у конкретной доски — `whiteboardPageLimit`. */
+/** Листов на доске любого занятия (решение владельца 01.01.2027; раньше — по странице на ученика и одна учителю). */
 export const WHITEBOARD_MAX_PAGES = 30;
+/** Новых листов от одного ученика: добавляет их и он, но разобрать все тридцать один не может. */
+export const WHITEBOARD_MAX_PAGES_PER_STUDENT = 10;
+/** Последние листы — ведущему: втроём ученики разобрали бы всё, а удалить лист нельзя. */
+export const WHITEBOARD_LEADER_PAGE_RESERVE = 5;
 
-/**
- * Сколько страниц можно завести на доске занятия (решение владельца 18.12.2026): по странице на
- * каждое место ученика и одна учителю. Открытое занятие — по вместимости (`capacity`; без неё — по
- * записавшимся), индивидуальное — по участникам. Уже заведённые страницы сверх лимита не пропадают.
- */
-export function whiteboardPageLimit(lesson: { isOpen: boolean; capacity: number | null; participantCount: number }) {
-  const seats = lesson.isOpen && lesson.capacity !== null ? lesson.capacity : lesson.participantCount;
+/** Именной лист получает каждый, даже когда учеников тридцать: сверх именных на любой доске есть место ещё для десяти. */
+const WHITEBOARD_SPARE_PAGES = 10;
+/** Номер листа дальше этого — не с нашей доски (учеников на занятии не больше 30, OPEN_LESSON_MAX_CAPACITY). */
+export const WHITEBOARD_PAGE_CEILING = 60;
 
-  return Math.min(WHITEBOARD_MAX_PAGES, Math.max(1, seats) + 1);
+/** До скольких листов на доске новый ещё может добавить этот участник. */
+export function whiteboardPagesFor(role: WhiteboardRole, owners: SheetOwners) {
+  const limit = Math.min(WHITEBOARD_PAGE_CEILING, Math.max(WHITEBOARD_MAX_PAGES, countSheetOwners(owners) + 1 + WHITEBOARD_SPARE_PAGES));
+
+  return role === "leader" ? limit : limit - WHITEBOARD_LEADER_PAGE_RESERVE;
 }
 /** Всех элементов на доске, включая мягко удалённые: защита базы от бесконечного рисования. */
 export const WHITEBOARD_MAX_ITEMS = 8000;
@@ -118,6 +127,7 @@ export type WhiteboardState = {
   pageCount: number;
   studentsLocked: boolean;
   teacherPage: number;
+  owners: SheetOwners;
 };
 
 /* ───────────── окно жизни ───────────── */
@@ -168,6 +178,9 @@ export function whiteboardPhase(lesson: LessonTiming, now: number = Date.now()):
  */
 export type WhiteboardCloseReason = "expired" | "cancelled" | "noAccess";
 
+/** Куда ведущий зовёт учеников: к себе на лист или каждого на свой. */
+export type WhiteboardCall = "teacher" | "own";
+
 /* ───────────── права ───────────── */
 
 export type WhiteboardRole = "leader" | "student";
@@ -175,6 +188,11 @@ export type WhiteboardRole = "leader" | "student";
 /** Может ли рисовать и добавлять элементы. */
 export function canDrawOnWhiteboard(role: WhiteboardRole, state: Pick<WhiteboardState, "studentsLocked">) {
   return role === "leader" || !state.studentsLocked;
+}
+
+/** Может ли рисовать на этом листе: на листе другого ученика — только смотреть. */
+export function canDrawOnSheet(role: WhiteboardRole, userId: string, state: Pick<WhiteboardState, "studentsLocked" | "owners">, page: number) {
+  return canDrawOnWhiteboard(role, state) && !isForeignSheet(role, userId, state, page);
 }
 
 /** Может ли двигать, править и стирать элемент: ведущий — любой, ученик — только свой. */
@@ -242,14 +260,16 @@ export function parseStrokeData(raw: unknown): StrokeData | null {
 
   const parsed: number[] = [];
 
-  for (const value of points) {
-    const number = coord(value);
+  for (let index = 0; index < points.length; index += 2) {
+    const x = coord(points[index]);
+    const y = coord(points[index + 1]);
 
-    if (number === null) {
+    if (x === null || y === null) {
       return null;
     }
 
-    parsed.push(number);
+    const point = clampToSheet(x, y, SHEET_BLEED);
+    parsed.push(point.x, point.y);
   }
 
   const stroke: StrokeData = { tool, color: strokeColor, width: round1(width), points: parsed };
@@ -280,7 +300,9 @@ export function parseImageData(raw: unknown): ImageData | null {
     return null;
   }
 
-  return { x, y, w: round1(w), h: round1(h) };
+  const image = fitImageOnSheet({ x, y, w, h });
+
+  return { x: round1(image.x), y: round1(image.y), w: round1(image.w), h: round1(image.h) };
 }
 
 export function parseTextData(raw: unknown): TextData | null {
@@ -304,9 +326,11 @@ export function parseTextData(raw: unknown): TextData | null {
     return null;
   }
 
-  const data: TextData = { x, y, text, color: textColor, size: Math.round(size), card: true };
+  // Высоту карточки знает только браузер (fitCardOnSheet) — здесь угол не уходит с листа.
+  const corner = clampToSheet(x, y);
+  const data: TextData = { ...corner, text, color: textColor, size: Math.round(size), card: true };
 
-  const w = finiteIn(input.w, 40, 4000);
+  const w = finiteIn(input.w, 40, SHEET.width);
 
   if (w !== null) {
     data.w = Math.round(w);
@@ -328,11 +352,10 @@ export function parseItemData(kind: WhiteboardItemKindName, raw: unknown): White
 }
 
 export const WHITEBOARD_REGION_MIN = 16;
-export const WHITEBOARD_REGION_MAX = 6000;
 
-/** Рамка сдачи решения с доски: страница и область (координаты доски). null — не годится. */
+/** Рамка сдачи решения с доски: страница и часть листа. null — не годится. */
 export function parseBoardRegion(rawPage: unknown, rawBox: unknown): { page: number; box: Box } | null {
-  const page = parsePage(rawPage, WHITEBOARD_MAX_PAGES);
+  const page = parsePage(rawPage, WHITEBOARD_PAGE_CEILING);
 
   if (page === null || !rawBox || typeof rawBox !== "object") {
     return null;
@@ -347,14 +370,9 @@ export function parseBoardRegion(rawPage: unknown, rawBox: unknown): { page: num
     return null;
   }
 
-  const width = maxX - minX;
-  const height = maxY - minY;
+  const box = sheetPart({ minX, minY, maxX, maxY });
 
-  if (width < WHITEBOARD_REGION_MIN || height < WHITEBOARD_REGION_MIN || width > WHITEBOARD_REGION_MAX || height > WHITEBOARD_REGION_MAX) {
-    return null;
-  }
-
-  return { page, box: { minX, minY, maxX, maxY } };
+  return box && box.maxX - box.minX >= WHITEBOARD_REGION_MIN && box.maxY - box.minY >= WHITEBOARD_REGION_MIN ? { page, box } : null;
 }
 
 export function parsePage(value: unknown, pageCount: number): number | null {
@@ -370,8 +388,8 @@ export type WhiteboardOp =
   | { type: "update"; id: string; data: unknown }
   | { type: "remove"; ids: string[] }
   | { type: "restore"; ids: string[] }
-  /** Только ведущий: число страниц, запрет ученикам, страница ведущего. */
-  | { type: "state"; studentsLocked?: boolean; pageCount?: number; teacherPage?: number };
+  /** Только ведущий: запрет ученикам и его страница. Новый лист — отдельным запросом (addWhiteboardPage). */
+  | { type: "state"; studentsLocked?: boolean; teacherPage?: number };
 
 /** Операция кладёт или правит карточку условия (текст с формулами KaTeX): это может только ведущий, из окна «Условие». */
 export function whiteboardOpHasCard(op: WhiteboardOp): boolean {
@@ -467,18 +485,8 @@ export function parseWhiteboardOps(raw: unknown, pageCount: number): WhiteboardO
           op.studentsLocked = input.studentsLocked;
         }
 
-        if (input.pageCount !== undefined) {
-          const count = finiteIn(input.pageCount, 1, WHITEBOARD_MAX_PAGES);
-
-          if (count === null || !Number.isInteger(count)) {
-            return null;
-          }
-
-          op.pageCount = count;
-        }
-
         if (input.teacherPage !== undefined) {
-          const page = parsePage(input.teacherPage, WHITEBOARD_MAX_PAGES);
+          const page = parsePage(input.teacherPage, WHITEBOARD_PAGE_CEILING);
 
           if (page === null) {
             return null;
@@ -540,7 +548,7 @@ export function parseLiveChunk(raw: unknown): WhiteboardLiveChunk | null {
   }
 
   const input = raw as Record<string, unknown>;
-  const page = parsePage(input.page, WHITEBOARD_MAX_PAGES);
+  const page = parsePage(input.page, WHITEBOARD_PAGE_CEILING);
   const seq = typeof input.seq === "number" && Number.isInteger(input.seq) && input.seq >= 0 && input.seq <= 1_000_000 ? input.seq : null;
 
   if (!isWhiteboardItemId(input.strokeId) || page === null || seq === null) {
@@ -746,14 +754,11 @@ export function strokeHit(stroke: Pick<StrokeData, "points" | "width">, x: numbe
 
 /* ───────────── вид (сдвиг и масштаб) ───────────── */
 
-export const WHITEBOARD_MIN_SCALE = 0.2;
-export const WHITEBOARD_MAX_SCALE = 6;
-
 /** Экран = мир × scale + (x, y). */
 export type WhiteboardView = { x: number; y: number; scale: number };
 
 export function clampScale(scale: number) {
-  return Math.min(WHITEBOARD_MAX_SCALE, Math.max(WHITEBOARD_MIN_SCALE, scale));
+  return Math.min(MAX_SHEET_SCALE, Math.max(MIN_SHEET_SCALE, scale));
 }
 
 export function screenToWorld(view: WhiteboardView, sx: number, sy: number) {
@@ -766,21 +771,6 @@ export function zoomAt(view: WhiteboardView, sx: number, sy: number, nextScale: 
   const world = screenToWorld(view, sx, sy);
 
   return { scale, x: sx - world.x * scale, y: sy - world.y * scale };
-}
-
-/** Вид, при котором прямоугольник мира целиком помещается на экран (с полями). */
-export function fitView(box: Box, width: number, height: number, padding = 32, maxScale = 1.5): WhiteboardView {
-  const boxWidth = Math.max(1, box.maxX - box.minX);
-  const boxHeight = Math.max(1, box.maxY - box.minY);
-  const scale = clampScale(
-    Math.min(maxScale, Math.max(1, width - padding * 2) / boxWidth, Math.max(1, height - padding * 2) / boxHeight)
-  );
-
-  return {
-    scale,
-    x: (width - boxWidth * scale) / 2 - box.minX * scale,
-    y: (height - boxHeight * scale) / 2 - box.minY * scale
-  };
 }
 
 /** Прямоугольник элемента в мире (текст — примерно: точная высота известна только в браузере). */

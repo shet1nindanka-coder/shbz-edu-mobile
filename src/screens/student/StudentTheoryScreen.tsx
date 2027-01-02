@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { BackHandler, View, type ScrollViewInstance } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import { qk, useApi } from '@/api';
 import { FilePane, createPicturePlace, useFileActions, type ViewerFile } from '@/components/files';
@@ -112,20 +113,21 @@ export function StudentTheoryScreen({ topicId }: StudentTheoryScreenProps = {}) 
   useEffect(() => {
     if (dropLink) navigation.replace({ screen: 'student.theory' });
   }, [dropLink, navigation]);
+  const reducedMotion = useReducedMotion();
   // Once the lit row has laid out (and the page's entrance has run), it is scrolled into view; the fill goes.
   useEffect(() => {
     if (!litId) return;
     const scrollTimer = setTimeout(() => {
       const content = scroll.current?.getInnerViewRef();
       if (!content) return;
-      targetRow.current?.measureLayout(content, (_x, y) => scroll.current?.scrollTo({ y: Math.max(0, y - theme.space.block), animated: true }));
+      targetRow.current?.measureLayout(content, (_x, y) => scroll.current?.scrollTo({ y: Math.max(0, y - theme.space.block), animated: !reducedMotion }));
     }, LAYOUT_SETTLE_MS);
     const unlitTimer = setTimeout(() => setLitId(null), LAYOUT_SETTLE_MS + theme.motion.duration.freshMark);
     return () => {
       clearTimeout(scrollTimer);
       clearTimeout(unlitTimer);
     };
-  }, [litId, theme.space.block, theme.motion.duration.freshMark]);
+  }, [litId, reducedMotion, theme.space.block, theme.motion.duration.freshMark]);
 
   const alone = !theme.tablet && byHand ? (topics?.find((topic) => topic.id === pickedId) ?? null) : null;
   const isAlone = alone !== null;

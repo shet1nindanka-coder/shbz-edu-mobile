@@ -1,6 +1,7 @@
 // Ported 1:1 from the site (lib/whiteboard-budget.ts) — only the imports differ. Re-port instead of hand-editing.
 /* eslint-disable @typescript-eslint/array-type -- the site writes `Array<…>`; the body stays verbatim to re-port */
 import {
+  canDrawOnSheet,
   canEditWhiteboardItem,
   parseItemData,
   WHITEBOARD_LEADER_IMAGE_RESERVE,
@@ -171,7 +172,6 @@ export function planWhiteboardOps(input: {
   role: WhiteboardRole;
   userId: string;
   state: WhiteboardState;
-  maxPages: number;
 }): WhiteboardPlan {
   type Entry = { row: WhiteboardRow | null; create: WhiteboardPlannedCreate | null; deleted: boolean; data: WhiteboardItemData | null; weight: number };
 
@@ -209,7 +209,8 @@ export function planWhiteboardOps(input: {
           const existing = entries.get(item.id);
 
           // Повтор запроса после обрыва связи: элемент уже записан — не ошибка, просто пропускаем.
-          if (existing || foreign.has(item.id) || item.page >= state.pageCount) {
+          // Лист другого ученика — тоже: браузер туда не пишет, а доска по ответу соберётся заново.
+          if (existing || foreign.has(item.id) || item.page >= state.pageCount || !canDrawOnSheet(role, userId, state, item.page)) {
             skipped += 1;
 
             if (foreign.has(item.id) || (existing?.row && existing.row.authorId !== userId)) {
@@ -260,13 +261,10 @@ export function planWhiteboardOps(input: {
         break;
       }
       case "state": {
-        // Страницы только добавляются: удалённая страница унесла бы чужие записи.
-        const pageCount = Math.min(Math.max(state.pageCount, input.maxPages), Math.max(state.pageCount, op.pageCount ?? state.pageCount));
-
         state = {
-          pageCount,
+          ...state,
           studentsLocked: op.studentsLocked ?? state.studentsLocked,
-          teacherPage: Math.min(op.teacherPage ?? state.teacherPage, pageCount - 1)
+          teacherPage: Math.min(op.teacherPage ?? state.teacherPage, state.pageCount - 1)
         };
         stateChanged = true;
         break;

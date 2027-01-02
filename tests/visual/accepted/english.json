@@ -2,6 +2,12 @@
   "ask-homework": {
     "cuts": []
   },
+  "board-notes": {
+    "cuts": []
+  },
+  "board-sheets": {
+    "cuts": []
+  },
   "consent-window": {
     "cuts": []
   },
@@ -198,6 +204,9 @@
     "cuts": []
   },
   "parent-no-homework": {
+    "cuts": []
+  },
+  "solo-board": {
     "cuts": []
   },
   "student-home": {

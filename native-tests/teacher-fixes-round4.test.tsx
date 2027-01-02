@@ -1,5 +1,5 @@
 // Regressions of the teacher, content and developer areas, round 4: a one-time password that survives a
-// reminder tap, a student report that outlives the card, the review mark that keeps its colour and lock,
+// reminder tap, a student report that outlives the card, the review mark that keeps its colour and takes a second press,
 // the assign board that keeps its topic over a reordering refetch, and per-object accessible names.
 import { describe, expect, it, jest } from '@jest/globals';
 
@@ -154,7 +154,7 @@ describe('the student card report while the teacher is taken elsewhere (#324, #3
   });
 });
 
-describe('review: a status mark keeps its colour and the lock until it is saved (#317)', () => {
+describe('review: a status mark keeps its colour until it is saved and takes a second press (#317, 101 §10.1)', () => {
   // The site has no «accept the AI verdicts» batch (and so no undo of it): the teacher marks each number.
   const HW = 'hw_ilya_overdue';
   const GROUP = 'review-number-status-num_118';
@@ -169,7 +169,7 @@ describe('review: a status mark keeps its colour and the lock until it is saved 
   }
 
   // The three status marks carry the site's words for a number's status (94 R3): «Решено / С ошибками / Не решено».
-  it('a slow save shows the new colour, locks the number, and unlocks it with the colour kept', async () => {
+  it('a slow save keeps the new colour and takes a second press, which is the one that stays', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
     if (!hasTestId(app, GROUP)) {
       expect(await pressTestId(app, `review-assignment-toggle-${HW}`)).toBe(true);
@@ -180,19 +180,24 @@ describe('review: a status mark keeps its colour and the lock until it is saved 
     // The save takes 2.5 s.
     const api = app.runtime.api.teacherStudents;
     const original = api.setNumberStatus.bind(api);
-    jest.spyOn(api, 'setNumberStatus').mockImplementation(async (...args) => {
+    const sent = jest.spyOn(api, 'setNumberStatus').mockImplementation(async (...args) => {
       await new Promise((resolve) => setTimeout(resolve, 2500));
       return original(...args);
     });
 
-    // Pressed without settling: the request must stay in flight.
+    // Pressed without settling: the request must stay in flight. The number used to be locked for that time, and the correction was lost.
     await app.rntl.fireEvent.press(app.screen.getByTestId(`${GROUP}-${target === 'Решено' ? 'GREEN' : 'RED'}`));
     await app.advance(300);
-    expect(radios(app)).toEqual({ checked: target, disabled: true });
-
-    await app.advance(3000);
-    await app.settle();
     expect(radios(app)).toEqual({ checked: target, disabled: false });
+    await app.rntl.fireEvent.press(app.screen.getByTestId(`${GROUP}-YELLOW`));
+    await app.advance(300);
+    expect(radios(app)).toEqual({ checked: 'С ошибками', disabled: false });
+    expect(sent).toHaveBeenCalledTimes(1);
+
+    await app.advance(6000);
+    await app.settle();
+    expect(radios(app)).toEqual({ checked: 'С ошибками', disabled: false });
+    expect(sent.mock.calls.map((call) => call[2])).toEqual([target === 'Решено' ? 'GREEN' : 'RED', 'YELLOW']);
   });
 });
 

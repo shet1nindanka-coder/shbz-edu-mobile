@@ -23,7 +23,7 @@ export type ReviewNumberRowProps = {
   missing: MissingWord;
   /** What the student asks about it (`hasQuestion`); '' — nothing. */
   question: string;
-  /** This number's status request is in flight. */
+  /** This number's status request is in flight: the marks take the next press all the same. */
   saving: boolean;
   /** Status writes are cooling down after a refusal that named a wait. */
   blocked: boolean;
@@ -118,7 +118,8 @@ export function ReviewNumberRow({ number, result, doubt, missing, question: aske
           number={number.number}
           value={doubt ? null : number.status}
           onChange={mark.mark}
-          disabled={saving || blocked}
+          disabled={blocked}
+          busy={saving}
           testID={`review-number-status-${number.homeworkNumberId}`}
           style={wide ? styles.marksWide : null}
         />

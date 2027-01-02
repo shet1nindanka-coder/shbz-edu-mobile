@@ -29,6 +29,9 @@ export const ACCOUNTS = [
       ['legal-privacy', '/legal/privacy'],
       // The window about the AI, with an answer that never arrives.
       ['consent-window', '/dev-ui?open=ai-consent'],
+      // The list of thirty sheets of a whiteboard, and the notes over its tools in every state.
+      ['board-sheets', '/dev-ui?open=board-sheets'],
+      ['board-notes', '/dev-ui?open=board-notes'],
     ],
   },
   {
@@ -51,7 +54,7 @@ export const ACCOUNTS = [
     ],
   },
   {
-    // Nobody has said anything about the AI yet: he is asked at the first hand-in.
+    // Nobody has said anything about the AI yet: he is asked as he comes in, here by a link to a homework, and the window stands over it.
     login: 'kirill@example.com',
     password: PASSWORDS.student,
     screens: [['ask-homework', '/student/homeworks/hw_kirill_overdue1']],
@@ -81,6 +84,12 @@ export const ACCOUNTS = [
       ['live-board-pdf', '/board/les_g_unfinalized/pdf'],
       ['live-call', '/call/les_live', { still: false }],
     ],
+  },
+  {
+    // A lesson of one: its whiteboard has numbers and arrows, no names.
+    login: 'dasha@example.com',
+    password: PASSWORDS.student,
+    screens: [['solo-board', '/board/les_dasha_soon', { still: false }]],
   },
   {
     // A running lesson of two topics with an automatic title; own lessons in the picked day.

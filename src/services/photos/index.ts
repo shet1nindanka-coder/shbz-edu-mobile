@@ -6,6 +6,7 @@ export { encodeOnWhite } from './encode-on-white';
 export { DOCUMENT_PICKER_MIME_TYPES, pickDocument } from './document-picker';
 export { JSON_PICKER_MIME_TYPES, pickJsonFile, type PickedText } from './text-file-picker';
 export type { PickOptions, PickResult } from './pick-result';
+export { isSystemPickerOpen, useSystemPicker } from './system-picker';
 export {
   clampSelectionLimit,
   normalisedPhotoName,

@@ -19,7 +19,7 @@ export type LessonItemRowProps = {
   names: LessonResultNames;
   /** The lesson has a set save or a retry in flight, or set saves are cooling down: editing is paused. */
   busy: boolean;
-  /** The result of this item is being saved. */
+  /** The result of this item is being saved: the marks take the next press all the same. */
   saving: boolean;
   /** The mark that was not saved (null — it was to be taken off); undefined — nothing is lost. */
   lost: string | null | undefined;
@@ -103,7 +103,8 @@ export function LessonItemRow({ item, names, busy, saving, lost, resultsBlocked,
           onChange={mark}
           columns={theme.tablet && window.width >= widthForText(MARKS_IN_ROW_MIN_WINDOW, window.fontScale) ? 4 : 2}
           size="md"
-          disabled={busy || saving || resultsBlocked}
+          disabled={busy || resultsBlocked}
+          busy={saving}
           testID={`lesson-item-result-${item.id}`}
         />
       ) : null}

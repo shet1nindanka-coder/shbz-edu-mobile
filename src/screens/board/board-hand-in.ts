@@ -3,11 +3,7 @@
 // numbers. Pure — `tests/board-hand-in.test.ts`.
 import type { LessonItemDto } from '@/api/types';
 import type { Box, TextData, WhiteboardItem } from '@/domain/whiteboard';
-
-/** The size a card is drawn 1:1 at, its padding there, and an average letter of its first line, in font sizes. */
-const CARD_BASE_SIZE = 16;
-const CARD_PADDING = 12;
-const GLYPH_WIDTH = 0.6;
+import { boardCardLabelPoint } from '@/domain/whiteboard-card';
 
 /** The number of a condition card — its first line, «№ 010205» or «No. 010205»; null for anything else. */
 export function cardNumber(item: Pick<WhiteboardItem, 'kind' | 'data'>): string | null {
@@ -23,11 +19,9 @@ export function framedNumbers(items: Iterable<WhiteboardItem>, area: { page: num
   for (const item of items) {
     const number = item.page === page ? cardNumber(item) : null;
     if (number === null) continue;
-    const { x, y, size, text } = item.data as TextData;
-    const padding = CARD_PADDING * (size / CARD_BASE_SIZE);
-    const line = text.trimStart().split('\n', 1)[0];
-    const middle = { x: x + padding + (line.length * size * GLYPH_WIDTH) / 2, y: y + padding + size * 0.75 };
-    if (middle.x >= box.minX && middle.x <= box.maxX && middle.y >= box.minY && middle.y <= box.maxY) found.push({ number, y });
+    const card = item.data as TextData;
+    const middle = boardCardLabelPoint(card, card.text.trimStart().split('\n', 1)[0]);
+    if (middle.x >= box.minX && middle.x <= box.maxX && middle.y >= box.minY && middle.y <= box.maxY) found.push({ number, y: card.y });
   }
   return [...new Set(found.sort((a, b) => a.y - b.y).map((entry) => entry.number))];
 }

@@ -100,7 +100,7 @@ describe('the call answers in words (Даша, Софья)', () => {
 describe('the whiteboard (Игорь, Ольга, Даша, Полина, Тимур)', () => {
   it('says once that everybody sees it, and every tool its name after a press', async () => {
     const app = await visit({ as: 'polina@example.com', url: '/board/les_live' });
-    expect(textIn(app, 'board-toast')).toBe('Доска общая: все видят, что ты пишешь');
+    expect(textIn(app, 'board-toast')).toBe('Все видят, что ты пишешь');
     // The tool the board opens with has not been pressed.
     expect(hasTestId(app, 'board-tool-name')).toBe(false);
     for (const [tool, name] of [
@@ -127,7 +127,7 @@ describe('the whiteboard (Игорь, Ольга, Даша, Полина, Тим
       url: '/board/les_live',
       arrange: ({ mock }) => void mock.backend.store.lessons.update('les_live', { startsAt: new Date(Date.now() + 20 * 60_000).toISOString() }),
     });
-    expect(textIn(early, 'board-toast')).toBe('Доска общая: кто войдёт, увидит всё');
+    expect(textIn(early, 'board-toast')).toBe('Кто войдёт, увидит всё');
   });
 });
 

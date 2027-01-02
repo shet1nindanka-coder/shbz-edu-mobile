@@ -145,7 +145,7 @@ test("every photo sample has a thumbnail twin and a MIME type", () => {
     assert.equal(MOCK_SAMPLE_MIME[`photo${index}Thumb` as keyof typeof MOCK_SAMPLE_MIME], "image/jpeg");
   }
 
-  assert.equal(Object.keys(MOCK_SAMPLE_MIME).length, MOCK_PHOTO_COUNT * 2 + 5);
+  assert.equal(Object.keys(MOCK_SAMPLE_MIME).length, MOCK_PHOTO_COUNT * 2 + 6);
 });
 
 test("the bundled DOCX is a real Word file by the site's upload rules", () => {

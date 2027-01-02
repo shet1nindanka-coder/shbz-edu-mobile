@@ -16,9 +16,9 @@ export type ItemResultBarProps = {
   item: LessonBoardItem;
   /** The four marks in the student's gender (`useResultNames`). */
   names: LessonResultNames;
-  /** Another request of this participant, a save of this result, or the cool-down: no marking now. */
+  /** Another request of this participant, or the cool-down: no marking now. */
   disabled: boolean;
-  /** This very mark is on its way: «Снимаем…», not yet «Отметка снята». */
+  /** A mark of this number is on its way: the buttons take the next press all the same; «Снимаем…», not yet «Отметка снята». */
   saving: boolean;
   /** Seconds until result marks may be saved again (`429` / `503` of the result bucket); 0 when free. */
   waitSeconds: number;
@@ -114,6 +114,7 @@ export function ItemResultBar({ item, names, disabled, saving, waitSeconds, onRe
         // a 2 × 2 grid in a phone sheet and in a narrower panel.
         columns={oneRow ? 4 : 2}
         disabled={disabled}
+        busy={saving}
         testID={`lesson-item-result-${item.id}`}
       />
       {pinned ? null : lostLine}

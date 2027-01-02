@@ -16,6 +16,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useI18n } from '@/i18n';
@@ -97,6 +98,7 @@ export function FileViewer({ files: givenFiles, initialIndex = 0, title, spokenT
   const window = useWindowDimensions();
   const { dict, m } = useI18n();
   const actions = useFileActions();
+  const reducedMotion = useReducedMotion();
   const pager = useRef<ScrollViewInstance>(null);
   const [index, setIndex] = useState(() => clampIndex(initialIndex, files.length));
   const [zoomed, setZoomed] = useState(false);
@@ -144,7 +146,7 @@ export function FileViewer({ files: givenFiles, initialIndex = 0, title, spokenT
 
   const goTo = (next: number) => {
     const target = clampIndex(next, files.length);
-    pager.current?.scrollTo({ x: target * pageWidth, animated: true });
+    pager.current?.scrollTo({ x: target * pageWidth, animated: !reducedMotion });
     showIndex(target);
   };
 

@@ -78,7 +78,7 @@ async function open(over: Partial<Server> = {}, server: AiMode | null = 'ask') {
     await wait(50);
   };
   return {
-    view, came, asked, press, send,
+    view, client, came, asked, press, send,
     page: () => textOf(node(view.getByTestId('page'))),
     shown: () => view.queryByTestId('ai-consent-allow') !== null,
     server: (mode: AiMode) => view.rerender(tree(mode)),
@@ -152,6 +152,16 @@ describe('the window about the AI', () => {
     expect(page()).toBe('off · 1');
     await server('on');
     expect(page()).toBe('on · 1');
+  });
+
+  // 101 §7.1: answered as he came in, and the page has not been read again yet.
+  it.each(['on', 'off'] as const)('an answer that is known already («%s») is given without the window, once and at the next press', async (mode) => {
+    const { client, came, asked, send, page, shown } = await open();
+    client.setQueryData(['consent', 'getAiConsent'], { mode });
+    await send();
+    expect([came, asked, shown(), page()]).toEqual([[mode], [], false, `${mode} · 1`]);
+    await send();
+    expect([came, page()]).toEqual([[mode, mode], `${mode} · 2`]);
   });
 
   it('closed without an answer sends nothing, and he is asked at the next press', async () => {

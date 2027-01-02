@@ -5,7 +5,6 @@
 import { type Locale } from "@/lib/i18n";
 import { getDictionary } from "@/i18n/get-dictionary";
 import {
-  MAX_TIMELINE_DAYS,
   buildProgressTimelineEntries,
   type TimelineEntry,
   type TimelineStatusRow
@@ -13,8 +12,8 @@ import {
 import { addDaysToDayKey } from "@/domain/moscow-time";
 import { getDayOfWeekIndex } from "@/domain/week-buckets";
 
-/** The streak looks back this many Moscow days (today included). */
-export const STREAK_WINDOW_DAYS = MAX_TIMELINE_DAYS;
+/** The streak looks back this many Moscow days, today included (the site's `TIMELINE_DAYS` of `lib/student-activity-data.ts`). */
+export const STREAK_WINDOW_DAYS = 112;
 
 export type StudentStreak = {
   currentStreak: number;

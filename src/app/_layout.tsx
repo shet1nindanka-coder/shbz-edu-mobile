@@ -9,6 +9,7 @@
 //        `board/[lessonId]/pdf`, `call/[lessonId]` (full screen, no dock), `demo` (mock builds)
 //      + `legal`, `legal/[slug]` — the legal documents, outside every guard: signed out and before the rules are accepted too
 //   <CallHost> …………… the lesson video call, above every screen and the dock, under the lock cover
+//   <AiConsentEntry> … the question about the AI as a pupil comes in, a window over any page of his
 //
 // The full-screen routes are cards, not iOS modals (96 R28): a modal is a window of its own above the root one, and
 // the window of a running call could not be seen over it.
@@ -23,6 +24,7 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationThemeProvider, router, type ErrorBoundaryProps, type Href } from 'expo-router';
 import { useEffect, useMemo } from 'react';
 
+import { AiConsentEntry } from '@/components/ai-consent';
 import { DockHost, useRootStackKeeper } from '@/navigation';
 import { AppProviders, IS_MOCK_BUILD, LessonCallProvider, markLaunchReady, useOpenRole, useSession } from '@/providers';
 import { CallHost } from '@/screens/lesson-call';
@@ -168,6 +170,7 @@ function RootNavigator() {
           </Stack>
           </DockHost>
           <CallHost />
+          <AiConsentEntry />
           <ReminderOpener />
         </LockGate>
       </OfflineBannerHost>

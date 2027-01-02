@@ -26,6 +26,23 @@ const boardBar = (): BoardBar | null => bar;
 /** The window of the call goes down by as much as is missing, and comes back to its place afterwards. */
 export const useBoardBar = (): BoardBar | null => useSyncExternalStore(subscribe, boardBar, boardBar);
 
+/** The notes over the tools of the board: «Здесь можно только смотреть», «Мой лист», where the teacher is (101 §6.3). Only what its edges say counts: `top` is its upper one. */
+export type BoardNotes = { left: number; right: number; top: number };
+
+let notes: BoardNotes | null = null;
+
+/** null — no note stands there. */
+export function setBoardNotes(next: BoardNotes | null): void {
+  if (next === notes || (next && notes && next.left === notes.left && next.right === notes.right && next.top === notes.top)) return;
+  notes = next;
+  listeners.forEach((listener) => listener());
+}
+
+const boardNotes = (): BoardNotes | null => notes;
+
+/** A pinned block of the floor for the window of the call (`FooterBlock`): it goes up where the two meet, and comes back. */
+export const useBoardNotes = (): BoardNotes | null => useSyncExternalStore(subscribe, boardNotes, boardNotes);
+
 export type WindowRect = { minX: number; minY: number; maxX: number; maxY: number };
 
 let window: WindowRect | null = null;

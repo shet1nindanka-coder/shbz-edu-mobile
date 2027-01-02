@@ -2,3 +2,5 @@
 export { BoardPdfScreen, type BoardPdfScreenProps } from './BoardPdfScreen';
 export { BoardScreen, type BoardScreenProps } from './BoardScreen';
 export { boardBackLink } from './board-logic';
+// Still pictures for `/dev-ui`.
+export { BoardNotesGallery, BoardSheetsGallery } from './board-gallery';

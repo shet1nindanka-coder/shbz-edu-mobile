@@ -30,9 +30,9 @@ const DAY_MS = 86_400_000;
 
 /** sha256 of the whole document with the site's default facts, first 16 digits: slug, version, print. */
 const FINGERPRINTS: [LegalDocumentSlug, string, string][] = [
-  ["privacy", "2026-12-27", "e0f2afe598f719b4"],
-  ["consent", "2026-12-27", "070b4643dafcec09"],
-  ["terms", "2026-12-27", "f82512a183ba96db"],
+  ["privacy", "2027-01-01", "a734621bd209e856"],
+  ["consent", "2027-01-01", "f7f88d37c5bcc82f"],
+  ["terms", "2027-01-01", "01706b55f392730d"],
   ["recommendations", "2026-12-27", "d2361a644afba4bc"]
 ];
 
@@ -302,7 +302,7 @@ test("после отзыва: политика и согласие одинак
     assert.match(text, /Отметки, комментарии к решениям и вид ошибки (останутся|остаются): это учёба/, slug);
     // Отказ не ждёт никого, а разрешает ученик сам, без родителя.
     assert.match(text, /Отказ и отзыв действуют сразу/, slug);
-    assert.match(text, /ученик с 14 лет.*когда впервые отдаёт ей решение/i, slug);
+    assert.match(text, /ученик с 14 лет.*(при входе|когда входит) в свой кабинет/i, slug);
     // Подбор идёт и без согласия, но нейросеть тогда не знает об ученике ничего (lib/planner-student.ts).
     assert.match(text, /сведений об ученике.*только просьба учителя и задачи/, slug);
   }

@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { Modal, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import {
   OverlayCoverSlot,
@@ -31,10 +32,12 @@ export function FileViewerModal({ visible, overlay, setKey, onClose, ...viewer }
   useCloseOnBlur(visible, onClose);
   // Its window never stays above another screen, even if the owner keeps it open on blur.
   const screenFocused = useNavigationFocused();
+  const reducedMotion = useReducedMotion();
   return (
     <Modal
       visible={visible && screenFocused}
-      animationType="slide"
+      // «Уменьшить движение» — it stands at once, as the sheets do (101 §10.3).
+      animationType={reducedMotion ? 'none' : 'slide'}
       presentationStyle="fullScreen"
       statusBarTranslucent
       navigationBarTranslucent

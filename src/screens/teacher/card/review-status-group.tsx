@@ -12,12 +12,14 @@ export type ReviewStatusGroupProps = {
   /** Pressing the lit mark takes it off (`null`). */
   onChange: (value: HomeworkNumberStatus | null) => void;
   disabled: boolean;
+  /** The last press is on its way; the next one is taken and goes after it. */
+  busy: boolean;
   testID: string;
   style?: StyleProp<ViewStyle>;
 };
 
 /** The three marks of a homework number in words, in a row: «решено · с ошибками · не решено». */
-export function ReviewStatusGroup({ number, value, onChange, disabled, testID, style }: ReviewStatusGroupProps) {
+export function ReviewStatusGroup({ number, value, onChange, disabled, busy, testID, style }: ReviewStatusGroupProps) {
   const { m } = useI18n();
   const { statuses } = m.common;
   return (
@@ -28,6 +30,7 @@ export function ReviewStatusGroup({ number, value, onChange, disabled, testID, s
       onChange={onChange}
       columns={3}
       disabled={disabled}
+      busy={busy}
       testID={testID}
       style={style}
     />

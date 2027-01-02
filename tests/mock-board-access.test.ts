@@ -82,7 +82,9 @@ describe("board phases (whiteboardPhase on the mock clock)", () => {
     const live = await mock.api.board.getBoard(LIVE);
     assert.equal(live.phase, "open");
     assert.ok(live.snapshot);
-    assert.deepEqual(live.snapshot.state, { pageCount: 2, studentsLocked: false, teacherPage: 0 });
+    const { owners, ...state } = live.snapshot.state;
+    assert.deepEqual(state, { pageCount: 6, studentsLocked: false, teacherPage: 0 });
+    assert.deepEqual(owners.map((owner) => owner?.name ?? null), [null, "Артём К.", "Кирилл З.", "Полина М.", "Полина М.", null]);
     assert.ok(live.conditions && live.conditions.length > 0);
     const lesson = mock.store.lessons.get(LIVE);
     assert.ok(lesson);
@@ -120,9 +122,9 @@ describe("board phases (whiteboardPhase on the mock clock)", () => {
     const view = await mock.api.board.getBoard("les_dasha_soon");
     assert.equal(view.phase, "open");
     assert.equal(view.role, "student");
-    assert.deepEqual(view.snapshot, { state: { pageCount: 1, studentsLocked: false, teacherPage: 0 }, items: [] });
+    assert.deepEqual(view.snapshot, { state: { pageCount: 1, studentsLocked: false, teacherPage: 0, owners: [] }, items: [] });
     assert.equal(view.conditions, null);
-    assert.deepEqual(mock.store.boards.get("les_dasha_soon"), { id: "les_dasha_soon", lessonId: "les_dasha_soon", pageCount: 1, studentsLocked: false, teacherPage: 0 });
+    assert.deepEqual(mock.store.boards.get("les_dasha_soon"), { id: "les_dasha_soon", lessonId: "les_dasha_soon", pageCount: 1, studentsLocked: false, teacherPage: 0, sheetOwners: [] });
   });
 
   it("a board opens 30 minutes before the start", async () => {
@@ -251,14 +253,7 @@ describe("the board page model", () => {
   });
 });
 
-describe("the view: pages and «Сдать»", () => {
-  it("pageLimit is the student seats + 1, by the capacity of an open lesson or the people of an individual one", async () => {
-    const mock = boardMock();
-    await as(mock, LOGIN.anna);
-    assert.equal((await mock.api.board.getBoard(LIVE)).pageLimit, 9);
-    assert.equal((await mock.api.board.getBoard("les_dasha_soon")).pageLimit, 2);
-  });
-
+describe("the view: «Сдать»", () => {
   it("submitWindow: a student — 5 min before the start … 20 min after the end, with the AI or without it; nobody else", async () => {
     const mock = boardMock();
     const lesson = mock.store.lessons.get(LIVE);
@@ -302,7 +297,7 @@ describe("being on the board is being at the lesson (96 R12)", () => {
     await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [strokeOp("wb_anna_presence")] });
     assert.equal(mock.store.participants.get(artem)?.joinedAt, null);
     await as(mock, LOGIN.artem);
-    await rejectsWith(mock.api.board.applyOps(LIVE, { clientId: "c_artem", ops: [{ type: "state", pageCount: 3 }] }), "boardLeaderOnly");
+    await rejectsWith(mock.api.board.applyOps(LIVE, { clientId: "c_artem", ops: [{ type: "state", studentsLocked: true }] }), "boardLeaderOnly");
     assert.equal(mock.store.participants.get(artem)?.joinedAt, null);
     await mock.api.board.applyOps(LIVE, { clientId: "c_artem", ops: [strokeOp("wb_artem_presence")] });
     assert.equal(mock.store.participants.get(artem)?.joinedAt, mock.ctx.nowIso());

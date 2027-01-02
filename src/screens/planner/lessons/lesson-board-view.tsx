@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { View, type ScrollViewInstance } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { failedActionText, isNetworkError } from '@/api';
@@ -248,9 +249,10 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
   // The answer to an action is shown at the top of the board; the row that caused it may be far below. After a question the
   // page moves once it has left.
   const { asking } = menu;
+  const reducedMotion = useReducedMotion();
   useEffect(() => {
-    if (notice && !asking) scrollRef.current?.scrollTo({ y: 0, animated: true });
-  }, [notice, asking]);
+    if (notice && !asking) scrollRef.current?.scrollTo({ y: 0, animated: !reducedMotion });
+  }, [notice, asking, reducedMotion]);
 
   // A fresh mark of attendance counts at once: the row of a student marked «был» stops calling for him.
   const participants = lesson.participants.map((participant) => withAttendance(participant, controller.attendanceOf(participant)));
@@ -629,7 +631,6 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
         disabled={
           controller.busy[participant.id] !== undefined ||
           controller.waits.items.waiting ||
-          saving ||
           resultWait > 0
         }
         saving={saving}

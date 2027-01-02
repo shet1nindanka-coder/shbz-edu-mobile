@@ -133,7 +133,7 @@ describe("mock fixtures: integrity", () => {
     assert.equal(store.homeworks.by("studentId", "usr_ilya").length, 10);
     assert.equal(store.parentCalls.by("studentId", "usr_polina").length, 23);
     assert.equal(store.auditLogs.size, 90);
-    assert.equal(store.meta.fixtures, 11);
+    assert.equal(store.meta.fixtures, 12);
   });
 
   it("seeds the calls switched on, while the site's own defaults keep them off", () => {

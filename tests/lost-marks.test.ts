@@ -8,6 +8,7 @@ import { beforeEach, describe, it } from "node:test";
 import { lostMarksText } from "@/components/lost-marks/logic";
 import { getMobileDictionary } from "@/i18n/mobile";
 import { forgetHomeworkMemory } from "@/services/homework-memory/homework-memory-store";
+import { lastPressOf } from "@/services/lost-marks/last-presses";
 import { clearLostMarks, dropLostMark, keepLostMark, lostMarksOf, settleLostMarks, subscribeLostMarks, type LostMark } from "@/services/lost-marks/lost-marks-store";
 
 const ru = getMobileDictionary("ru").common.marks;
@@ -92,5 +93,32 @@ describe("lost marks: the words", () => {
   it("beyond four numbers the rest is counted", () => {
     const many = ["1", "2", "3", "4", "5", "6"].map((number) => mark(number, number));
     assert.equal(plain(lostMarksText(many, ru)), "Отметки не сохранились: № 1, 2, 3, 4 и ещё 2");
+  });
+});
+
+describe("the marks on their way, outside the page (round of 01.01.2027)", () => {
+  const same = (left: string, right: string) => left === right;
+
+  it("a page opened again has the same queue, with the press that waits; another page has its own", async () => {
+    const first = lastPressOf<string>("homework:p", same);
+    first.press("n1", "YELLOW");
+    first.press("n1", "GREEN");
+    const again = lastPressOf<string>("homework:p", (left, right) => left === right);
+    assert.equal(again, first);
+    assert.deepEqual([...again.presses()], [["n1", "GREEN"]]);
+    assert.equal(again.press("n1", "RED"), false, "it goes after what is on its way");
+    assert.equal(lastPressOf<string>("card-lessons:p", same).presses().size, 0);
+    const sent: string[] = [];
+    await first.run("n1", { send: async (value) => void sent.push(value) });
+    assert.deepEqual(sent, ["YELLOW", "RED"]);
+    assert.equal(again.presses().size, 0);
+  });
+
+  it("the next account begins with nothing on its way, and its press does not wait for that of the one before", () => {
+    lastPressOf<string>("homework:p", same).press("n1", "YELLOW");
+    clearLostMarks();
+    const next = lastPressOf<string>("homework:p", same);
+    assert.equal(next.presses().size, 0);
+    assert.equal(next.press("n1", "GREEN"), true);
   });
 });

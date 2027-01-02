@@ -8,6 +8,7 @@ import { ru } from '@/lib/i18n/dictionaries/ru';
 import { CONSENT_VERSION } from '@/lib/legal/documents/consent';
 
 import { byTestId, hasTestId, tap, visibleText, visit } from './support/drive';
+import { passEntry } from './support/entry';
 import type { AppHandle, PersonaLogin } from './support/launch';
 import { textOf } from './support/tree';
 
@@ -20,7 +21,8 @@ const slide = async (app: AppHandle) => {
   await app.advance(600);
   await app.settle();
 };
-const profile = (as: PersonaLogin) => visit({ as, url: '/settings', consents: 'fixtures' });
+/** Кирилл, who has not answered, has passed the question at the entry by: the profile asks him (101 §7.3). */
+const profile = (as: PersonaLogin) => visit({ as, url: '/settings', consents: 'fixtures', arrange: () => passEntry('usr_kirill') });
 /** The sentence with any day in the place of `{date}`. */
 const sentence = (text: string) => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('\\{date\\}', '\\d+ \\S+')}$`);
 const button = (app: AppHandle) => (hasTestId(app, 'settings-ai-on') ? 'on' : hasTestId(app, 'settings-ai-off') ? 'off' : null);

@@ -1,13 +1,14 @@
-// The whiteboard remembers where one was (people, round 3): the page, the following, the lines that can still be undone.
+// The whiteboard remembers where one was (people, round 3): the sheet, how he was led, the lines that can still be undone. Where it opens —
+// `tests/board-follow.test.ts`.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { BoardEngine } from "@/screens/board/board-engine";
-import { additionsLeft, additionsOf, forgetBoard, openingPage, recallBoard, rememberBoard, type BoardMemory } from "@/screens/board/board-memory";
+import { additionsLeft, additionsOf, forgetBoard, recallBoard, rememberBoard, type BoardMemory } from "@/screens/board/board-memory";
 
 import { BOARD_STATE, FakeBoardApi, ManualClock, openView, strokeItem } from "./board-support";
 
-const memory = (patch: Partial<BoardMemory> = {}): BoardMemory => ({ page: 1, places: new Map(), following: true, added: [], ...patch });
+const memory = (patch: Partial<BoardMemory> = {}): BoardMemory => ({ page: 1, places: new Map(), state: "F", ownSheet: null, photo: null, added: [], ...patch });
 
 describe("the memory of the board", () => {
   it("belongs to one person and one lesson, until the board closes", () => {
@@ -19,24 +20,14 @@ describe("the memory of the board", () => {
     assert.equal(recallBoard("polina", "les_live"), null);
   });
 
-  it("opens at the own page of a leader and of a student who goes his own way, at the teacher's for one who follows", () => {
-    const state = { pageCount: 3, teacherPage: 2 };
-    assert.equal(openingPage({ role: "leader", memory: null, state }), 0);
-    assert.equal(openingPage({ role: "leader", memory: memory(), state }), 1);
-    assert.equal(openingPage({ role: "student", memory: null, state }), 2);
-    assert.equal(openingPage({ role: "student", memory: memory(), state }), 2);
-    assert.equal(openingPage({ role: "student", memory: memory({ following: false, page: 0 }), state }), 0);
-    // The demo was reset meanwhile: there is no such page.
-    assert.equal(openingPage({ role: "leader", memory: memory({ page: 9 }), state }), 2);
-  });
-
   it("keeps «I have added this» only, and of it what is still there and is his own", () => {
     const data = strokeItem("a").data;
-    assert.deepEqual(additionsOf([{ kind: "add", ids: ["a"] }, { kind: "remove", ids: ["b"] }, { kind: "update", id: "c", before: data, after: data }, { kind: "add", ids: ["d", "e"] }]), [["a"], ["d", "e"]]);
-    const items = new Map([strokeItem("a"), strokeItem("e"), strokeItem("x", "teacher")].map((item) => [item.id, item]));
+    const step = (kind: "add" | "remove", ids: string[], page = 0) => ({ kind, ids, page });
+    assert.deepEqual(additionsOf([step("add", ["a"]), step("remove", ["b"]), { kind: "updates", changes: [{ id: "c", before: data, after: data }], page: 0 }, step("add", ["d", "e"])]), [["a"], ["d", "e"]]);
+    const items = new Map([strokeItem("a"), strokeItem("e", "me", 1), strokeItem("x", "teacher")].map((item) => [item.id, item]));
     assert.deepEqual(additionsLeft([["a"], ["d", "e"], ["gone"], ["x"]], items, "me"), [
-      { kind: "add", ids: ["a"] },
-      { kind: "add", ids: ["e"] },
+      { kind: "add", ids: ["a"], page: 0 },
+      { kind: "add", ids: ["e"], page: 1 },
     ]);
   });
 

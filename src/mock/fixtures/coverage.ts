@@ -20,6 +20,7 @@ import { DAY_MS, calendarDaysBetweenMsk, isSameMskDay } from "@/domain/moscow-ti
 import { numberLevel } from "@/domain/number-level";
 import { resolveParentCallReminder, summarizeDueParentCalls } from "@/domain/parent-call-state";
 import { isPasswordFromName } from "@/domain/password-policy";
+import { aiMode } from "@/domain/consent";
 import { classifySolutionCheckError } from "@/domain/solution-check-error-text";
 import { toStudentFacingResults } from "@/domain/solution-check-student-view";
 import { countLiveLessons } from "@/domain/developer-stats";
@@ -28,6 +29,8 @@ import { NEXT_LESSON_WINDOW_MS } from "@/domain/student-row-details";
 import { computeStudentStreak } from "@/domain/student-streak";
 import { isUpcomingFocusLesson } from "@/domain/teacher-focus";
 import { itemBounds, whiteboardPdfExpiresAt, whiteboardPhase, whiteboardWindow } from "@/domain/whiteboard";
+import { ownSheets } from "@/domain/whiteboard-owners";
+import { fitsSheet } from "@/domain/whiteboard-sheet";
 import { getDictionary } from "@/i18n/get-dictionary";
 
 import { MOCK_CLIENT_IP, PINNED_LOGIN, PINNED_PASSWORD_USER_ID, PINNED_REALTIME_USER_ID, type MockControls } from "../controls";
@@ -1636,24 +1639,41 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
   },
   // ───────────────────────────── site sync (93): whiteboard §3.7 ─────────────────────────────
   {
-    key: "board.open.twoPages",
+    key: "board.sheets.named",
     kind: "fixture",
-    requiredBy: ["93-sync-whiteboard §3.7", "95-sync-whiteboard §3.7"],
-    fixtureIds: ["les_live", "wb_live_derivation", "wb_live_card_010203", "wb_live_igor_curve"],
+    requiredBy: ["101 §4", "101 §11"],
+    fixtureIds: ["les_live", "wb_live_derivation", "wb_live_card_010203", "wb_live_card_010213", "wb_live_igor_curve"],
+    steps: ["let Мария in on the board of the lesson: sheet 7 «Мария В.» appears"],
     check: (store, now) => {
       const board = store.boards.findUnique("lessonId", "les_live");
       const items = store.boardItems.by("lessonId", "les_live");
+      const sheets = new Set(items.map((row) => row.page));
       return (
         board !== undefined &&
-        board.pageCount === 2 &&
+        board.pageCount === 6 &&
+        board.sheetOwners.map((owner) => owner?.id ?? null).join() === [null, USER.artem, USER.kirill, USER.polina, USER.polina, null].join() &&
+        board.sheetOwners.every((owner) => owner === null || owner.name === store.users.get(owner.id)?.name) &&
+        store.boards.size === 1 &&
         whiteboardPhase(lesson(store, "les_live"), now) === "open" &&
-        items.some((row) => row.page === 0) &&
-        items.some((row) => row.page === 1) &&
-        items.every((row) => row.page < board.pageCount && row.deletedAt === null && ms(row.createdAt) <= now) &&
+        // The one who has not come has nothing on his sheet.
+        [0, 1, 3, 4, 5].every((page) => sheets.has(page)) &&
+        sheets.size === 5 &&
+        items.every((row) => fitsSheet(itemBounds(row)) && row.deletedAt === null && ms(row.createdAt) <= now) &&
         // A text on the board is a condition card and nothing else (95-sync-whiteboard C1).
         items.some((row) => row.kind === "TEXT") &&
         items.filter((row) => row.kind === "TEXT").every((row) => "card" in row.data && row.data.card === true)
       );
+    },
+  },
+  {
+    key: "board.sheets.secondOfOne",
+    kind: "fixture",
+    requiredBy: ["101 §4.1", "101 R13"],
+    fixtureIds: ["les_live", "usr_polina", "wb_live_polina_draft"],
+    check: (store) => {
+      const board = store.boards.findUnique("lessonId", "les_live");
+      const own = board ? ownSheets(board.sheetOwners, USER.polina) : [];
+      return own.join() === "3,4" && store.boardItems.get("wb_live_polina_draft")?.page === own[1];
     },
   },
   {
@@ -1930,7 +1950,7 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
           .map((entry) => store.numbers.get(entry.item.homeworkNumberId)!.number);
       };
       const card = store.boardItems.get("wb_live_card_010205");
-      const work = store.boardItems.by("authorId", USER.polina);
+      const work = store.boardItems.by("authorId", USER.polina).filter((row) => row.page === card?.page);
       return (
         open(USER.polina).join() === "010205,010206,010207,010209" &&
         open(USER.artem).join() === "010213" &&
@@ -2264,6 +2284,20 @@ export const MOCK_COVERAGE: MockCoverageRow[] = [
       check: (store) => consentTableRow(answersOf(store, userId)) === row,
     }),
   ),
+  {
+    key: "consent.entry.asked",
+    kind: "fixture",
+    requiredBy: ["101 §7", "101 R20"],
+    fixtureIds: ["usr_kirill"],
+    // He alone is asked as he comes in: everybody else has answered, or somebody has for him.
+    check: (store) =>
+      store.settings.aiEnabled &&
+      store.users
+        .by("role", "STUDENT")
+        .filter((row) => aiMode(answersOf(store, row.id)) === "ask")
+        .map((row) => row.id)
+        .join() === USER.kirill,
+  },
   { key: "consent.row11", kind: "control", requiredBy: ["100 §4.1"], fixtureIds: [], control: "parentAnswer" },
   { key: "consent.row12", kind: "control", requiredBy: ["100 §4.1"], fixtureIds: [], control: "parentAnswer" },
   {

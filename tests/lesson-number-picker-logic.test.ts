@@ -13,6 +13,7 @@ import {
   numberFootnote,
   pickerRows,
   pickerStatement,
+  stillPicked,
   togglePickedId,
   topicOptionLabel,
   topicStatementsOf,
@@ -152,6 +153,14 @@ describe('lesson number picker: statements (site useTopicConditions)', () => {
 });
 
 describe('lesson number picker: selection', () => {
+  it('a number that has reached the set meanwhile is not picked any more, also when it is taken out again', () => {
+    const picked = ['n3', 'n1'];
+    assert.equal(stillPicked(picked, ['n2']), picked, 'the same array while nothing goes');
+    const left = stillPicked(picked, ['n3', 'n2']);
+    assert.deepEqual(left, ['n1']);
+    assert.deepEqual(stillPicked(left, ['n2']), ['n1']);
+  });
+
   it('toggles an id and keeps the order of the presses', () => {
     assert.deepEqual(togglePickedId([], 'n3'), ['n3']);
     assert.deepEqual(togglePickedId(['n3'], 'n1'), ['n3', 'n1']);

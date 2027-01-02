@@ -13,6 +13,7 @@ import { DAY_MS, HOUR_MS, MINUTE_MS } from "../src/domain/moscow-time";
 import { ru } from "../src/lib/i18n/dictionaries/ru";
 import { CONSENT_VERSION } from "../src/lib/legal/documents/consent";
 import { USER } from "../src/mock/fixtures/ids";
+import { DEMO_PERSONAS } from "../src/mock/fixtures/personas";
 import { PARENT_ANSWERS_AFTER_MS } from "../src/mock/rules/consent";
 import { TEST_T0, createTestMock, type TestMock } from "../src/mock/testing";
 
@@ -75,10 +76,10 @@ function traces(mock: TestMock, studentId: string) {
 
 describe("consent: the rows of 100 §4.1", () => {
   it("the pupil's own answer: yes, no, yes again; «is it on», may he turn it on himself, does his homework wait for the teacher", async () => {
-    const mock = await signedIn("timur@example.com");
+    const mock = await signedIn(KIRILL);
     const state = async () => {
       const { mode, state: said, canChange, decidedAt } = await mock.api.consent.getAiConsent();
-      return [mock.ctx.consent.tableRow(USER.timur), mode, said, canChange, decidedAt !== null];
+      return [mock.ctx.consent.tableRow(USER.kirill), mode, said, canChange, decidedAt !== null];
     };
     assert.deepEqual(await state(), [1, "ask", "ask", true, false]);
     const said = await mock.api.consent.setAiConsent({ allow: true, version: V });
@@ -149,9 +150,9 @@ describe("consent.setAiConsent", () => {
   });
 
   it("the same press twice is one row; a changed mind closes the first and is another", async () => {
-    const mock = await signedIn("timur@example.com");
+    const mock = await signedIn(KIRILL);
     const events = await listen(mock);
-    const rows = () => mock.store.consentAnswers.by("studentId", USER.timur).map((row) => [row.aiAllowed, row.endedReason]);
+    const rows = () => mock.store.consentAnswers.by("studentId", USER.kirill).map((row) => [row.aiAllowed, row.endedReason]);
     await mock.api.consent.setAiConsent({ allow: true, version: V });
     mock.clock.advance(20_000);
     await mock.api.consent.setAiConsent({ allow: true, version: V });
@@ -163,9 +164,9 @@ describe("consent.setAiConsent", () => {
   });
 
   it("writes down the version he was shown; one older than the rules ask for leaves «спросить»", async () => {
-    const mock = await signedIn("timur@example.com");
+    const mock = await signedIn(KIRILL);
     const after = await mock.api.consent.setAiConsent({ allow: true, version: "2026-12-01" });
-    assert.equal(mock.store.consentAnswers.by("studentId", USER.timur)[0]!.version, "2026-12-01");
+    assert.equal(mock.store.consentAnswers.by("studentId", USER.kirill)[0]!.version, "2026-12-01");
     assert.equal(after.mode, "ask");
     mock.clock.advance(2 * MINUTE_MS);
     assert.equal((await mock.api.consent.setAiConsent({ allow: true, version: V })).mode, "on");
@@ -174,8 +175,48 @@ describe("consent.setAiConsent", () => {
   it("never names a parent or a teacher to him", async () => {
     for (const login of [ILYA, "sofia@example.com", "lev@example.com"]) {
       const mock = await signedIn(login);
-      assert.deepEqual(Object.keys(await mock.api.consent.getAiConsent()).sort(), ["canChange", "decidedAt", "mode", "state"]);
+      assert.deepEqual(Object.keys(await mock.api.consent.getAiConsent()).sort(), ["asksAtEntry", "canChange", "decidedAt", "mode", "state"]);
     }
+  });
+});
+
+describe("consent: who is asked as he comes in (101 §7)", () => {
+  const asks = async (mock: TestMock) => (await mock.api.consent.getAiConsent()).asksAtEntry;
+
+  it("of the demo pupils Кирилл alone; an answer of anybody ends it, «no» as well as «yes»", async () => {
+    const asked: string[] = [];
+    for (const { login, role } of DEMO_PERSONAS) {
+      if (role !== "STUDENT") continue;
+      if (await asks(await signedIn(login))) asked.push(login);
+    }
+    assert.deepEqual(asked, [KIRILL]);
+
+    const own = await signedIn(KIRILL);
+    assert.equal((await own.api.consent.setAiConsent({ allow: false, version: V })).asksAtEntry, false);
+    assert.equal(await asks(own), false);
+    for (const answer of [(mock: TestMock) => parentSays(mock, USER.kirill, true), (mock: TestMock) => parentSays(mock, USER.kirill, false), (mock: TestMock) => schoolSays(mock, USER.kirill, "under-age")]) {
+      const mock = await signedIn(KIRILL);
+      answer(mock);
+      assert.equal(await asks(mock), false);
+    }
+  });
+
+  it("nobody while the AI is off for everybody; the lessons alone do not decide; asked when it is on again", async () => {
+    const mock = await signedIn(KIRILL);
+    mock.store.patchSettings({ lessonCheckEnabled: false });
+    assert.equal(await asks(mock), true);
+    mock.store.patchSettings({ aiEnabled: false });
+    assert.deepEqual([await asks(mock), (await mock.api.consent.getAiConsent()).mode], [false, "ask"]);
+    mock.store.patchSettings({ aiEnabled: true });
+    assert.equal(await asks(mock), true);
+  });
+
+  it("the only permission is cancelled: he is asked anew", async () => {
+    const mock = await signedIn("polina@example.com");
+    assert.equal(await asks(mock), false);
+    const answer = mock.store.consentAnswers.by("studentId", USER.polina)[0]!;
+    assert.equal(mock.ctx.consent.cancel(USER.polina, answer.id, "Анна Петрова"), true);
+    assert.equal(await asks(mock), true);
   });
 });
 
@@ -428,7 +469,8 @@ describe("consent: the message to the parent and the parent of the demo", () => 
       await settle();
       assert.deepEqual(events.filter((event) => event.kind === "student-deadlines-changed").length, 1, "the page that is open hears it");
       const view = await mock.api.consent.getStudentConsent(USER.timur);
-      assert.deepEqual([view.ai, view.parent, view.answers.length], [ai, "answered", 1]);
+      // His own «yes» stands beside it: he has been in and was asked.
+      assert.deepEqual([view.ai, view.parent, view.answers.map((entry) => entry.givenBy).sort()], [ai, "answered", ["parent", "student"]]);
     }
   });
 
@@ -452,8 +494,8 @@ describe("consent: the message to the parent and the parent of the demo", () => 
     const mock = fixtures();
     const { controls } = mock.api;
     const rows = (id: string) => mock.store.consentAnswers.by("studentId", id).length;
-    // Nobody has answered for Тимур, and Егор's mother has withdrawn already: the site has nobody to write it down to, or nothing to change.
-    for (const [id, row] of [[USER.timur, 1], [USER.egor, 8]] as const) {
+    // No parent has answered for Тимур, and Егор's mother has withdrawn already: the site has nobody to write it down to, or nothing to change.
+    for (const [id, row] of [[USER.timur, 2], [USER.egor, 8]] as const) {
       const before = rows(id);
       assert.deepEqual([controls.parentCanWithdraw(id), controls.answerAsParent(id, "withdraw"), controls.consentRow(id), rows(id)], [false, "missing", row, before]);
       assert.equal(controls.answerAsParent(id, "withdraw", { studentDevice: true }), "missing");

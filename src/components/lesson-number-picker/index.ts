@@ -14,6 +14,7 @@ export {
   numberFootnote,
   pickerRows,
   pickerStatement,
+  stillPicked,
   togglePickedId,
   topicOptionLabel,
   topicStatementsOf,

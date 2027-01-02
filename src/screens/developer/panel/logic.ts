@@ -218,6 +218,17 @@ export function filterRecipients<T extends BroadcastStudent>(students: readonly 
 }
 
 /**
+ * Whom Enter in the search ticks, of those who are not ticked yet: the only one it has found, or the one whose login is typed whole; otherwise nobody — it does
+ * not choose among namesakes (101 R28). `found` — as `filterRecipients` gives them: the whole login first.
+ */
+export function recipientOfEnter<T extends BroadcastStudent>(found: readonly T[], query: string, pickedIds: ReadonlySet<string>): T | null {
+  const login = query.trim().toLowerCase();
+  const left = found.filter((student) => !pickedIds.has(student.id));
+  const [first] = left;
+  return login && first && (left.length === 1 || first.login === login) ? first : null;
+}
+
+/**
  * Whose login is written under the name: full namesakes always (nothing else tells them apart), everybody while a
  * search is typed (it may have matched the login). A login is no caption otherwise (docs/design/glass-over-paper.md §1a);
  * it is always spoken.

@@ -83,7 +83,7 @@ export function addConsents(b: FixtureBuilder, consents: ConsentFixtures = "fixt
     own(USER.artem, -34, true);
     parent(USER.artem, -6, true, { studentDevice: true });
     parent(USER.polina, -50, true);
-    // 1 — nobody has said anything: the window asks him in his homeworks and on the running lesson.
+    // 1 — nobody has said anything: he alone is asked as he comes in (101 R20).
     sent.set(USER.kirill, { at: b.at(-1, 17), byName: "Игорь Соколов" });
     own(USER.dasha, -4, true);
     sent.set(USER.dasha, { at: b.at(-1, 18), byName: "Анна Петрова" });
@@ -107,6 +107,10 @@ export function addConsents(b: FixtureBuilder, consents: ConsentFixtures = "fixt
     sent.set(USER.nikita, { at: b.at(-4, 17), byName: "Анна Петрова", remindedAt: b.at(-1, 17) });
     // A teacher who has left sent it: the name says nothing about «отправил» / «отправила».
     sent.set(USER.vera, { at: b.at(-2, 17), byName: "Саша Ли" });
+    // The newcomers have been in once, and who has been in has answered: both allowed it, Вера the day after she was created, Тимур today.
+    own(USER.vera, -2, true);
+    const timurSince = b.tables.users.find((row) => row.id === USER.timur)!.createdAt;
+    answers.push({ studentId: USER.timur, by: "student", ai: true, at: [b.rel(-HOUR_MS), timurSince].sort().at(-1)! });
     // The parent's answer was cancelled: his link is a new one, nobody has sent it yet.
     own(USER.egor2, -9, true);
     parent(USER.egor2, -5, true, { ended: { at: b.at(-4, 12), reason: "cancelled", byName: "Анна Петрова" } });

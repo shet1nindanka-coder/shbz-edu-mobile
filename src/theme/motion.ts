@@ -26,7 +26,7 @@ export const motion = {
     dropdownIn: 200,
     progress: 420,
     countUp: 600,
-    statusStamp: 220,
+    statusStamp: 160,
     checkPop: 220,
     copyFlash: 900,
     copyPillIn: 220,

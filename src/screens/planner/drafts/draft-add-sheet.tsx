@@ -5,7 +5,7 @@ import { View } from 'react-native';
 import { errorText, qk, useApi } from '@/api';
 import type { HomeworkPlanParticipant, LessonBankTopic } from '@/api/types';
 import { LIMITS } from '@/api/types/limits';
-import { LessonNumberPicker, togglePickedId } from '@/components/lesson-number-picker';
+import { LessonNumberPicker, stillPicked, togglePickedId } from '@/components/lesson-number-picker';
 import { pickedNumbersOf } from '@/components/picked-numbers';
 import { useStudentNumberFacts } from '@/components/student-number-facts';
 import { format, useI18n } from '@/i18n';
@@ -36,6 +36,8 @@ export type DraftAddSheetProps = {
   /** Null — they are in the set, else the words of the refusal: the sheet stays with everything picked (`ManualAddSheet`). */
   onAdd: (homeworkNumberIds: string[]) => Promise<string | null>;
 };
+
+const NO_NUMBERS: readonly string[] = [];
 
 /** The shared number bank changes rarely: one read serves every board of the session. */
 const BANK_STALE_MS = 10 * 60 * 1000;
@@ -81,16 +83,21 @@ export function DraftAddSheet({ visible, participant: asked, topicIds, topicOf, 
     [bankTopics, participant, settled, topicIds, noteOf, isGiven, solvedBlocked],
   );
 
-  const [pickedIds, setPickedIds] = useState<string[]>([]);
-  // A number that has meanwhile reached the set (another device, an AI pick) is no longer offered.
+  const [pickedIds, setPickedIds] = useState<readonly string[]>([]);
+  // A number that has meanwhile reached the set (another device, an AI pick) is no longer offered, and no longer picked.
+  const existingIds = participant ? setNumberIds(participant.items) : NO_NUMBERS;
+  const left = visible && !saving ? stillPicked(pickedIds, existingIds) : pickedIds;
+  if (left !== pickedIds) setPickedIds(left);
   const offered = useMemo(() => new Set(topics?.flatMap((topic) => topic.numbers.map((number) => number.id)) ?? []), [topics]);
   const picked = useMemo(() => pickedIds.filter((id) => offered.has(id)), [pickedIds, offered]);
   const room = draftRoom(participant?.items.length ?? 0);
 
   const [refusal, setRefusal] = useState<string | null>(null);
+  /** What the last press has sent. */
+  const [sent, setSent] = useState<readonly string[]>([]);
   const [ask, setAsk] = useState<FormNoticeValue | null>(null);
   /** A change of the choice: what was refused is not what is picked any more. */
-  const choose = (next: (current: string[]) => string[]) => {
+  const choose = (next: (current: readonly string[]) => readonly string[]) => {
     setRefusal(null);
     setAsk(null);
     setPickedIds(next);
@@ -100,13 +107,14 @@ export function DraftAddSheet({ visible, participant: asked, topicIds, topicOf, 
     if (saving || picked.length === 0) return;
     setRefusal(null);
     setSaving(true);
+    setSent(picked);
     const refused = await onAdd(picked);
     setSaving(false);
     if (refused === null) onClose();
     else setRefusal(refused);
   };
   // Only the answer was lost: all of them are in the set that has been read again, and there is nothing left to press.
-  const arrived = visible && refusal !== null && pickedIds.length > 0 && topics !== null && picked.length === 0;
+  const arrived = visible && refusal !== null && sent.every((id) => existingIds.includes(id)) && picked.length === 0;
   const close = useRef(onClose);
   useEffect(() => {
     close.current = onClose;

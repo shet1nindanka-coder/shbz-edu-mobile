@@ -19,6 +19,8 @@ const useStyles = makeStyles((t) => ({ body: { gap: t.space.sm } }));
 export type BoardConditionsSheetProps = {
   visible: boolean;
   conditions: readonly WhiteboardConditionGroup[];
+  /** The student whose sheet is open: his numbers come first. */
+  first: string | null;
   onClose: () => void;
   onPutText: (item: WhiteboardConditionItem) => void;
   onPutImage: (item: WhiteboardConditionItem) => void;
@@ -26,11 +28,11 @@ export type BoardConditionsSheetProps = {
   onOpenPdf: (item: WhiteboardConditionItem, title: string) => void;
 };
 
-export function BoardConditionsSheet({ visible, conditions, onClose, onPutText, onPutImage, onOpenPdf }: BoardConditionsSheetProps) {
+export function BoardConditionsSheet({ visible, conditions, first, onClose, onPutText, onPutImage, onOpenPdf }: BoardConditionsSheetProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.whiteboard.conditions;
-  const items = lessonConditions(conditions);
+  const items = lessonConditions(conditions, first);
   const files = topicFiles(items);
 
   const fileAction = (item: WhiteboardConditionItem, title: string) => {

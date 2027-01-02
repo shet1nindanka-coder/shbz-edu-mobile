@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { View, type ScrollViewInstance } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import { HIGHLIGHT_FLASH_MS, errorText, qk, useApi } from '@/api';
 import type { ParentCallStudentOverview, ParentCallsQuery, RecordCallResponse } from '@/api/types';
@@ -120,6 +121,7 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
   const t = dict.planner.calls;
   const isDeveloper = user.role === 'DEVELOPER';
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const reducedMotion = useReducedMotion();
 
   const [state, setState] = useState<StudentListState>(INITIAL_STUDENT_LIST);
   // The section opened from another one: the name typed here or on «Ученики» is done with.
@@ -223,11 +225,11 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
       const row = rows.get(studentId);
       // A row or two stay above the highlighted one, so it reads as a place in the list.
       if (row !== undefined) {
-        scrollRef.current?.scrollTo({ y: Math.max(0, header + list + row - latest.current.rowHeight * 2), animated: true });
+        scrollRef.current?.scrollTo({ y: Math.max(0, header + list + row - latest.current.rowHeight * 2), animated: !reducedMotion });
       }
     }, 50);
     return () => clearTimeout(timer);
-  }, [studentId, listed, focused]);
+  }, [studentId, listed, focused, reducedMotion]);
 
   useEffect(() => {
     if (flashId === null) return;
@@ -257,7 +259,7 @@ export function CallsListScreen({ studentId, scope: linkedScope }: CallsListScre
   /** A banner is useless below the fold: bring the list back to its top with it. */
   const announce = (next: ListNotice) => {
     setNotice(next);
-    scrollRef.current?.scrollTo({ y: 0, animated: true });
+    scrollRef.current?.scrollTo({ y: 0, animated: !reducedMotion });
   };
 
   // Read or not, it is about a call pressed before the teacher went elsewhere.

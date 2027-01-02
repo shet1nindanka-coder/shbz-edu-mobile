@@ -12,7 +12,7 @@ export type ReviewNumberFooterProps = {
   number: TeacherHomeworkNumber;
   /** Its mark is older than the AI's doubt about it: no button is lit, and any of them is an answer. */
   doubt: boolean;
-  /** This number's status request is in flight. */
+  /** This number's status request is in flight: the marks take the next press all the same. */
   saving: boolean;
   /** Marks are cooling down after a refusal. */
   blocked: boolean;
@@ -43,7 +43,6 @@ export function ReviewNumberFooter({ number, doubt, saving, blocked, error: refu
   const status = doubt ? null : number.status;
   const { mark, restore } = useClearedMark(id, status, onStatus);
   const error = refusal ?? (lost === undefined ? undefined : lost === null ? m.common.marks.notRemoved : m.common.marks.notSaved);
-  const disabled = saving || blocked;
   // A refused mark appears over the marks without moving the focus: VoiceOver and TalkBack have to be told
   // (on Android role="alert" alone says nothing).
   const [saidOver, setSaidOver] = useState<string | undefined>(undefined);
@@ -59,12 +58,12 @@ export function ReviewNumberFooter({ number, doubt, saving, blocked, error: refu
       onNext={next ? () => onNext(next.homeworkNumberId) : undefined}
       onDone={onDone}
       error={error}
-      retry={lost === undefined ? null : { label: `${m.common.actions.retry}, ${format(dict.common.numberSign, { n: number.number })}`, disabled, onPress: onRetry }}
+      retry={lost === undefined ? null : { label: `${m.common.actions.retry}, ${format(dict.common.numberSign, { n: number.number })}`, disabled: blocked, onPress: onRetry }}
       silent={silent}
       testID={`${place}-footer`}
     >
       <ClearedMark onRestore={restore} pending={saving} disabled={blocked} testID={`${place}-sheet-cleared-${id}`} />
-      <ReviewStatusGroup number={number.number} value={status} onChange={mark} disabled={disabled} testID={`${place}-sheet-status-${id}`} />
+      <ReviewStatusGroup number={number.number} value={status} onChange={mark} disabled={blocked} busy={saving} testID={`${place}-sheet-status-${id}`} />
     </MarkFooter>
   );
 }

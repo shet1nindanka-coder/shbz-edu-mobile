@@ -214,7 +214,8 @@ describe("timeline entries and streak from status rows (Moscow days)", () => {
     assert.ok(entries.every((entry) => entry.closedCount === 0 && entry.redCount === 0));
     assert.equal(buildProgressTimelineEntries([], 9999, now).length, MAX_TIMELINE_DAYS);
     assert.equal(buildProgressTimelineEntries([], 0, now).length, 1);
-    assert.equal(buildProgressTimelineEntries([], undefined, now).length, 112);
+    assert.equal(buildProgressTimelineEntries([], undefined, now).length, 366);
+    assert.equal(MAX_TIMELINE_DAYS, 366);
     assert.equal(STREAK_WINDOW_DAYS, 112);
   });
 

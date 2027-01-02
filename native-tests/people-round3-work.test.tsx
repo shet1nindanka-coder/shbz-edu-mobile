@@ -79,21 +79,21 @@ describe('a lesson that is on (Полина, Кирилл)', () => {
 });
 
 describe('the whiteboard of a teacher (Анна)', () => {
-  // The page was drawn from the answer the first visit had read: it knew two pages, and she was sent to the second one.
-  it('comes back to the page he has just added', async () => {
+  // The page was drawn from the answer the first visit had read: it did not know the new sheet, and she was sent to the last of the old ones.
+  it('comes back to the sheet he has just added', async () => {
     const app = await visit({ as: 'teacher@example.com', url: '/board/les_live' });
     await wait(app, 1_000, 'the board is open');
-    const counter = () => plain(visibleText(app)).match(/\d \/ \d/)?.[0];
-    expect(counter()).toBe('1 / 2');
+    const sheet = () => String(labelOf(app, 'board-sheets'));
+    expect(sheet()).toBe('Лист 1 из 6: Общий лист');
     await tap(app, '#board-menu');
-    await tap(app, 'Новая страница');
-    expect(counter()).toBe('3 / 3');
-    await wait(app, 1_000, 'the page is saved');
+    await tap(app, 'Новый лист');
+    await wait(app, 1_000, 'the server has given its number');
+    expect(sheet()).toBe('Лист 7 из 7: Общий лист · 3');
     await tap(app, '#board-back');
     expect(app.path()).toBe('/teacher/lessons/les_live');
     await wait(app, 2_000, 'the lesson is read');
     await tap(app, '#lesson-whiteboard');
-    expect(counter()).toBe('3 / 3');
+    expect(sheet()).toBe('Лист 7 из 7: Общий лист · 3');
   });
 });
 
@@ -102,12 +102,12 @@ describe('the whiteboard of a pupil (Полина)', () => {
     const app = await visit({ as: 'polina@example.com', url: '/student/lesson' });
     await tap(app, '#lesson-board');
     await wait(app, 3_000, 'the teacher is on the board');
-    const page = () => plain(visibleText(app)).match(/(\d) \/ (\d)/)?.[1];
+    const page = () => String(labelOf(app, 'board-sheets')).match(/^Лист (\d)/)?.[1];
     const first = page();
     expect(hasTestId(app, 'board-to-teacher')).toBe(false);
-    await tap(app, first === '1' ? '#board-next-page' : '#board-prev-page');
+    await tap(app, '#board-note-mine');
     const own = page();
-    expect(own).not.toBe(first);
+    expect([first, own]).toEqual(['1', '4']);
     await wait(app, 30_000, 'the teacher goes on writing');
     expect(page()).toBe(own);
     expect(hasTestId(app, 'board-to-teacher')).toBe(true);
@@ -124,6 +124,6 @@ describe('the whiteboard of a pupil (Полина)', () => {
     await tap(app, '#board-menu');
     expect(visibleText(app)).toContain('Следить за учителем');
     expect(plain(visibleText(app))).toContain('это ты');
-    expect(plain(visibleText(app))).toContain('потом PDF в расписании');
+    expect(plain(visibleText(app))).toContain('доска закроется, а листы с записями придут в PDF. Он 7 дней будет в расписании у этого занятия.');
   });
 });

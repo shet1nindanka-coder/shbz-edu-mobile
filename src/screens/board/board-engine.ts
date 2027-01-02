@@ -4,6 +4,7 @@
 // rules are tested without React (`tests/board-engine.test.ts`); `use-board-sync.ts` binds it to the screen.
 import { isApiError } from '@/api/errors';
 import type {
+  AddBoardPageResult,
   ApplyBoardOpsResult,
   BoardStreamEvent,
   BoardView,
@@ -14,7 +15,7 @@ import type {
 import {
   WHITEBOARD_LIVE_GAP_MS,
   acceptLiveChunk,
-  canDrawOnWhiteboard,
+  canDrawOnSheet,
   flushLiveGap,
   liveRevealPoints,
   newWhiteboardItemId,
@@ -30,7 +31,10 @@ import {
   type WhiteboardState,
 } from '@/domain/whiteboard';
 import { translateItemData } from '@/domain/whiteboard-select';
+import { isForeignSheet } from '@/domain/whiteboard-owners';
 import { createSnapshotLoader, type SnapshotLoader, type SnapshotOutcome } from '@/domain/whiteboard-sync';
+import { countOnPage, dropPage, takeLastOnPage } from '@/domain/whiteboard-undo';
+import { isLasting } from '@/services/board-outbox/board-disk';
 import {
   CANCELLED_LIVE_LIMIT,
   IMAGE_BUSY_PAUSE_MS,
@@ -53,6 +57,7 @@ import {
   type BoardConnection,
   type ClientOp,
   type ItemChange,
+  type UndoChange,
   type UndoEntry,
 } from './board-logic';
 import { additionsLeft, additionsOf, type BoardMemory } from './board-memory';
@@ -115,6 +120,8 @@ export function withTimeout<T>(timers: Pick<BoardTimers, 'setTimeout' | 'clearTi
 /** A message for the toast; the screen words it (`dict.whiteboard.errors.*`). */
 export type BoardToast =
   | { kind: 'saveFailed'; error: string | null }
+  /** What he has drawn is gone, and the server has not said it in words: its sheet is somebody else's now, or there is no such sheet. */
+  | { kind: 'lineLost'; why: 'foreignSheet' | 'badPage' }
   | { kind: 'imageFailed'; error: string | null }
   | { kind: 'imageUnreadable' }
   | { kind: 'generic' };
@@ -131,9 +138,16 @@ export type BoardEngineSnapshot = {
   snapshotFailing: boolean;
   /** Something drawn here has not been taken by the server: it goes by itself when the connection is back. */
   waiting: boolean;
+  /** Steps of the sheet that is open. */
   undo: number;
   redo: number;
 };
+
+/** Where a state has come from: `clientId` — of whom it is (null — a read of the board), `first` — the first one of the server on this visit. */
+export type BoardStateSource = { clientId: string | null; first: boolean };
+type StateListener = (state: WhiteboardState, previous: WhiteboardState, source: BoardStateSource) => void;
+type StateEvent = Extract<BoardStreamEvent, { type: 'state' }>;
+export type BoardCall = Omit<Extract<BoardStreamEvent, { type: 'call' }>, 'type'>;
 
 /** A remote stroke being written right now (chunks of `live` events, revealed per frame). */
 export type RemoteLive = {
@@ -151,7 +165,7 @@ export type RemoteLive = {
 };
 
 /** The own stroke being drawn (or the shape being dragged), drawn by the live layer. */
-export type OwnStroke = { tool: StrokeData['tool']; color: string; width: number; points: number[]; straight?: boolean; arrow?: boolean };
+export type OwnStroke = { page: number; tool: StrokeData['tool']; color: string; width: number; points: number[]; straight?: boolean; arrow?: boolean };
 
 /**
  * What the live layer draws, a new object on every change. The layer reads only this and never the engine: the React Compiler
@@ -196,6 +210,9 @@ export function writeFailureKind(error: unknown): ErrorKind {
   if (error.code === 'network' || error.code === 'rateLimited' || error.status === 429 || error.status >= 500 || error.status === 0) return 'retry';
   return 'other';
 }
+
+/** See `BoardEngine.since`. */
+const newerThanRead = () => ({ state: null as StateEvent | null, created: new Set<string>(), removed: new Set<string>(), updated: new Map<string, WhiteboardItemData>() });
 
 /** «The board is busy» (too much written or read in a minute, a full queue): a wait, not a refusal. */
 function isBusy(error: unknown): boolean {
@@ -245,14 +262,21 @@ export class BoardEngine {
   private readonly liveListeners = new Set<Listener>();
   private live: BoardLive = { drafts: [], ownStroke: null, marquee: null, hits: [], submitFrame: null };
   private toastListener: ((toast: BoardToast) => void) | null = null;
-  private stateListener: ((state: WhiteboardState, previous: WhiteboardState) => void) | null = null;
+  private stateListener: StateListener | null = null;
+  private callListener: ((call: BoardCall) => void) | null = null;
   private movedListener: (() => void) | null = null;
+  /** The sheet that is open: drawing, «Отменить» and «Вернуть» are asked of it. */
+  private page = 0;
+  /** The server has told its state on this visit: a kept answer may know nothing of the last sheets. */
+  private heard = false;
 
   private readonly pendingCreate = new Set<string>();
   private readonly pendingRemove = new Set<string>();
   private readonly pendingUpdate = new Map<string, WhiteboardItemData>();
   private resyncing = false;
   private buffered: { items: WhiteboardItem[]; removed: string[] }[] = [];
+  /** What has come and what has been saved while the board is being read: the answer on its way may be older than all of it. */
+  private since = newerThanRead();
   private queue: ClientOp[] = [];
   /** The ops of the request that is on its way: nobody has confirmed them yet. */
   private batch: readonly ClientOp[] = [];
@@ -260,6 +284,8 @@ export class BoardEngine {
   private queueListener: ((unsent: readonly ClientOp[]) => void) | null = null;
   /** The outbox of an app that was closed is going out (`takeUp`): once it has, the board is read as the server has it. */
   private readsAfter = false;
+  /** Lines of a save of which the server has skipped something: whether they are lost says the next read of the board. */
+  private doubted: { id: string; page: number }[] = [];
   private flushTimer: unknown = null;
   private retryTimer: unknown = null;
   /** Saves failed in a row: the pause before the next try grows with them. */
@@ -278,6 +304,8 @@ export class BoardEngine {
   private disposed = false;
   /** Pictures on their way to the server. */
   private uploading = 0;
+  /** «Сдать» waits for the last of its sheet (`saved`): asked again at every answer. */
+  private readonly savedListeners = new Set<Listener>();
   /** The page has been left and the outbox goes on (`park`): called once there is nothing more to send. */
   private onSent: (() => void) | null = null;
   /** The page came back to a parked engine: its undo stack is still here. */
@@ -301,6 +329,7 @@ export class BoardEngine {
     this.resumed ||= this.onSent !== null;
     this.onSent = null;
     this.disposed = false;
+    this.heard = false;
     if (this.staleTimer === null) this.scheduleStaleSweep();
     if (this.queue.length > 0) this.scheduleFlush(0);
   }
@@ -326,9 +355,14 @@ export class BoardEngine {
     this.toastListener = listener;
   }
 
-  /** A `state` event or a resync changed the board's state (a student follows `teacherPage`). */
-  onState(listener: ((state: WhiteboardState, previous: WhiteboardState) => void) | null): void {
+  /** The server has told its state: an event of it or a read of the board, never what was done here. */
+  onState(listener: StateListener | null): void {
     this.stateListener = listener;
+  }
+
+  /** A leader gathers the students. */
+  onCall(listener: ((call: BoardCall) => void) | null): void {
+    this.callListener = listener;
   }
 
   /** The lesson got another time: the page of the board has to be read again. */
@@ -371,20 +405,50 @@ export class BoardEngine {
     return this.snapshot.closed;
   }
 
-  canDraw(): boolean {
-    return !this.snapshot.closed && canDrawOnWhiteboard(this.role, this.snapshot.state);
+  /** On the open sheet, or on another one. */
+  canDraw(page = this.page): boolean {
+    return !this.snapshot.closed && canDrawOnSheet(this.role, this.userId, this.snapshot.state, page);
   }
 
-  private setState(state: WhiteboardState): void {
+  /** Another sheet is open. */
+  showPage(page: number): void {
+    this.page = page;
+    this.syncUndo();
+  }
+
+  /** What the server says has been told on this visit: until then a leader reports no sheet, or a kept answer would lead the class to an old one. */
+  get stateReceived(): boolean {
+    return this.heard;
+  }
+
+  /**
+   * The state as the server has it, in its order — the own echo too: a sheet somebody has added a moment before the lock came after the press and showed the
+   * lock open. Sheets are only ever added: an event that has overtaken the answer to «Новый лист» takes nothing away. What the server has not confirmed yet
+   * will be applied after this, so it stays.
+   */
+  private receiveState(state: WhiteboardState, clientId: string | null): void {
     const previous = this.snapshot.state;
-    this.update({ state });
-    this.stateListener?.(state, previous);
+    const next: WhiteboardState = {
+      ...state,
+      pageCount: Math.max(previous.pageCount, state.pageCount),
+      owners: state.owners.length >= previous.owners.length ? state.owners : previous.owners,
+    };
+    for (const op of this.unconfirmed) {
+      if (op.type !== 'state') continue;
+      next.studentsLocked = op.studentsLocked ?? next.studentsLocked;
+      next.teacherPage = op.teacherPage ?? next.teacherPage;
+    }
+    const first = !this.heard;
+    this.heard = true;
+    this.update({ state: next });
+    this.stateListener?.(next, previous, { clientId, first });
   }
 
   setClosed(reason: WhiteboardCloseReason): void {
     if (this.snapshot.closed) return;
     this.update({ closed: true, closeReason: reason });
     this.tellQueue();
+    this.tellSaved();
   }
 
   setConnection(connection: BoardConnection): void {
@@ -456,8 +520,14 @@ export class BoardEngine {
   enqueue(op: ClientOp): void {
     if (op.type === 'create') op.items.forEach((item) => this.pendingCreate.add(item.id));
     if (op.type === 'remove') op.ids.forEach((id) => this.pendingRemove.add(id));
-    // An undone remove is visible again after a resync too.
-    if (op.type === 'restore') op.ids.forEach((id) => this.pendingRemove.delete(id));
+    // An undone remove is visible again after a resync too, and the board may have been read while it was away.
+    if (op.type === 'restore') {
+      op.ids.forEach((id) => {
+        this.pendingRemove.delete(id);
+        this.since.removed.delete(id);
+        this.pendingCreate.add(id);
+      });
+    }
     if (op.type === 'update') {
       this.pendingUpdate.set(op.id, op.data);
       this.queue = queueWithUpdate(this.queue, op);
@@ -512,10 +582,11 @@ export class BoardEngine {
         op.ids.forEach((id) => this.pendingRemove.add(id));
         this.removeLocal(op.ids);
       } else if (op.type === 'restore') {
-        op.ids.forEach((id) => this.pendingRemove.delete(id));
+        op.ids.forEach((id) => {
+          this.pendingRemove.delete(id);
+          this.pendingCreate.add(id);
+        });
         this.restoreLocal(op.ids);
-      } else if ((op.pageCount ?? 0) > this.snapshot.state.pageCount) {
-        this.setState({ ...this.snapshot.state, pageCount: op.pageCount ?? 0 });
       }
     }
     this.queue = [...ops, ...this.queue];
@@ -544,10 +615,11 @@ export class BoardEngine {
     const batch = this.queue.splice(0, batchTake(this.queue));
     this.batch = batch;
     const ops = mergeOps(batch);
-    const created = ops.flatMap((op) => (op.type === 'create' ? op.items.map((item) => item.id) : []));
+    const created = ops.flatMap((op) => (op.type === 'create' ? op.items.map((item) => item.id) : op.type === 'restore' ? op.ids : []));
     const removed = ops.flatMap((op) => (op.type === 'remove' ? op.ids : []));
     this.inFlight = true;
     let retry = false;
+    let skipped = false;
     try {
       const points = ops.reduce((sum, op) => sum + opPoints(op), 0);
       const result = await withTimeout(this.timers, this.api.applyOps({ clientId: this.clientId, ops }), SAVE_TIMEOUT_MS + points);
@@ -567,12 +639,17 @@ export class BoardEngine {
         }
       }
       // The server skipped something (foreign, locked, a page too far): show the board as it really is.
-      if (result.skipped > 0) this.requestSnapshot();
+      if (result.skipped > 0) {
+        skipped = true;
+        this.doubted.push(...ops.flatMap((op) => (op.type === 'create' ? op.items.map(({ id, page }) => ({ id, page })) : [])));
+        this.requestSnapshot();
+      }
     } catch (error) {
       const kind = writeFailureKind(error);
       if (kind === 'closed') this.setClosed('expired');
       else if (kind === 'retry') retry = true;
       else if (kind === 'other') {
+        skipped = true;
         this.toast({ kind: 'saveFailed', error: messageOf(error) });
         this.requestSnapshot();
       }
@@ -583,6 +660,10 @@ export class BoardEngine {
 
     if (retry) {
       this.queue.unshift(...batch);
+      if (this.onSent) {
+        this.dropFleeting();
+        if (this.disposed) return;
+      }
       if (this.snapshot.connection !== 'offline' || !this.snapshot.waiting) this.update({ connection: 'offline', waiting: true });
       if (!this.disposed && this.retryTimer === null) {
         this.retryTimer = this.timers.setTimeout(() => {
@@ -601,11 +682,18 @@ export class BoardEngine {
       this.timers.clearTimeout(this.retryTimer);
       this.retryTimer = null;
     }
+    const updated = ops.flatMap((op): [string, WhiteboardItemData][] => (op.type === 'update' ? [[op.id, op.data]] : []));
     created.forEach((id) => this.pendingCreate.delete(id));
     removed.forEach((id) => this.pendingRemove.delete(id));
     // The update went through; unless a newer one replaced it, the snapshot no longer needs patching.
-    for (const op of ops) {
-      if (op.type === 'update' && this.pendingUpdate.get(op.id) === op.data) this.pendingUpdate.delete(op.id);
+    for (const [id, data] of updated) {
+      if (this.pendingUpdate.get(id) === data) this.pendingUpdate.delete(id);
+    }
+    // … but the one that left before this save does: the own echo is skipped, and the line was gone from the sheet of the one who had drawn it.
+    if (this.resyncing && !skipped) {
+      created.forEach((id) => this.since.created.add(id));
+      removed.forEach((id) => this.since.removed.add(id));
+      updated.forEach(([id, data]) => this.since.updated.set(id, data));
     }
     if (this.queue.length > 0) this.scheduleFlush(0);
     else if (this.snapshot.waiting) this.update({ waiting: false });
@@ -615,6 +703,38 @@ export class BoardEngine {
       this.requestSnapshot();
     }
     this.settle();
+    this.tellSaved();
+  }
+
+  /** Something of this sheet is not at the server yet, a picture too. */
+  private isUnsaved(page: number): boolean {
+    const isHere = (id: string) => (this.items.get(id) ?? this.graveyard.get(id))?.page === page;
+    return !this.snapshot.closed && ([...this.pendingCreate].some(isHere) || this.unconfirmed.some((op) => (op.type === 'update' ? isHere(op.id) : op.type === 'remove' && op.ids.some(isHere))));
+  }
+
+  /**
+   * «Сдать»: the server draws the picture from what it has, and the last lines may still be on their way to it. What waits for its next try goes now. false —
+   * they have not arrived in the time a save may take (`waitMs`); of a board that has closed the server says so itself.
+   */
+  async saved(page: number, waitMs = SAVE_TIMEOUT_MS): Promise<boolean> {
+    if (!this.isUnsaved(page)) return true;
+    this.retryNow();
+    return new Promise<boolean>((resolve) => {
+      const done = (saved: boolean) => {
+        this.timers.clearTimeout(timer);
+        this.savedListeners.delete(ask);
+        resolve(saved);
+      };
+      const ask = () => {
+        if (!this.isUnsaved(page)) done(true);
+      };
+      const timer = this.timers.setTimeout(() => done(false), waitMs);
+      this.savedListeners.add(ask);
+    });
+  }
+
+  private tellSaved(): void {
+    [...this.savedListeners].forEach((listener) => listener());
   }
 
   /** The connection is back: what waits goes now, not after the rest of its pause. */
@@ -627,9 +747,12 @@ export class BoardEngine {
 
   /* ───── undo / redo ───── */
 
-  pushUndo(entry: UndoEntry): void {
-    this.undoStack = pushBounded(this.undoStack, entry);
-    this.redoStack = [];
+  /** The sheet of a step is that of the things themselves: while a photo was on its way he may have been called to another one. */
+  pushUndo(change: UndoChange): void {
+    const id = change.kind === 'updates' ? change.changes[0]?.id : change.ids[0];
+    const page = (this.items.get(id) ?? this.graveyard.get(id))?.page ?? this.page;
+    this.undoStack = pushBounded(this.undoStack, { ...change, page });
+    this.redoStack = dropPage(this.redoStack, page);
     this.syncUndo();
   }
 
@@ -654,16 +777,12 @@ export class BoardEngine {
   }
 
   private syncUndo(): void {
-    this.update({ undo: this.undoStack.length, redo: this.redoStack.length });
+    const undo = countOnPage(this.undoStack, this.page);
+    const redo = countOnPage(this.redoStack, this.page);
+    if (undo !== this.snapshot.undo || redo !== this.snapshot.redo) this.update({ undo, redo });
   }
 
   private applyEntry(entry: UndoEntry, direction: 'undo' | 'redo'): void {
-    if (entry.kind === 'update') {
-      const data = direction === 'undo' ? entry.before : entry.after;
-      this.setItemData(entry.id, data);
-      this.enqueue({ type: 'update', id: entry.id, data });
-      return;
-    }
     if (entry.kind === 'updates') {
       for (const change of entry.changes) {
         const data = direction === 'undo' ? change.before : change.after;
@@ -685,21 +804,19 @@ export class BoardEngine {
 
   undo(): void {
     if (!this.canDraw()) return;
-    const entry = this.undoStack[this.undoStack.length - 1];
+    const entry = takeLastOnPage(this.undoStack, this.page);
     if (!entry) return;
-    this.undoStack = this.undoStack.slice(0, -1);
     this.applyEntry(entry, 'undo');
-    this.redoStack = [...this.redoStack, entry];
+    this.redoStack.push(entry);
     this.syncUndo();
   }
 
   redo(): void {
     if (!this.canDraw()) return;
-    const entry = this.redoStack[this.redoStack.length - 1];
+    const entry = takeLastOnPage(this.redoStack, this.page);
     if (!entry) return;
-    this.redoStack = this.redoStack.slice(0, -1);
     this.applyEntry(entry, 'redo');
-    this.undoStack = [...this.undoStack, entry];
+    this.undoStack.push(entry);
     this.syncUndo();
   }
 
@@ -733,15 +850,40 @@ export class BoardEngine {
     this.pushUndo({ kind: 'updates', changes: [...changes] });
   }
 
-  /** The board's state from a leader (page count, lock, the leader's page); optimistic. */
-  sendState(patch: { studentsLocked?: boolean; pageCount?: number; teacherPage?: number }): void {
-    const current = this.snapshot.state;
-    this.setState({
-      pageCount: Math.max(current.pageCount, patch.pageCount ?? current.pageCount),
-      studentsLocked: patch.studentsLocked ?? current.studentsLocked,
-      teacherPage: patch.teacherPage ?? current.teacherPage,
-    });
+  /** The board's state from a leader (the lock, his sheet); optimistic. */
+  sendState(patch: { studentsLocked?: boolean; teacherPage?: number }): void {
+    this.update({ state: { ...this.snapshot.state, ...patch } });
     this.enqueue({ type: 'state', ...patch });
+  }
+
+  /** Where the teacher is, as his call says it: the state of the board that says the same may come after it. */
+  noteTeacherPage(teacherPage: number): void {
+    if (this.snapshot.state.teacherPage !== teacherPage) this.update({ state: { ...this.snapshot.state, teacherPage } });
+  }
+
+  /**
+   * The answer to «Новый лист»: the sheet is there, whether the event of the board has come before it or comes after. Sheets are only ever added. A leader
+   * says once more that he is there: a turn of a moment ago, in the queue or on its way, would reach the server after the new sheet, and everybody was told a
+   * wrong one until he turned again.
+   */
+  addSheet({ page, owners }: AddBoardPageResult): void {
+    const isLeader = this.role === 'leader';
+    if (isLeader) {
+      this.queue = this.queue.flatMap((op): ClientOp[] => {
+        if (op.type !== 'state') return [op];
+        return op.studentsLocked === undefined ? [] : [{ type: 'state', studentsLocked: op.studentsLocked }];
+      });
+      this.enqueue({ type: 'state', teacherPage: page });
+    }
+    const current = this.snapshot.state;
+    this.update({
+      state: {
+        ...current,
+        pageCount: Math.max(current.pageCount, page + 1),
+        owners: owners.length > current.owners.length ? owners : current.owners,
+        teacherPage: isLeader ? page : current.teacherPage,
+      },
+    });
   }
 
   /* ───── images ───── */
@@ -758,6 +900,7 @@ export class BoardEngine {
     void (async () => {
       try {
         await this.sendImage({ clientId: this.clientId, id, page, ...data, file });
+        if (this.resyncing) this.since.created.add(id);
       } catch (error) {
         if (this.disposed) return;
         this.removeLocal([id]);
@@ -767,6 +910,7 @@ export class BoardEngine {
         this.pendingCreate.delete(id);
         this.uploading -= 1;
         this.settle();
+        this.tellSaved();
       }
     })();
     return id;
@@ -787,14 +931,14 @@ export class BoardEngine {
     }
   }
 
-  /** Copies of items shifted by `offset`: strokes and texts in one create, images by upload. */
-  async cloneItems(source: readonly WhiteboardItem[], offset: number, page: number): Promise<string[]> {
+  /** Copies of items moved by `shift`: strokes and texts in one create, images by upload. */
+  async cloneItems(source: readonly WhiteboardItem[], shift: { dx: number; dy: number }, page: number): Promise<string[]> {
     if (!this.canDraw() || source.length === 0) return [];
     const created: { id: string; page: number; kind: 'STROKE' | 'TEXT'; data: StrokeData | TextData }[] = [];
     const ids: string[] = [];
     const now = new Date(this.timers.now()).toISOString();
     for (const item of source) {
-      const data = translateItemData(item, offset, offset);
+      const data = translateItemData(item, shift.dx, shift.dy);
       if (item.kind === 'IMAGE') {
         try {
           // A picture put from this device is copied from the device: its upload may still be in flight (the
@@ -836,11 +980,12 @@ export class BoardEngine {
     if (this.onSent === null) this.loader.request();
   }
 
-  /** One read of the board, laid under the own unconfirmed edits. */
+  /** One read of the board, laid under the own unconfirmed edits, and under everything that has come or has been saved while it was on its way. */
   private async readSnapshot(): Promise<SnapshotOutcome> {
     if (this.snapshot.closed) return 'stop';
     this.resyncing = true;
     this.buffered = [];
+    this.since = newerThanRead();
     try {
       const view = await withTimeout(this.timers, this.api.getBoard(), SNAPSHOT_TIMEOUT_MS);
       if (this.disposed) return 'stop';
@@ -857,13 +1002,15 @@ export class BoardEngine {
         snapshot: view.snapshot.items,
         buffered: this.buffered,
         local: this.items,
-        pendingCreate: this.pendingCreate,
-        pendingRemove: this.pendingRemove,
-        pendingUpdate: this.pendingUpdate,
+        pendingCreate: new Set([...this.since.created, ...this.pendingCreate]),
+        pendingRemove: new Set([...this.since.removed, ...this.pendingRemove]),
+        pendingUpdate: new Map([...this.since.updated, ...this.pendingUpdate]),
       });
       this.bump();
       this.restoreUndo();
-      this.setState(view.snapshot.state);
+      // The teacher has turned, or has switched drawing off, while the answer was on its way: whoever followed him was led back.
+      this.receiveState(this.since.state?.state ?? view.snapshot.state, this.since.state?.clientId ?? null);
+      this.sayLost();
       return 'ok';
     } catch (error) {
       if (this.disposed) return 'stop';
@@ -875,7 +1022,20 @@ export class BoardEngine {
     } finally {
       this.resyncing = false;
       this.buffered = [];
+      this.since = newerThanRead();
     }
+  }
+
+  /**
+   * A line the server has skipped, as the board that was just read has it. Its sheet can be somebody else's only when the board was deleted and begun anew:
+   * with «Отправим, когда появится связь» over it, it was lost without a word (round 10; 101-sync-board §2.8).
+   */
+  private sayLost(): void {
+    const lost = this.doubted.splice(0).filter(({ id }) => !this.items.has(id));
+    const { state } = this.snapshot;
+    const why = (page: number) => (page >= state.pageCount ? 'badPage' : isForeignSheet(this.role, this.userId, state, page) ? 'foreignSheet' : null);
+    const reason = lost.map(({ page }) => why(page)).find((found) => found !== null);
+    if (reason) this.toast({ kind: 'lineLost', why: reason });
   }
 
   /* ───── the stream ───── */
@@ -902,6 +1062,15 @@ export class BoardEngine {
       this.movedListener?.();
       return;
     }
+    if (event.type === 'call') {
+      this.callListener?.({ to: event.to, guide: event.guide, page: event.page });
+      return;
+    }
+    if (event.type === 'state') {
+      if (this.resyncing) this.since.state = event;
+      this.receiveState(event.state, event.clientId);
+      return;
+    }
     // The own echo — by client and author: a clientId is visible to all, a forged one must not hide edits.
     if ('clientId' in event && event.clientId === this.clientId) {
       const actor = event.type === 'live' ? event.authorId : event.type === 'cursor' ? event.userId : 'actorId' in event ? event.actorId : undefined;
@@ -915,6 +1084,9 @@ export class BoardEngine {
     if (event.type === 'items') {
       if (this.resyncing) this.buffered.push({ items: event.items, removed: event.removed });
       for (const item of event.items) {
+        // Somebody else has changed it after the own save.
+        this.since.updated.delete(item.id);
+        this.since.removed.delete(item.id);
         this.items.set(item.id, item);
         this.graveyard.delete(item.id);
         if (this.remoteLive.has(item.id)) this.liveToDrop.push(item.id);
@@ -927,10 +1099,6 @@ export class BoardEngine {
         }
       }
       this.bump();
-      return;
-    }
-    if (event.type === 'state') {
-      this.setState(event.state);
     }
   }
 
@@ -1136,20 +1304,27 @@ export class BoardEngine {
 
   /* ───── lifetime ───── */
 
-  /** The board has been left with nothing on its way: there is nothing to keep it for. */
+  /** The board has been left with nothing on its way that lasts: there is nothing to keep it for. */
   get idle(): boolean {
-    return this.snapshot.closed || (!this.unsent && this.uploading === 0);
+    return this.snapshot.closed || (this.uploading === 0 && !this.unconfirmed.some(isLasting));
   }
 
   /**
    * The page is left while something drawn here has not been taken yet: the outbox (94 R6) goes on without it — the promise «правки
    * отправятся, когда она вернётся» was broken by «К занятию» — and everything that is for the eye stops. `onSent` — the last of it is
-   * at the server, or the board has closed; `start` takes the page back.
+   * at the server, or the board has closed; `start` takes the page back. A turn and a lock do not go on: they are of their minute, and by the time the
+   * connection is back the class may be led from another device.
    */
   park(onSent: () => void): void {
     this.onSent = onSent;
     this.streamDropped();
     this.stopLooking();
+    this.dropFleeting();
+  }
+
+  private dropFleeting(): void {
+    this.queue = this.queue.filter(isLasting);
+    this.tellQueue();
     this.settle();
   }
 

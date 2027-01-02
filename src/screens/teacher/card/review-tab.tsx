@@ -1,6 +1,7 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshControl, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import { errorText } from '@/api';
 import type { HomeworkNumberStatus, TeacherHomeworkAssignment, TeacherHomeworkCheck } from '@/api/types';
@@ -280,6 +281,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     const pending = timers.current;
     return () => pending.forEach(clearTimeout);
   }, []);
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
     if (!focus || handledFocus.current === focus.seq) return;
@@ -292,8 +294,8 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     const isThere = focus.mounted && openedAt !== null && openedAt >= 0;
     timers.current.push(
       setTimeout(() => {
-        if (!isThere) void listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0 });
-        panelRef.current?.scrollTo({ y: Math.max(0, (rowTops.current.get(id) ?? 0) - rowHeight), animated: !isThere });
+        if (!isThere) void listRef.current?.scrollToIndex({ index, animated: !reducedMotion, viewPosition: 0 });
+        panelRef.current?.scrollTo({ y: Math.max(0, (rowTops.current.get(id) ?? 0) - rowHeight), animated: !isThere && !reducedMotion });
         setFlashId(id);
       }, SCROLL_DELAY_MS),
       setTimeout(() => {
@@ -301,7 +303,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
         setFollowedId(id);
       }, SCROLL_DELAY_MS + HIGHLIGHT_FLASH_MS),
     );
-  }, [focus, rows, rowHeight, openedAt]);
+  }, [focus, rows, rowHeight, openedAt, reducedMotion]);
 
   useLanding({
     openId: numbersFor?.assignmentId ?? openId,
@@ -347,7 +349,7 @@ export function ReviewTab({ studentId, assignmentId, chrome, visit, onOpenViewer
     else if (id === pickedId) setClosedId(id);
     if (!opens || pressY <= windowHeight * LOW_ON_SCREEN) return;
     const index = reviewRowIndex(rows, id);
-    timers.current.push(setTimeout(() => void listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0 }), OPENED_DELAY_MS));
+    timers.current.push(setTimeout(() => void listRef.current?.scrollToIndex({ index, animated: !reducedMotion, viewPosition: 0 }), OPENED_DELAY_MS));
   };
 
   // Every photo of the homework — attached now and the checked batches — in one viewer.

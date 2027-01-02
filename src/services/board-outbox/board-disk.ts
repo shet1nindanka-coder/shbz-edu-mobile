@@ -84,7 +84,10 @@ export function createBoardDisk(options: { storage: KeyValueStorage; now?: () =>
   };
 
   return {
-    save: (place, ops) => note(place, ops.length > 0 ? { at: now(), ops: ops.flatMap(lasting) } : null),
+    save(place, ops) {
+      const kept = ops.filter((op) => isLasting(op));
+      note(place, kept.length > 0 ? { at: now(), ops: kept } : null);
+    },
     forget: (place) => note(place, null),
     read: (place) =>
       inTurn(async () => {
@@ -101,11 +104,8 @@ export function createBoardDisk(options: { storage: KeyValueStorage; now?: () =>
   };
 }
 
-/** A page he has added is there for the lines on it. A lock and the page the class is led to are of their minute, not of an hour later. */
-function lasting(op: BoardOp): BoardOp[] {
-  if (op.type !== 'state') return [op];
-  return op.pageCount === undefined ? [] : [{ type: 'state', pageCount: op.pageCount }];
-}
+/** A lock and the sheet the class is led to are of their minute, not of an hour later; a new sheet is a request of its own and never in the queue. */
+export const isLasting = (op: BoardOp): boolean => op.type !== 'state';
 
 function withinSize(ops: readonly BoardOp[]): readonly BoardOp[] {
   let left = MAX_CHARS;
@@ -130,8 +130,10 @@ function parseBoards(raw: string | null): Map<string, Kept> {
   }
   if (!isRecord(value)) return boards;
   for (const [place, kept] of Object.entries(value)) {
-    if (!isRecord(kept) || typeof kept.at !== 'number' || !Array.isArray(kept.ops) || !kept.ops.every(isBoardOp)) continue;
-    boards.set(place, { at: kept.at, ops: kept.ops });
+    if (!isRecord(kept) || typeof kept.at !== 'number' || !Array.isArray(kept.ops)) continue;
+    // An older app kept the page he had added as a `state` op: it alone is dropped, the lines beside it are sent (101 §9).
+    const ops: unknown[] = kept.ops.filter((op: unknown) => !(isRecord(op) && op.type === 'state'));
+    if (ops.length > 0 && ops.every(isBoardOp)) boards.set(place, { at: kept.at, ops });
   }
   return boards;
 }
@@ -148,6 +150,6 @@ function isBoardOp(op: unknown): op is BoardOp {
     case 'restore':
       return Array.isArray(op.ids) && op.ids.every((id) => typeof id === 'string');
     default:
-      return op.type === 'state' && typeof op.pageCount === 'number';
+      return false;
   }
 }

@@ -1,5 +1,5 @@
-// Согласие на обработку данных ученика (lib/legal/consent.ts): окно ученика при первой проверке нейросетью, страница родителя
-// по личной ссылке /s/[token], строки и сообщения учителя. Полный текст согласия — документ на русском
+// Согласие на обработку данных ученика (lib/legal/consent.ts): окно ученика при входе в кабинет, страница родителя по личной
+// ссылке /s/[token], строки и сообщения учителя. Полный текст согласия — документ на русском
 // (lib/legal/documents/consent.ts).
 export const consentRu = {
   // Окно ученика (components/student-ai-consent.tsx). С чем он соглашается: правка what, data и pledge — вместе с новой датой
@@ -123,7 +123,7 @@ export const consentRu = {
   },
   // Раздел «Документы» в настройках ученика: можно ли нейросеть и кто так решил.
   settings: {
-    ask: "Проверка нейросетью: спросим разрешение, когда впервые отдашь ей решение.",
+    ask: "Проверка нейросетью: разрешения ещё нет.",
     ownYes: "Проверка нейросетью: можно, разрешение от {date}.",
     parentYes: "Проверка нейросетью: можно, родитель разрешил {date}.",
     ownNo: "Проверка нейросетью выключена {date}, решения проверяет учитель.",
@@ -149,8 +149,8 @@ export const consentRu = {
     // Строка состояния: сначала — кто решил про нейросеть, если не родитель, потом — ответил ли он. {who} — «Мария Смирнова,
     // 28 дек.», {when} — «28 дек.», обе с точкой; собирает consentStateText.
     states: {
-      askMale: "Нейросеть ученик разрешит сам, когда впервые отдаст ей решение.",
-      askFemale: "Нейросеть ученица разрешит сама, когда впервые отдаст ей решение.",
+      askMale: "О нейросети спросим ученика, когда он зайдёт на сайт.",
+      askFemale: "О нейросети спросим ученицу, когда она зайдёт на сайт.",
       ownYesMale: "Нейросеть: можно, ученик разрешил её сам, {when}",
       ownYesFemale: "Нейросеть: можно, ученица разрешила её сама, {when}",
       ownNoMale: "Нейросеть выключил сам ученик, {when}",
@@ -320,7 +320,7 @@ export const consentEn: typeof consentRu = {
     staff: "The parent has to answer on their own phone."
   },
   settings: {
-    ask: "AI checking: we will ask for permission the first time you hand in a solution to it.",
+    ask: "AI checking: no permission yet.",
     ownYes: "AI checking: allowed by you on {date}.",
     parentYes: "AI checking: allowed by your parent on {date}.",
     ownNo: "AI checking was turned off on {date}; your teacher checks the solutions.",
@@ -340,8 +340,8 @@ export const consentEn: typeof consentRu = {
     copyHint: "The button copies a ready message with the link — paste it into your private chat with the parent, without the student.",
     markFailed: "Could not mark the link as sent.",
     states: {
-      askMale: "The student will allow AI themselves the first time they hand in a solution to it.",
-      askFemale: "The student will allow AI themselves the first time they hand in a solution to it.",
+      askMale: "We will ask the student about AI when they open the site.",
+      askFemale: "We will ask the student about AI when they open the site.",
       ownYesMale: "AI: allowed by the student, {when}",
       ownYesFemale: "AI: allowed by the student, {when}",
       ownNoMale: "The student turned AI off, {when}",

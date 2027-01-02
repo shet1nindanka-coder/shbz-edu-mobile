@@ -25,22 +25,18 @@ import {
   conditionCardText,
   conditionFileKind,
   connectionOf,
-  followAfterMembers,
-  followsMember,
   groupScaleFactor,
-  hasWayBack,
-  initialFollow,
   latestFollowedView,
   lessonConditions,
   mergeOps,
   onlinePeople,
-  pageCounter,
   pageItemsOf,
   parsePenPrefs,
   pushBounded,
   queueWithUpdate,
   resyncItems,
   saveRetryDelay,
+  sheetOfPerson,
   shouldRefetchAfterAway,
   submitWindowOpen,
   toolButtonWidth,
@@ -219,29 +215,25 @@ describe("board people and following", () => {
     assert.deepEqual(avatarRow([1, 2]), { shown: [1, 2], extra: 0 });
   });
 
-  it("starts a student on the leaders and a leader on nobody; a member leaving resets it", () => {
-    assert.equal(initialFollow("student"), "leaders");
-    assert.equal(initialFollow("leader"), null);
-    const members = [member("c1", "u2")];
-    assert.equal(followAfterMembers("u2", members, "student"), "u2");
-    assert.equal(followAfterMembers("u3", members, "student"), "leaders");
-    assert.equal(followAfterMembers("u3", members, "leader"), null);
-    assert.equal(followAfterMembers("leaders", [], "student"), "leaders");
+  it("somebody is on the sheet of the device on which he has turned last; who has not said — nowhere", () => {
+    const at = (clientId: string, page?: number, pageAt?: number) => ({ ...member(clientId, "u2"), ...(page === undefined ? {} : { page }), pageAt });
+    assert.equal(sheetOfPerson([at("laptop", 1, 5), at("ipad", 3, 9), { ...member("c", "u3"), page: 7 }], "u2"), 3);
+    assert.equal(sheetOfPerson([at("laptop", 1), at("ipad")], "u2"), 1);
+    assert.equal(sheetOfPerson([at("ipad")], "u2"), null);
+    assert.equal(sheetOfPerson([], "u2"), null);
   });
 
-  it("follows the newest view of the followed people", () => {
+  it("follows the newest view of the followed people, of the leaders that of the guide", () => {
     const view = { minX: 0, minY: 0, maxX: 10, maxY: 10 };
     const views = new Map<string, LastView>([
-      ["t1", { view, page: 0, leader: true, at: 1 }],
-      ["t2", { view, page: 1, leader: true, at: 5 }],
-      ["s1", { view, page: 2, leader: false, at: 9 }],
+      ["laptop", { view, page: 0, leader: true, userId: "anna", at: 1 }],
+      ["ipad", { view, page: 1, leader: true, userId: "anna", at: 5 }],
+      ["phone", { view, page: 2, leader: false, userId: "artem", at: 9 }],
     ]);
     assert.equal(latestFollowedView(views, "leaders")?.page, 1);
-    assert.equal(latestFollowedView(views, "s1")?.page, 2);
+    assert.equal(latestFollowedView(views, "leaders", (clientId) => clientId === "laptop")?.page, 0);
+    assert.equal(latestFollowedView(views, "artem")?.page, 2);
     assert.equal(latestFollowedView(views, null), null);
-    assert.equal(followsMember("leaders", { userId: "t1", role: "leader" }), true);
-    assert.equal(followsMember("leaders", { userId: "s1", role: "student" }), false);
-    assert.equal(followsMember("s1", { userId: "s1", role: "student" }), true);
   });
 });
 
@@ -273,10 +265,14 @@ describe("board layout and navigation", () => {
   });
 
   it("folds leader actions and zoom into «⋯» on a phone and a narrow tablet", () => {
-    assert.deepEqual(boardLayout(390, false), { phone: true, compact: true, keptUntil: false });
-    assert.deepEqual(boardLayout(820, true), { phone: false, compact: true, keptUntil: false });
-    assert.deepEqual(boardLayout(1024, true), { phone: false, compact: false, keptUntil: false });
-    assert.deepEqual(boardLayout(1366, true), { phone: false, compact: false, keptUntil: true });
+    const folded = (width: number, tablet: boolean) => {
+      const { phone, compact, keptUntil } = boardLayout(width, tablet);
+      return { phone, compact, keptUntil };
+    };
+    assert.deepEqual(folded(390, false), { phone: true, compact: true, keptUntil: false });
+    assert.deepEqual(folded(820, true), { phone: false, compact: true, keptUntil: false });
+    assert.deepEqual(folded(1024, true), { phone: false, compact: false, keptUntil: false });
+    assert.deepEqual(folded(1366, true), { phone: false, compact: false, keptUntil: true });
   });
 
   it("leads «К занятию» to the student's lesson tab or the staff's lesson card", () => {
@@ -284,17 +280,12 @@ describe("board layout and navigation", () => {
     assert.deepEqual(boardBackLink("TEACHER", "les_live"), { screen: "planner.lessonBoard", lessonId: "les_live" });
     assert.deepEqual(boardBackLink("DEVELOPER", "les_live"), { screen: "planner.lessonBoard", lessonId: "les_live" });
   });
-
-  it("counts pages from one", () => {
-    assert.deepEqual(pageCounter(0, 3), { n: 1, total: 3 });
-    assert.deepEqual(pageCounter(0, 0), { n: 1, total: 1 });
-  });
 });
 
 describe("board selection, conditions and texts", () => {
   it("scales a group by the larger ratio, never below 0.05", () => {
-    assert.equal(groupScaleFactor({ x: 20, y: 15 }, { x: 0, y: 0 }, { width: 10, height: 10 }), 2);
-    assert.equal(groupScaleFactor({ x: -50, y: -50 }, { x: 0, y: 0 }, { width: 10, height: 10 }), 0.05);
+    assert.equal(groupScaleFactor({ x: 20, y: 15 }, { minX: 0, minY: 0, maxX: 10, maxY: 10 }), 2);
+    assert.equal(groupScaleFactor({ x: -50, y: -50 }, { minX: 0, minY: 0, maxX: 10, maxY: 10 }), 0.05);
   });
 
   it("writes a condition card as «№ n», an empty line and the statement", () => {
@@ -306,8 +297,8 @@ describe("board selection, conditions and texts", () => {
     const file = (id: string, mimeType = "application/pdf") => ({ id, originalName: `${id}.pdf`, mimeType, size: 1 });
     const item = (id: string, number: string, patch: Partial<WhiteboardConditionItem> = {}): WhiteboardConditionItem => ({ id, number, topicTitle: "Логарифмы", conditionLatex: "$x$", homeworkFile: file("logs"), ...patch });
     const items = lessonConditions([
-      { studentName: "Артём", items: [item("a1", "010204"), item("a2", "010203", { conditionLatex: null, homeworkFile: null })] },
-      { studentName: "Полина", items: [item("p1", "010203"), item("p2", "010205"), item("p3", "010204")] },
+      { studentId: "artem", studentName: "Артём", items: [item("a1", "010204"), item("a2", "010203", { conditionLatex: null, homeworkFile: null })] },
+      { studentId: "polina", studentName: "Полина", items: [item("p1", "010203"), item("p2", "010205"), item("p3", "010204")] },
     ]);
     assert.deepEqual(items.map((entry) => [entry.id, entry.number, entry.conditionLatex]), [["a1", "010204", "$x$"], ["a2", "010203", "$x$"], ["p2", "010205", "$x$"]]);
     assert.deepEqual(topicFiles(items).map((entry) => entry.homeworkFile?.id), ["logs"]);
@@ -315,14 +306,14 @@ describe("board selection, conditions and texts", () => {
     assert.deepEqual(lessonConditions([]), []);
   });
 
-  it("the way back to the teacher is there for a pupil who has moved the board himself, while the teacher is on it", () => {
-    const members = [{ role: "leader" as const }, { role: "student" as const }];
-    assert.equal(hasWayBack({ role: "student", following: null, members }), true);
-    assert.equal(hasWayBack({ role: "student", following: "leaders", members }), false);
-    // Somebody else is followed: that has a bar of its own.
-    assert.equal(hasWayBack({ role: "student", following: "artem", members }), false);
-    assert.equal(hasWayBack({ role: "student", following: null, members: members.slice(1) }), false);
-    assert.equal(hasWayBack({ role: "leader", following: null, members }), false);
+  it("the numbers of the student whose sheet is open come first", () => {
+    const item = (id: string, number: string): WhiteboardConditionItem => ({ id, number, topicTitle: "", conditionLatex: "$x$", homeworkFile: null });
+    const groups = [
+      { studentId: "artem", studentName: "Артём", items: [item("a1", "1"), item("a2", "2")] },
+      { studentId: "polina", studentName: "Полина", items: [item("p1", "3"), item("p2", "1")] },
+    ];
+    assert.deepEqual(lessonConditions(groups, "polina").map((entry) => entry.number), ["3", "1", "2"]);
+    assert.deepEqual(lessonConditions(groups, "kirill").map((entry) => entry.number), ["1", "2", "3"]);
   });
 
   it("offers a picture file to the board and a PDF to the viewer", () => {

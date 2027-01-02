@@ -1,17 +1,17 @@
-// The drawing surface of the lesson whiteboard (93-sync-whiteboard §3.8.4): a white sheet with the 32-unit
-// grid, pictures and texts as views in the world layer, strokes as memoised SVG paths, the live layer (the
-// others' strokes being written, the own stroke, the marquee with what it takes, the frame of «Сдать») and the overlay (selection frame, laser
-// trails, cursors). Each layer listens to the store that moves it — the view (pan / zoom, one render per
+// The drawing surface of the lesson whiteboard (101-sync-contract §3.2, 93-sync-whiteboard §3.8.4): one A4 sheet on the desk — paper, grid, the name of
+// whose it is, pictures and texts as views in the world layer, strokes as memoised SVG paths, the others' strokes being written and the own one, the
+// laser — all of it cut by the edge of the paper, and over it, not cut: the frames (the selection rectangle with what it takes, «Сдать», what is
+// selected) and the cursors. Each layer listens to the store that moves it — the view (pan / zoom, one render per
 // frame), the engine's live version, the presence overlay — so a moving pen never re-renders the strokes.
 // [DEVIATION] The view moves through React state coalesced to one frame (not a Reanimated delta transform):
 // a delta committed back into the SVG jumps for a frame; the memoised paths keep a re-render cheap and the
 // vectors are always crisp at the current zoom.
 import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
-import { memo, useMemo, useState, useSyncExternalStore } from 'react';
+import { memo, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { StyleSheet, Text as RNText, View, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Svg, { Defs, G, Line, Path, Pattern, Rect } from 'react-native-svg';
+import Svg, { G, Path, Rect } from 'react-native-svg';
 
 import { useApi } from '@/api';
 import { BoardCardMath } from '@/components/math';
@@ -26,18 +26,19 @@ import {
   type WhiteboardItem,
   type WhiteboardView,
 } from '@/domain/whiteboard';
+import { boardCardLayout } from '@/domain/whiteboard-card';
 import { laserTrailPath, presenceColor, presenceLabel, straightPath } from '@/domain/whiteboard-select';
+import { SHEET } from '@/domain/whiteboard-sheet';
 import { useI18n } from '@/i18n';
 import { useTheme } from '@/theme';
 import { Icon, Text } from '@/ui';
 
 import type { BoardEngine } from './board-engine';
-import { CONDITION_CARD_WIDTH, GRID_STEP, TEXT_MAX_WIDTH, type PageItems } from './board-logic';
+import { TEXT_MAX_WIDTH, type PageItems } from './board-logic';
 import {
   BOARD_CARD_EDGE,
   BOARD_CURSOR_IDLE_OPACITY,
   BOARD_CURSOR_PATH,
-  BOARD_GRID_LINE,
   BOARD_HIT_FILL,
   BOARD_LASER_OPACITY,
   BOARD_LASER_WIDTH,
@@ -47,9 +48,11 @@ import {
   BOARD_SELECT,
   BOARD_SELECT_FILL,
   BOARD_SHEET,
+  BOARD_SHEET_NAME,
   BOARD_SUBMIT,
   BOARD_SUBMIT_FILL,
 } from './board-palette';
+import { SheetClip, SheetGrid, SheetPaper } from './board-paper';
 import { CURSOR_IDLE_MS, type BoardPresence } from './board-presence';
 import type { BoardViewStore, BoardViewState } from './board-view';
 import type { useBoardGestures } from './use-board-gestures';
@@ -64,25 +67,30 @@ function worldTransform(view: WhiteboardView): string {
   return `translate(${view.x} ${view.y}) scale(${view.scale})`;
 }
 
-/* ───────────── grid ───────────── */
+/* ───────────── the paper ───────────── */
 
-const GridLayer = memo(function GridLayer({ store, id }: { store: BoardViewStore; id: string }) {
-  const { view } = useViewState(store);
-  const step = GRID_STEP * view.scale;
-  const ox = ((view.x % step) + step) % step;
-  const oy = ((view.y % step) + step) % step;
-  return (
-    <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} pointerEvents="none">
-      <Defs>
-        <Pattern id={id} patternUnits="userSpaceOnUse" x={ox} y={oy} width={step} height={step}>
-          <Line x1={0.5} y1={0} x2={0.5} y2={step} stroke={BOARD_GRID_LINE} strokeWidth={1} />
-          <Line x1={0} y1={0.5} x2={step} y2={0.5} stroke={BOARD_GRID_LINE} strokeWidth={1} />
-        </Pattern>
-      </Defs>
-      <Rect x={0} y={0} width="100%" height="100%" fill={`url(#${id})`} />
-    </Svg>
-  );
+const PaperLayer = memo(function PaperLayer({ store }: { store: BoardViewStore }) {
+  const { view, width, height } = useViewState(store);
+  return <SheetPaper view={view} width={width} height={height} />;
 });
+
+const GridLayer = memo(function GridLayer({ store }: { store: BoardViewStore }) {
+  const { view, width, height } = useViewState(store);
+  return <SheetGrid view={view} width={width} height={height} />;
+});
+
+/** What lies inside is the same element from frame to frame: only the edges of the sheet move here. */
+function ClipLayer({ store, children }: { store: BoardViewStore; children: ReactNode }) {
+  const { view, width, height } = useViewState(store);
+  return (
+    <SheetClip view={view} width={width} height={height}>
+      {children}
+    </SheetClip>
+  );
+}
+
+/** Whose sheet it is, in its corner: board data as what is written there — no font scale, never pressed, and never in the picture that goes to the AI. */
+const NAME = { right: 16, top: 6, size: 14, height: 20 } as const;
 
 /* ───────────── pictures and texts (views in the world) ───────────── */
 
@@ -140,18 +148,17 @@ const BoardText = memo(function BoardText({ item, onMeasure }: { item: Whiteboar
   const theme = useTheme();
   const onLayout = (event: LayoutChangeEvent) => onMeasure(item.id, event.nativeEvent.layout.width, event.nativeEvent.layout.height);
   if (text.card) {
-    // The site's `.wb-card` is `zoom: size / 16` of a 560-wide card: everything scales with the size.
-    const k = text.size / 16;
+    const { width, radius, padding } = boardCardLayout(text);
     return (
       <View
         onLayout={onLayout}
         style={[
           styles.abs,
           styles.card,
-          { left: text.x, top: text.y, width: (text.w ?? CONDITION_CARD_WIDTH) * k, borderRadius: 16 * k, padding: 12 * k },
+          { left: text.x, top: text.y, width, borderRadius: radius, padding },
         ]}
       >
-        <BoardCardMath text={text.text} fontSize={text.size} />
+        <BoardCardMath text={text.text} size={text.size} w={text.w} />
       </View>
     );
   }
@@ -172,22 +179,33 @@ const BoardText = memo(function BoardText({ item, onMeasure }: { item: Whiteboar
 const WorldViews = memo(function WorldViews({
   store,
   lessonId,
+  name,
   items,
   localUris,
   onMeasure,
 }: {
   store: BoardViewStore;
   lessonId: string;
+  name: string | null;
   items: PageItems;
   localUris: ReadonlyMap<string, string>;
   onMeasure: (id: string, w: number, h: number) => void;
 }) {
+  const theme = useTheme();
   const { view, width, height } = useViewState(store);
   // Scaled about the layer's centre (RN's transform origin): the shift moves the world's origin to the view's.
   const s = view.scale;
   const transform = [{ translateX: view.x - (width / 2) * (1 - s) }, { translateY: view.y - (height / 2) * (1 - s) }, { scale: s }];
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { transform }]}>
+      {name ? (
+        // Spoken as the name of the whole sheet.
+        <View style={[styles.abs, styles.name]} aria-hidden testID="board-sheet-name">
+          <RNText allowFontScaling={false} numberOfLines={1} style={[styles.nameText, { fontFamily: theme.fonts.semibold }]}>
+            {name}
+          </RNText>
+        </View>
+      ) : null}
       {items.images.map((item) => (
         <BoardImage key={item.id} lessonId={lessonId} item={item} localUri={localUris.get(item.id)} />
       ))}
@@ -237,18 +255,13 @@ function StrokesLayer({ store, strokes }: { store: BoardViewStore; strokes: read
   );
 }
 
-/* ───────────── live: the others' drafts, the own stroke, the marquee, the frame of «Сдать» ───────────── */
+/* ───────────── live: the others' drafts, the own stroke ───────────── */
 
-type BoundsOf = (item: WhiteboardItem) => Box;
-
-function LiveLayer({ store, engine, page, boundsOf }: { store: BoardViewStore; engine: BoardEngine; page: number; boundsOf: BoundsOf }) {
+function LiveLayer({ store, engine, page }: { store: BoardViewStore; engine: BoardEngine; page: number }) {
   const { view } = useViewState(store);
   const live = useSyncExternalStore(engine.subscribeLive, engine.getLive, engine.getLive);
   const drafts = live.drafts.filter((draft) => draft.page === page && draft.points.length >= 2);
-  const { ownStroke: own, marquee } = live;
-  const submit = live.submitFrame?.page === page ? live.submitFrame.box : null;
-  const inv = 1 / view.scale;
-  const hits = live.hits.map((item) => ({ id: item.id, box: boundsOf(item) }));
+  const own = live.ownStroke?.page === page ? live.ownStroke : null;
   return (
     <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} pointerEvents="none">
       <G transform={worldTransform(view)}>
@@ -275,6 +288,61 @@ function LiveLayer({ store, engine, page, boundsOf }: { store: BoardViewStore; e
             strokeOpacity={own.tool === 'highlighter' ? WHITEBOARD_HIGHLIGHTER_OPACITY : 1}
           />
         ) : null}
+      </G>
+    </Svg>
+  );
+}
+
+/* ───────────── laser ───────────── */
+
+function LaserLayer({ store, presence, page }: { store: BoardViewStore; presence: BoardPresence; page: number }) {
+  const { view } = useViewState(store);
+  const overlay = useSyncExternalStore(presence.subscribeOverlay, presence.getOverlay, presence.getOverlay);
+  const trails = overlay.trails.filter((trail) => trail.page === page && trail.points.length > 0);
+  return (
+    <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} pointerEvents="none">
+      {trails.map((trail) => (
+        <Path
+          key={trail.key}
+          d={laserTrailPath(trail.points.map((point) => ({ x: view.x + point.x * view.scale, y: view.y + point.y * view.scale, brk: point.brk })))}
+          fill="none"
+          stroke={trail.color}
+          strokeWidth={BOARD_LASER_WIDTH}
+          strokeOpacity={BOARD_LASER_OPACITY}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ))}
+    </Svg>
+  );
+}
+
+/* ───────────── frames: the selection rectangle with what it takes, «Сдать», what is selected ───────────── */
+
+type BoundsOf = (item: WhiteboardItem) => Box;
+
+function FrameLayer({
+  store,
+  engine,
+  page,
+  selection,
+  boundsOf,
+}: {
+  store: BoardViewStore;
+  engine: BoardEngine;
+  page: number;
+  selection: { box: Box; handle: boolean } | null;
+  boundsOf: BoundsOf;
+}) {
+  const { view } = useViewState(store);
+  const live = useSyncExternalStore(engine.subscribeLive, engine.getLive, engine.getLive);
+  const { marquee } = live;
+  const submit = live.submitFrame?.page === page ? live.submitFrame.box : null;
+  const inv = 1 / view.scale;
+  const hits = live.hits.map((item) => ({ id: item.id, box: boundsOf(item) }));
+  return (
+    <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} pointerEvents="none">
+      <G transform={worldTransform(view)}>
         {hits.map(({ id, box }) => (
           <Rect
             key={id}
@@ -314,11 +382,10 @@ function LiveLayer({ store, engine, page, boundsOf }: { store: BoardViewStore; e
           />
         ) : null}
       </G>
+      {selection ? <SelectionFrame view={view} box={selection.box} handle={selection.handle} /> : null}
     </Svg>
   );
 }
-
-/* ───────────── overlay: selection, laser, cursors ───────────── */
 
 function SelectionFrame({ view, box, handle }: { view: WhiteboardView; box: Box; handle: boolean }) {
   const left = view.x + box.minX * view.scale;
@@ -333,62 +400,36 @@ function SelectionFrame({ view, box, handle }: { view: WhiteboardView; box: Box;
   );
 }
 
-function OverlayLayer({
-  store,
-  presence,
-  page,
-  selection,
-}: {
-  store: BoardViewStore;
-  presence: BoardPresence;
-  page: number;
-  selection: { box: Box; handle: boolean } | null;
-}) {
+/* ───────────── cursors ───────────── */
+
+function CursorLayer({ store, presence, page }: { store: BoardViewStore; presence: BoardPresence; page: number }) {
   const { view } = useViewState(store);
   const overlay = useSyncExternalStore(presence.subscribeOverlay, presence.getOverlay, presence.getOverlay);
-  const trails = overlay.trails.filter((trail) => trail.page === page && trail.points.length > 0);
   const cursors = overlay.cursors.filter((cursor) => cursor.page === page);
   return (
-    <>
-      <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} pointerEvents="none">
-        {selection ? <SelectionFrame view={view} box={selection.box} handle={selection.handle} /> : null}
-        {trails.map((trail) => (
-          <Path
-            key={trail.key}
-            d={laserTrailPath(trail.points.map((point) => ({ x: view.x + point.x * view.scale, y: view.y + point.y * view.scale, brk: point.brk })))}
-            fill="none"
-            stroke={trail.color}
-            strokeWidth={BOARD_LASER_WIDTH}
-            strokeOpacity={BOARD_LASER_OPACITY}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        ))}
-      </Svg>
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        {cursors.map((cursor) => {
-          const color = presenceColor(cursor.userId);
-          const idle = overlay.at - cursor.lastAt > CURSOR_IDLE_MS;
-          return (
-            <View
-              key={cursor.clientId}
-              style={[styles.abs, { left: view.x + cursor.x * view.scale, top: view.y + cursor.y * view.scale, opacity: idle ? BOARD_CURSOR_IDLE_OPACITY : 1 }]}
-            >
-              <Svg width={18} height={18} viewBox="0 0 18 18">
-                <Path d={BOARD_CURSOR_PATH} fill={color} stroke={BOARD_ON_COLOR} strokeWidth={1.4} strokeLinejoin="round" />
-              </Svg>
-              {cursor.name ? (
-                <View style={[styles.cursorLabel, { backgroundColor: color }]}>
-                  <Text variant="counter" style={styles.cursorText} numberOfLines={1}>
-                    {presenceLabel(cursor.name)}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-          );
-        })}
-      </View>
-    </>
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      {cursors.map((cursor) => {
+        const color = presenceColor(cursor.userId);
+        const idle = overlay.at - cursor.lastAt > CURSOR_IDLE_MS;
+        return (
+          <View
+            key={cursor.clientId}
+            style={[styles.abs, { left: view.x + cursor.x * view.scale, top: view.y + cursor.y * view.scale, opacity: idle ? BOARD_CURSOR_IDLE_OPACITY : 1 }]}
+          >
+            <Svg width={18} height={18} viewBox="0 0 18 18">
+              <Path d={BOARD_CURSOR_PATH} fill={color} stroke={BOARD_ON_COLOR} strokeWidth={1.4} strokeLinejoin="round" />
+            </Svg>
+            {cursor.name ? (
+              <View style={[styles.cursorLabel, { backgroundColor: color }]}>
+                <Text variant="counter" style={styles.cursorText} numberOfLines={1}>
+                  {presenceLabel(cursor.name)}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        );
+      })}
+    </View>
   );
 }
 
@@ -400,6 +441,8 @@ export type BoardCanvasProps = {
   viewStore: BoardViewStore;
   lessonId: string;
   page: number;
+  /** Whose sheet it is; null — one to one. */
+  name: string | null;
   items: PageItems;
   grid: boolean;
   selection: { box: Box; handle: boolean } | null;
@@ -410,25 +453,32 @@ export type BoardCanvasProps = {
   accessibilityLabel: string;
 };
 
-export function BoardCanvas({ engine, presence, viewStore, lessonId, page, items, grid, selection, gesture, onMeasureText, boundsOf, accessibilityLabel }: BoardCanvasProps) {
-  const gridId = `wbgrid-${lessonId.replace(/[^A-Za-z0-9_-]/g, '')}`;
+export function BoardCanvas({ engine, presence, viewStore, lessonId, page, name, items, grid, selection, gesture, onMeasureText, boundsOf, accessibilityLabel }: BoardCanvasProps) {
   const onLayout = (event: LayoutChangeEvent) => viewStore.setSize(event.nativeEvent.layout.width, event.nativeEvent.layout.height);
   return (
     <GestureDetector gesture={gesture}>
       <View collapsable={false} style={styles.sheet} onLayout={onLayout} accessible accessibilityLabel={accessibilityLabel} testID="board-sheet">
-        {grid ? <GridLayer store={viewStore} id={gridId} /> : null}
-        <WorldViews store={viewStore} lessonId={lessonId} items={items} localUris={engine.localImageUris} onMeasure={onMeasureText} />
-        <StrokesLayer store={viewStore} strokes={items.strokes} />
-        <LiveLayer store={viewStore} engine={engine} page={page} boundsOf={boundsOf} />
-        <OverlayLayer store={viewStore} presence={presence} page={page} selection={selection} />
+        <PaperLayer store={viewStore} />
+        <ClipLayer store={viewStore}>
+          {grid ? <GridLayer store={viewStore} /> : null}
+          <WorldViews store={viewStore} lessonId={lessonId} name={name} items={items} localUris={engine.localImageUris} onMeasure={onMeasureText} />
+          <StrokesLayer store={viewStore} strokes={items.strokes} />
+          <LiveLayer store={viewStore} engine={engine} page={page} />
+          <LaserLayer store={viewStore} presence={presence} page={page} />
+        </ClipLayer>
+        <FrameLayer store={viewStore} engine={engine} page={page} selection={selection} boundsOf={boundsOf} />
+        <CursorLayer store={viewStore} presence={presence} page={page} />
       </View>
     </GestureDetector>
   );
 }
 
 const styles = StyleSheet.create({
-  sheet: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: BOARD_SHEET, overflow: 'hidden' },
+  // The whole window: a finger beside the sheet moves it.
+  sheet: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, overflow: 'hidden' },
   abs: { position: 'absolute' },
+  name: { left: 0, width: SHEET.width - NAME.right, top: NAME.top },
+  nameText: { textAlign: 'right', fontSize: NAME.size, lineHeight: NAME.height, color: BOARD_SHEET_NAME },
   fill: { width: '100%', height: '100%' },
   place: { backgroundColor: BOARD_PICTURE_PLACE },
   placeFailed: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderWidth: 1, borderColor: BOARD_CARD_EDGE },

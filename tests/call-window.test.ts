@@ -45,9 +45,35 @@ describe("the free area", () => {
   });
   it("on the whiteboard it is what is left between the islands: neither the pages nor the colours are ever under it", () => {
     assert.deepEqual([boardGap(360), boardGap(390), boardGap(820), boardGap(1180)], [204, 168, 136, 68]);
-    // On a phone the row of «К учителю» under the round buttons is free as well (Полина, round 3): the window is too wide to pass it.
-    assert.deepEqual(area({ dock: 0, onBoard: true }), { left: 8, top: 47 + 8 + 52 + 8 + 44 + 8, right: 382, bottom: 844 - 34 - 168, blocks: [] });
+    // «К учителю» stands over the tools now (101 §6.4): nothing of the board is under the round buttons, and a phone has 52 points more.
+    assert.deepEqual(area({ dock: 0, onBoard: true }), { left: 8, top: 47 + 8 + 52 + 8, right: 382, bottom: 844 - 34 - 168, blocks: [] });
     assert.equal(area({ screen: TABLET, dock: 0, onBoard: true }).top, 47 + 8 + 52 + 8);
+  });
+  describe("the notes over the tools of a whiteboard", () => {
+    /** As the board tells of them: `rows` of 44 with 8 between them, over the tools (and one row of colours), in the middle. */
+    const notes = (screen: { width: number; height: number }, rows: number, wide: number, over: number) => [
+      { left: (screen.width - wide) / 2, right: (screen.width + wide) / 2, top: screen.height - INSETS.bottom - over - rows * 44 - (rows - 1) * 8 },
+    ];
+    const strip = (screen: { width: number; height: number }, notesOf: ReturnType<typeof notes> | []) => {
+      const free = area({ screen, dock: 0, onBoard: true, footers: notesOf });
+      return screen.height - INSETS.bottom - (windowRect({ place: null, size: capsuleSize(false), area: free, screen }).y + 44);
+    };
+    it("on a phone one row of them moves the strip by four points, a second one by a row; then it comes back", () => {
+      assert.equal(strip(PHONE, []), 168);
+      assert.equal(strip(PHONE, notes(PHONE, 1, 248, 120)), 172);
+      assert.equal(strip(PHONE, notes(PHONE, 2, 374, 120)), 224);
+      // On another student's sheet there are no colours: two rows end where one row over the colours does.
+      assert.equal(strip(PHONE, notes(PHONE, 2, 374, 68)), 172);
+      assert.equal(strip(PHONE, notes(PHONE, 1, 323, 68)), 168);
+    });
+    it("on a narrow tablet they reach under the window, which goes up over them; where the two do not meet it stays", () => {
+      const upright = { width: 820, height: 1180 };
+      assert.equal(strip(upright, []), 136);
+      assert.equal(strip(upright, notes(upright, 1, 440, 124)), 176);
+      assert.equal(strip(upright, notes(upright, 1, 104, 124)), 136);
+      const wide = { width: 1024, height: 768 };
+      assert.equal(strip(wide, notes(wide, 1, 323, 72)), 136);
+    });
   });
   // Полина, round 10: a strip at the top lay on «Отмена» of a framed solution, and the finger switched the microphone off.
   it("on the whiteboard it begins under the bar that asks there, and the strip comes back to its place afterwards", () => {

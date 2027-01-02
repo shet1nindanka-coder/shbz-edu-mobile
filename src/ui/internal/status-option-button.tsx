@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -23,11 +23,12 @@ export type StatusOptionButtonProps = {
   size: 'lg' | 'md';
   basis: `${number}%`;
   disabled: boolean;
+  busy: boolean;
   testID?: string;
   onPress: () => void;
 };
 
-/** One button of `StatusOptionGroup`; plays the "stamp" when it becomes active. */
+/** One button of `StatusOptionGroup`; plays the "stamp" when his own press has made it active. */
 export function StatusOptionButton({
   label,
   accessibilityLabel,
@@ -36,6 +37,7 @@ export function StatusOptionButton({
   size,
   basis,
   disabled,
+  busy,
   testID,
   onPress,
 }: StatusOptionButtonProps) {
@@ -45,9 +47,13 @@ export function StatusOptionButton({
   const stamp = useSharedValue(1);
   const palette = theme.status[active ? tone : 'idle'];
 
-  // The "stamp": only when the option becomes active.
+  // The "stamp": once, on the mark that was just set by this press. It played on every mark that stood there when the buttons came — at each number
+  // opened in a sheet, at each «Дальше» —, and when the AI or somebody else had marked (101 §10.3).
+  const pressed = useRef(false);
   useEffect(() => {
-    if (!active || reducedMotion) return;
+    const own = pressed.current;
+    pressed.current = false;
+    if (!active || !own || reducedMotion) return;
     const duration = theme.motion.duration.statusStamp;
     stamp.set(
       withSequence(
@@ -65,9 +71,12 @@ export function StatusOptionButton({
       <PressableScale
         accessibilityRole="radio"
         accessibilityLabel={accessibilityLabel ?? label}
-        accessibilityState={{ checked: active, disabled }}
+        accessibilityState={{ checked: active, disabled, busy }}
         disabled={disabled}
-        onPress={onPress}
+        onPress={() => {
+          pressed.current = !active;
+          onPress();
+        }}
         testID={testID}
         style={[styles.option, { backgroundColor: palette.bg, borderColor: palette.border }]}
       >

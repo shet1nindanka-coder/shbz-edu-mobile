@@ -4,11 +4,15 @@
  *
  * This file is owned by the board area (94 §6: an area-owned exception to «`src/mock/rules` is shared»). It is the
  * port of the site's server side of the board: `lib/whiteboard-data.ts` (access, snapshot, ops, images, prune,
- * forget), `lib/whiteboard-archive.ts` (the PDF, the framed area), `lib/whiteboard-realtime.ts` (the per-lesson stream,
+ * forget, named sheets), `lib/whiteboard-archive.ts` (the PDF, the framed area), `lib/whiteboard-realtime.ts` (the per-lesson stream,
  * presence, the connection cap) and the checks of
  * `app/api/lesson-boards/**` (`lib/whiteboard-api.ts`: phase denial, `parseClientId`). The member
  * (`members/board.ts`) adds the session, the rate limits and the lazy prune; the scripted participant
  * (`rules/board-script.ts`) goes through the very same functions as a real caller.
+ *
+ * Named sheets (101-sync-contract §4): on a lesson of several pupils sheet 1 is shared and each of them has one with his name; on another's he only
+ * watches — asked here in ops, live pieces, pictures and hand-ins. The rows hold the full names, and everything that leaves this file goes through
+ * `publicState`: short ones.
  *
  * Stream contract (what the board screen relies on — `board.subscribe`):
  * - `subscribe` is synchronous and never throws; nothing is called before it returns. Every callback (state or
@@ -31,6 +35,7 @@
  *   `presence` event to the others).
  */
 import type {
+  AddBoardPageResult,
   AiMode,
   ApplyBoardOpsResult,
   BoardImageFile,
@@ -54,14 +59,17 @@ import type {
   WhiteboardState,
 } from "@/api/types";
 import { lessonClosesAt, lessonOpensAt } from "@/domain/lesson-status";
+import { shortPersonName, shortPersonNames } from "@/domain/person-name";
 import {
-  WHITEBOARD_MAX_PAGES,
+  WHITEBOARD_PAGE_CEILING,
+  canDrawOnSheet,
   canDrawOnWhiteboard,
   itemsForAi,
   parseLiveChunk,
+  parsePage,
   parseWhiteboardOps,
   whiteboardOpHasCard,
-  whiteboardPageLimit,
+  whiteboardPagesFor,
   whiteboardPdfExpiresAt,
   whiteboardPhase,
   whiteboardWindow,
@@ -77,6 +85,16 @@ import {
   type WhiteboardRow,
   type WhiteboardUsage,
 } from "@/domain/whiteboard-budget";
+import {
+  isForeignSheet,
+  parseSheetOwners,
+  shortSheetOwners,
+  startingSheets,
+  studentsWithoutSheet,
+  withSheets,
+  type SheetOwner,
+  type SheetOwners,
+} from "@/domain/whiteboard-owners";
 import { whiteboardPdfFileName, whiteboardPrintPages, whiteboardRegionItems } from "@/domain/whiteboard-region";
 import { parsePresenceUpdate } from "@/domain/whiteboard-select";
 
@@ -186,9 +204,16 @@ export interface MockBoards {
   forget(lessonId: string, change: "cancelled" | "moved"): void;
   /**
    * The people of the lesson have changed (leaders set, taken or released, a sign-up cancelled): access and phase of
-   * every stream are checked at once, not within a minute.
+   * every stream are checked at once, not within a minute; who has come gets his sheet (`giveSheets`).
    */
   recheck(lessonId: string): void;
+  /**
+   * A pupil has signed up or was let in while the board is there: he gets a sheet with his name at the end, once, and everybody on the board sees it at
+   * once (`state` with empty ids). No board yet — its sheets are given out as it opens. Nobody's sheet is ever taken away (the site's `giveStudentSheets`).
+   */
+  giveSheets(lessonId: string): void;
+  /** Another pupil's named sheet: he sees the solution there, but cannot hand it in as his own. */
+  isForeignSheet(user: MockUser, lessonId: string, page: number): boolean;
   /**
    * What the frame of «Сдать» holds: the visible items of the page that meet it, plus every text of the page (its real
    * size is not known); `"empty"` when nothing meets it. `forAi`: the AI will read it — without the lines of the students who do not allow it and
@@ -233,11 +258,15 @@ export interface MockBoards {
   applyOps(user: MockUser, lessonId: string, input: unknown): ApplyBoardOpsResult;
   /** `POST /board/{lessonId}/live` — a chunk of the line being written, broadcast as `live` (§3.6.3). */
   sendLive(user: MockUser, lessonId: string, input: unknown): void;
-  /** `POST /board/{lessonId}/presence` — pointer, laser trail, visible box, broadcast as `cursor` (§3.6.3). */
+  /** `POST /board/{lessonId}/presence` — pointer, laser trail, visible box, broadcast as `cursor` (§3.6.3); the sheet stays with the member. */
   sendPresence(user: MockUser, lessonId: string, input: unknown): void;
+  /** `POST /board/{lessonId}/pages` — a new sheet with the number the server gives (101 §8.1; the site's `addWhiteboardPage`). */
+  addPage(user: MockUser, lessonId: string, input: unknown): AddBoardPageResult;
+  /** `POST /board/{lessonId}/call` — «Все ко мне» / «Все по своим листам»: published, stored nowhere (101 §8.1). */
+  callStudents(user: MockUser, lessonId: string, input: unknown): void;
   /**
    * The write of `POST /board/{lessonId}/images` (the site's `addWhiteboardImage`): access and phase again, then
-   * locked, page, an existing id (a retry of the same upload resolves with that row without publishing), room.
+   * locked, page, another pupil's sheet, an existing id (a retry of the same upload resolves with that row without publishing), room.
    */
   addImage(user: MockUser, lessonId: string, input: BoardImageInput): WhiteboardItem;
   /**
@@ -306,8 +335,23 @@ function toItem(row: MockBoardItem): WhiteboardItem {
   return { id: row.id, page: row.page, kind: row.kind, authorId: row.authorId, data: cloneData(row.data), createdAt: row.createdAt };
 }
 
-function toState(board: Pick<MockBoard, "pageCount" | "studentsLocked" | "teacherPage">): WhiteboardState {
-  return { pageCount: board.pageCount, studentsLocked: board.studentsLocked, teacherPage: Math.min(board.teacherPage, board.pageCount - 1) };
+function toState(board: MockBoard): WhiteboardState {
+  return {
+    pageCount: board.pageCount,
+    studentsLocked: board.studentsLocked,
+    teacherPage: Math.min(board.teacherPage, board.pageCount - 1),
+    owners: parseSheetOwners(board.sheetOwners),
+  };
+}
+
+/** The site's `publicWhiteboardState`: what everybody on the board gets — the owners of the sheets by short names. */
+function publicState(state: WhiteboardState): WhiteboardState {
+  return { ...state, owners: shortSheetOwners(state.owners) };
+}
+
+/** The columns of a board with these sheets (the site's `sheetColumns`). */
+function sheetColumns(owners: SheetOwners): Pick<MockBoard, "pageCount" | "sheetOwners"> {
+  return { pageCount: owners.length, sheetOwners: owners.some(Boolean) ? [...owners] : [] };
 }
 
 const byCreatedThenId = (left: MockBoardItem, right: MockBoardItem) =>
@@ -337,6 +381,9 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
   const leaderOnly = () => errors.make({ status: 403, code: "boardLeaderOnly", message: (dict) => dict.apiCommon.whiteboard.forbidden });
   const tooMany = () => errors.make({ status: 413, code: "boardTooMany", message: (dict) => dict.apiCommon.whiteboard.tooMany });
   const badPage = () => errors.make({ status: 400, code: "boardBadPage", message: (dict) => dict.apiCommon.whiteboard.badPage });
+  const foreignSheet = () => errors.make({ status: 403, code: "boardForeignSheet", message: (dict) => dict.apiCommon.whiteboard.foreignSheet });
+  const pagesLimit = () => errors.make({ status: 403, code: "boardPagesLimit", message: (dict) => dict.apiCommon.whiteboard.pagesLimit });
+  const studentPagesLimit = () => errors.make({ status: 403, code: "boardStudentPagesLimit", message: (dict) => dict.apiCommon.whiteboard.studentPagesLimit });
   const idTaken = () => errors.make({ status: 409, code: "boardIdTaken", message: (dict) => dict.apiCommon.invalidData });
 
   // ───────────────────────────── access and state ─────────────────────────────
@@ -360,15 +407,20 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     return found;
   };
 
-  /** The site's `lessonPageLimit`: a page per student seat and one for the teacher (owner 18.12.2026). */
-  const pageLimitOf = (lesson: Lesson): number =>
-    whiteboardPageLimit({ isOpen: lesson.isOpen, capacity: lesson.capacity, participantCount: store.participants.by("lessonId", lesson.id).length });
+  /** Who gets a sheet of his own: the pupils of a lesson of several, by name. One to one all sheets are shared — nobody (the site's `sheetStudents`). */
+  const sheetStudents = (lessonId: string): SheetOwner[] => {
+    const students = q.participants(lessonId).flatMap(({ studentId }) => {
+      const student = q.user(studentId);
+      return student ? [{ id: student.id, name: student.name }] : [];
+    });
+    return q.lesson(lessonId)?.isOpen || students.length > 1 ? students : [];
+  };
 
-  /** The site's `ensureBoard`: the row is created on the first use inside the window. */
+  /** The site's `ensureBoard`: the row is created on the first use inside the window, its sheets are given out at once. */
   const ensureBoard = (lessonId: string): MockBoard => {
     const existing = store.boards.get(lessonId);
     if (existing) return existing;
-    return store.boards.insert({ id: lessonId, lessonId, pageCount: 1, studentsLocked: false, teacherPage: 0 });
+    return store.boards.insert({ id: lessonId, lessonId, ...sheetColumns(startingSheets(sheetStudents(lessonId))), studentsLocked: false, teacherPage: 0 });
   };
 
   const loadState = (lessonId: string): WhiteboardState => toState(ensureBoard(lessonId));
@@ -405,7 +457,7 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
         });
       // [DECISION] a participant without numbers adds no empty group: the API says `[]` when the lesson has no
       // numbers (93-sync-whiteboard §3.1), and the sheet shows `conditions.empty` for it.
-      if (items.length > 0) groups.push({ studentName: student?.name ?? "", items });
+      if (items.length > 0) groups.push({ studentId: participant.studentId, studentName: student?.name ?? "", items });
     }
     return groups;
   };
@@ -449,8 +501,19 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
 
   const membersOf = (lessonId: string): WhiteboardMember[] => [...(presence.get(lessonId)?.values() ?? [])].map((member) => ({ ...member }));
 
-  /** The site's `joinWhiteboard`: a clientId of another user is not taken over; leaving removes only the own record. */
-  const join = (lessonId: string, member: WhiteboardMember): (() => void) => {
+  /** As his sheet is called; of a teacher the same short form. */
+  const shortNameOf = (lessonId: string, { id, name }: Pick<MockUser, "id" | "name">): string => {
+    const students = q.participants(lessonId).flatMap(({ studentId }) => q.user(studentId) ?? []);
+    const at = students.findIndex((student) => student.id === id);
+    return at < 0 ? shortPersonName(name) : shortPersonNames(students.map((student) => student.name))[at]!;
+  };
+
+  /**
+   * The site's `joinWhiteboard`: a clientId of another user is not taken over; leaving removes only the own record. The list goes to every pupil of the lesson, so
+   * the name in it is the short one of the sheets (owner 01.01.2027; the site still sends the whole one — 101 §17).
+   */
+  const join = (lessonId: string, user: Pick<MockUser, "id" | "name">, { clientId, role }: Pick<WhiteboardMember, "clientId" | "role">): (() => void) => {
+    const member: WhiteboardMember = { clientId, userId: user.id, name: shortNameOf(lessonId, user), role };
     const list = presence.get(lessonId) ?? new Map<string, WhiteboardMember>();
     const existing = list.get(member.clientId);
     if (existing && existing.userId !== member.userId) return () => undefined;
@@ -640,7 +703,7 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     setState(stream, { status: "open", connectedAt: core.nowIso() });
     send(stream, { type: "connected" });
     if (stream.clientId) {
-      stream.leave = join(lessonId, { clientId: stream.clientId, userId: user.id, name: user.name, role: found.role });
+      stream.leave = join(lessonId, user, { clientId: stream.clientId, role: found.role });
     }
 
     // The stream ends by itself past `closesAt` …
@@ -757,15 +820,15 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     }
     for (const id of removed) store.boardItems.update(id, { deletedAt: now });
     for (const row of plan.restored) items.push(toItem(store.boardItems.update(row.id, { deletedAt: null })));
-    if (plan.stateChanged) store.boards.update(lessonId, { ...plan.state });
+    if (plan.stateChanged) store.boards.update(lessonId, { studentsLocked: plan.state.studentsLocked, teacherPage: plan.state.teacherPage });
     return items;
   };
 
   const applyOps = (user: MockUser, lessonId: string, input: unknown): ApplyBoardOpsResult => {
-    const { lesson, role } = resolve(user, lessonId, true);
+    const { role } = resolve(user, lessonId, true);
     const body = input && typeof input === "object" ? (input as { clientId?: unknown; ops?: unknown }) : null;
-    // Pages are checked against the ceiling, not the current count: a page may appear in this very batch.
-    const ops = parseWhiteboardOps(body?.ops, WHITEBOARD_MAX_PAGES);
+    // Pages are parsed against the ceiling; what stands on a sheet that is not there is skipped by the plan.
+    const ops = parseWhiteboardOps(body?.ops, WHITEBOARD_PAGE_CEILING);
     if (!ops) throw errors.invalidData();
     const clientId = parseBoardClientId(body?.clientId);
 
@@ -777,7 +840,7 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
       const state = loadState(lessonId);
       if (ops.some((op) => op.type === "create") && !canDrawOnWhiteboard(role, state)) throw locked();
       const ids = whiteboardOpIds(ops);
-      const planned = planWhiteboardOps({ ops, rows: planRows(ids), lessonId, role, userId: user.id, state, maxPages: pageLimitOf(lesson) });
+      const planned = planWhiteboardOps({ ops, rows: planRows(ids), lessonId, role, userId: user.id, state });
       if (!hasRoom(role, lessonId, user.id, planned.added, ids)) throw tooMany();
       return { plan: planned, items: writePlan(lessonId, user.id, planned) };
     });
@@ -785,8 +848,49 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     if (items.length > 0 || plan.removedIds.length > 0) {
       publish(lessonId, { type: "items", clientId, actorId: user.id, items, removed: plan.removedIds });
     }
-    if (plan.stateChanged) publish(lessonId, { type: "state", clientId, actorId: user.id, state: plan.state });
+    if (plan.stateChanged) publish(lessonId, { type: "state", clientId, actorId: user.id, state: publicState(plan.state) });
     return { skipped: plan.skipped, taken: plan.taken };
+  };
+
+  // ───────────────────────────── sheets (101-sync-contract §4) ─────────────────────────────
+
+  const addPage = (user: MockUser, lessonId: string, input: unknown): AddBoardPageResult => {
+    const { role } = resolve(user, lessonId, true);
+    const state = store.transaction(() => {
+      const current = loadState(lessonId);
+      if (!canDrawOnWhiteboard(role, current)) throw locked();
+      if (current.pageCount >= whiteboardPagesFor(role, current.owners)) throw role === "leader" ? pagesLimit() : studentPagesLimit();
+      if (role === "student" && !deps.limits.check("whiteboard:student-pages", `${lessonId}:${user.id}`).allowed) throw studentPagesLimit();
+      // The number is the server's: of two who have pressed at once each gets his own. A pupil's new sheet is his too where the sheets have names.
+      const page = current.pageCount;
+      const mine = role === "student" && current.owners.some(Boolean) ? { id: user.id, name: user.name } : null;
+      return toState(store.boards.update(lessonId, { ...sheetColumns(withSheets(current.owners, page, [mine])), teacherPage: role === "leader" ? page : current.teacherPage }));
+    });
+    const clientId = parseBoardClientId(input && typeof input === "object" ? (input as { clientId?: unknown }).clientId : undefined);
+    const open = publicState(state);
+    publish(lessonId, { type: "state", clientId, actorId: user.id, state: open });
+    return { page: state.pageCount - 1, owners: open.owners };
+  };
+
+  const giveSheets = (lessonId: string): void => {
+    const board = store.boards.get(lessonId);
+    if (!board) return;
+    const current = toState(board);
+    const added = studentsWithoutSheet(current.owners, sheetStudents(lessonId));
+    if (added.length === 0) return;
+    const state = toState(store.boards.update(lessonId, sheetColumns(withSheets(current.owners, current.pageCount, added))));
+    publish(lessonId, { type: "state", clientId: "", actorId: "", state: publicState(state) });
+  };
+
+  const callStudents = (user: MockUser, lessonId: string, input: unknown): void => {
+    const { role } = resolve(user, lessonId, true);
+    if (role !== "leader") throw leaderOnly();
+    const body = input && typeof input === "object" ? (input as { clientId?: unknown; to?: unknown; page?: unknown }) : null;
+    const page = parsePage(body?.page, WHITEBOARD_PAGE_CEILING);
+    if ((body?.to !== "teacher" && body?.to !== "own") || page === null) throw errors.invalidData();
+    // Who has called and from which sheet: there may be two leaders, and the students go to this one.
+    publish(lessonId, { type: "call", to: body.to, guide: parseBoardClientId(body.clientId), page });
+    script.called(lessonId, body.to);
   };
 
   const sendLive = (user: MockUser, lessonId: string, input: unknown): void => {
@@ -797,6 +901,7 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     // A cancel chunk passes even while locked: the draft would otherwise hang on the others' screens.
     if (!chunk.cancel && !canDrawOnWhiteboard(found.role, state)) throw locked();
     if (chunk.page >= state.pageCount) throw badPage();
+    if (!chunk.cancel && !canDrawOnSheet(found.role, user.id, state, chunk.page)) throw foreignSheet();
     const clientId = parseBoardClientId(input && typeof input === "object" ? (input as { clientId?: unknown }).clientId : undefined);
     publish(lessonId, { type: "live", clientId, authorId: user.id, ...chunk });
   };
@@ -804,10 +909,12 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
   const sendPresence = (user: MockUser, lessonId: string, input: unknown): void => {
     resolve(user, lessonId, true);
     const clientId = parseBoardClientId(input && typeof input === "object" ? (input as { clientId?: unknown }).clientId : undefined);
-    const update = parsePresenceUpdate(input, WHITEBOARD_MAX_PAGES);
+    const update = parsePresenceUpdate(input, WHITEBOARD_PAGE_CEILING);
     // Only a tab whose board stream is open (it is in the presence list) under this very user.
     const member = clientId ? presence.get(lessonId)?.get(clientId) : undefined;
     if (!update || !member || member.userId !== user.id) throw errors.invalidData();
+    // On which sheet he is stands in the list of sheets, also for who comes later.
+    member.page = update.page;
     publish(lessonId, { type: "cursor", clientId, userId: member.userId, ...update });
   };
 
@@ -816,6 +923,7 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     const state = loadState(lessonId);
     if (!canDrawOnWhiteboard(found.role, state)) throw locked();
     if (input.page >= state.pageCount) throw badPage();
+    if (!canDrawOnSheet(found.role, user.id, state, input.page)) throw foreignSheet();
 
     const existing = store.boardItems.get(input.id);
     if (existing) {
@@ -962,6 +1070,7 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     applyOps,
     sendLive,
     sendPresence,
+    callStudents,
     join,
     hasItem: (id) => store.boardItems.has(id),
     conditions,
@@ -1023,6 +1132,12 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     },
     recheck(lessonId) {
       for (const stream of openStreams(lessonId)) checkStream(stream);
+      giveSheets(lessonId);
+    },
+    giveSheets,
+    isForeignSheet: (user, lessonId, page) => {
+      const board = store.boards.get(lessonId);
+      return board !== undefined && isForeignSheet(user.role === "STUDENT" ? "student" : "leader", user.id, toState(board), page);
     },
     region,
     snapshotRegion,
@@ -1047,7 +1162,10 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
       const { lesson, role, phase } = found;
       const window = whiteboardWindow(lesson);
       const open = phase === "open";
-      const snapshot = open ? { state: loadState(lesson.id), items: visibleRows(lesson.id).map(toItem) } : null;
+      // Signed up when the board was open already: his sheet is made before the snapshot.
+      if (open) giveSheets(lesson.id);
+      const state = open ? publicState(loadState(lesson.id)) : null;
+      const snapshot = state ? { state, items: visibleRows(lesson.id).map(toItem) } : null;
       return {
         serverNow: core.nowIso(),
         lessonId: lesson.id,
@@ -1058,7 +1176,6 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
         closesAt: window ? window.closesAt.toISOString() : null,
         snapshot,
         conditions: open && role === "leader" ? conditions(lesson.id) : null,
-        pageLimit: Math.max(store.boards.get(lesson.id)?.pageCount ?? 1, pageLimitOf(lesson)),
         submitWindow: role === "student" ? submitWindowOf(lesson) : null,
         aiMode: role === "student" ? deps.aiMode(user.id) : "off",
       };
@@ -1066,6 +1183,8 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
     applyOps,
     sendLive,
     sendPresence,
+    addPage,
+    callStudents,
     addImage,
     readImage,
   };

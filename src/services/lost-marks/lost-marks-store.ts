@@ -29,6 +29,8 @@ export type LostMark = {
 
 const NONE: readonly LostMark[] = [];
 let scopes: ReadonlyMap<LostMarkScope, readonly LostMark[]> = new Map();
+/** Grows with every sign-out and every reset of the demo data. */
+let session = 0;
 const listeners = new Set<() => void>();
 
 function put(scope: LostMarkScope, marks: readonly LostMark[]): void {
@@ -76,10 +78,14 @@ export function clearLostMarks(scope?: LostMarkScope): void {
     if (scopes.has(scope)) put(scope, NONE);
     return;
   }
+  session += 1;
   if (scopes.size === 0) return;
   scopes = new Map();
   for (const listener of [...listeners]) listener();
 }
+
+/** Whose presses these are (`createLastPress`): a mark that is refused after the sign-out is not put into the memory that has just been emptied. */
+export const marksSession = (): number => session;
 
 export function subscribeLostMarks(listener: () => void): () => void {
   listeners.add(listener);

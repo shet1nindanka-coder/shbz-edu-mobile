@@ -266,10 +266,10 @@ export function createAi(core: MockCore): MockAi {
 
 export function createConsent(
   core: MockCore,
-  deps: { q: MockQueries; jobs: MockJobs; emit: (event: RealtimeEventInput) => void; sweepLegal: (now: number) => void },
+  deps: { q: MockQueries; ai: MockAi; jobs: MockJobs; emit: (event: RealtimeEventInput) => void; sweepLegal: (now: number) => void },
 ): MockConsent {
   const { store } = core;
-  const { q, jobs, emit } = deps;
+  const { q, ai, jobs, emit } = deps;
   let sweptOn: string | null = null;
   const timers = new Set<MockTimer>();
 
@@ -463,7 +463,8 @@ export function createConsent(
     of,
     ofStudent(studentId) {
       const { decidedAt, ...consent } = studentAiConsentOf(answersOf(store, studentId));
-      return { ...consent, decidedAt: decidedAt?.toISOString() ?? null };
+      // Switched off for everybody — he is asked when it is switched on again.
+      return { ...consent, decidedAt: decidedAt?.toISOString() ?? null, asksAtEntry: ai.mode(studentId, "homework") === "ask" };
     },
     row,
     view(student) {

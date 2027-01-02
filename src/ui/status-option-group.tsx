@@ -26,6 +26,11 @@ export type StatusOptionGroupProps<T extends string> = {
   /** Buttons per row: 2 on phones (default, a 2 × 2 grid), 4 for one row on wide screens. */
   columns?: 1 | 2 | 3 | 4;
   disabled?: boolean;
+  /**
+   * The last press is on its way to the server. The buttons keep their colour and take the next press — a mark is never switched off while it is being saved
+   * (101 §10.1, `@/domain/last-press`); a screen reader hears «занято».
+   */
+  busy?: boolean;
   /** Of the group; an option is `{testID}-{value}`. */
   testID?: string;
   style?: StyleProp<ViewStyle>;
@@ -33,7 +38,7 @@ export type StatusOptionGroupProps<T extends string> = {
 
 /**
  * Status / lesson-result option group (`ResultToggle`): traffic-light buttons in a 2 × 2 grid. The
- * active option is filled with its status colour; activating one plays the "stamp".
+ * active option is filled with its status colour; the one that was just pressed plays the "stamp".
  */
 export function StatusOptionGroup<T extends string>({
   options,
@@ -43,6 +48,7 @@ export function StatusOptionGroup<T extends string>({
   size = 'lg',
   columns = 2,
   disabled = false,
+  busy = false,
   testID,
   style,
 }: StatusOptionGroupProps<T>) {
@@ -53,6 +59,7 @@ export function StatusOptionGroup<T extends string>({
     <View
       accessibilityRole="radiogroup"
       accessibilityLabel={accessibilityLabel}
+      accessibilityState={busy ? { busy } : undefined}
       testID={testID}
       style={[styles.group, disabled ? styles.disabled : null, style]}
     >
@@ -66,6 +73,7 @@ export function StatusOptionGroup<T extends string>({
           size={size}
           basis={basis}
           disabled={disabled}
+          busy={busy}
           testID={testID ? `${testID}-${option.value}` : undefined}
           onPress={() => onChange(option.value === value ? null : option.value)}
         />

@@ -4,10 +4,10 @@ import { AppState, Keyboard, Platform } from 'react-native';
 
 import { useDockFrame } from '@/navigation';
 import { getAppRuntime, useSession } from '@/providers';
-import { useBoardBar } from '@/services/call';
+import { useBoardBar, useBoardNotes } from '@/services/call';
 import { usePinnedFooters } from '@/ui';
 
-import { CALL_WINDOW_KEY, DEFAULT_WINDOW, callWindowKey, parseWindowPrefs, type WindowPrefs } from './window-logic';
+import { CALL_WINDOW_KEY, DEFAULT_WINDOW, callWindowKey, parseWindowPrefs, type PinnedBlock, type WindowPrefs } from './window-logic';
 
 /** Top edge of the keyboard in the window of the app; null while it is down. Always null on the web. */
 function useKeyboardTop(): number | null {
@@ -34,9 +34,12 @@ export function useCallSurroundings() {
   const segments = useSegments() as string[];
   const { lessonId } = useGlobalSearchParams<{ lessonId?: string }>();
   const keyboardTop = useKeyboardTop();
-  const footers = usePinnedFooters();
+  const pinned = usePinnedFooters();
   const boardBar = useBoardBar();
+  const notes = useBoardNotes();
   const onBoard = segments[0] === 'board' && segments.length === 2;
+  // The notes of the board are a part of the floor: the window stands over them where the two would meet, and comes back.
+  const footers: readonly PinnedBlock[] = onBoard ? (notes ? [notes] : []) : pinned;
   return {
     dock: dock.shown ? dock.inset : 0,
     keyboardTop,

@@ -1,12 +1,12 @@
 // `board.main` — the lesson whiteboard (docs/spec/93-sync-whiteboard.md §3.8.2): the states of the site's
-// `app/board/[lessonId]/page.tsx`. Loading → a white sheet with the islands' skeletons; 404 → not found with
+// `app/board/[lessonId]/page.tsx`. Loading → an empty sheet on the desk with the islands' skeletons; 404 → not found with
 // «К занятию»; not open yet / closed / no time → a paper screen with one empty state (and, before the window,
 // a read again at `opensAt` by the server's clock — the site's `LessonStartWatcher`); open → the board, which
 // stays on screen once opened (its edits live in its engine) even if a later read says the window ended or there is no
 // access. Only a lesson that was moved takes it away: the board is not open yet by the new time (95-sync-whiteboard §3.8).
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { isApiError, useApi, type BoardView } from '@/api';
@@ -14,6 +14,7 @@ import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { formatInZone } from '@/domain/dates';
 import { zonedDayKey } from '@/domain/time-zone';
 import type { WhiteboardItem, WhiteboardState } from '@/domain/whiteboard';
+import { wideSheetView } from '@/domain/whiteboard-sheet';
 import { format, useI18n } from '@/i18n';
 import { useCurrentUser, useHintsEnabled } from '@/providers';
 import { boardDisk } from '@/services/board-outbox';
@@ -21,10 +22,15 @@ import { DetailAppBar } from '@/screens/shell';
 import { makeStyles, useTheme } from '@/theme';
 import { EmptyState, Screen, Skeleton } from '@/ui';
 
+import { BoardIsland, BoardToolButton } from './board-controls';
+import { BOARD_ISLAND, boardInsets } from './board-insets';
+import { openingSheet, recallBoard } from './board-memory';
 import { BoardNotFound } from './board-not-found';
-import { BOARD_SHEET, BOARD_SKELETON } from './board-palette';
+import { BOARD_DESK } from './board-palette';
+import { SheetGrid, SheetPaper } from './board-paper';
 import { BoardRoom } from './board-room';
 import { boardPlace } from './board-kept-outbox';
+import { useOwnSheet } from './use-own-sheet';
 
 type OpenView = BoardView & { snapshot: { state: WhiteboardState; items: WhiteboardItem[] } };
 
@@ -34,6 +40,8 @@ function isOpen(view: BoardView | undefined): view is OpenView {
 
 /** A read that missed the opening by a little (a clock a second behind) asks again after this. */
 const OPEN_RETRY_MS = 5000;
+/** So long the board waits for the newer answer that knows his sheet: on a slow line it was an empty sheet for 20 s, with the board in the phone. */
+const NEWER_WAIT_MS = 2000;
 /** A little after `opensAt`, so the server already counts the board as open. */
 const OPEN_SLACK_MS = 500;
 
@@ -43,27 +51,38 @@ export type BoardScreenProps = {
   onBack: () => void;
 };
 
-const useStyles = makeStyles(() => ({
-  sheet: { flex: 1, backgroundColor: BOARD_SHEET },
+const useStyles = makeStyles((t) => ({
+  desk: { flex: 1, overflow: 'hidden', backgroundColor: t.dark ? BOARD_DESK.dark : BOARD_DESK.light },
   topRow: { position: 'absolute', flexDirection: 'row', justifyContent: 'space-between' },
   bottom: { position: 'absolute', alignItems: 'center' },
-  skeleton: { backgroundColor: BOARD_SKELETON },
+  island: { borderRadius: t.radii.lg, backgroundColor: t.colors.cardBg },
 }));
 
-function LoadingSheet() {
+/** `onBack` — the one button that works already: an answer may be long in coming, and there was no way out. */
+function LoadingSheet({ onBack }: Pick<BoardScreenProps, 'onBack'>) {
+  const t = useI18n().dict.whiteboard;
   const styles = useStyles();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const gap = theme.tablet ? theme.space.md : theme.space.xs;
-  const height = theme.sizes.control.md + theme.space.xs;
+  // As a sheet opens: when the board is there only the lines come.
+  const view = wideSheetView({ width, height, insets: boardInsets({ height, safe: insets, phone: !theme.tablet }) });
   return (
-    <View style={styles.sheet} testID="board-loading">
+    <View style={styles.desk} testID="board-loading">
+      <SheetPaper view={view} width={width} height={height} />
+      <SheetGrid view={view} width={width} height={height} />
       <View style={[styles.topRow, { top: insets.top + gap, left: insets.left + gap, right: insets.right + gap }]}>
-        <Skeleton width={height * 3} height={height} radius="lg" style={styles.skeleton} />
-        <Skeleton width={height * 3} height={height} radius="lg" style={styles.skeleton} />
+        <BoardIsland>
+          <BoardToolButton icon="back" label={t.back} onPress={onBack} testID="board-loading-back" />
+        </BoardIsland>
+        <Skeleton width={BOARD_ISLAND * 3} height={BOARD_ISLAND} radius="lg" />
       </View>
       <View style={[styles.bottom, { bottom: insets.bottom + gap, left: insets.left + gap, right: insets.right + gap }]}>
-        <Skeleton width={height * 6} height={height} radius="lg" style={styles.skeleton} />
+        {/* It may lie over the white sheet, where the see-through tone of the dark theme is not seen. */}
+        <View style={styles.island}>
+          <Skeleton width={BOARD_ISLAND * 6} height={BOARD_ISLAND} radius="lg" />
+        </View>
       </View>
     </View>
   );
@@ -82,17 +101,30 @@ export function BoardScreen({ lessonId, onBack }: BoardScreenProps) {
   });
   const data = query.data;
   const receivedAt = query.dataUpdatedAt;
+  const userId = useCurrentUser().id;
+  const ownSheet = useOwnSheet({ lessonId, userId });
+  const [memory] = useState(() => recallBoard(userId, lessonId));
 
   // Once open, the board stays: a later read only refreshes its title, window and conditions.
   const [opened, setOpened] = useState<{ view: OpenView; receivedAt: number } | null>(null);
+  // He has added a sheet since the kept answer: opened with that, the board stood at the teacher's for a second and turned under the eye. The newer answer is on
+  // its way; without a connection, when it has failed once, or when it is long in coming, the kept one opens and the sheet is waited for (`BoardFollow`).
+  const [waitedLong, setWaitedLong] = useState(false);
+  const isSheetMissing = (view: OpenView, own: number | null) =>
+    !waitedLong && query.isFetching && query.failureCount === 0 && openingSheet({ role: view.role, userId, memory, framed: null, own, state: view.snapshot.state }).awaited !== null;
+  const waits = opened === null && isOpen(data) && (ownSheet === undefined || isSheetMissing(data, ownSheet));
   if (isOpen(data)) {
-    if (opened === null || opened.view !== data) setOpened({ view: data, receivedAt });
+    if (!waits && (opened === null || opened.view !== data)) setOpened({ view: data, receivedAt });
   } else if (opened !== null && (data?.phase === 'upcoming' || data?.phase === 'unscheduled')) {
     setOpened(null);
   }
+  useEffect(() => {
+    if (!waits) return;
+    const timer = setTimeout(() => setWaitedLong(true), NEWER_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [waits]);
   const noAccess = isApiError(query.error) && query.error.status === 404;
   // What an app that was closed had left unsent for it has nowhere to go any more.
-  const userId = useCurrentUser().id;
   const isOver = data?.phase === 'closed' && opened === null;
   useEffect(() => {
     if (isOver) boardDisk.forget(boardPlace(userId, lessonId));
@@ -111,6 +143,7 @@ export function BoardScreen({ lessonId, onBack }: BoardScreenProps) {
     return () => clearTimeout(timer);
   }, [receivedAt, refetch, serverNow, upcomingAt]);
 
+  if (waits) return <LoadingSheet onBack={onBack} />;
   if (opened) {
     return (
       <BoardRoom
@@ -118,6 +151,7 @@ export function BoardScreen({ lessonId, onBack }: BoardScreenProps) {
         view={opened.view}
         receivedAt={opened.receivedAt}
         closedByRead={data?.phase === 'closed' ? 'expired' : noAccess ? 'noAccess' : null}
+        ownSheet={ownSheet ?? null}
         onBack={onBack}
       />
     );
@@ -134,7 +168,7 @@ export function BoardScreen({ lessonId, onBack }: BoardScreenProps) {
         </Screen>
       );
     }
-    return <LoadingSheet />;
+    return <LoadingSheet onBack={onBack} />;
   }
 
   // Not open: when it opens, that it has closed, or that the lesson has no time yet. The moment is what the page is about, so

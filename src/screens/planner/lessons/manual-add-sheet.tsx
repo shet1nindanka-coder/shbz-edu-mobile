@@ -4,7 +4,7 @@ import { View } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { IsoDateTime, LessonBankTopic } from '@/api/types';
-import { LessonNumberPicker, togglePickedId } from '@/components/lesson-number-picker';
+import { LessonNumberPicker, stillPicked, togglePickedId } from '@/components/lesson-number-picker';
 import { pickedNumbersOf } from '@/components/picked-numbers';
 import { useStudentNumberFacts } from '@/components/student-number-facts';
 import { LIMITS } from '@/api/types/limits';
@@ -89,8 +89,10 @@ export function ManualAddSheet({ visible, studentId, studentName, existingIds, m
     [bankTopics, settled, set.existingIds, inHomeworkUntil, statusOf, noteOf, isGiven],
   );
 
-  const [pickedIds, setPickedIds] = useState<string[]>([]);
-  // A number that has meanwhile reached the set (another device, an AI pick) is no longer offered.
+  const [pickedIds, setPickedIds] = useState<readonly string[]>([]);
+  // A number that has meanwhile reached the set (another device, an AI pick) is no longer offered, and no longer picked.
+  const left = visible && saving === null ? stillPicked(pickedIds, set.existingIds) : pickedIds;
+  if (left !== pickedIds) setPickedIds(left);
   const offered = useMemo(() => new Set(topics?.flatMap((topic) => topic.numbers.map((number) => number.id)) ?? []), [topics]);
   const picked = useMemo(() => pickedIds.filter((id) => offered.has(id)), [pickedIds, offered]);
 
@@ -104,9 +106,11 @@ export function ManualAddSheet({ visible, studentId, studentName, existingIds, m
   ].flatMap((line) => (line ? [line] : []));
 
   const [refusal, setRefusal] = useState<string | null>(null);
+  /** What the last press has sent. */
+  const [sent, setSent] = useState<readonly string[]>([]);
   const [ask, setAsk] = useState<FormNoticeValue | null>(null);
   /** A change of the choice: what was refused is not what is picked any more. */
-  const choose = (next: (current: string[]) => string[]) => {
+  const choose = (next: (current: readonly string[]) => readonly string[]) => {
     setRefusal(null);
     setAsk(null);
     setPickedIds(next);
@@ -116,13 +120,14 @@ export function ManualAddSheet({ visible, studentId, studentName, existingIds, m
     if (saving !== null || picked.length === 0 || (toExtra ? extraBlocked : mainBlocked)) return;
     setRefusal(null);
     setSaving(toExtra ? 'extra' : 'main');
+    setSent(picked);
     const refused = await onAdd(picked, toExtra);
     setSaving(null);
     if (refused === null) onClose();
     else setRefusal(refused);
   };
   // Only the answer was lost: all of them are in the set that has been read again, and there is nothing left to press.
-  const arrived = visible && refusal !== null && pickedIds.length > 0 && topics !== null && picked.length === 0;
+  const arrived = visible && refusal !== null && sent.every((id) => set.existingIds.includes(id)) && picked.length === 0;
   const close = useRef(onClose);
   useEffect(() => {
     close.current = onClose;

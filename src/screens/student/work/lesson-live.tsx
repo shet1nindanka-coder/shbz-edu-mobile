@@ -71,7 +71,7 @@ export type LessonLiveProps = {
  * The shots of a number lie in one place from the camera until the lesson has taken them (`@/services/unsent-photos`): the window that
  * shows them, a hand-in that has not arrived, another tab and a restart find the same ones, and only their own ✕ erases them.
  *
- * Who checks is asked at the first hand-in (100 §5): the window about the AI stands between «Сдать на проверку» and the hand-in, over the shots; after
+ * Who has not answered about the AI as he came in (101 §7) is asked at the hand-in (100 §5): the window about the AI stands between «Сдать на проверку» and the hand-in, over the shots; after
  * either answer they go, closed without one they stay where they are. Without the AI a solution is taken all the same and waits for the teacher.
  *
  * It draws the `Screen` itself, and its windows — the source of a photo, the crop, «Решение № 402» — beside it: a tablet that is split

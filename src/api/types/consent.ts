@@ -25,6 +25,11 @@ export type StudentAiConsent = {
   state: StudentConsentState;
   /** null with `ask`. */
   decidedAt: IsoDateTime | null;
+  /**
+   * He is to be asked as he comes in (101 R18): nobody has answered yet (`mode` is "ask") AND the AI checks homework in this school. The one field here that
+   * knows the switches of the panel; the window at the entry reads it and nothing else. Not in `/me`.
+   */
+  asksAtEntry: boolean;
 };
 
 /** An answer that is open now. Staff only. */

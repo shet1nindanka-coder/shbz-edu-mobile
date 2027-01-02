@@ -209,8 +209,10 @@ is a **white** button with a dark crossed glyph, «Выйти» has the colours 
 floating window is mint while connected and `theme.status.YELLOW.solid` while the connection is coming back (the dot of
 the whiteboard is the precedent). There is no blinking «live» mark.
 
-**The whiteboard sheet** is white with a faint 32-pt grid in both themes (the site's board); its ink — pen,
-highlighter, text and the presence colours of cursors and avatars — is board data, not a theme token: the
+**The whiteboard is sheets of paper on a desk** (owner 01.01.2027: «строгость экзамена»; docs/spec/101-sync-contract.md §3): one portrait A4 sheet, white with a faint
+5-mm grid in both themes, square corners, a hairline ring and the card's shadow in the light one. The desk is the app's own grey, `soft2` in the light theme and the
+page's near-black in the dark one, so that the islands can be told from it; over the paper, under the clock, lies a strip of it. The endless white field does not come back. Its ink — pen,
+highlighter, text, the name of a sheet's owner and the presence colours of cursors and avatars — is board data, not a theme token: the
 palettes `WHITEBOARD_PEN_COLORS`, `WHITEBOARD_HIGHLIGHTER_COLORS` and `PRESENCE_COLORS` live in
 `src/domain/whiteboard*.ts` (ported 1:1; an op's colour must be one of them). What the app itself draws on the sheet —
 the selection, the frame of «Сдать» — has the site's colours in `src/screens/board/board-palette.ts`. The islands over
@@ -357,8 +359,13 @@ looks different on the two sides of 768 pt; what the person is doing does not. O
    and a card he has folded himself; the panel of a wide window still shows it, and a press there, or something more typed in it, makes it
    his again. The only homework there is has no list on a tablet, so it counts as opened by hand.
 
-A zoomed photo, a sheet of theory and the whiteboard follow the same thought: what was seen in the middle is seen after the turn, as large as
-it was (`turnedView`, `usePicturePlace`, `viewAfterResize`). A field that is written in keeps its caret.
+A zoomed photo and a sheet of theory follow the same thought: what was seen in the middle is seen after the turn, as large as
+it was (`turnedView`, `usePicturePlace`). On the whiteboard the first line of the sheet stays, full width stays full width and the whole sheet whole, and the newest thing that was in sight — also what has been written or framed since the last turn — is brought back
+(101 R5). A field that is written in keeps its caret.
+
+**Motion** (owner 01.01.2027, 101 §10.3). What opens with a motion closes with one, and what is leaving takes no press. A press is `0.97` in 60 ms (the dock, glass and rows have their own answer).
+What comes by itself is shown once: the stamp of a mark only after the own press, the counter of the
+bell only when it grows, a piece of news lit when the bell is opened. Folds and forms in place open and close at once. «Reduce motion» turns movement off; colour and fading stay.
 
 **Dock** (`DockHost` / `Dock`, `src/navigation/dock.tsx`): a glass capsule at the bottom, on a phone and
 on a tablet. It is one overlay above the whole role tree and settings, not a navigator's tab bar; the lit
@@ -637,8 +644,12 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   the number says all this in the same words. **«Проверит учитель» is over when he has marked the number after the check** — also when his mark
   is «не решено» and the device had never seen another one (Илья, round 6): the red word then means «do it again». A number whose statement is
   broken is not in «Перерешать», here and in the bell: «Ошибка в условии: 220» — nor in «Ещё сдать», when the photos had nothing about it (round 9).
-- **The pupil allows the AI** (`AiConsentSheet`, owner 27.12.2026; 100 §5) — one sheet, asked at the press that would first give it a solution: over the homework, inside the window of a lesson's photos, over the whiteboard with its frame. Title, three
-  paragraphs of the law, the link to the full text (opened over it, closed back to it), and pinned under them two equal buttons. It closes by ✕, a tap beside it, a drag, back: he has not answered, nothing is sent, he is asked at the next
+- **The pupil allows the AI** (`AiConsentSheet`, owner 27.12.2026 and 01.01.2027; 100 §5, 101 §7) — one sheet. **He is asked at once when he comes in**, over any page of his (`AiConsentEntry`): there
+  it has no ✕ and no handle and closes only by an answer; when the answer could not be recorded both appear — it must not lock him
+  out. Not over a whiteboard, a call or a file: when he has left them. Who has not answered there is asked at the press that would first give the AI a solution: over the homework, inside the window of
+  a lesson's photos, over the whiteboard with its frame. Title, three
+  paragraphs of the law, the link to the full text (opened over it, closed back to it), and pinned under them two equal buttons. At a hand-in it closes by ✕, a tap beside it, a drag, back: he has not
+  answered, nothing is sent, he is asked at the next
   press. The first 400 ms take no press. After an answer what he began goes on by itself. A running call goes on under it.
 - **The rules a teacher accepts** (`auth.terms`, once) — instead of the whole app, in the look of the sign-in: the mark, «Прежде чем начать», one card with four points, a check row that is off, «Продолжить», «Выйти». No dock. **Documents** (`legal.index`,
   `legal.document`) — a list of four with their versions, the operator, and a text of at most 720 under a header that stands («‹ Назад» and «Разделы» always in sight, round 9); from the sign-in, the rules and «Документы» of the profile. The phrase on recommendations is Russian in English too.
@@ -672,7 +683,8 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
 - **The sheet of a student on the lesson** has one height from its first frame, the greatest a sheet may have (`useSteadyBody`), for every
   student and number: the ✕, the tiles and the marks stand where the finger knows them. **Attendance is picked from a sheet of four words** («был»,
   «опоздал», «не был», «по уважительной»), not gone round press by press: on the way to «не был» a green «был» was saved. The four marks speak in the
-  gender of the student («решила», «не успела»). A photo opened from a sheet opens **over** it (`FileViewerModal`), never as a page: a page takes the focus and closes the sheet.
+  gender of the student («решила», «не успела») and are never switched off while one is being saved: the last press waits and goes, here, in a homework and in «Занятия» of the card (101 §10.1).
+  A photo opened from a sheet opens **over** it (`FileViewerModal`), never as a page: a page takes the focus and closes the sheet.
 - **«ДЗ» and «Выдать» of a student's card**: the tab is named by what it holds; the one homework that waits for the teacher has the chip of the
   overview («на проверку · 1 номер») in the row of its figures, and a lesson that waits is the first row. «Выдать» begins with the numbers that can be
   issued, those already counted and several drafts are folded; under a number stands where the student has it already, a remark that locks nothing: «На занятии сегодня,
@@ -746,7 +758,8 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
     comes while another picture is pinned is offered there, «Анна показывает экран · Открыть».
   - *After the red handset* the same chip as after a closed app hangs over the page for a few seconds: «Тебя больше не видно и не слышно» over «Вернуться в звонок», on a phone at the top,
     over the header — at the bottom it lay on «Сдать фото» —, over the whiteboard between its islands. On «Занятие» of that lesson the first line alone: its button «Видеозвонок» stands right under it (round 10).
-  - *Over the whiteboard* the window and its strip go under the bar of «Сдать», of a selection and under the line that goes by itself, and come back afterwards; a statement or a picture is put beside the window, not under it (round 10).
+  - *Over the whiteboard* the window and its strip go under the bar of «Сдать», of a selection and under the line that goes by itself, stand above the notes over the tools, and come back
+    afterwards; a statement or a picture is put beside the window, not under it (round 10, 101 R11).
   - «Назад» of a live call **minimises** it and never hangs up. The other participants are demo until the server exists:
     the check says so in one line (`m.lessonCall`), and that line goes away with the real connection.
 - **Statistics** (`stats.main`, third version of the site's page, 95-sync-developer §3.6). The period is ONE `outline`
@@ -763,34 +776,47 @@ Video call (96 R24): `video` / `videoOff` (`video-off`), `mic` / `micOff` (`mic-
   something that has not loaded) and never in «Требуют внимания», which is opened for the reason; it opens the student's way through
   the topics. There a topic he is stuck on says «трудно» in red, its bar is of all the numbers of the topic, and the marks and the level stand in
   words: a strip, dots and a full red bar needed a key. A tablet puts the hours and the teachers' work on the left, the progress and the rest on the right.
-- **Lesson whiteboard** (`board.main`, 93-sync-whiteboard §3.8): a white sheet filling the window, glass
-  islands over it (`<Glass variant="regular" interactive>`, `IconButton`s of the kit): top-left back / undo /
-  redo (a tablet adds the title and the connection state), top-right pages and «⋯» (a tablet adds the people,
-  the leader's page / lock / clear actions), bottom-left zoom (tablet), bottom-centre the tool island with the
+- **Lesson whiteboard** (`board.main`; the sheets — owner 01.01.2027, docs/spec/101-sync-contract.md §3–§6): one A4 sheet on a desk, glass
+  islands over it (`<Glass variant="regular" interactive>`): top-left back / undo /
+  redo (a tablet adds the title and the connection state **after** them: with the title before them they moved with every word of the other island, 101 §18), top-right the sheets and «⋯» (a tablet adds the people, «Мой лист», the eye,
+  and from 900 pt on new sheet / lock / clear), bottom-left zoom (tablet), bottom-centre the tool island with the
   props island (colours, widths, shape kinds) above it, wrapping into rows on a phone. Nothing on the sheet is
   glass. The phone stays upright; a tablet turns both ways. **Tool width on a phone (94 R26, accepted by
   the owner 22.12.2026):** the tool island keeps the 44-pt height; its buttons shrink to **36 pt width** only when
-  the row would not fit the window (nine 44-pt tools do not fit 375 pt). This deviates from the 44 × 44 touch
+  the row would not fit the window (nine 44-pt tools do not fit 375 pt); under 350 pt so do back, undo and redo, or the two islands of the top lie on each other (101 R12). This deviates from the 44 × 44 touch
   rule, as the site does (32 px); the alternative, a sideways-scrolling island, would hide tools. **A tool that is pressed says what it is**,
   small over the row for 3 s (seven people, round 8: nine glyphs had names that were only spoken): «Маркер», and where the name does not tell, what it does — «Указка: след исчезнет
-  сам», «Выбрать: нажать или обвести». As the board opens a pill at the top says once «Доска общая: все видят, что ты пишешь» — to a student, and to a leader who is there before the lesson,
-  «Доска общая: кто войдёт, увидит всё»: a consequence, no hint; without the internet it is not true and waits until there is one. There is **no text
-  tool** (owner 18.12.2026): the only text on the sheet is a condition card, black on white, put there by a leader
-  («Условие на доску»: one list of the lesson's numbers, each once and with its statement; a press puts it on clean paper). A student's last
-  tool is **«Сдать»** (`send`), shown while the lesson takes solutions: he frames
-  a part of the sheet with a dashed green line («Обведи решение рамкой», said while nothing is framed), and a glass island at the top **names the number before anything is sent** — «Сдать как № 010206?» —
-  or says why it cannot be handed in («№ 010206 уже принят»), with «Выбрать номер»; «Сдать обведённое?» when it is not known. In the sheet of numbers
-  each has its statement; the frame stays when the hand-in failed. **A student follows the teacher until he moves the board himself**: his page
-  arrows and the first touch of a tool leave him at his own place, and «К учителю» on the sheet brings him back in one press — on a phone nothing of a
-  call may stand in its row. That he follows is the lit eye with the round of the teacher in it, taken out of the row of people (a tablet). While the
-  board is open the end of a check is said there, «№ 010213: Принято» (two that end together, together); «Мои номера» in his «⋯» has every number with its statement.
-  **A tablet that is turned or split shows what was seen** (`viewAfterResize`): the middle stays, what was whole is whole, smaller if it must
-  be, and turned back it stands as it stood; «Показать всё» fits between the islands. A picture never lands on what is drawn, and in the place of
-  one that has not loaded stands a grey box with «Фото не загрузилось». On a phone the followed sheet is read, not chased: it moves only for a line the teacher writes and for a thing he points at with
-  the laser, never after his mouse or over empty paper, and the statement of a problem is not left cut at the edge. The answer of the board
-  («Сдано: № 010207…») and every line that goes by itself are at the top, where the question was, on a tablet too: at the bottom the window of a call lay on them (round 10). A selection rectangle outlines what it will take while it is drawn. When the board closes its PDF is kept for
-  seven days («PDF доски»: in the lesson sheet, under the board's «⋯», in the notification) and opens on a screen of its
-  own, `board.pdf`.
+  сам», «Выбрать: нажать или обвести». As the board opens a pill at the top says once «Все видят, что ты пишешь» — to a student, and to a leader who is there before the lesson,
+  «Кто войдёт, увидит всё»: a consequence, no hint; without the internet it is not true and waits until there is one.
+  - **The sheet.** It opens at full width from its first line; the percent button and its row in «⋯» are «Лист целиком / Во всю ширину» (grey with a reason where both are one view, on a tall phone). A
+    pen put down beside the sheet moves it, a line led over the edge ends there, and nothing that is put, selected or scaled leaves it. «Отменить» is of the open
+    sheet alone. Zoomed or not, the view never leaves the paper. The word is «лист», never «страница».
+    What lies over the sheet for a while takes nothing of it away: past the notes at the bottom it can be scrolled, from under what stands at the top in the middle it can be pulled down, and the thing a bar is about comes out from under it
+    by itself. Nothing turns or moves the sheet under a hand that writes.
+  - **One to one** the sheets are `‹ 2 / 5 ›`; on the last one «+» stands in the place of «›» on a phone and an upright tablet. **With several pupils the sheets have names**: the first is shared, then
+    one for each pupil; the name stands small in the corner of the paper and in the button that opens the list — number, name, the rounds of who is there now; under the list, never scrolled away,
+    «Новый лист» and a leader's
+    «Все ко мне» and «Все по своим листам». A phone has no arrows there. A name gives way, its « · 2» never.
+  - **Notes** stand over the tools, by the finger, never over the first line of the sheet: «Здесь можно только смотреть» on another pupil's sheet, «Мой лист →», «Учитель на листе «Полина З.» →» or «К
+    учителю»; two rows at most. On another's sheet the tools are grey, the hand moves it, and a tap opens a condition large — as it does with the hand and with a pen on every sheet (a finger; a stylus writes): at full width its text is 5–7 pt
+    on a phone.
+  - **A student follows the teacher until he has chosen a sheet or done something on one** (written, rubbed out, moved, framed, chosen a photo): then a teacher who turns sheets does not take him
+    along, and the note says where he is. Who has only scrolled goes along to the next sheet. «Все ко мне» brings everybody, after the stroke that is being written. That he follows is the lit eye with
+    the round of the teacher in it, taken out of the row of people (a tablet).
+  - There is **no text tool** (owner 18.12.2026): the only text on the sheet is a condition card, black on white, set as on the site (14 / 28, 101 R7), put there by a leader
+    («Условие на доску»: one list of the lesson's numbers, each once and with its statement, those of the pupil whose sheet is open first; a press puts it on the first free place from the top, and the
+    pen stays in the hand). A picture never lands on what is drawn, and in the place of
+    one that has not loaded stands a grey box with «Фото не загрузилось».
+  - A student's last tool is **«Сдать»** (`send`), shown while the lesson takes solutions: he frames
+    a part of the sheet with a dashed green line («Обведи решение рамкой», said while nothing is framed), and a glass island at the top **names the number before anything is sent** — «Сдать как № 010206?» —
+    or says why it cannot be handed in («№ 010206 уже принят»), with «Выбрать номер»; «Сдать обведённое?» when it is not known. In the sheet of numbers
+    each has its statement; the frame stays when the hand-in failed, and a turn of the sheets hides it and does not clear it; «Сдано» is said only once his last lines are at the server. Handed in, the pen is in the hand again. While the
+    board is open the end of a check is said there, «№ 010213: Принято» (two that end together, together); «Мои номера» in his «⋯» has every number with its statement. The answer of the board
+    («Сдано: № 010207…») and every line that goes by itself are at the top, where the question was, on a tablet too: at the bottom the window of a call lay on them (round 10). A selection rectangle
+    outlines what it will take while it is drawn.
+  - When the board closes its PDF is kept for seven days — the same sheets, upright, with the grid, their number and the name («PDF доски»: in the lesson sheet, under the board's «⋯», in the
+    notification) — and opens on a screen of its
+    own, `board.pdf`.
 
 ## 8. What is deliberately not built
 
@@ -834,7 +860,8 @@ function:
   pressed: on the page, in the student's sheet and in a panel alike. Once that sheet is closed it is a floating card for 8 s: at the foot of
   the page nobody saw it on a small phone (round 5).
 - Whiteboard tool buttons on a phone may be 36 pt wide (44 high) when the tool row would not fit (94 R26,
-  §7). Everything else on the board keeps 44 pt.
+  §7), and so may back, undo and redo under 350 pt (101 R12); the arrows of the sheets are 36 wide as on the site. Everything else on the board keeps 44 pt.
+- The desk of the whiteboard is the app's grey, not the site's blue-grey (101 R2), and a tap on a condition card opens it large. The window about the AI does not stand over a full-screen page (101 R19).
 - A tap on «Видеозвонок» opens a page; the site unfolds the call on the lesson page. Leaving the page keeps the call in
   a window over every screen (96 R1).
 - Lists of students, lessons, drafts and calls are plain `ListCard`s inside the screen's scroll (portions by «Показать

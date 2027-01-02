@@ -113,7 +113,7 @@ describe("«Согласия родителей»: what a row says", () => {
       const en = { texts: getDictionary("en").consent.teacher, own: getMobileDictionary("en").teacher.consents, days: getDictionary("en").planner.common.days, locale: "en" as const };
       assert.match(line(row({}), true, en), /^Has not decided about AI yet\. /);
       // The window has the sentence of the site.
-      assert.match(line(row({})), /^Нейросеть ученица разрешит сама/);
+      assert.match(line(row({})), /^О нейросети спросим ученицу, когда она зайдёт на сайт\./);
     });
 
     it("a parent who is against says so beside the chip too; one who is not does not", () => {

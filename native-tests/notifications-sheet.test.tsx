@@ -50,6 +50,46 @@ describe('notifications sheet', () => {
     expect(fill()).toBe(calm);
   });
 
+  // 101 §10.3: lit behind a closed bell it was calm again before anybody saw it.
+  it('what has come while the bell was closed is lit when it opens, once; what was there at the start is not', async () => {
+    const app = await visit({ as: 'teacher@example.com', url: '/teacher' });
+    const id = 'homework-submitted:hw_dasha_first:usr_anna';
+    const rowIds = () =>
+      all(root(app), (node) => typeof node.props.testID === 'string' && String(node.props.testID).startsWith('notification-') && !isHidden(node)).map((node) => String(node.props.testID));
+    const fill = (testID: string) => flattenStyle(byTestId(app, testID)?.props.style as never).backgroundColor ?? null;
+    const openBell = async () => {
+      await app.rntl.act(async () => app.router.navigate('/notifications'));
+      await app.advance(700);
+    };
+    const closeBell = async () => {
+      await app.rntl.act(async () => app.router.back());
+      await app.settle();
+    };
+    await openBell();
+    const calm = new Set(rowIds().map(fill));
+    expect(calm.size).toBe(1);
+    await closeBell();
+
+    const closedAt = new Date().toISOString();
+    app.mock.backend.store.notifications.update(id, { createdAt: closedAt, readAt: null });
+    await app.rntl.act(async () => {
+      void app.queryClient.refetchQueries({ queryKey: ['shell', 'listNotifications'] });
+    });
+    // Long after the moment a row is lit for.
+    await app.advance(20_000);
+    await openBell();
+    // The demo school goes on meanwhile: a running check of Артём may have raised its row as well.
+    const { notifications } = app.mock.backend.store;
+    const come = rowIds().filter((testID) => notifications.get(testID.replace('notification-', ''))!.createdAt >= closedAt);
+    expect(come).toContain(`notification-${id}`);
+    expect(rowIds().filter((testID) => !calm.has(fill(testID)))).toEqual(come);
+    await app.advance(10_000);
+    expect(rowIds().every((testID) => calm.has(fill(testID)))).toBe(true);
+    await closeBell();
+    await openBell();
+    expect(rowIds().every((testID) => calm.has(fill(testID)))).toBe(true);
+  });
+
   it('the fill of a raised row goes out in its time, also when the list changes while it is lit', async () => {
     const app = await visit({ as: 'teacher@example.com', url: '/notifications' });
     const id = 'homework-submitted:hw_dasha_first:usr_anna';

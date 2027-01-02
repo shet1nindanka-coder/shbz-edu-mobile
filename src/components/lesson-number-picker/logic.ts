@@ -233,6 +233,15 @@ export function hasNoneFree(numbers: readonly PickerNumber[]): boolean {
 const NOTHING_PICKED: ReadonlySet<string> = new Set();
 const ALL_FOLDED: PickerView = { open: { given: false, counted: false } };
 
+/**
+ * What is picked without the numbers that have reached the set meanwhile — from another device, by an AI pick. They are not picked any more, also when they
+ * are taken out of it again: the number came back into the grid ticked, and nobody had pressed it (the site's `useNumberSelection`, 672dc2b3). The same array
+ * while nothing has to go. Not asked while they are being added: what has just been taken stays named while the sheet slides away.
+ */
+export function stillPicked(picked: readonly string[], existingIds: readonly string[]): readonly string[] {
+  return picked.some((id) => existingIds.includes(id)) ? picked.filter((id) => !existingIds.includes(id)) : picked;
+}
+
 /** Toggles an id; the selection keeps the order of the presses (the lesson's order of numbers). */
 export function togglePickedId(current: readonly string[], id: string): string[] {
   return current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id];
