@@ -30,7 +30,8 @@ export type StatusOptionButtonProps = {
 
 /**
  * For so long after its own press a button takes no other one: the second tap of a double tap was «pressed again — take it off», and the mark was gone. Another
- * mark of the group is taken at once: that is a correction.
+ * mark of the group is taken at once: that is a correction. So is the same mark of ANOTHER number: a group belongs to what is marked, and where one place serves
+ * many — the bar of a lesson — it has a `key` of the number, as a row of a list has.
  */
 const DOUBLE_TAP_MS = 400;
 

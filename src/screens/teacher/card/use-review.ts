@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { errorText, isNetworkError, qk, useApi } from '@/api';
+import { qk, useApi } from '@/api';
 import type { HomeworkMarkSeen, HomeworkNumberStatus, TeacherHomeworkAssignment, TeacherStudentHomeworks } from '@/api/types';
-import { useRetryWait } from '@/components/retry-wait';
+import { refusalText, useMarksWait } from '@/components/lost-marks';
 import { useI18n } from '@/i18n';
 import { useScreenFocused } from '@/navigation';
 import { dropLostMark, keepLostMark, settleLostMarks, useLastPress, useLostMarks, type LostMark, type LostMarkScope } from '@/services/lost-marks';
@@ -29,12 +29,6 @@ type Statuses = Record<string, HomeworkNumberStatus | null>;
 type MarkEntry = StatusChangeEntry & { number: string; seen: HomeworkMarkSeen; answers: readonly string[] };
 
 const NO_ASSIGNMENTS: readonly TeacherHomeworkAssignment[] = [];
-
-function without<T>(record: Record<string, T>, ids: readonly string[]): Record<string, T> {
-  const next = { ...record };
-  for (const id of ids) delete next[id];
-  return next;
-}
 
 /**
  * Data and status writes of the homework review (docs/spec/04-teacher-students.md S4, §3.6, §4.3): the
@@ -78,17 +72,25 @@ export function useReview(studentId: string) {
   // Colours of the presses that are in flight or wait for it; a settled one lives in the query cache instead.
   const overrides = useMemo<Statuses>(() => Object.fromEntries([...presses].map(([id, { status }]) => [id, status])), [presses]);
   const savingIds = useMemo(() => [...presses.keys()], [presses]);
-  // What the server said to a refused mark. That there was no answer is said by the mark itself (`lost`).
-  const [numberErrors, setNumberErrors] = useState<Record<string, string>>({});
   const lost = useLostMarks(scope);
+  // What the server said to a refused mark, also to one pressed before the page was left and opened again. That there was no answer is said by the mark itself (`lost`).
+  const numberErrors = useMemo<Record<string, string>>(
+    () =>
+      Object.fromEntries(
+        lost.flatMap((mark) => {
+          const text = refusalText(mark, t.errors.saveStatus);
+          return text === null ? [] : [[lostMarkOf(mark).homeworkNumberId, text]];
+        }),
+      ),
+    [lost, t.errors.saveStatus],
+  );
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
   // The homeworks the teacher himself has marked a number of while the page is open.
   const [touchedIds, setTouchedIds] = useState<readonly string[]>([]);
   // … and those numbers, from the press on.
   const [markedHere, setMarkedHere] = useState<MarkedHere>(NOTHING_MARKED);
-  // Status marks: 240 / 60 s.
-  const wait = useRetryWait();
-  const noteWait = wait.note;
+  // Status marks: 240 / 60 s, of all students.
+  const wait = useMarksWait('homework');
 
   const patchCache = useCallback(
     (changes: readonly StatusChangeEntry[]) => {
@@ -114,23 +116,18 @@ export function useReview(studentId: string) {
           // The colour the number goes back to when the next press is refused.
           patchCache([{ homeworkNumberId: press.homeworkNumberId, status }]);
         },
-        refused: (last) => {
+        refused: (last, refusal) => {
           const { assignmentId, photosSeenAt } = last.seen;
           const pressed = { photosSeenAt, answers: last.answers };
-          keepLostMark(scope, { key: lostMarkKey(assignmentId, last.homeworkNumberId), number: last.number, who: null, value: last.status, at: Date.now(), pressed });
+          keepLostMark(scope, { key: lostMarkKey(assignmentId, last.homeworkNumberId), number: last.number, who: null, value: last.status, at: Date.now(), pressed, refusal });
           // A doubt the server has an answer to stays closed, whatever became of the correction.
           const open = [...entry.answers, ...last.answers].filter((key) => !answers.includes(key));
           setAnswered((current) => new Set([...current].filter((key) => !open.includes(key))));
         },
       });
     },
-    onError: (error, { homeworkNumberId }) => {
-      // invalidData, studentOrNumberNotFound, unauthorized, rateLimited, serviceUnavailable, no connection:
-      // the optimistic colour is taken back (dropping the override), the number says that its mark is not saved (`refused`), and what the
-      // server said about it stays by the number.
-      if (!isNetworkError(error)) setNumberErrors((current) => ({ ...current, [homeworkNumberId]: errorText(error, t.errors.saveStatus) }));
-      noteWait(error);
-    },
+    // invalidData, studentOrNumberNotFound, unauthorized, rateLimited, serviceUnavailable, no connection: the optimistic colour is taken back (dropping the
+    // override), the number says that its mark is not saved, and what the server said about it stays by the number (`refused`).
     onSettled: () => invalidateStudentData(queryClient),
   });
 
@@ -141,7 +138,6 @@ export function useReview(studentId: string) {
     for (const lostMark of lost) if (lostMarkOf(lostMark).homeworkNumberId === id) dropLostMark(scope, lostMark.key);
     setAnswered((current) => new Set([...current, ...entry.answers]));
     setMarkedHere((current) => (current.has(id) ? current : new Set([...current, id])));
-    setNumberErrors((current) => without(current, [id]));
     if (queue.press(id, entry)) mark.mutate(entry);
   };
 

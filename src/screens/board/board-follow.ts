@@ -9,7 +9,8 @@
 // device of a leader that has turned or called last: two leaders, or the laptop and the iPad of one, do not pull the students to and fro.
 //
 // Nothing changes the sheet under a hand that writes: what comes meanwhile — a call, the answer to «Новый лист», the first state of the server — waits for the
-// hand to be lifted (`whenFree`). A finger that only holds or zooms the sheet keeps nobody: it goes on with the new one.
+// hand to be lifted (`whenFree`). A finger that only holds or zooms the sheet keeps nobody: it goes on with the new one. But what the board moves by itself on
+// the sheet that is open — out from under a bar, back once it has gone, to a photo that has waited — waits for that finger too (`whenStill`).
 import type { WhiteboardMember } from '@/api/types';
 import type { WhiteboardCall, WhiteboardRole, WhiteboardState, WhiteboardView } from '@/domain/whiteboard';
 import { isForeignSheet } from '@/domain/whiteboard-owners';
@@ -27,6 +28,8 @@ export type BoardFollowHost = {
   state: () => WhiteboardState;
   /** A finger, a stylus or a mouse writes, rubs out, moves or frames: the sheet is not changed or moved under it. */
   working: () => boolean;
+  /** Any finger is on the sheet, whatever it does. */
+  touched: () => boolean;
   /** Another sheet is open (`getSnapshot().page`); `from` — the one that was. */
   turned: (from: number) => void;
   /** The same sheet, the part of it that whoever is followed sees. */
@@ -135,6 +138,12 @@ export class BoardFollow {
   whenFree(act: () => void, turns = false): void {
     if (turns) this.waiting = this.waiting.filter((other) => !other.turns);
     if (this.host?.working()) this.waiting.push({ act, turns });
+    else act();
+  }
+
+  /** Now, or once no finger is on the sheet at all: nothing moves under one that scrolls. */
+  whenStill(act: () => void): void {
+    if (this.host?.touched()) this.waiting.push({ act, turns: false });
     else act();
   }
 

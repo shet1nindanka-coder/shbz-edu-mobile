@@ -200,7 +200,7 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onLeavingFor
     resultsBlocked: controller.waits.result.waiting,
     planBlocked: controller.waits.plan.waiting,
     handout,
-    onDismissError: () => controller.dismissError(lesson.id),
+    onDismissError: () => controller.dismissError(lesson),
     // On him: in a class he had to be looked for once more.
     onOpen: () => {
       onLeavingForMoment();

@@ -27,6 +27,7 @@ import {
   unionBounds,
   zoomAt,
   type Box,
+  type ImageData,
   type TextData,
   type WhiteboardCloseReason,
   type WhiteboardItem,
@@ -36,7 +37,7 @@ import {
 } from '@/domain/whiteboard';
 import { BOARD_CARD, BOARD_CARD_BASE_SIZE, boardCardLayout } from '@/domain/whiteboard-card';
 import { presenceLabel, recolorItemData, scaleItemData, type ShapeKind } from '@/domain/whiteboard-select';
-import { SHEET_BOX, SHEET_CELL, copyShift, isWholeSheet, maxSheetScale, sheetTopLine, wholeSheetView, wideSheetView } from '@/domain/whiteboard-sheet';
+import { SHEET_BOX, SHEET_CELL, clampSheetView, copyShift, isWholeSheet, maxSheetScale, sheetTopLine, wholeSheetView, wideSheetView } from '@/domain/whiteboard-sheet';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
 import { useCurrentUser } from '@/providers';
@@ -118,7 +119,7 @@ const TOOL_NAME_MS = 3000;
 /** Of what is seen of the sheet, how much a new picture takes at most. */
 const PICTURE_SHARE = 0.7;
 /** At its first line, the sheet stands right under whatever lies over its top (`clampSheetView` keeps it there); scrolled on, it stays. */
-const fromFirstLine = (view: WhiteboardView, { insets }: BoardWindow): WhiteboardView => (view.y > insets.top - 1 ? { ...view, y: Infinity } : view);
+const fromFirstLine = (view: WhiteboardView, size: BoardWindow): WhiteboardView => (view.y > size.insets.top - 1 ? clampSheetView({ ...view, y: Infinity }, size) : view);
 /** A card before it is laid out. */
 const cardSize = (card: TextData) => ({ w: boardCardLayout(card).width, h: estimateBoardCardHeight(card) });
 
@@ -457,13 +458,18 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
     [boundsOf, engine, viewStore],
   );
 
+  /** This sheet is only looked at now, and what says so stands over it (`over`). */
+  const isLooking = useRef(false);
   /** A sheet is opened: at the place whoever is followed sees, else where it was left on this visit, else at full width from its first line. */
   const showSheet = useCallback(
     (at: number) => {
       const followed = follow.viewOn(at);
       const place = places.current.get(at);
-      if (!followed && place) viewStore.openAt(place, inSightAgain(at, place, viewStore.placeOf(place)));
-      else viewStore.setView(followed ?? wideSheetView(viewStore.size));
+      // Under a banner that stands there already it is opened as it will stand: pulled out from under it a moment later, it jumped under a finger that scrolls.
+      const opened = (view: WhiteboardView) => (isLooking.current ? fromFirstLine(view, viewStore.size) : view);
+      if (followed) viewStore.setView(followed);
+      else if (place) viewStore.openAt(place, opened(inSightAgain(at, place, viewStore.placeOf(place))));
+      else viewStore.setView(opened(wideSheetView(viewStore.size)));
       // Two fingers that hold the sheet go on with this one.
       pointer.sheetChanged();
       viewChanged();
@@ -473,9 +479,6 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
   useLayoutEffect(() => {
     if (sized) showSheet(follow.getSnapshot().page);
   }, [follow, showSheet, sized]);
-
-  /** This sheet is only looked at now, and what says so stands over it (`over`). */
-  const isLooking = useRef(false);
 
   // The tablet is turned, or shares its screen: the first line stays, and the newest thing that was in sight is in sight after it. Of whom one follows —
   // what he sees. Always from what the viewer has last done, never from the window between: turned back, the sheet stands as it stood.
@@ -506,7 +509,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
   useEffect(() => {
     if (memory) engine.restoreAdditions(memory.added);
   }, [engine, memory]);
-  const heldPhotos = useRef<readonly HeldPhoto[]>(memory?.photos ?? []);
+  const heldPhotos = useRef<HeldPhoto[]>([...(memory?.photos ?? [])]);
   const leave = useRef(() => undefined as void);
   useLayoutEffect(() => {
     leave.current = () => {
@@ -518,7 +521,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
           places: new Map(places.current).set(page, viewStore.place),
           state: following !== null ? 'F' : stays ? 'O' : 'S',
           ownSheet: last,
-          photos: heldPhotos.current,
+          photos: [...heldPhotos.current],
           added: engine.additions,
         });
       }
@@ -557,6 +560,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
     follow.setHost({
       state: () => engine.state,
       working: () => pointer.working,
+      touched: () => pointer.busy,
       turned: (from) => {
         places.current.set(from, viewStore.place);
         const { page: at } = follow.getSnapshot();
@@ -620,7 +624,7 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
   /** Drawing was switched off while the camera was open, or while the photo was on its way. */
   const holdPhoto = useCallback(
     (photo: HeldPhoto) => {
-      heldPhotos.current = [...heldPhotos.current, photo];
+      heldPhotos.current.push(photo);
       setToast(m.board.photo.held);
     },
     [m],
@@ -752,11 +756,12 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
   /** Why nothing can be put on the sheet «Фото» was pressed on. */
   const refusal = () => dict.apiCommon.whiteboard[engine.closed ? 'closed' : canDrawOnWhiteboard(role, engine.state) ? 'foreignSheet' : 'locked'];
 
+  /** Not under a finger: the sheet goes to where the picture is put. */
+  const placeImage = (photo: HeldPhoto) => follow.whenStill(() => putImage(photo, false));
   /**
-   * A prepared picture goes on the sheet, in the middle of what is seen of it or on the first free place, and uploads. Not from under a line he draws meanwhile.
-   * `late` — one that has waited for the drawing to be switched on again: it takes nobody back to its sheet.
+   * A prepared picture goes on the sheet, in the middle of what is seen of it or on the first free place, and uploads. `late` — one that has waited for the
+   * drawing to be switched on again: it takes nobody back to its sheet.
    */
-  const placeImage = (photo: HeldPhoto, late = false) => follow.whenFree(() => putImage(photo, late));
   const putImage = (photo: HeldPhoto, late: boolean) => {
     const { file, width, height, at } = photo;
     if (!engine.canDraw(at)) {
@@ -769,23 +774,29 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
       if (follow.getSnapshot().page === at) follow.workDone();
       else follow.go(at);
     }
+    // Refused, and the server has had it all the same since an attempt whose answer was lost: it stands on the sheet, and stays where it stands.
+    const there = photo.id === undefined ? undefined : engine.items.get(photo.id);
     const isOpen = follow.getSnapshot().page === at;
     const place = isOpen ? undefined : places.current.get(at);
     const sheetView = isOpen ? viewStore.view : place ? viewStore.placeOf(place) : wideSheetView(viewStore.size);
     const part = partInSight({ view: sheetView, size: viewStore.size });
     const size = fitImageSize(width, height, (part.maxX - part.minX) * PICTURE_SHARE, (part.maxY - part.minY) * PICTURE_SHARE);
-    const data = placeImageOnSheet({ size, part, taken: takenOn(at), topLine: sheetTopLine(sheetView, viewStore.size) });
-    if (isOpen) showView(bringInSight(sheetView, itemBounds({ kind: 'IMAGE', data }), viewStore.size));
-    const id = engine.uploadImage(file, data, at);
+    const data = there ? (there.data as ImageData) : placeImageOnSheet({ size, part, taken: takenOn(at), topLine: sheetTopLine(sheetView, viewStore.size) });
+    if (isOpen && !there) showView(bringInSight(sheetView, itemBounds({ kind: 'IMAGE', data }), viewStore.size));
+    const id = engine.uploadImage(file, data, at, photo.id);
     engine.pushUndo({ kind: 'add', ids: [id] });
   };
   useLayoutEffect(() => {
     putHeldPhotos.current = (first) => {
       const held = heldPhotos.current;
       if (held.length === 0) return;
-      heldPhotos.current = held.filter(({ at }) => !engine.canDraw(at));
-      held.filter(({ at }) => engine.canDraw(at)).forEach((photo) => placeImage(photo, true));
-      if (first && heldPhotos.current.length > 0 && !canDrawOnWhiteboard(role, engine.state)) setToast(m.board.photo.held);
+      if (!canDrawOnWhiteboard(role, engine.state)) {
+        if (first) setToast(m.board.photo.held);
+        return;
+      }
+      // All of them: one whose sheet is somebody else's by now — the board was begun anew — cannot be put, and that is said (`putImage`). Until the finger is
+      // off they stay here: he may leave before.
+      follow.whenStill(() => heldPhotos.current.splice(0).forEach((photo) => putImage(photo, true)));
     };
   });
 
@@ -971,8 +982,10 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
   const comeOut = useRef(() => undefined as void);
   useLayoutEffect(() => {
     comeOut.current = () => {
-      const seen = follow.viewOn(page);
-      const box = showSubmit ? submitArea.box : showSelection ? selectionBox : null;
+      // The finger it has waited for may have let another sheet come: what the bar is about is not on that one.
+      const at = follow.getSnapshot().page;
+      const seen = follow.viewOn(at);
+      const box = at !== page ? null : showSubmit ? submitArea.box : showSelection ? selectionBox : null;
       const { view: now, size } = viewStore;
       if (seen) {
         showView(seen);
@@ -988,17 +1001,16 @@ export function BoardRoom({ lessonId, view, receivedAt, closedByRead, ownSheet, 
     // The bar has gone: the sheet stands as it would without it, whatever banner still stands there — that one has moved nothing, and moves nothing when it goes.
     // Of a sheet he only looks at the first line stays right under what is left: how high that is comes with the next layout.
     const isGone = over === null && wasOver.current !== null;
-    const isLower = over === 'look' && above < (viewStore.size.above ?? 0);
     wasOver.current = over;
     isLooking.current = over === 'look';
-    viewStore.setAbove(above);
-    // Not from under the finger that has just selected it, and may be moving it.
-    follow.whenFree(() => {
+    // Not under a finger: one that has just selected it may be moving it, one that scrolls would have it jump.
+    follow.whenStill(() => {
+      const isLower = over === 'look' && above < (viewStore.size.above ?? 0);
+      viewStore.setAbove(above);
       if ((isGone || isLower) && viewStore.settle(isGone ? 0 : above)) viewChanged();
       if (above > 0) comeOut.current();
     });
-    // `page`: another sheet is opened under the same banner.
-  }, [above, asked, follow, over, page, viewChanged, viewStore]);
+  }, [above, asked, follow, over, viewChanged, viewStore]);
 
   // The window of a call goes under what stands at the top in the middle: its strip lay on «Отмена» and on «Сдано: № 120» (Полина, round 10).
   const [barAt, setBarAt] = useState<BoardBar | null>(null);

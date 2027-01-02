@@ -5,9 +5,10 @@
 import { describe, expect, it, jest } from '@jest/globals';
 
 import { byTestId, tap, visibleText, visit } from './support/drive';
-import { device } from './support/fakes';
+import { device, secureStoreFake } from './support/fakes';
 import { passwordFor, type AppHandle, type PersonaLogin } from './support/launch';
 import { openQuestion, showHomeworkNumber } from './support/student';
+import { textOf } from './support/tree';
 
 async function press(app: AppHandle, id: string, waitMs = 800): Promise<void> {
   const node = byTestId(app, id);
@@ -106,6 +107,57 @@ describe('session isolation, round 4', () => {
     expect(app.path()).toMatch(/^\/student/);
     expect(app.screen.queryByText('Сессия истекла. Войдите заново.')).toBeNull();
     await app.unmount();
+  });
+
+  // 101-sync-contract §18.3, 1: the answer to «Сохранить имя» was written over whoever had signed in since, with the role of the former one.
+  it('the name the previous student has saved does not become the name of the next one', async () => {
+    const app = await visit({ as: 'dasha@example.com', url: '/settings' });
+    const { shell } = app.runtime.api;
+    const real = shell.updateProfile.bind(shell);
+    // The server has written it; the answer is eight seconds on its way.
+    jest.spyOn(shell, 'updateProfile').mockImplementation(async (...input) => {
+      const answer = await real(...input);
+      await new Promise((resolve) => setTimeout(resolve, 8000));
+      return answer;
+    });
+    await press(app, 'settings-account');
+    await type(app, 'settings-name', 'Дарья Новая');
+    await press(app, 'settings-save-name');
+    await pressLogout(app);
+    await signIn(app, 'ilya@example.com');
+    await app.advance(12000);
+    const nameOf = (login: PersonaLogin) => app.mock.backend.store.users.findUnique('email', login)!.name;
+    expect(nameOf('dasha@example.com')).toBe('Дарья Новая');
+    await app.open('/settings');
+    const shown = textOf(byTestId(app, 'settings-profile-row')!);
+    expect([shown.includes(nameOf('ilya@example.com')), shown.includes('Дарья')]).toEqual([true, false]);
+    await app.unmount();
+  });
+
+  it('«Сдать на проверку» does not go on once the student has signed out: the check is not begun, for nobody', async () => {
+    const HOMEWORK = 'hw_dasha_first';
+    for (const next of ['ilya@example.com', 'dasha@example.com'] as const) {
+      const app = await visit({ as: 'dasha@example.com', url: `/student/homeworks/${HOMEWORK}` });
+      const check = jest.spyOn(app.runtime.api.studentWork, 'startHomeworkCheck');
+      const { unsentPhotos } = require('@/providers') as typeof import('@/providers'); // eslint-disable-line @typescript-eslint/no-require-imports
+      const { setSimulatedOffline } = require('@/services/network') as typeof import('@/services/network'); // eslint-disable-line @typescript-eslint/no-require-imports
+      // The shot has not gone up at once: it goes with his press, and the check is begun after it.
+      await app.rntl.act(async () => setSimulatedOffline(true));
+      await app.rntl.act(async () => void unsentPhotos.add({ kind: 'homework', id: HOMEWORK }, [{ uri: 'file:///cache/shot.jpg', name: 'shot.jpg', mimeType: 'image/jpeg', size: 300_000 }]));
+      await app.advance(1000);
+      await app.rntl.act(async () => setSimulatedOffline(false));
+      await app.advance(1000);
+      app.mock.controls.set('latency', { minMs: 8000, maxMs: 8000 });
+      await press(app, 'homework-check-start', 300);
+      app.mock.controls.set('latency', { minMs: 200, maxMs: 600 });
+      await app.rntl.act(async () => app.router.push('/settings'));
+      await app.advance(800);
+      await pressLogout(app);
+      await signIn(app, next);
+      await app.advance(12000);
+      expect(check).not.toHaveBeenCalled();
+      await app.unmount();
+    }
   });
 
   it('a stale 401 answered to the previous session does not sign out the user who signed in after it (#304)', async () => {
@@ -228,6 +280,32 @@ describe('session isolation, round 4', () => {
     await app.settle();
     expect(app.path()).toMatch(/^\/login/);
     expect(byTestId(app, 'login-token-notice')).toBeNull();
+    await app.unmount();
+  });
+
+  // A session that ends before anybody was shown leaves nobody behind it as well: the page of the sign-in had the dead client of it, and neither the contact of
+  // the school nor the legal documents opened until he had signed in (101-sync-contract §18.3, a).
+  it.each(['the server no longer knows the token', 'no connection at the start, then «Войти заново»'])('what is open to everybody is read after %s', async (how) => {
+    const isExpired = how.startsWith('the server');
+    const app = await visit({
+      url: '/login',
+      expectPath: null,
+      arrange: ({ mock }) => {
+        secureStoreFake.set('shbz.session.token', 'a-token-of-long-ago');
+        if (!isExpired) mock.controls.set('forceNextError', { method: 'shell.getMe', error: 'network', times: 1 });
+      },
+    });
+    if (!isExpired) {
+      const buttons = app.screen.getAllByRole('button');
+      await app.rntl.act(async () => {
+        app.rntl.fireEvent.press(buttons[buttons.length - 1]!);
+      });
+      await app.settle();
+    }
+    expect(app.path()).toMatch(/^\/login/);
+    expect(visibleText(app)).toContain('@shbz_teacher');
+    await app.open('/legal');
+    expect([byTestId(app, 'legal-error'), byTestId(app, 'legal-list') !== null]).toEqual([null, true]);
     await app.unmount();
   });
 

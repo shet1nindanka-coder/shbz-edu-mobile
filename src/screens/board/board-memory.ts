@@ -8,8 +8,8 @@ import { isForeignSheet } from '@/domain/whiteboard-owners';
 import type { FollowTarget, UndoEntry } from './board-logic';
 import type { SheetPlace } from './board-view';
 
-/** A prepared photo and the sheet it was taken for. */
-export type HeldPhoto = { file: PhotoUpload; width: number; height: number; at: number };
+/** A prepared photo and the sheet it was taken for. `id` — it has been on its way, under this one (`BoardEngine.uploadImage`). */
+export type HeldPhoto = { file: PhotoUpload; width: number; height: number; at: number; id?: string };
 
 export type BoardMemory = {
   page: number;

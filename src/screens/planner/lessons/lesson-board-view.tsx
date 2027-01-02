@@ -642,7 +642,7 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
           if (!inReview) workWith(participant.id);
           noteSeen(item);
           controller.dismissUndo();
-          controller.markResult(participant.id, item.id, result);
+          controller.markResult({ id: participant.id, name: participant.studentName }, item, result);
         }}
       />
     );

@@ -266,7 +266,7 @@ export interface MockBoards {
   callStudents(user: MockUser, lessonId: string, input: unknown): void;
   /**
    * The write of `POST /board/{lessonId}/images` (the site's `addWhiteboardImage`): access and phase again, then
-   * locked, page, another pupil's sheet, an existing id (a retry of the same upload resolves with that row without publishing), room.
+   * the own picture of this id (a retry of the same upload resolves with that row without publishing), locked, page, another pupil's sheet, a taken id, room.
    */
   addImage(user: MockUser, lessonId: string, input: BoardImageInput): WhiteboardItem;
   /**
@@ -921,16 +921,15 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
   const addImage = (user: MockUser, lessonId: string, input: BoardImageInput): WhiteboardItem => {
     const found = resolve(user, lessonId, true);
     const state = loadState(lessonId);
+    // A retry of the same upload resolves without publishing again, before anything is asked: the picture is there, and a lock that has fallen since its lost
+    // answer says nothing of it — refused, it was held by the app and put a second time (101-sync-contract §18.3, 3).
+    const existing = store.boardItems.get(input.id);
+    if (existing && existing.lessonId === lessonId && existing.authorId === user.id && existing.kind === "IMAGE") return toItem(existing);
     if (!canDrawOnWhiteboard(found.role, state)) throw locked();
     if (input.page >= state.pageCount) throw badPage();
     if (!canDrawOnSheet(found.role, user.id, state, input.page)) throw foreignSheet();
-
-    const existing = store.boardItems.get(input.id);
-    if (existing) {
-      // A retry of the same upload resolves without publishing again; an id of anything else is refused.
-      if (existing.lessonId === lessonId && existing.authorId === user.id && existing.kind === "IMAGE") return toItem(existing);
-      throw idTaken();
-    }
+    // An id of anything else is refused.
+    if (existing) throw idTaken();
     const room = store.transaction(() =>
       hasRoom(found.role, lessonId, user.id, { ...EMPTY_WHITEBOARD_USAGE, items: 1, images: 1, imageBytes: input.bytes }, [input.id]),
     );

@@ -213,11 +213,13 @@ export function writeFailureKind(error: unknown): ErrorKind {
   return 'other';
 }
 
+const touchedBy = (op: ClientOp): readonly string[] => (op.type === 'create' ? op.items.map(({ id }) => id) : op.type === 'update' ? [op.id] : op.type === 'state' ? [] : op.ids);
+
 /** See `BoardEngine.since`. */
 const newerThanRead = () => ({ state: null as StateEvent | null, ...marksOf([]) });
 
-/** Something of a save was skipped, or all of it `refused`: whether this item is as it was left here says the next read of the board. `there` null — it cannot be: a move that was refused. */
-type Doubt = { id: string; page: number; there: boolean | null; refused: boolean };
+/** Something of a save was skipped, or all of it `refused`: whether this item is on the board as it is on his sheet says the next read. `isMove` — it is not: a move that was refused. */
+type Doubt = { id: string; page: number; isMove: boolean; refused: boolean };
 
 /** «Сдать» waits for these (`saved`). */
 type Hold = { ids: Set<string>; done: (saved: boolean) => void };
@@ -295,8 +297,13 @@ export class BoardEngine {
   private echoed = false;
   private inFlight = false;
   private queueListener: ((unsent: readonly ClientOp[]) => void) | null = null;
-  /** The outbox of an app that was closed is going out (`takeUp`): once it has, the board is read as the server has it. */
+  /**
+   * Once the outbox is through, the board is read as the server has it: what an app that was closed had left is in it (`takeUp`), or something that somebody else
+   * has touched as well.
+   */
   private readsAfter = false;
+  /** What an event of somebody else has changed since he himself did something with it: his own echo behind it says that he was the later one. */
+  private readonly overruled = new Set<string>();
   /** In the order they were doubted; the next read of the board that BEGINS after it knows. */
   private readonly doubted: Doubt[] = [];
   private flushTimer: unknown = null;
@@ -550,6 +557,9 @@ export class BoardEngine {
   enqueue(op: ClientOp): void {
     if (op.type === 'update') this.queue = queueWithUpdate(this.queue, op);
     else this.queue.push(op);
+    for (const id of touchedBy(op)) this.overruled.delete(id);
+    // The server brings back its own version, and what somebody had done with it before it was rubbed out may have been told while he was away.
+    if (op.type === 'restore') this.readsAfter = true;
     // With a connection it is gone in a moment, and the page is not drawn anew for it.
     if (this.snapshot.connection === 'offline' && !this.snapshot.waiting) this.update({ waiting: true });
     this.scheduleFlush();
@@ -623,7 +633,7 @@ export class BoardEngine {
     this.echoed = false;
     const ops = mergeOps(batch);
     this.inFlight = true;
-    let retry = false;
+    let again: readonly ClientOp[] = [];
     try {
       const points = ops.reduce((sum, op) => sum + opPoints(op), 0);
       const result = await withTimeout(this.timers, this.api.applyOps({ clientId: this.clientId, ops }), SAVE_TIMEOUT_MS + points);
@@ -646,16 +656,18 @@ export class BoardEngine {
       }
       // The server skipped something (foreign, locked, a page too far): show the board as it really is.
       if (result.skipped > 0) {
-        this.doubt(ops, new Set(result.taken));
+        this.doubtSave(ops, new Set(result.taken));
         this.requestSnapshot();
       }
     } catch (error) {
       const kind = writeFailureKind(error);
       if (kind === 'closed') this.setClosed('expired');
-      else if (kind === 'retry') retry = true;
+      // A turn and a lock that have been heard back were applied, only the answer is lost: once more, they would go over what another leader has said since.
+      else if (kind === 'retry') again = this.echoed ? batch.filter(isLasting) : batch;
       else if (kind === 'other') {
+        this.noteConnection();
         this.toast({ kind: 'saveFailed', error: messageOf(error) });
-        this.doubt(ops, null);
+        this.doubtSave(ops, null);
         this.requestSnapshot();
       }
     } finally {
@@ -663,9 +675,8 @@ export class BoardEngine {
       this.batch = [];
     }
 
-    if (retry) {
-      // A turn that has been heard back was applied, only the answer is lost: once more, it would go over what another leader has said since.
-      this.queue.unshift(...(this.echoed ? batch.filter(isLasting) : batch));
+    if (again.length > 0) {
+      this.queue.unshift(...again);
       if (this.onSent) {
         this.dropFleeting();
         if (this.disposed) return;
@@ -682,6 +693,8 @@ export class BoardEngine {
       return;
     }
 
+    // Taken by the server, also when it is the echo that says so.
+    if (this.echoed) this.noteConnection();
     this.saveFailures = 0;
     // Through before the retry (with a new line, or once the connection is back): left there, the next failure would wait for its old long pause.
     if (this.retryTimer !== null) {
@@ -704,17 +717,15 @@ export class BoardEngine {
   }
 
   /** `taken` — those have gone out anew under another id; null — the whole save was refused. */
-  private doubt(ops: readonly ClientOp[], taken: ReadonlySet<string> | null): void {
+  private doubtSave(ops: readonly ClientOp[], taken: ReadonlySet<string> | null): void {
     const { created, removed, updated } = marksOf(ops);
-    const add = (ids: Iterable<string>, there: Doubt['there']) => {
-      for (const id of ids) {
-        const page = this.pageOf(id);
-        if (page !== undefined && !taken?.has(id)) this.doubted.push({ id, page, there, refused: taken === null });
-      }
-    };
-    add(created, true);
-    add(removed, false);
-    if (taken === null) add(updated.keys(), null);
+    for (const id of [...created, ...removed]) if (!taken?.has(id)) this.doubt(id, { refused: taken === null });
+    if (taken === null) for (const id of updated.keys()) this.doubt(id, { refused: true, isMove: true });
+  }
+
+  private doubt(id: string, { refused = false, isMove = false }: Partial<Pick<Doubt, 'refused' | 'isMove'>> = {}): void {
+    const page = this.pageOf(id);
+    if (page !== undefined) this.doubted.push({ id, page, isMove, refused });
   }
 
   /** Items the server has not got as they are here: a line, a move, something rubbed out, a picture. */
@@ -934,10 +945,11 @@ export class BoardEngine {
 
   /**
    * Puts a picture on the board at once (from the device) and uploads it. Without a connection it stays and waits, as a line does — a shot of a solution may
-   * exist nowhere else —; refused, it is taken off.
+   * exist nowhere else —; refused, it is taken off. `sent` — the id it was refused under because drawing was off: of an attempt whose answer was lost the
+   * server may have it all the same, and under another id it stood there twice.
    */
-  uploadImage(file: PhotoUpload, data: ImageData, page: number): string {
-    const id = this.newId();
+  uploadImage(file: PhotoUpload, data: ImageData, page: number, sent?: string): string {
+    const id = sent ?? this.newId();
     this.localImageUris.set(id, file.uri);
     this.localImageFiles.set(id, file);
     this.items.set(id, { id, page, kind: 'IMAGE', authorId: this.userId, data, createdAt: new Date(this.timers.now()).toISOString() });
@@ -946,18 +958,23 @@ export class BoardEngine {
     this.bump();
     void (async () => {
       try {
-        await this.sendImage({ clientId: this.clientId, id, page, ...data, file });
+        const isRepeat = await this.sendImage({ clientId: this.clientId, id, page, ...data, file });
         this.uploads.delete(id);
         if (this.disposed) return;
         this.noteConnection();
         if (this.resyncing) this.since.created.add(id);
-        // What he has done with it while it was on its way — taken it off, moved it, made it larger — was before the server knew of it, and was skipped.
-        const item = this.items.get(id);
-        if (!item) this.enqueue({ type: 'remove', ids: [id] });
-        else if (item.data !== data) this.enqueue({ type: 'update', id, data: item.data });
+        // What he has done with it while it was on its way — moved it, made it larger, taken it off — was before the server knew of it, and was skipped.
+        const item = this.items.get(id) ?? this.graveyard.get(id);
+        if (item && item.data !== data) this.enqueue({ type: 'update', id, data: item.data });
+        if (!this.items.has(id)) this.enqueue({ type: 'remove', ids: [id] });
+        // It may have been there since an attempt whose answer was lost, and the teacher may have moved it or rubbed it out: the next read of the board knows.
+        if (isRepeat || sent !== undefined) {
+          this.doubt(id);
+          this.requestSnapshot();
+        }
       } catch (error) {
         this.uploads.delete(id);
-        if (!this.disposed) this.takeBack(id, { file, width: data.w, height: data.h, at: page }, error);
+        if (!this.disposed) this.takeBack(id, { id, file, width: data.w, height: data.h, at: page }, error);
       }
       if (this.snapshot.waiting && !this.unsent) this.update({ waiting: false });
       this.tellSaved();
@@ -966,16 +983,17 @@ export class BoardEngine {
     return id;
   }
 
-  /** The server does not take this picture. */
+  /** The server does not take this picture: it has answered, whatever there was before. */
   private takeBack(id: string, photo: HeldPhoto, error: unknown): void {
+    this.noteConnection();
     const isThere = this.items.has(id);
     this.removeLocal([id]);
     this.forgetSteps(id);
     if (writeFailureKind(error) === 'closed') this.setClosed('expired');
-    this.tellSaved([id]);
+    this.tellSaved(isThere ? [id] : []);
     const isLocked = isApiError(error) && error.code === 'boardLocked';
-    // The app may not know of the lock yet, or any more.
-    if (isLocked) this.requestSnapshot();
+    // The app may not know of the lock yet, or any more; and the picture may be there all the same, since an attempt whose answer was lost.
+    this.requestSnapshot();
     if (!isThere) return;
     if (isLocked && this.photoListener) this.photoListener(photo);
     else this.toast({ kind: 'imageFailed', error: messageOf(error) });
@@ -983,15 +1001,15 @@ export class BoardEngine {
 
   /**
    * One upload, until the server has said something about it; the same id is recognised. Without a connection it is asked again after the pauses of a save, and at
-   * once when the connection is back; while the board is busy with the writes of the others — a few times.
+   * once when the connection is back; while the board is busy with the writes of the others — a few times. True — an attempt before this one got no answer.
    */
-  private async sendImage(input: Parameters<BoardEngineApi['uploadImage']>[0]): Promise<void> {
+  private async sendImage(input: Parameters<BoardEngineApi['uploadImage']>[0]): Promise<boolean> {
     let busy = 0;
     let failures = 0;
     for (;;) {
       try {
         await withTimeout(this.timers, this.api.uploadImage(input), LONG_TIMEOUT_MS);
-        return;
+        return failures > 0;
       } catch (error) {
         if (this.disposed) throw error;
         if (isBusy(error) && busy < IMAGE_BUSY_RETRIES) {
@@ -1097,12 +1115,13 @@ export class BoardEngine {
         return 'stop';
       }
       const { created, removed, updated } = markOps(this.since, this.unconfirmed);
-      // Of a picture on its way: whether he has taken it off again.
-      for (const id of this.uploads) (this.items.has(id) ? created : removed).add(id);
+      // Of a picture on its way: whether he has taken it off again. And what was doubted after this read had begun stays as it is here: the next one knows.
+      for (const id of [...this.uploads, ...this.doubted.slice(asked).map((doubt) => doubt.id)]) (this.items.has(id) ? created : removed).add(id);
+      const before = this.items;
       this.items = resyncItems({
         snapshot: view.snapshot.items,
         buffered: this.buffered,
-        local: this.items,
+        local: before,
         pendingCreate: created,
         pendingRemove: removed,
         pendingUpdate: updated,
@@ -1111,7 +1130,7 @@ export class BoardEngine {
       this.restoreUndo();
       // The teacher has turned, or has switched drawing off, while the answer was on its way: whoever followed him was led back.
       this.receiveState(this.since.state?.state ?? view.snapshot.state, this.since.state?.clientId ?? null);
-      this.sayLost(this.doubted.splice(0, asked));
+      this.sayLost(this.doubted.splice(0, asked), before);
       return 'ok';
     } catch (error) {
       if (isOver()) return 'stop';
@@ -1131,15 +1150,16 @@ export class BoardEngine {
 
   /**
    * A line the server has skipped, as the board that was just read has it. Its sheet can be somebody else's only when the board was deleted and begun anew:
-   * with «Отправим, когда появится связь» over it, it was lost without a word (round 10; 101-sync-board §2.8).
+   * with «Отправим, когда появится связь» over it, it was lost without a word (round 10; 101-sync-board §2.8). `before` — his sheet until this read, with all
+   * that he and the others have done on it since the doubt.
    */
-  private sayLost(doubted: readonly Doubt[]): void {
+  private sayLost(doubted: readonly Doubt[], before: ReadonlyMap<string, WhiteboardItem>): void {
     const { created, removed } = marksOf(this.unconfirmed);
     // Touched again since: that is still on its way.
-    const lost = doubted.filter(({ id, there }) => !created.has(id) && !removed.has(id) && (there === null || this.items.has(id) !== there));
+    const lost = doubted.filter(({ id, isMove }) => !created.has(id) && !removed.has(id) && (isMove || this.items.has(id) !== before.has(id)));
     const { state } = this.snapshot;
     const why = (page: number) => (page >= state.pageCount ? 'badPage' : isForeignSheet(this.role, this.userId, state, page) ? 'foreignSheet' : null);
-    const reason = lost.map(({ page, there }) => (there ? why(page) : null)).find((found) => found !== null);
+    const reason = lost.map(({ id, page, isMove }) => (!isMove && before.has(id) ? why(page) : null)).find((found) => found !== null);
     if (reason) this.toast({ kind: 'lineLost', why: reason });
     this.tellSaved(lost.map(({ id }) => id));
   }
@@ -1182,7 +1202,13 @@ export class BoardEngine {
     // The own echo — by client and author: a clientId is visible to all, a forged one must not hide edits.
     if ('clientId' in event && event.clientId === this.clientId) {
       const actor = event.type === 'live' ? event.authorId : event.type === 'cursor' ? event.userId : 'actorId' in event ? event.actorId : undefined;
-      if (actor === undefined || actor === this.userId) return;
+      if (actor === undefined || actor === this.userId) {
+        // … though it says who was the later one: what somebody else has done with the same thing was told before it, and lies over his own here.
+        const ids = event.type === 'items' ? [...event.items.map(({ id }) => id), ...event.removed].filter((id) => this.overruled.has(id)) : [];
+        ids.forEach((id) => this.doubt(id));
+        if (ids.length > 0) this.requestSnapshot();
+        return;
+      }
     }
     if (presence?.(event)) return;
     if (event.type === 'live') {
@@ -1191,7 +1217,17 @@ export class BoardEngine {
     }
     if (event.type === 'items') {
       if (this.resyncing) this.buffered.push({ items: event.items, removed: event.removed });
+      // What he has done with a thing himself lies over what somebody else has done with it, as over a read of the board: the server takes his after this. Or has
+      // taken it before, and only its answer is late: once that has come, the board is read.
+      const { created, removed, updated } = marksOf(this.unconfirmed);
       for (const item of event.items) {
+        if (updated.has(item.id) || removed.has(item.id)) {
+          this.readsAfter = true;
+          // «Отменить» brings back what it is now, not what it was when he rubbed it out.
+          if (!updated.has(item.id)) this.graveyard.set(item.id, item);
+          continue;
+        }
+        this.overruled.add(item.id);
         // Somebody else has changed it after the own save.
         this.since.updated.delete(item.id);
         this.since.removed.delete(item.id);
@@ -1201,7 +1237,9 @@ export class BoardEngine {
       }
       for (const id of event.removed) {
         const item = this.items.get(id);
-        if (item) {
+        if (item && created.has(id)) this.readsAfter = true;
+        else if (item) {
+          this.overruled.add(id);
           this.graveyard.set(id, item);
           this.items.delete(id);
         }
@@ -1462,11 +1500,12 @@ export class BoardEngine {
     return this.disposed;
   }
 
-  /** Stops every timer; queued ops stay (a remount with `start` sends them). */
+  /** Stops every timer; queued ops stay (a remount with `start` sends them). Whoever waits for what has not arrived by now is told so: it will not. */
   dispose(): void {
     this.disposed = true;
     this.onSent = null;
     this.tellSaved();
+    for (const hold of [...this.holds]) hold.done(false);
     this.stopLooking();
     for (const handle of [this.flushTimer, this.retryTimer]) {
       if (handle !== null) this.timers.clearTimeout(handle);

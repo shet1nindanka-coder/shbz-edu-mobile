@@ -1,6 +1,6 @@
 // Pure rules of the "Lessons" segment of the student card (docs/spec/04-teacher-students.md S6, §3.11 –
 // §3.13, §5.2; 95-sync-teacher-students §2.9). No React, no RN imports — unit-tested in tests/teacher-card.test.ts.
-import type { LessonBankTopic, LessonBoardItem, LessonItemResult, LessonPlanStatus, ScheduleLessonDto, TeacherStudentLesson } from '@/api/types';
+import type { LessonBankTopic, LessonBoardItem, LessonPlanStatus, ScheduleLessonDto, TeacherStudentLesson } from '@/api/types';
 import { LIMITS } from '@/api/types/limits';
 import type { PickerTopic } from '@/components/lesson-number-picker/logic';
 import { lessonRunning } from '@/components/lesson-row/logic';
@@ -264,14 +264,6 @@ type LessonsData = { lessons: TeacherStudentLesson[] };
 
 function patchLesson(data: LessonsData, lessonId: string, update: (lesson: TeacherStudentLesson) => TeacherStudentLesson): LessonsData {
   return { ...data, lessons: data.lessons.map((lesson) => (lesson.id === lessonId ? update(lesson) : lesson)) };
-}
-
-/** Optimistic lesson result of one item, and the server's answer afterwards. */
-export function patchItemResult(data: LessonsData, lessonId: string, itemId: string, result: LessonItemResult | null): LessonsData {
-  return patchLesson(data, lessonId, (lesson) => ({
-    ...lesson,
-    items: lesson.items.map((item) => (item.id === itemId ? { ...item, result } : item)),
-  }));
 }
 
 /** The set after a save: the response is the whole set of board items; the card keeps its six fields. */

@@ -646,6 +646,8 @@ describe("the teacher's note about a student goes through the same queue", () =>
     await mock.api.teacherStudents.setStudentAiProfile(id, { speed: 4, aiNote: "старая" });
     const { storage } = memoryStorage();
     const writes: { speed: number | null; aiNote: string | null }[] = [];
+    /** Grows with a sign-out (`AppRuntime.endedSessions`). */
+    const sessions = { ended: 0 };
     const api = {
       ...mock.api,
       teacherStudents: {
@@ -660,11 +662,11 @@ describe("the teacher's note about a student goes through the same queue", () =>
     /** One run of the app: its own memory over the same disk. */
     const run = () => {
       const queryClient = new QueryClient();
-      const queue = createPendingWritesQueue<{ api: ApiClient; queryClient: QueryClient }>({ storage, getContext: () => ({ api, queryClient }), getUserId: () => user.id, isRetryable: isPendingWriteRetryable, isHeld: isPendingWriteHeld, keepRefused: keepPendingWriteRefusal });
+      const queue = createPendingWritesQueue<{ api: ApiClient; queryClient: QueryClient; isOver: () => boolean }>({ storage, getContext: () => { const { ended } = sessions; return { api, queryClient, isOver: () => sessions.ended !== ended }; }, getUserId: () => user.id, isRetryable: isPendingWriteRetryable, isHeld: isPendingWriteHeld, keepRefused: keepPendingWriteRefusal });
       queue.register<StudentProfilePayload>(STUDENT_PROFILE_WRITE, sendStudentProfile, isStudentProfilePayload);
       return { queue, queryClient };
     };
-    return { mock, id, writes, run };
+    return { mock, id, writes, run, sessions };
   }
   const overviewKey = (id: string) => ["teacherStudents", "getStudentOverview", id];
 
@@ -704,6 +706,22 @@ describe("the teacher's note about a student goes through the same queue", () =>
     await mock.api.shell.acceptTerms();
     assert.deepEqual(await queue.flush(), { sent: 1, rejected: 0, remaining: 0 });
     assert.deepEqual(writes, [{ speed: 5, aiNote: "без звонка не решает, 27.12" }]);
+  });
+
+  // 101-sync-contract §18.3, 1: the page is read first, and the note went out after that read in the name of whoever had signed in since.
+  it("signed out while the page is read before it, it is not sent and not lost: it waits for him", async () => {
+    for (const how of ["the read comes", "the read is cancelled by the sign-out"]) {
+      const { id, writes, run, sessions } = await teacher();
+      const { queue, queryClient } = run();
+      const submitted = queue.submit(STUDENT_PROFILE_WRITE, id, { aiNote: "путает знаки" });
+      for (let turn = 0; turn < 20 && !queryClient.isFetching(); turn += 1) await Promise.resolve();
+      assert.equal(queryClient.isFetching(), 1, how);
+      sessions.ended += 1;
+      if (how !== "the read comes") queryClient.clear();
+      assert.equal((await submitted).status, "queued", how);
+      assert.deepEqual([writes, queue.get(STUDENT_PROFILE_WRITE, id)?.refusal], [[], undefined], how);
+      assert.deepEqual(await queue.flush(), { sent: 1, rejected: 0, remaining: 0 }, how);
+    }
   });
 
   it("an entry of another shape is dropped when read; nothing changed is nothing to send", () => {

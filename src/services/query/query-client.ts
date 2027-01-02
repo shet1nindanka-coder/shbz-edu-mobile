@@ -13,7 +13,7 @@
  *   retry — a typed note: the student's question to a number, the teacher's note about a student — goes through the
  *   pending-writes queue (`pending-writes.ts`).
  */
-import { CancelledError, QueryClient, onlineManager, type Query } from '@tanstack/react-query';
+import { CancelledError, MutationCache, QueryClient, onlineManager, type Query } from '@tanstack/react-query';
 import type { PersistQueryClientProviderProps } from '@tanstack/react-query-persist-client';
 
 import type { KeyValueStorage } from '../preferences';
@@ -110,13 +110,36 @@ export function destroyOrphanedQueries(client: QueryClient): () => void {
 
 function noop(): void {}
 
+/**
+ * What one user has begun neither speaks nor acts once another is signed in (101-sync-contract §18.3). `clear()` takes his mutations out of the cache, but they
+ * run on, and their callbacks write under keys two users share («Решение с доски не сдано: выбери номер» of the former pupil), put the name of the former user
+ * over the new one, install his rotated token. So the callbacks of a mutation whose session is over are not called: it waits here for good.
+ * What it still has to ask of the server is stopped by its client (`apiOfSession`).
+ */
+function silentAfterItsSession(endedSessions: () => number): MutationCache {
+  const begunIn = new WeakMap<object, number>();
+  const unlessOver = (mutation: object) => (begunIn.get(mutation) === endedSessions() ? undefined : new Promise(() => undefined));
+  const cache = new MutationCache({
+    onSuccess: (_data, _variables, _context, mutation) => unlessOver(mutation),
+    onError: (_error, _variables, _context, mutation) => unlessOver(mutation),
+    onSettled: (_data, _error, _variables, _context, mutation) => unlessOver(mutation),
+  });
+  cache.subscribe((event) => {
+    if (event.type === 'added') begunIn.set(event.mutation, endedSessions());
+  });
+  return cache;
+}
+
 export type AppQueryClientOptions = {
   /** Pause before the one retry; tests shorten it. */
   retryDelayMs?: number;
+  /** How many sessions have ended (`AppRuntime.endedSessions`). */
+  endedSessions?: () => number;
 };
 
 export function createAppQueryClient(options: AppQueryClientOptions = {}): QueryClient {
   const client = new QueryClient({
+    mutationCache: silentAfterItsSession(options.endedSessions ?? (() => 0)),
     defaultOptions: {
       queries: {
         networkMode: 'offlineFirst',

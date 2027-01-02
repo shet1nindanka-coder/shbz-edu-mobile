@@ -9,7 +9,6 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { DEVICE_ZONE } from '@/domain/time-zone';
 import { I18nProvider } from '@/i18n';
-import { FileServiceProvider } from '@/services/files';
 import { startNetworkMonitor } from '@/services/network';
 import { createPersistOptions, markRestoredQueriesStale } from '@/services/query';
 import { ThemeProvider, useAppFonts, useTheme, type ThemeMode } from '@/theme';
@@ -83,12 +82,10 @@ function Themed({ children }: { children: ReactNode }) {
       <I18nProvider locale={preferences.locale} onChangeLocale={setLocale} zoneEpoch={zoneEpoch}>
         {fontsReady ? (
           <PersistQueryClientProvider client={getQueryClient()} persistOptions={persistOptions} onSuccess={onCacheRestored}>
-            <FileServiceProvider service={runtime.files}>
-              <SessionProvider>
-                <ShellEffects />
-                {children}
-              </SessionProvider>
-            </FileServiceProvider>
+            <SessionProvider>
+              <ShellEffects />
+              {children}
+            </SessionProvider>
           </PersistQueryClientProvider>
         ) : null}
         <LaunchCurtain fontsReady={fontsReady} />

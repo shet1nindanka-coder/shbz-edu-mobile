@@ -124,6 +124,35 @@ test("the second is refused: the number goes back to the first, which the server
   assert.equal(press.presses().has("n1"), false);
 });
 
+test("what the server has taken stays with the time it was written, also under a press that is on its way and one that is refused; the refusal says why", async () => {
+  const press = createLastPress(same);
+  const { sent, send, settle } = server();
+  const refusal = new Error("429");
+  const why: unknown[] = [];
+  let clock = 100;
+  const steps = { send, savedAt: () => (clock += 1), refused: (_last: Mark, error: unknown) => why.push(error) };
+  let told = 0;
+  press.subscribe(() => (told += 1));
+
+  press.press("n1", mark("YELLOW"));
+  const first = press.run("n1", steps);
+  sent[0].answer();
+  await first;
+  const before = press.saved();
+  assert.deepEqual([[...before], told], [[["n1", { value: mark("YELLOW"), at: 101 }]], 2]);
+
+  press.press("n1", mark("GREEN"));
+  const second = press.run("n1", steps);
+  press.press("n1", mark("RED"));
+  assert.equal(press.saved(), before, "the same map until something is saved");
+  sent[1].answer();
+  await settle();
+  sent[2].answer(refusal);
+  await assert.rejects(second);
+  assert.deepEqual([...press.saved()], [["n1", { value: mark("GREEN"), at: 102 }]]);
+  assert.deepEqual(why, [refusal]);
+});
+
 test("signed out meanwhile: the press that waits is not sent in the name of the next one, and a refusal is nobody's", async () => {
   let session = 1;
   const press = createLastPress(same, () => session);

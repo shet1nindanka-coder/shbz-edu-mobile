@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { QueryObserver, timeoutManager, type ManagedTimerId, type TimeoutProvider } from "@tanstack/query-core";
+import { MutationObserver, QueryObserver, timeoutManager, type ManagedTimerId, type TimeoutProvider } from "@tanstack/query-core";
 
 import { API_MEMBERS, type ApiClient } from "@/api/client";
 import { ApiError, isApiError, isSessionExpired } from "@/api/errors";
@@ -17,6 +17,7 @@ import { isPendingWriteRetryable, keepPendingWriteRefusal } from "@/services/que
 import { PENDING_WRITES_STORAGE_KEY, createPendingWritesQueue } from "@/services/query/pending-writes";
 import { createAppQueryClient } from "@/services/query/query-client";
 import { guardApiClient } from "@/services/session/guard-api-client";
+import { apiOfSession } from "@/services/session/api-of-session";
 import { createSessionTokenSlot } from "@/services/session/session-generation";
 
 const NUMBER = "num_120";
@@ -596,5 +597,102 @@ describe("query client: queries cleared while observed do not linger (#309)", ()
         clearInterval: (id) => clearInterval(id as ReturnType<typeof setInterval>),
       });
     }
+  });
+});
+
+// 101-sync-contract §18.3, 1 and 2: Полина had pressed «Сдать» and signed out; Артём, signed in since, was told of her frame, and it was handed in as his.
+describe("what one user has begun neither speaks nor acts once another is signed in", () => {
+  function phone() {
+    const sent: string[] = [];
+    const answers: (() => void)[] = [];
+    let who = "";
+    const slot = createSessionTokenSlot((token) => (who = token ?? "nobody"));
+    const call = (name: string) => () => {
+      sent.push(`${name} as ${who}`);
+      return new Promise<string>((resolve, reject) => answers.push(() => (name === "fails" ? reject(ApiError.network("")) : resolve(name))));
+    };
+    const fake = {
+      ...Object.fromEntries(API_MEMBERS.map((member) => [member, {}])),
+      board: { uploadImage: call("upload"), submitRegion: call("submit"), applyOps: call("fails"), subscribe: () => () => "off" },
+    } as unknown as ApiClient;
+    /** The client of the pages that are opened now. */
+    const pages = () => {
+      const ended = slot.ended();
+      return apiOfSession(fake, () => slot.ended() !== ended) as unknown as { board: Record<"uploadImage" | "submitRegion" | "applyOps" | "subscribe", () => Promise<string>> };
+    };
+    const answer = async () => {
+      answers.splice(0).forEach((go) => go());
+      await flushMicrotasks();
+    };
+    return { slot, sent, pages, answer };
+  }
+
+  it("of «upload, then submit» the second request does not go in the next name, and an answer on its way is told to nobody", async () => {
+    for (const how of ["signed out", "another", "the same one again"]) {
+      const { slot, sent, pages, answer } = phone();
+      slot.set("polina");
+      const { board } = pages();
+      const told: string[] = [];
+      const say = (chain: Promise<unknown>) => void chain.then((value) => told.push(String(value)), (error: unknown) => told.push(String(error)));
+      say(board.uploadImage().then(() => board.submitRegion()));
+      say(board.applyOps());
+      slot.set(null);
+      if (how !== "signed out") slot.set(how === "another" ? "artem" : "polina-2");
+      await answer();
+      assert.deepEqual(told, []);
+      // Whoever asks it now — a page that is just leaving — hears what the server says to who has no session; nothing has left the phone.
+      await assert.rejects(board.submitRegion(), (error: unknown) => isSessionExpired(error));
+      assert.equal((board.subscribe() as unknown as () => string)(), "off", "what answers at once still does");
+      await answer();
+      assert.deepEqual([sent, told], [["upload as polina", "fails as polina"], []], how);
+      say(pages().board.submitRegion());
+      await answer();
+      assert.deepEqual(told, ["submit"]);
+    }
+  });
+
+  it("a changed password is the same session: the chain goes on with the new token", async () => {
+    const { slot, sent, pages, answer } = phone();
+    slot.set("polina");
+    const { board } = pages();
+    const chain = board.uploadImage().then(() => board.submitRegion());
+    slot.set("polina-rotated");
+    await answer();
+    await answer();
+    assert.equal(await chain, "submit");
+    assert.deepEqual(sent, ["upload as polina", "submit as polina-rotated"]);
+  });
+
+  it("the callbacks of a mutation go with its session, whatever it waited for; of the one that is on they are called", async () => {
+    let ended = 0;
+    const client = createAppQueryClient({ endedSessions: () => ended });
+    const told: string[] = [];
+    const press = (fails: boolean) => {
+      let go = () => undefined as void;
+      const waits = new Promise<void>((resolve, reject) => (go = () => (fails ? reject(new Error()) : resolve())));
+      const observer = new MutationObserver<void, Error, void>(client, {
+        mutationFn: () => waits,
+        retry: false,
+        onSuccess: () => void told.push("success"),
+        onError: () => void told.push("error"),
+        onSettled: () => void told.push("settled"),
+      });
+      observer.mutate().catch(() => undefined);
+      return async () => {
+        go();
+        await flushMicrotasks();
+      };
+    };
+    for (const fails of [false, true]) await press(fails)();
+    assert.deepEqual(told.splice(0), ["success", "settled", "error", "settled"]);
+    const waiting = [press(false), press(true)];
+    await flushMicrotasks();
+    client.clear();
+    ended += 1;
+    for (const go of waiting) await go();
+    assert.deepEqual(told, []);
+    await press(false)();
+    assert.deepEqual(told, ["success", "settled"]);
+    client.clear();
   });
 });

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { failedActionText, isNetworkError, isNotFoundError, qk, useApi } from '@/api';
 import type { LessonBoardModel, LessonItemResult, TeacherStudentLesson } from '@/api/types';
 import { POLLING } from '@/api/types/limits';
-import { lessonMark, notePlanRequested, planRequestedAtOf, putMarkOnBoard, sameLessonMark, type LessonMark } from '@/components/lessons';
+import { lessonMark, notePlanRequested, planRequestedAtOf, pressLessonMark, sameLessonMark, sendLessonMark, type LessonMark, type PressedNumber } from '@/components/lessons';
+import { useMarksWait } from '@/components/lost-marks';
 import { useLostPicks } from '@/components/lost-picks';
 import { useRetryWait } from '@/components/retry-wait';
 import { serverClockOffset } from '@/domain/server-clock';
@@ -18,7 +19,6 @@ import {
   lessonPlanState,
   lessonSetIds,
   markLessonPending,
-  patchItemResult,
   patchLessonItems,
   planSettled,
   setWithNumbers,
@@ -28,16 +28,15 @@ import {
   type LessonPlanState,
   type LessonSetIds,
 } from './lessons-logic';
-import { useRefetchOnFocus, useScreenLive } from '@/navigation';
+import { useRefetchOnFocus, useScreenFocused, useScreenLive } from '@/navigation';
 import { useNowTick } from '@/services/clock';
-import { dropLostMark, keepLostMark, lastPressOf, settleLostMarks, useLastPresses } from '@/services/lost-marks';
+import { forgetRefusals, settleLostMarks, useLastPresses } from '@/services/lost-marks';
 
 /** What one lesson is busy with: its set-editing controls are disabled meanwhile. */
 export type LessonBusy = 'items' | 'regenerate';
 
 type LessonsData = { lessons: TeacherStudentLesson[] };
 type Results = Record<string, LessonItemResult | null>;
-const marksOf = (lessonId: string) => lastPressOf<LessonMark>(`lesson:${lessonId}`, sameLessonMark);
 
 function without<T>(record: Record<string, T>, ids: readonly string[]): Record<string, T> {
   const next = { ...record };
@@ -49,7 +48,7 @@ function without<T>(record: Record<string, T>, ids: readonly string[]): Record<s
  * Data and writes of the "Lessons" segment (docs/spec/04-teacher-students.md S6, §3.11 – §3.13, §5.2):
  * the student's lessons, the 2.5 s plan-status poll while a plan is being built, optimistic lesson
  * results, set editing and "Retry" of the AI selection. Errors are kept per lesson — they are shown
- * inside the card the action was taken in. A result that was not saved is remembered in the memory of the lesson's own page
+ * inside the card the action was taken in. A result that was not saved is remembered, with the reason, in the memory of the lesson's own page
  * (`@/services/lost-marks`): both pages say it, whichever it was pressed on. While one is being saved the next press is shown, waits and goes after it
  * (`@/domain/last-press`, 101 §10.1).
  */
@@ -78,11 +77,10 @@ export function useStudentLessons(studentId: string, studentName: string) {
   const savingItemIds = useMemo(() => [...presses.keys()], [presses]);
   const [busy, setBusy] = useState<Record<string, LessonBusy>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  // One countdown per rate-limit bucket: results 240 / 60 s, set saves 60 / 60 s, plan 10 / 60 s.
-  const resultWait = useRetryWait();
+  // One countdown per rate-limit bucket: results 240 / 60 s (the same as on the pages of the lessons), set saves 60 / 60 s, plan 10 / 60 s.
+  const resultWait = useMarksWait('lesson');
   const itemsWait = useRetryWait();
   const planWait = useRetryWait();
-  const noteResultWait = resultWait.note;
   const noteItemsWait = itemsWait.note;
   const notePlanWait = planWait.note;
 
@@ -106,6 +104,11 @@ export function useStudentLessons(studentId: string, studentName: string) {
   const fail = useCallback((lessonId: string, error: unknown, fallback: string) => {
     setErrors((current) => ({ ...current, [lessonId]: failedActionText(error, fallback) }));
   }, []);
+  /** What was said about the last action of these lessons has been read, or the teacher does something else there: also what the server said of a mark of his. */
+  const forgetErrors = (of: readonly TeacherStudentLesson[]) => {
+    setErrors((current) => without(current, of.map(({ id }) => id)));
+    for (const { id, participantId } of of) forgetRefusals(`lesson:${id}`, participantId);
+  };
 
   // ───────────────────────────── plan generation poll ─────────────────────────────
 
@@ -149,43 +152,40 @@ export function useStudentLessons(studentId: string, studentName: string) {
   // ───────────────────────────── lesson result of one item ─────────────────────────────
 
   const result = useMutation({
-    // The loop is here, not in the callbacks: a page that is left does not drop the press that waits.
-    mutationFn: ({ lesson, item }: { lesson: TeacherStudentLesson; item: LessonItem }) =>
-      marksOf(lesson.id).run(item.id, {
-        send: (mark) => api.planner.setItemResult(lesson.id, lesson.participantId, item.id, mark.result),
-        // What the number goes back to when the next press is refused.
-        taken: ({ markedAt }, { result: saved, studentStatus }) => {
-          patch((current) => patchItemResult(current, lesson.id, item.id, saved));
-          putMarkOnBoard(queryClient, lesson.id, item.id, { result: saved, studentStatus, markedAt });
-        },
-        refused: ({ result: value }) =>
-          keepLostMark(`lesson:${lesson.id}`, { key: item.id, number: item.number, who: { id: lesson.participantId, name: studentName }, value, at: Date.now() }),
-      }),
-    onError: (error, { lesson }) => {
-      // invalidResult, itemNotFound, rateLimited, no connection: the optimistic mark is taken back, and the number says so itself (`refused`).
-      // What the server said about it stands at the lesson.
-      if (!isNetworkError(error)) fail(lesson.id, error, t.errors.saveResult);
-      noteResultWait(error);
-    },
+    // The loop is in there, not in the callbacks: a page that is left does not drop the press that waits. What comes of it — the mark, or why it was refused and
+    // for how long marks wait — is told to every page of the lesson.
+    mutationFn: (pressed: PressedNumber) => sendLessonMark(api, queryClient, pressed),
     // The result mirrors onto the number's colour: the review, the assign board and the lesson board.
     onSettled: () => invalidateStudentData(queryClient),
   });
 
   /** A press is shown at once, whatever is on its way; what is on its way takes it along. */
   const markResult = (lesson: TeacherStudentLesson, item: LessonItem, value: LessonItemResult | null) => {
-    dropLostMark(`lesson:${lesson.id}`, item.id);
-    setErrors((current) => without(current, [lesson.id]));
-    if (marksOf(lesson.id).press(item.id, lessonMark(value, Date.now() + (boardOffsetOf(lesson.id) ?? 0)))) result.mutate({ lesson, item });
+    forgetErrors([lesson]);
+    const pressed = { lessonId: lesson.id, participantId: lesson.participantId, studentName, itemId: item.id, number: item.number };
+    if (pressLessonMark(pressed, lessonMark(value, Date.now() + (boardOffsetOf(lesson.id) ?? 0)))) result.mutate(pressed);
   };
 
   const readAt = list.dataUpdatedAt;
+  const focused = useScreenFocused();
   useEffect(() => {
-    for (const lesson of data?.lessons ?? []) settleLostMarks(`lesson:${lesson.id}`, readAt, (key) => {
-      const item = lesson.items.find((entry) => entry.id === key);
-      // The numbers of the other students of the lesson are not in this list: their marks are none of its business.
-      return item ? item.result : 'unknown';
-    });
-  }, [data, readAt]);
+    for (const lesson of data?.lessons ?? []) {
+      settleLostMarks(
+        `lesson:${lesson.id}`,
+        readAt,
+        (key, { who }) => {
+          const item = lesson.items.find((entry) => entry.id === key);
+          if (item) return item.result;
+          // The numbers of the other students of the lesson are not in this list: their marks are none of its business.
+          return focused && who?.id === lesson.participantId ? undefined : 'unknown';
+        },
+        // As on the lesson's own page: refused because another leader has taken the number out, it is said by the page in front, once.
+        ({ refusal }) => {
+          if (isNotFoundError(refusal)) fail(lesson.id, refusal, t.errors.saveResult);
+        },
+      );
+    }
+  }, [data, readAt, focused, fail, t.errors.saveResult]);
 
   // ───────────────────────────── the set ─────────────────────────────
 
@@ -215,7 +215,7 @@ export function useStudentLessons(studentId: string, studentName: string) {
       ),
     onMutate: (input) => {
       setBusy((current) => ({ ...current, [input.lesson.id]: 'items' }));
-      setErrors((current) => without(current, [input.lesson.id]));
+      forgetErrors([input.lesson]);
     },
     onSuccess: (saved, input) => patch((current) => patchLessonItems(current, input.lesson.id, saved)),
     onError: (error, input) => {
@@ -237,7 +237,7 @@ export function useStudentLessons(studentId: string, studentName: string) {
     mutationFn: (lesson: TeacherStudentLesson) => api.planner.regenerateParticipant(lesson.id, lesson.participantId),
     onMutate: (lesson) => {
       setBusy((current) => ({ ...current, [lesson.id]: 'regenerate' }));
-      setErrors((current) => without(current, [lesson.id]));
+      forgetErrors([lesson]);
     },
     onSuccess: (response, lesson) => {
       notePlanRequested(lesson.participantId, response.planRequestedAt);
@@ -299,7 +299,7 @@ export function useStudentLessons(studentId: string, studentName: string) {
     addNumbers: (lesson: TeacherStudentLesson, homeworkNumberIds: readonly string[], toExtra: boolean) =>
       saveItems(lesson, setWithNumbers(lessonSetIds(lesson.items), homeworkNumberIds, toExtra), true),
     regenerate: (lesson: TeacherStudentLesson) => regenerate.mutate(lesson),
-    dismissError: (lessonId: string) => setErrors((current) => without(current, [lessonId])),
-    dismissErrors: () => setErrors({}),
+    dismissError: (lesson: TeacherStudentLesson) => forgetErrors([lesson]),
+    dismissErrors: () => forgetErrors(data?.lessons ?? []),
   };
 }

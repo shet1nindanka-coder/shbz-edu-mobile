@@ -2,7 +2,7 @@
 // (`pending-writes.ts`). No React: unit-tested in tests/shell-pending-writes.test.ts.
 import type { QueryClient } from '@tanstack/react-query';
 
-import { qk } from '@/api';
+import { ApiError, qk } from '@/api';
 import type { ApiClient } from '@/api/client';
 import type { AiProfileResponse, StudentOverviewResponse } from '@/api/types';
 import { mergeQueryData } from '@/services/query/merge-query-data';
@@ -31,13 +31,22 @@ export function isStudentProfilePayload(payload: unknown): payload is StudentPro
  */
 export async function sendStudentProfile(
   { id, payload }: { id: string; payload: StudentProfilePayload },
-  { api, queryClient }: { api: ApiClient; queryClient: QueryClient },
+  { api, queryClient, isOver }: { api: ApiClient; queryClient: QueryClient; isOver: () => boolean },
 ): Promise<AiProfileResponse> {
   const queryKey = qk('teacherStudents', 'getStudentOverview', id);
+  // He has signed out meanwhile — the read was cancelled by it, or has just come —: it is his note, and goes when he is back (`isPendingWriteHeld`), not in
+  // the name of the next teacher.
+  const stillHis = () => {
+    if (isOver()) throw new ApiError({ code: 'sessionExpired', status: 401, message: '' });
+  };
   const known =
     payload.speed !== undefined && payload.aiNote !== undefined
       ? null
-      : await queryClient.fetchQuery({ queryKey, queryFn: () => api.teacherStudents.getStudentOverview(id), staleTime: FRESH_MS, retry: false });
+      : await queryClient.fetchQuery({ queryKey, queryFn: () => api.teacherStudents.getStudentOverview(id), staleTime: FRESH_MS, retry: false }).catch((error: unknown) => {
+          stillHis();
+          throw error;
+        });
+  stillHis();
   const saved = await api.teacherStudents.setStudentAiProfile(id, {
     speed: payload.speed !== undefined ? payload.speed : (known?.speed ?? null),
     aiNote: payload.aiNote !== undefined ? payload.aiNote : (known?.aiNote ?? null),

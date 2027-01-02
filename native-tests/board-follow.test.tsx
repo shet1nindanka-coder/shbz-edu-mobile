@@ -4,10 +4,11 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 import type { WhiteboardCall } from '@/api/types';
 import type { WhiteboardView } from '@/domain/whiteboard';
+import type { BoardEngine } from '@/screens/board/board-engine';
 import type { BoardPointer } from '@/screens/board/board-pointer';
 
 import { byTestId, hasTestId, tap, visibleText, visit, wait, type VisitOptions } from './support/drive';
-import type { AppHandle } from './support/launch';
+import { passwordFor, type AppHandle, type PersonaLogin } from './support/launch';
 import { textOf, type HostNode } from './support/tree';
 
 // A finger on the sheet: the gesture library gives no touches under jest, the board's own pointer takes them.
@@ -265,6 +266,64 @@ describe('what stands at the top in the middle', () => {
     }
   });
 
+  // 101-sync-contract §18.3, 7: the sheet went down by the height of the banner, and at the next point of the finger leapt back.
+  const scroll = (app: AppHandle, ...points: number[]) =>
+    app.rntl.act(async () => {
+      for (const y of points) pointer().move(1, 200, y, 'touch');
+    });
+  it('the teacher turns while a finger scrolls: the sheet that comes stands under the banner at once, and goes on with the finger', async () => {
+    const { app, lock, turn } = await openBoard();
+    await lock();
+    await app.settle();
+    await fillWindow(app);
+    await app.rntl.act(async () => pointer().down(1, 200, 400, 'touch'));
+    await scroll(app, 390);
+    await turn(1);
+    expect([sheetOf(app), topOf()]).toEqual(['2', islandsEnd() + BAR]);
+    await scroll(app, 385, 380);
+    expect(topOf()).toBeCloseTo(islandsEnd() + BAR - 10, 3);
+    await app.rntl.act(async () => pointer().end(1, false));
+    expect(topOf()).toBeCloseTo(islandsEnd() + BAR - 10, 3);
+  });
+
+  it('a banner comes, or goes, while a finger holds the sheet: nothing moves under it, only once it is lifted', async () => {
+    const { app, lock, unlock } = await openBoard();
+    await tap(app, '#board-tool-hand');
+    await fillWindow(app);
+    for (const [change, from, to] of [[lock, 0, BAR], [unlock, BAR, 0]] as const) {
+      await app.rntl.act(async () => pointer().down(1, 200, 400, 'touch'));
+      await scroll(app, 410);
+      await change();
+      await app.settle();
+      await fillWindow(app);
+      expect(topOf()).toBeCloseTo(islandsEnd() + from, 3);
+      // Ten points past the edge of the sheet: they are not made up for by the room the banner gives.
+      await scroll(app, 411);
+      expect(topOf()).toBeCloseTo(islandsEnd() + from, 3);
+      await app.rntl.act(async () => pointer().end(1, false));
+      await fillWindow(app);
+      expect(topOf()).toBeCloseTo(islandsEnd() + to, 3);
+    }
+  });
+
+  it('… the finger is lifted in the same moment as the teacher turns: the first line of the sheet that comes is not left under the banner', async () => {
+    const { app, lock } = await openBoard();
+    await tap(app, '#board-tool-hand');
+    await fillWindow(app);
+    await app.rntl.act(async () => pointer().down(1, 200, 400, 'touch'));
+    await scroll(app, 410);
+    await lock();
+    await app.settle();
+    await fillWindow(app);
+    expect(topOf()).toBeCloseTo(islandsEnd(), 3);
+    const { engine } = pointer() as unknown as { engine: BoardEngine };
+    await app.rntl.act(async () => {
+      engine.handleEvent({ type: 'state', clientId: 'cT', actorId: 'usr_anna', state: { ...engine.state, teacherPage: 1 } });
+      pointer().end(1, false);
+    });
+    expect([sheetOf(app), topOf()]).toEqual(['2', islandsEnd() + BAR]);
+  });
+
   it('a message that goes by itself takes no touch: the condition and the first lines lie under it', async () => {
     const { app, call } = await openBoard();
     await call('own');
@@ -275,11 +334,11 @@ describe('what stands at the top in the middle', () => {
 });
 
 describe('«Сдать»', () => {
-  const frame = async (app: AppHandle) => {
+  const frame = async (app: AppHandle, bottom = 420) => {
     await tap(app, '#board-tool-submit');
     await app.rntl.act(async () => {
       pointer().down(1, 20, 150, 'touch');
-      pointer().move(1, 380, 420, 'touch');
+      pointer().move(1, 380, bottom, 'touch');
       pointer().end(1, false);
     });
     await app.settle();
@@ -322,6 +381,80 @@ describe('«Сдать»', () => {
     expect(toastOf(app)).toBe('Решение не отправилось');
     expect(hasTestId(app, 'board-submit-send')).toBe(true);
     app.mock.controls.set('forceNextError', null);
+  });
+
+  /** She goes back and signs out, and the next pupil of the lesson signs in on this phone, within a few seconds: a save is waited for no longer than ten. */
+  const handOver = async (app: AppHandle, login: PersonaLogin) => {
+    const press = async (node: unknown, ms: number) => {
+      await app.rntl.act(async () => void app.rntl.fireEvent.press(node as never));
+      await app.advance(ms);
+    };
+    await app.rntl.act(async () => app.router.back());
+    await app.advance(50);
+    await app.rntl.act(async () => app.router.push('/settings'));
+    await app.advance(200);
+    await press(byTestId(app, 'settings-logout'), 300);
+    await press(app.screen.getAllByRole('button', { name: 'Выйти' }).at(-1), 1_000);
+    for (const [field, text] of [['login-input', login], ['password-input', passwordFor(login)]]) {
+      await app.rntl.act(async () => void app.rntl.fireEvent.changeText(byTestId(app, field!) as never, text));
+    }
+    await press(byTestId(app, 'login-submit'), 800);
+    expect(app.path()).toBe('/student');
+  };
+  /** What is kept of a hand-in for «Занятие». */
+  const keptAnswer = (app: AppHandle) => app.queryClient.getQueryData(['boardHandIn', { lessonId: LIVE }]) ?? null;
+
+  // 101-sync-contract §18.3, 1: «Решение с доски не сдано: выбери номер» stood before him, with her frame and the button behind it.
+  it('… the pupil has signed out before the answer comes: the next one on this phone hears nothing of it', async () => {
+    for (const isLost of [false, true]) {
+      // On the shared sheet: the server asks which number it is.
+      const { app } = await openBoard();
+      await begin(app);
+      await finish(app);
+      await frame(app, 480);
+      const { board } = app.runtime.api;
+      const { ApiError } = require('@/api') as typeof import('@/api'); // eslint-disable-line @typescript-eslint/no-require-imports
+      const real = board.submitRegion.bind(board);
+      const answers: string[] = [];
+      jest.spyOn(board, 'submitRegion').mockImplementation(async (...input) => {
+        const answer = await real(...input);
+        await new Promise((resolve) => setTimeout(resolve, 10_000));
+        answers.push(answer.status);
+        if (isLost) throw ApiError.network('');
+        return answer;
+      });
+      await app.rntl.fireEvent.press(app.screen.getByTestId('board-submit-send'));
+      await app.advance(1_500);
+      await handOver(app, 'artem@example.com');
+      expect(answers).toEqual([]);
+      await app.advance(15_000);
+      expect([answers, keptAnswer(app)]).toEqual([['needsChoice'], null]);
+      await app.open('/student/lesson');
+      expect(hasTestId(app, 'lesson-board-answer')).toBe(false);
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('… or before the last photo has gone: nothing is handed in, in no name', async () => {
+    const { app } = await openBoard();
+    await turnTo(app, 4);
+    const { board } = app.runtime.api;
+    const { ApiError } = require('@/api') as typeof import('@/api'); // eslint-disable-line @typescript-eslint/no-require-imports
+    await begin(app);
+    await finish(app);
+    await wait(app, 1_000, 'the line is saved');
+    jest.spyOn(board, 'uploadImage').mockImplementation(() => new Promise((_, reject) => setTimeout(() => reject(ApiError.network('')), 9_000)));
+    const submit = jest.spyOn(board, 'submitRegion');
+    await app.rntl.act(async () => {
+      (pointer() as unknown as { engine: BoardEngine }).engine.uploadImage({ uri: 'file:///a.jpg', name: 'a.jpg', mimeType: 'image/jpeg', size: 1_000 }, { x: 100, y: 100, w: 100, h: 100 }, 3);
+    });
+    await frame(app, 480);
+    await app.rntl.fireEvent.press(app.screen.getByTestId('board-submit-send'));
+    await app.advance(100);
+    await handOver(app, 'artem@example.com');
+    await app.advance(15_000);
+    expect(submit).not.toHaveBeenCalled();
+    expect(keptAnswer(app)).toBeNull();
   });
 
   // A save takes a second and he goes on writing: there was always one more line on its way, and after ten seconds nothing was handed in.
@@ -537,6 +670,81 @@ describe('a photo that comes back to a board on which the drawing was switched o
     await unlock();
     await wait(app, 2_000, 'the picture is at the server');
     expect(photosOf(app)).toEqual([3]);
+  });
+
+  // 101-sync-contract §18.3, 3: refused by the lock it was held, and stood there twice once the drawing was allowed again.
+  it('a photo the server has, only its answer was lost, is there once, whether he waits for the lock to go or has left', async () => {
+    for (const isLeft of [false, true]) {
+      const { app, lock, unlock } = await openBoard();
+      await turnTo(app, 4);
+      const { ApiError } = require('@/api') as typeof import('@/api'); // eslint-disable-line @typescript-eslint/no-require-imports
+      const { board } = app.runtime.api;
+      const real = board.uploadImage.bind(board);
+      jest.spyOn(board, 'uploadImage').mockImplementationOnce(async (...input) => {
+        await real(...input);
+        throw ApiError.network('');
+      });
+      await choose(app);
+      for (let step = 0; step < 60 && photosOf(app).length === 0; step += 1) await app.advance(50);
+      if (isLeft) await app.rntl.fireEvent.press(app.screen.getByTestId('board-back'));
+      await lock();
+      await wait(app, 4_000, 'it is sent again');
+      if (!isLeft) expect(toastOf(app)).toBeNull();
+      await unlock();
+      if (isLeft) await app.open(`/board/${LIVE}`);
+      await wait(app, 3_000, 'nothing more is put');
+      expect(photosOf(app)).toEqual([3]);
+      jest.restoreAllMocks();
+    }
+  });
+
+  // The site's server asks for the lock before it recognises the picture (§17): held, it was on the sheet all the same, went to a free place and came back.
+  it('… and refused all the same: it stays where it stands on the sheet when it is sent once more', async () => {
+    const { app, lock, unlock } = await openBoard();
+    await turnTo(app, 4);
+    const { ApiError } = require('@/api') as typeof import('@/api'); // eslint-disable-line @typescript-eslint/no-require-imports
+    const { board } = app.runtime.api;
+    const real = board.uploadImage.bind(board);
+    jest
+      .spyOn(board, 'uploadImage')
+      .mockImplementationOnce(async (...input) => {
+        await real(...input);
+        throw ApiError.network('');
+      })
+      .mockImplementationOnce(async () => {
+        throw new ApiError({ code: 'boardLocked', message: '', status: 403 });
+      });
+    await choose(app);
+    for (let step = 0; step < 60 && photosOf(app).length === 0; step += 1) await app.advance(50);
+    await lock();
+    await wait(app, 4_000, 'it is refused, and the board is read');
+    expect(toastOf(app)).toBe('Фото встанет на лист, когда рисование включат');
+    const { id, data } = own(app).find((item) => item.kind === 'IMAGE')!;
+    const { engine } = pointer() as unknown as { engine: BoardEngine };
+    expect(engine.items.get(id)?.data).toEqual(data);
+    app.mock.controls.set('latency', { minMs: 800, maxMs: 800 });
+    await unlock();
+    for (let step = 0; step < 30; step += 1) {
+      await app.advance(100);
+      expect(engine.items.get(id)?.data).toEqual(data);
+    }
+    expect(photosOf(app)).toEqual([3]);
+  });
+
+  it('the sheet is another pupil’s by the time it is allowed: the photo cannot be put, and that is said', async () => {
+    const { app, lock, unlock, row } = await openBoard();
+    await turnTo(app, 4);
+    app.mock.controls.set('latency', { minMs: 800, maxMs: 800 });
+    await choose(app);
+    await lock();
+    await wait(app, 8_000, 'the server has refused it, and the toast has gone');
+    expect(toastOf(app)).toBeNull();
+    const { sheetOwners } = row();
+    app.mock.backend.store.boards.update(LIVE, { sheetOwners: sheetOwners.map((owner, page) => (page === 3 ? sheetOwners[1]! : owner)) });
+    await unlock();
+    await wait(app, 2_000, 'the answer');
+    expect(photosOf(app)).toEqual([]);
+    expect(toastOf(app)).toBe('Картинка не загрузилась: Это лист другого ученика: писать можно на своём и на общем.');
   });
 
   it('a photo whose connection is lost goes by itself once it is back, also when he has left the board', async () => {

@@ -119,9 +119,9 @@ type Gesture =
   | { kind: 'press'; pointerId: number; startX: number; startY: number; card: WhiteboardItem }
   | { kind: 'draw'; pointerId: number; pointerType: BoardPointerType; draft: LiveDraft }
   | { kind: 'erase'; pointerId: number; page: number; ids: string[]; /** A line somebody else has drawn was under the eraser. */ foreign: boolean }
-  /** `tap` — let go where it came down, it presses what lies there. */
-  | { kind: 'pan'; pointerId: number; startX: number; startY: number; view: WhiteboardView; moved: boolean; tap: boolean }
-  | { kind: 'pinch'; ids: [number, number]; startDistance: number; startMid: { x: number; y: number }; view: WhiteboardView }
+  /** `tap` — let go where it came down, it presses what lies there. `view` — of the sheet as it began, `left` — as these fingers have left it last. */
+  | { kind: 'pan'; pointerId: number; startX: number; startY: number; view: WhiteboardView; left: WhiteboardView; moved: boolean; tap: boolean }
+  | { kind: 'pinch'; ids: [number, number]; startDistance: number; startMid: { x: number; y: number }; view: WhiteboardView; left: WhiteboardView }
   /** `box` — of what is selected, before it: it does not leave the sheet. */
   | { kind: 'groupMove'; pointerId: number; startX: number; startY: number; box: Box; before: Selection; moved: boolean; sentAt: number }
   | { kind: 'groupScale'; pointerId: number; box: Box; before: Selection; moved: boolean; sentAt: number }
@@ -184,8 +184,10 @@ export class BoardPointer {
     return this.viewStore.view;
   }
 
-  private setView(view: WhiteboardView): void {
+  /** The fingers of this gesture move the sheet. */
+  private setView(view: WhiteboardView, gesture: Extract<Gesture, { kind: 'pan' | 'pinch' }>): void {
     this.viewStore.setView(view, true);
+    gesture.left = this.view;
     this.host.viewChanged();
   }
 
@@ -239,7 +241,7 @@ export class BoardPointer {
     if (!a || !b) return;
     const startMid = { x: (a[1].x + b[1].x) / 2, y: (a[1].y + b[1].y) / 2 };
     const startDistance = Math.max(1, Math.hypot(a[1].x - b[1].x, a[1].y - b[1].y));
-    this.gesture = { kind: 'pinch', ids: [a[0], b[0]], startDistance, startMid, view: { ...this.view } };
+    this.gesture = { kind: 'pinch', ids: [a[0], b[0]], startDistance, startMid, view: this.view, left: this.view };
   }
 
   /** The ids the selection rectangle takes. */
@@ -315,7 +317,7 @@ export class BoardPointer {
   }
 
   private startPan(pointerId: number, x: number, y: number, tap: boolean): void {
-    this.gesture = { kind: 'pan', pointerId, startX: x, startY: y, view: { ...this.view }, moved: false, tap };
+    this.gesture = { kind: 'pan', pointerId, startX: x, startY: y, view: this.view, left: this.view, moved: false, tap };
   }
 
   private startMove(pointerId: number, world: { x: number; y: number }, ids: readonly string[], box: Box): void {
@@ -357,7 +359,8 @@ export class BoardPointer {
     const tool = ui.tool;
     // «Сдать» works while drawing is locked too: the frame leaves nothing on the board.
     if (tool === 'submit') {
-      if (ui.submitBusy) return;
+      // A stylus may have put an end to what the palm was doing: what has waited for the hand waits no longer.
+      if (ui.submitBusy) return this.host.released();
       // A frame of another sheet waits there until a new one is really drawn: the first touch here threw it away, and nothing said so.
       const earlier = this.engine.submitFrame?.page === ui.page ? null : this.engine.submitFrame;
       if (!earlier) {
@@ -450,13 +453,16 @@ export class BoardPointer {
       const a = this.pointers.get(gesture.ids[0]);
       const b = this.pointers.get(gesture.ids[1]);
       if (!a || !b) return;
+      // Somebody else has moved the sheet since these fingers did — a call of the teacher, whom he follows, the other hand —: they go on from where it is now.
+      // From where it was it leapt back.
+      if (gesture.left !== this.view) return this.startPinch();
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       const distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
       // Said again: a call of the teacher may have made him follow while the fingers were on the sheet.
       this.host.moved();
       const start = gesture.view;
       const zoomed = zoomAt(start, gesture.startMid.x, gesture.startMid.y, (start.scale * distance) / gesture.startDistance);
-      this.setView({ ...zoomed, x: zoomed.x + (mid.x - gesture.startMid.x), y: zoomed.y + (mid.y - gesture.startMid.y) });
+      this.setView({ ...zoomed, x: zoomed.x + (mid.x - gesture.startMid.x), y: zoomed.y + (mid.y - gesture.startMid.y) }, gesture);
       return;
     }
     if (gesture.pointerId !== pointerId) return;
@@ -471,9 +477,14 @@ export class BoardPointer {
       if (!gesture.moved) {
         if (Math.hypot(x - gesture.startX, y - gesture.startY) <= DRAG_START_PX) return;
         gesture.moved = true;
+        gesture.view = this.view;
+        this.host.moved();
+      } else if (gesture.left !== this.view) {
+        // As with two fingers; and he may follow again.
+        Object.assign(gesture, { startX: x, startY: y, view: this.view });
         this.host.moved();
       }
-      this.setView({ ...gesture.view, x: gesture.view.x + x - gesture.startX, y: gesture.view.y + y - gesture.startY });
+      this.setView({ ...gesture.view, x: gesture.view.x + x - gesture.startX, y: gesture.view.y + y - gesture.startY }, gesture);
       return;
     }
     if (gesture.kind === 'laser') {

@@ -4,9 +4,11 @@ import type { QueryClient } from '@tanstack/react-query';
 
 import { createAppQueryClient } from '@/services/query';
 
+import { getAppRuntime } from './services';
+
 let client: QueryClient | null = null;
 
 export function getQueryClient(): QueryClient {
-  client ??= createAppQueryClient();
+  client ??= createAppQueryClient({ endedSessions: () => getAppRuntime().endedSessions() });
   return client;
 }

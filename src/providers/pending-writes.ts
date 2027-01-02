@@ -31,8 +31,11 @@ import { getAppRuntime } from './services';
 import { STUDENT_PROFILE_WRITE, isStudentProfilePayload, sendStudentProfile, type StudentProfilePayload } from './student-profile-write';
 import { useUnsentPhotosCount } from './unsent-photos';
 
-/** What a pending-write handler receives. */
-export type PendingWriteContext = { api: ApiClient; queryClient: QueryClient };
+/**
+ * What a pending-write handler receives. `isOver` — the session it is sent in has ended meanwhile: nothing more goes out after an `await`, and nothing is written
+ * into the pages of whoever is signed in since. The queue outlives the sessions, so here it is asked and not left waiting (`apiOfSession`).
+ */
+export type PendingWriteContext = { api: ApiClient; queryClient: QueryClient; isOver: () => boolean };
 
 let currentUserId: string | null = null;
 /** The user whose session expired: their drafts are kept (not sent) until they sign in again. */
@@ -68,7 +71,10 @@ export function getPendingWrites(): PendingWritesQueue<PendingWriteContext> {
   const runtime = getAppRuntime();
   queue = createPendingWritesQueue<PendingWriteContext>({
     storage: runtime.storage,
-    getContext: () => ({ api: runtime.api, queryClient: getQueryClient() }),
+    getContext: () => {
+      const ended = runtime.endedSessions();
+      return { api: runtime.api, queryClient: getQueryClient(), isOver: () => runtime.endedSessions() !== ended };
+    },
     getUserId: () => currentUserId,
     getOwnerId: () => heldUserId,
     isRetryable: isPendingWriteRetryable,
@@ -100,8 +106,10 @@ export function isStudentNotePayload(payload: unknown): payload is StudentNotePa
 function registerStudentNoteWrite(target: PendingWritesQueue<PendingWriteContext>): void {
   target.register<StudentNotePayload, StudentNoteResult>(
     STUDENT_NOTE_WRITE,
-    async (write, { api, queryClient }) => {
+    async (write, { api, queryClient, isOver }) => {
       const saved = await api.studentStudy.saveNumberNote(write.id, write.payload.note);
+      // The number is everybody's, the question to it is his alone.
+      if (isOver()) return saved;
       // The note is shown on the number screen and inside a homework.
       rememberSavedNote(queryClient, write.id, saved.note);
       void queryClient.invalidateQueries({ queryKey: qk('studentStudy', 'getNumberDetail') });

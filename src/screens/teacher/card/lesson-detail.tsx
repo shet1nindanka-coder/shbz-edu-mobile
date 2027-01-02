@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import type { LessonItemResult, TeacherStudentLesson } from '@/api/types';
 import { HandoutNotice, useResultNames } from '@/components/lessons';
 import type { Handout } from '@/components/lessons';
+import { refusalText } from '@/components/lost-marks';
 import { RetryWaitLine } from '@/components/retry-wait';
 import { homeworkTooEarly } from '@/domain/lesson-status';
 import { planErrorText, planRetryHelps } from '@/domain/plan-error';
@@ -28,7 +29,7 @@ export type LessonDetailProps = {
   planState: LessonPlanState;
   busy: LessonBusy | undefined;
   savingItemIds: readonly string[];
-  /** Why the last action of this lesson failed. */
+  /** Why the last action of this lesson failed; what the server said of a mark stands with the mark. */
   error?: string;
   /** Longest wait of the three rate-limit buckets, shown under the error. */
   waitSeconds: number;
@@ -66,7 +67,7 @@ export function LessonDetail({
   planState,
   busy,
   savingItemIds,
-  error,
+  error: failure,
   waitSeconds,
   itemsBlocked,
   resultsBlocked,
@@ -87,6 +88,9 @@ export function LessonDetail({
   const t = dict.students.lessons;
   const items = lessonSetInOrder(lesson.items);
   const lostMarks = useLostMarks(`lesson:${lesson.id}`);
+  // Of this student: the marks of the others of the lesson are on its own page.
+  const refusals = lostMarks.flatMap((mark) => (mark.who?.id === lesson.participantId ? (refusalText(mark, t.errors.saveResult) ?? []) : []));
+  const error = failure ?? refusals.at(-1);
   const names = useResultNames()(studentName);
   const marksShown = items.some((item) => showsItemResult(lesson, item));
   const noNumbers = items.length === 0;

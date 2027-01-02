@@ -14,15 +14,19 @@ export interface SessionTokenSlot {
   token(): string | null;
   /** The generation now; starts at 0. */
   generation(): number;
+  /** How many sessions have ended: grows when the token goes, and not when it is rotated. What was begun under another number belongs to somebody who has left. */
+  ended(): number;
 }
 
 export function createSessionTokenSlot(install: (token: string | null) => void): SessionTokenSlot {
   let current: string | null = null;
   let generation = 0;
+  let ended = 0;
   return {
     set(token) {
       const next = typeof token === 'string' && token ? token : null;
       if (next !== current) {
+        if (next === null) ended += 1;
         current = next;
         generation += 1;
       }
@@ -30,5 +34,6 @@ export function createSessionTokenSlot(install: (token: string | null) => void):
     },
     token: () => current,
     generation: () => generation,
+    ended: () => ended,
   };
 }

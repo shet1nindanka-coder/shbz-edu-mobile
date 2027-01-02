@@ -56,7 +56,6 @@ import {
   syncPendingSince,
   lessonSetIds,
   markLessonPending,
-  patchItemResult,
   patchLessonItems,
   planSettled,
   setWithNumbers,
@@ -1074,10 +1073,6 @@ describe("lessons segment", () => {
 
   it("patches the cached list", () => {
     const data = { lessons: [lesson(), lesson({ id: "other" })] };
-    const marked = patchItemResult(data, "les", "item-3", "SOLVED");
-    assert.equal(marked.lessons[0].items[2].result, "SOLVED");
-    assert.equal(marked.lessons[1], data.lessons[1]);
-
     const saved: LessonBoardItem[] = [
       { id: "item-9", homeworkNumberId: "9", number: "9", conditionLatex: "$x$", answerLatex: null, reason: "NEW", minutes: null, comment: null, isExtra: false, result: null, createdAt: "2026-11-16T09:00:00.000Z", markedAt: null, topicTitle: "Topic", studentStatus: "RED", submission: null, inHomeworkUntil: null },
     ];

@@ -37,13 +37,14 @@ function setup(opening: Partial<BoardOpening> = {}, role: "student" | "leader" =
   const clock = new ManualClock();
   let state: WhiteboardState = { pageCount: 5, studentsLocked: false, teacherPage: COMMON, owners: OWNERS };
   const log: string[] = [];
-  const hand = { working: false };
+  const hand = { working: false, scrolls: false };
   const viewer = role === "student" ? { userId: ME.userId, clientId: ME.clientId } : { userId: LAPTOP.userId, clientId: LAPTOP.clientId };
   const follow = new BoardFollow({ size: SIZE }, { role, ...viewer }, { ...F, ...(role === "leader" ? { following: null } : null), ...opening }, clock);
   const seen: unknown[] = [];
   follow.setHost({
     state: () => state,
     working: () => hand.working,
+    touched: () => hand.working || hand.scrolls,
     turned: (from) => log.push(`${from}>${follow.getSnapshot().page}`),
     show: (view) => {
       seen.push(view);
@@ -493,6 +494,23 @@ describe("a sheet that is asked for while he writes", () => {
     assert.deepEqual([board.at(), turned], ["O3", 1]);
     board.follow.released();
     assert.equal(turned, 1);
+  });
+
+  it("what the board moves by itself waits for a finger that only scrolls, too; another sheet does not", () => {
+    const board = setup();
+    let moved = 0;
+    const move = () => board.follow.whenStill(() => void (moved += 1));
+    move();
+    assert.equal(moved, 1);
+    board.hand.scrolls = true;
+    move();
+    board.follow.whenFree(() => void (moved += 10));
+    assert.equal(moved, 11);
+    board.turn(MINE);
+    assert.equal(board.at(), `F${MINE}`);
+    board.hand.scrolls = false;
+    board.follow.released();
+    assert.equal(moved, 12);
   });
 
   it("a newer one takes its place, a call as well as a press; a picture is put all the same", () => {

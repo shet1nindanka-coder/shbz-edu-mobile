@@ -40,7 +40,6 @@ import {
   normalizeAddCount,
   numberOnPress,
   opensFacts,
-  patchBoardItem,
   patchParticipant,
   presenceLine,
   replaceParticipantItems,
@@ -208,11 +207,6 @@ test("cache patches touch only the addressed participant / item", () => {
   const replaced = replaceParticipantItems(source, "p1", [item("9")]);
   assert.deepEqual(replaced.participants[0]?.items.map((entry) => entry.id), ["9"]);
   assert.equal(replaced.participants[1], source.participants[1]);
-
-  const patched = patchBoardItem(source, "p1", "2", { result: "SOLVED", studentStatus: "GREEN" });
-  assert.equal(patched.participants[0]?.items[1]?.result, "SOLVED");
-  assert.equal(patched.participants[0]?.items[1]?.studentStatus, "GREEN");
-  assert.equal(patched.participants[0]?.items[0]?.result, null);
 
   const pending = markParticipantPending(source, "p1");
   assert.equal(pending.participants[0]?.planGeneratedAt, null);

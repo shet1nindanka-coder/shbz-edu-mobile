@@ -193,6 +193,21 @@ describe("uploadImage: the write", () => {
     anna.unsubscribe();
   });
 
+  // 101-sync-contract §18.3, 3: refused by the lock, the picture that was there already was held by the app and put a second time.
+  it("… also when the drawing has been switched off since, or the sheet is another pupil's by now: the picture is there", async () => {
+    const mock = imagesMock();
+    await as(mock, LOGIN.artem);
+    const first = await mock.api.board.uploadImage(LIVE, upload("wb_artem_photo"));
+    await as(mock, LOGIN.anna);
+    await mock.api.board.applyOps(LIVE, { clientId: "c_anna", ops: [{ type: "state", studentsLocked: true }] });
+    await as(mock, LOGIN.artem);
+    assert.deepEqual((await mock.api.board.uploadImage(LIVE, upload("wb_artem_photo"))).item, first.item);
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_artem_other")), "boardLocked", 403);
+    // Somebody else's id says nothing of itself to who may not draw.
+    await as(mock, LOGIN.polina);
+    await rejectsWith(mock.api.board.uploadImage(LIVE, upload("wb_artem_photo")), "boardLocked", 403);
+  });
+
   it("image caps count removed pictures: 15 per student, 45 for students, 60 for the board", async () => {
     const mock = imagesMock();
     await as(mock, LOGIN.artem);

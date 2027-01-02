@@ -5,11 +5,25 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 
-import { lostMarksText } from "@/components/lost-marks/logic";
+import { QueryClient } from "@tanstack/react-query";
+
+import { ApiError } from "@/api/errors";
+import { lessonMark, pressLessonMark, sendLessonMark } from "@/components/lessons/lesson-marks";
+import { lostMarksText, refusalText } from "@/components/lost-marks/logic";
 import { getMobileDictionary } from "@/i18n/mobile";
 import { forgetHomeworkMemory } from "@/services/homework-memory/homework-memory-store";
 import { lastPressOf, pressesOf } from "@/services/lost-marks/last-presses";
-import { clearLostMarks, dropLostMark, keepLostMark, lostMarksOf, settleLostMarks, subscribeLostMarks, type LostMark } from "@/services/lost-marks/lost-marks-store";
+import {
+  clearLostMarks,
+  dropLostMark,
+  forgetRefusals,
+  keepLostMark,
+  lostMarksOf,
+  marksWaitOf,
+  settleLostMarks,
+  subscribeLostMarks,
+  type LostMark,
+} from "@/services/lost-marks/lost-marks-store";
 
 const ru = getMobileDictionary("ru").common.marks;
 const en = getMobileDictionary("en").common.marks;
@@ -18,6 +32,7 @@ const ZAHAR = { id: "z", name: "Захар Лебедев" };
 const mark = (key: string, number: string, over: Partial<LostMark> = {}): LostMark => ({ key, number, who: null, value: "SOLVED", at: 1_000, ...over });
 const plain = (text: string) => text.replaceAll("\u00a0", " ").replaceAll("\n", " ");
 const LESSON = "lesson:les";
+const TOO_OFTEN = new ApiError({ code: "rateLimited", message: "Слишком часто.", status: 429, retryAfterSeconds: 30 });
 
 beforeEach(() => clearLostMarks());
 
@@ -60,9 +75,36 @@ describe("lost marks: the memory", () => {
   });
 
   it("a sign-out and a reset of the demo data empty it", () => {
-    keepLostMark(LESSON, mark("i1", "1"));
+    keepLostMark(LESSON, mark("i1", "1", { refusal: TOO_OFTEN }));
     forgetHomeworkMemory();
-    assert.equal(lostMarksOf(LESSON).length, 0);
+    assert.deepEqual([lostMarksOf(LESSON).length, marksWaitOf("lesson")], [0, null]);
+  });
+
+  it("why it was refused stays with the mark until it has been read; a number that has left is told once", () => {
+    keepLostMark(LESSON, mark("i1", "1", { who: POLINA, refusal: TOO_OFTEN }));
+    keepLostMark(LESSON, mark("i2", "2", { who: ZAHAR, refusal: ApiError.network("нет связи") }));
+    keepLostMark(LESSON, mark("i3", "3", { who: ZAHAR, refusal: TOO_OFTEN }));
+    const said = () => lostMarksOf(LESSON).map((lost) => refusalText(lost, "не сохранено"));
+    // Of a lost connection the server has said nothing.
+    assert.deepEqual(said(), ["Слишком часто.", null, "Слишком часто."]);
+    forgetRefusals(LESSON, ZAHAR.id);
+    assert.deepEqual(said(), ["Слишком часто.", null, null]);
+    const gone: string[] = [];
+    const read = (at: number) => settleLostMarks(LESSON, at, () => undefined, ({ key }) => gone.push(key));
+    read(1_000);
+    read(1_001);
+    read(1_002);
+    assert.deepEqual([gone, lostMarksOf(LESSON).length], [["i1", "i2", "i3"], 0]);
+  });
+
+  it("a wait holds for all marks of a kind, also when the mark is dropped, closed or pressed anew", () => {
+    keepLostMark(LESSON, mark("i1", "1", { at: 5_000, refusal: TOO_OFTEN }));
+    const wait = marksWaitOf("lesson");
+    assert.deepEqual([wait, marksWaitOf("homework")], [{ seconds: 30, at: 5_000 }, null]);
+    dropLostMark(LESSON, "i1");
+    keepLostMark("lesson:other", mark("i9", "9", { refusal: ApiError.network("нет связи") }));
+    clearLostMarks(LESSON);
+    assert.equal(marksWaitOf("lesson"), wait);
   });
 });
 
@@ -139,5 +181,47 @@ describe("the marks on their way, outside the page (round of 01.01.2027)", () =>
     const next = lastPressOf<string>("homework:p", same);
     assert.equal(next.presses().size, 0);
     assert.equal(next.press("n1", "GREEN"), true);
+  });
+});
+
+// Whichever of its two pages a number of a lesson was pressed on (101 §18.3).
+describe("what comes of a mark of a lesson", () => {
+  const pressed = { lessonId: "les", participantId: "p", studentName: "Полина Орлова", itemId: "i1", number: "010206" };
+  const BOARD = ["planner", "getLessonBoard", "les"];
+  const CARD = ["teacherStudents", "listStudentLessons", "usr"];
+
+  it("is in both pages, and the saved one and the refusal are beside the queue", async () => {
+    const cache = new QueryClient();
+    const item = { id: "i1", result: null, studentStatus: null, markedAt: null };
+    cache.setQueryData(BOARD, { participants: [{ id: "p", items: [item] }] });
+    cache.setQueryData(CARD, { lessons: [{ id: "les", items: [{ id: "i1", result: null }] }, { id: "other", items: [] }] });
+    const shown = () => {
+      const board = cache.getQueryData<{ participants: { items: (typeof item)[] }[] }>(BOARD)!;
+      const card = cache.getQueryData<{ lessons: { items: { result: string | null }[] }[] }>(CARD)!;
+      return [board.participants[0]!.items[0]!.result, card.lessons[0]!.items[0]!.result];
+    };
+    const answers: (() => unknown)[] = [
+      () => ({ ok: true, result: "PARTIAL", studentStatus: "YELLOW", savedAt: "2026-11-16T09:00:01.000Z" }),
+      () => {
+        throw TOO_OFTEN;
+      },
+    ];
+    const api = { planner: { setItemResult: async () => answers.shift()!() } } as never;
+
+    assert.equal(pressLessonMark(pressed, lessonMark("PARTIAL", 0)), true);
+    // The other page, before the request has gone.
+    assert.equal(pressLessonMark(pressed, lessonMark("SOLVED", 0)), false);
+    // What is on its way lies over the pages, not in what goes to the disk.
+    assert.deepEqual(shown(), [null, null]);
+    await assert.rejects(sendLessonMark(api, cache, pressed));
+    assert.deepEqual(shown(), ["PARTIAL", "PARTIAL"]);
+    const queue = lastPressOf<ReturnType<typeof lessonMark>>("lesson:les", () => false);
+    assert.deepEqual([...queue.saved()].map(([key, { value, at }]) => [key, value.result, at]), [["i1", "PARTIAL", Date.parse("2026-11-16T09:00:01.000Z")]]);
+    assert.deepEqual(lostMarksOf(LESSON).map(({ key, value, who, refusal }) => [key, value, who?.name, refusal]), [["i1", "SOLVED", "Полина Орлова", TOO_OFTEN]]);
+    assert.equal(marksWaitOf("lesson")?.seconds, 30);
+    // Pressed again, it is not lost any more.
+    pressLessonMark(pressed, lessonMark("SOLVED", 0));
+    assert.equal(lostMarksOf(LESSON).length, 0);
+    cache.clear();
   });
 });

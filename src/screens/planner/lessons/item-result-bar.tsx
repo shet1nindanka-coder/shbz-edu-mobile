@@ -100,6 +100,9 @@ export function ItemResultBar({ item, names, disabled, saving, waitSeconds, onRe
       {pinned ? cleared : null}
       {pinned ? lostLine : null}
       <StatusOptionGroup
+        // The bar stays when another number is picked, its buttons do not: for 400 ms after a press one is deaf to the second tap of a double tap, and the same
+        // mark for the next number was lost without a word.
+        key={item.id}
         // The same group serves every number: the number tells its options apart out of context.
         accessibilityLabel={format(m.planner.lessonBoard.resultGroupAria, { number: numberSign })}
         options={LESSON_RESULT_ORDER.map((value) => ({

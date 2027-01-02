@@ -6,7 +6,7 @@ import { isApiError, isSessionExpired, type ApiError } from '@/api/errors';
 import type { AuthenticatedUser, LegalStatus, LoginRequest, UserRole } from '@/api/types';
 import { clearViewerHandoff } from '@/navigation/viewer-handoff';
 import { forgetParkedBoards } from '@/services/board-outbox';
-import { clearFileCache } from '@/services/files';
+import { FileServiceProvider, clearFileCache } from '@/services/files';
 import { forgetHomeworkMemory } from '@/services/homework-memory';
 import { subscribeOnline } from '@/services/network';
 import { clearOneShotNotices } from '@/services/notices';
@@ -453,6 +453,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     retryRestoreRef.current = retryRestore;
   }, [retryRestore]);
 
+  // A request belongs to the session in which its chain was begun: the tree of a user has a client of its own, and it falls silent with him (`apiOfSession`).
+  // By the status as well: a stored session may end before its user was shown — the page of the sign-in reads the contact of the school and the legal documents.
+  const owner = `${state.status} ${state.user?.id ?? ''}`;
+  const [session, setSession] = useState(() => ({ owner, ...runtime.ofSession() }));
+  if (session.owner !== owner) setSession({ owner, ...runtime.ofSession() });
+
   const value = useMemo<SessionValue>(
     () => ({
       status: state.status,
@@ -478,7 +484,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   return (
     <SessionContext value={value}>
-      <ApiProvider client={runtime.api}>{children}</ApiProvider>
+      <FileServiceProvider service={session.files}>
+        <ApiProvider client={session.api}>{children}</ApiProvider>
+      </FileServiceProvider>
     </SessionContext>
   );
 }

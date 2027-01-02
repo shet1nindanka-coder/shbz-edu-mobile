@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { failedActionText, isNetworkError, isNotFoundError, qk, useApi } from '@/api';
 import type { AttendanceStatus, LessonBoardItem, LessonBoardModel, LessonBoardParticipant, LessonItemResult, ParticipantPlanRequest } from '@/api/types';
 import { POLLING } from '@/api/types/limits';
-import { lastPlanRequest, lessonMark, notePlanRequested, putMarkOnCards, sameLessonMark, type LessonMark } from '@/components/lessons';
+import { lastPlanRequest, lessonMark, notePlanRequested, pressLessonMark, sameLessonMark, sendLessonMark, type LessonMark, type PressedNumber } from '@/components/lessons';
+import { refusalText, useMarksWait } from '@/components/lost-marks';
 import { useRetryWait } from '@/components/retry-wait';
 import type { PendingMark } from '@/domain/lesson-pending-marks';
 import { serverClockOffset } from '@/domain/server-clock';
@@ -16,15 +17,14 @@ import { dropLesson, invalidateAroundLesson, refreshAroundLesson } from '../shar
 import { isFinalRefusal } from '../shared/refusal';
 import { countReady, planSignature, planStateOf, statusRowsOnBoard } from '../shared/plan-state';
 import { usePlanProgressObservers } from '../shared/use-plan-progress-observers';
-import { useAppNavigation, useRefetchOnFocus, useScreenLive, useStillHere } from '@/navigation';
+import { useAppNavigation, useRefetchOnFocus, useScreenFocused, useScreenLive, useStillHere } from '@/navigation';
 import { useNowTick } from '@/services/clock';
-import { dropLostMark, keepLostMark, settleLostMarks, useLastPress, useLostMarks, type LostMark } from '@/services/lost-marks';
+import { settleLostMarks, useLastPress, useLostMarks, type LostMark } from '@/services/lost-marks';
 import { mergeQueryData, refreshQueries, untilReadAgain } from '@/services/query';
 import {
   hasScheduleMovedOn,
   markParticipantPending,
   nextScheduleRefreshDelay,
-  patchBoardItem,
   patchParticipant,
   replaceParticipantItems,
   setIdsOf,
@@ -47,9 +47,6 @@ export type ParticipantBusy = 'items' | 'regenerate';
  * next step of the teacher, and once he has closed the student with the time the page gives it (`lesson-board-view`).
  */
 export type UndoRemoval = { participantId: string; homeworkNumberId: string; previous: SetIds; label: string };
-
-/** What of a number of a set a mark changes. */
-type MarkedItem = Pick<LessonBoardItem, 'result' | 'studentStatus' | 'markedAt'>;
 
 /** The minutes of the board («осталось 67 из 90 мин», «12 мин без сдач») lag behind by no more than this (96 R5). */
 const BOARD_TICK_MS = 15_000;
@@ -81,18 +78,18 @@ export function useLessonBoard(lessonId: string) {
    * One request of a number at a time: a result is never switched off while it is being saved, the last press waits and goes next (101 §10.1) — also what was
    * pressed before the page was left and opened again, and what was pressed in «Занятия» of the student's card.
    */
-  const { queue, presses } = useLastPress<LessonMark>(lostScope, sameLessonMark);
+  const { presses, saved } = useLastPress<LessonMark>(lostScope, sameLessonMark);
   const savingItemIds = useMemo(() => [...presses.keys()], [presses]);
-  // The teacher's own marks: what is on its way lies over the board, and what has been saved over a board read that left before the server wrote it — by the
-  // server's clock, so it also holds against a read that was sent earlier and arrives later.
-  const [savedMarks, setSavedMarks] = useState<ReadonlyMap<string, PendingMark>>(() => new Map());
+  // The teacher's own marks, whichever page they were pressed on: what is on its way lies over the board, and what has been saved over a board read that left
+  // before the server wrote it — by the server's clock, so it also holds against a read that was sent earlier and arrives later.
   const withMarks = useCallback(
     (model: LessonBoardModel) => {
-      const onTheWay = [...presses].map(([itemId, { result, markedAt }]): [string, PendingMark] => [itemId, { result, markedAt, savedAt: null }]);
+      const taken = [...saved].map(([itemId, { value, at }]): [string, PendingMark] => [itemId, { ...value, savedAt: at }]);
+      const onTheWay = [...presses].map(([itemId, value]): [string, PendingMark] => [itemId, { ...value, savedAt: null }]);
       // A new map: the port drops the confirmed marks from the one it is given, and rendering changes no state.
-      return withPendingMarks(model, new Map([...savedMarks, ...onTheWay]));
+      return withPendingMarks(model, new Map([...taken, ...onTheWay]));
     },
-    [presses, savedMarks],
+    [presses, saved],
   );
   // Opening the board runs the lazy finalisation of this lesson on the server, so it is always re-read.
   const board = useQuery({
@@ -106,6 +103,7 @@ export function useLessonBoard(lessonId: string) {
   useRefetchOnFocus([board]);
   // The two polls below run only while the board is on screen and the app is in the foreground.
   const screenLive = useScreenLive();
+  const focused = useScreenFocused();
   const data = board.data;
   const refetchBoard = board.refetch;
   /**
@@ -163,15 +161,13 @@ export function useLessonBoard(lessonId: string) {
 
   const [notice, setNotice] = useState<BoardNotice | null>(null);
   const [busy, setBusy] = useState<Record<string, ParticipantBusy>>({});
-  /** The server's own words about a mark it refused; a lost connection has none (`lostText`). */
-  const [refusedMarks, setRefusedMarks] = useState<Readonly<Record<string, string>>>({});
   const [undo, setUndo] = useState<UndoRemoval | null>(null);
 
   // One countdown per rate-limit bucket: create + regenerate (10 / 60 s), set saves (60 / 60 s),
-  // result marks (240 / 60 s), and the lesson itself (schedule, finish, delete: 30 / 60 s each).
+  // result marks (240 / 60 s, of all lessons), and the lesson itself (schedule, finish, delete: 30 / 60 s each).
   const planWait = useRetryWait();
   const itemsWait = useRetryWait();
-  const resultWait = useRetryWait();
+  const resultWait = useMarksWait('lesson');
   const lessonWait = useRetryWait();
 
   const patchBoard = useCallback(
@@ -458,83 +454,47 @@ export function useLessonBoard(lessonId: string) {
     },
   });
 
-  const markResult = useMutation({
-    /**
-     * The loop is here, not in the callbacks: a page that is left does not drop the press that waits. `before` — the number as it stood before the first
-     * press, the answer is the last one of the server. The cached board holds what has been taken, the last press lies over it (`withMarks`).
-     */
-    mutationFn: async ({ participantId, itemId, before }: { participantId: string; itemId: string; before: MarkedItem | null }) => {
-      let kept = before;
-      const put = (item: MarkedItem) => patchBoard((current) => patchBoardItem(current, participantId, itemId, item));
-      const saved = await queue.run(itemId, {
-        send: ({ result }) => api.planner.setItemResult(lessonId, participantId, itemId, result),
-        taken: ({ markedAt }, { result, studentStatus }) => {
-          kept = { result, studentStatus, markedAt };
-          put(kept);
-          putMarkOnCards(queryClient, lessonId, itemId, result);
-        },
-        refused: ({ result: value }) => {
-          // The number goes back to what the server has taken last — at first to what it was (the re-read may not get through either).
-          if (kept) put(kept);
-          // It stands at the number, in the row of the student and on the card over the page until it is saved or closed: with his sheet shut
-          // «7/9» used to be back at «4/9» without a word. Sent again only by a press (96 R38).
-          const participant = queryClient.getQueryData<LessonBoardModel>(boardKey)?.participants.find((entry) => entry.id === participantId);
-          const item = participant?.items.find((entry) => entry.id === itemId);
-          if (participant && item) keepLostMark(lostScope, { key: itemId, number: item.number, who: { id: participant.id, name: participant.studentName }, value, at: Date.now() });
-          // What was taken before it stands on the other pages already.
-          if (kept !== before) invalidateAround();
-        },
-      });
-      return { ...saved, markedAt: kept?.markedAt ?? null };
-    },
-    onSuccess: ({ result, markedAt, savedAt }, { itemId }) => {
-      // From here on a board read AFTER this moment wins; one that left earlier has not seen the mark.
-      setSavedMarks((current) => new Map(current).set(itemId, { result, markedAt, savedAt: Date.parse(savedAt) }));
-      // The result is mirrored onto the student's number status and appended to its history.
-      invalidateAround();
-    },
-    onError: (error, { itemId }) => {
-      resultWait.note(error);
-      const text = failedActionText(error, t.saveResultFailed);
-      setRefusedMarks(({ [itemId]: _last, ...others }) => (isNetworkError(error) ? others : { ...others, [itemId]: text }));
-      void readAfter(error).then((read) => {
-        // A number another leader has taken out leaves the board, and what was said next to it leaves with it.
-        const gone = read.data !== undefined && !read.data.participants.some((participant) => participant.items.some((item) => item.id === itemId));
-        if (gone) setNotice({ tone: 'error', text });
-      });
-    },
-  });
-  const sendMark = markResult.mutate;
+  const sendMark = useMutation({
+    // The loop is in there, not in the callbacks: a page that is left does not drop the press that waits. What comes of it is told to every page of the lesson.
+    mutationFn: (pressed: PressedNumber) => sendLessonMark(api, queryClient, pressed),
+    onError: () => void refetchBoard(),
+    // The result is mirrored onto the student's number status and appended to its history. Also after a refusal: an earlier press of the same number may have
+    // been taken, or only the answer was lost.
+    onSettled: () => invalidateAround(),
+  }).mutate;
 
   /** A press is shown at once, whatever is on its way — the traffic light lights up, the server catches up —, and what is on its way takes it along. */
   const markItem = useCallback(
-    (participantId: string, itemId: string, result: LessonItemResult | null) => {
-      const press = lessonMark(result, Date.now() + clockOffset);
-      const stood = queryClient
-        .getQueryData<LessonBoardModel>(boardKey)
-        ?.participants.find((participant) => participant.id === participantId)
-        ?.items.find((item) => item.id === itemId);
-      // What was saved before this press counts no more, whatever becomes of it.
-      setSavedMarks((current) => new Map([...current].filter(([id]) => id !== itemId)));
-      dropLostMark(lostScope, itemId);
-      if (!queue.press(itemId, press)) return;
-      patchBoard((current) => patchBoardItem(current, participantId, itemId, press));
-      sendMark({ participantId, itemId, before: stood ? { result: stood.result, studentStatus: stood.studentStatus, markedAt: stood.markedAt } : null });
+    (who: { id: string; name: string }, item: { id: string; number: string }, result: LessonItemResult | null) => {
+      const pressed = { lessonId, participantId: who.id, studentName: who.name, itemId: item.id, number: item.number };
+      if (pressLessonMark(pressed, lessonMark(result, Date.now() + clockOffset))) sendMark(pressed);
     },
-    // `boardKey` is rebuilt on every render from the same strings.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [clockOffset, queue, lessonId, lostScope, patchBoard, queryClient, sendMark],
+    [clockOffset, lessonId, sendMark],
   );
 
-  // Every read of the board settles them: one it shows was saved after all, a number that has left has nothing to be marked.
+  /** What stands at the number: that the mark is not there, or why the server refused it. */
+  const lostText = useCallback(
+    (mark: LostMark): string => refusalText(mark, t.saveResultFailed) ?? (mark.value === null ? m.common.marks.notRemoved : m.common.marks.notSaved),
+    [t.saveResultFailed, m.common.marks],
+  );
+
+  // Every read of the board settles them: one it shows was saved after all, a number that has left has nothing to be marked. One that was refused because
+  // another leader had taken it out has no row to say so at: the page says it. Nobody reads it while another page is in front, and that one may be saying it.
   useEffect(() => {
     if (!participants) return;
     const results = new Map(participants.flatMap((participant) => participant.items.map((item) => [item.id, item.result] as const)));
-    settleLostMarks(lostScope, boardUpdatedAt, (key) => results.get(key));
-  }, [participants, boardUpdatedAt, lostScope]);
+    settleLostMarks(
+      lostScope,
+      boardUpdatedAt,
+      (key) => (results.has(key) || focused ? results.get(key) : 'unknown'),
+      (mark) => {
+        if (isNotFoundError(mark.refusal)) setNotice({ tone: 'error', text: lostText(mark) });
+      },
+    );
+  }, [participants, boardUpdatedAt, lostScope, lostText, focused]);
   const retryMarks = useCallback(
     (marks: readonly LostMark[]) => {
-      for (const { key, who, value } of marks) if (who) markItem(who.id, key, value as LessonItemResult | null);
+      for (const { key, number, who, value } of marks) if (who) markItem(who, { id: key, number }, value as LessonItemResult | null);
     },
     [markItem],
   );
@@ -647,8 +607,7 @@ export function useLessonBoard(lessonId: string) {
     /** Marks of this lesson the server has not taken (`@/services/lost-marks`), in the order they were lost. */
     lostMarks,
     lostScope,
-    /** What stands at the number: that the mark is not there, or why the server refused it. */
-    lostText: (mark: LostMark): string => refusedMarks[mark.key] ?? (mark.value === null ? m.common.marks.notRemoved : m.common.marks.notSaved),
+    lostText,
     /** «Повторить»: each of them once more. */
     retryMarks,
     undo,

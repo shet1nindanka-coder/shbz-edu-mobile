@@ -101,23 +101,6 @@ export function replaceParticipantItems(board: LessonBoardModel, participantId: 
   };
 }
 
-/** Patches one item of a cached board (optimistic result, then the server's answer). */
-export function patchBoardItem(
-  board: LessonBoardModel,
-  participantId: string,
-  itemId: string,
-  patch: Partial<Pick<LessonBoardItem, 'result' | 'studentStatus' | 'markedAt'>>,
-): LessonBoardModel {
-  return {
-    ...board,
-    participants: board.participants.map((participant) =>
-      participant.id === participantId
-        ? { ...participant, items: participant.items.map((item) => (item.id === itemId ? { ...item, ...patch } : item)) }
-        : participant,
-    ),
-  };
-}
-
 /**
  * The board as the teacher must see it while the server has not confirmed his marks: a board read that left before a
  * mark was written does not switch it off (`applyPendingMarks`, 95-sync-lessons §2.4.8). Both times are the server's:

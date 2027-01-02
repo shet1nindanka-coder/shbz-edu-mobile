@@ -228,6 +228,9 @@ Rules:
 - **Data access** — screens call `useApi()` and wrap calls in TanStack Query (`useQuery` / `useMutation`).
   Query keys: `[member, method, ...args]`. After a mutation invalidate the affected keys. No `fetch` in
   screens, no direct import of `src/mock` from screens.
+- **Work belongs to the session it was begun in** (101 §18.3: a pupil's solution could be handed in under the next pupil of the same phone) — `useApi()` and `useFileService()` are the client of ONE
+  session: after a sign-out a chain «wait, then send» sends nothing more, and no callback of a `useMutation` is called. What has to outlive a sign-out (the pending-writes queue, the unsent photos) takes
+  `getAppRuntime().api` and asks for its owner after every `await`.
 - **Errors** — API methods reject with `ApiError { code, message, status, retryAfterSeconds?, params?,
   details? }`. Branch on `code`, show `message` (already localised). `sessionExpired` → sign out (handled
   centrally). Never auto-retry a mutation. Two exceptions (96 R38): the whiteboard's own outbox — board writes
@@ -351,7 +354,8 @@ Rules:
 - **The whiteboard is A4 sheets** (owner 01.01.2027, 101 §3–§5) — 840 × 1188, always the whole width: a view goes through `clampSheetView`, a thing that is put on it
   through the functions of `src/domain/whiteboard-sheet.ts`; the word is «лист», never «страница». Every pupil has a named sheet, and who writes where is
   `canDrawOnSheet`, asked in the app **and** in the mock; names leave the mock short. What turns the sheet under a person goes through `follow.whenFree`: never under a hand that writes.
-- **A mark is never switched off while it is saved** (101 §10.1) — the last press wins: a page takes its queue from `useLastPress` (`@/services/lost-marks`), it is `busy`, not `disabled`.
+- **A mark is never switched off while it is saved** (101 §10.1) — the last press wins: a page takes its queue from `useLastPress` (`@/services/lost-marks`), it is `busy`, not `disabled`. What was saved or refused is read
+  from the queue, never kept by the page; a group of marks has the `key` of the number it marks.
   A window that is leaving takes no press.
 - **Legal texts** — the consent window, the four documents, the message to a parent — are verbatim, with their version: never shortened, never a `<Hint>`, never
   repeated in `m.*`; the text diet does not apply to them.

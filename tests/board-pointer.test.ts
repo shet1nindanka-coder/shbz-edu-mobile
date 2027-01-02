@@ -355,6 +355,36 @@ describe("the hand of a student (Полина, Артём, Мария)", () => {
     assert.deepEqual(told, ["moved"], "called here, he follows; now he has scrolled himself");
   });
 
+  // 101-sync-contract §18.3, 7: from where it had been as the finger came down the sheet leapt back.
+  it("somebody else has moved the sheet under the fingers — the teacher whom he follows, a call —: they go on from where it is, and he follows nobody", () => {
+    const { pointer, view, told } = setup({ tool: "hand" });
+    pointer.down(1, 200, 500, "touch");
+    // The finger rests, and he still follows.
+    view.setView({ x: -50, y: -200, scale: 1 }, true);
+    pointer.move(1, 200, 490, "touch");
+    assert.deepEqual([view.view, told.splice(0)], [{ x: -50, y: -210, scale: 1 }, ["moved"]]);
+    // The call in the middle of it.
+    view.setView({ x: -50, y: -400, scale: 1 }, true);
+    pointer.move(1, 200, 489, "touch");
+    pointer.move(1, 200, 484, "touch");
+    assert.deepEqual([view.view, told.splice(0)], [{ x: -50, y: -405, scale: 1 }, ["moved"]]);
+
+    pointer.down(2, 300, 484, "touch");
+    view.setView({ x: -50, y: -300, scale: 1 }, true);
+    pointer.move(2, 300, 484, "touch");
+    pointer.move(1, 200, 474, "touch");
+    pointer.move(2, 300, 474, "touch");
+    assert.equal(Math.round(view.view.y), -310);
+  });
+
+  it("a stylus comes down beside the palm while a solution is being handed in: nothing begins, and the sheet knows that no finger holds it", () => {
+    const { pointer, told, ui } = setup({ tool: "submit" });
+    pointer.down(1, 200, 300, "touch");
+    pointer.setUi({ ...ui, submitBusy: true });
+    pointer.down(2, 220, 300, "pen");
+    assert.deepEqual([pointer.busy, told], [false, ["released"]]);
+  });
+
   it("the eraser over somebody else's line says so once per touch, and is silent when it has rubbed out his own", () => {
     const foreign = setup({ tool: "eraser" });
     foreign.pointer.down(1, 105, 130, "touch");

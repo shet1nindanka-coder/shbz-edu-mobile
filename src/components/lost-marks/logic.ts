@@ -1,4 +1,5 @@
 // The words of the card about marks the server has not taken. No React; tests/lost-marks.test.ts.
+import { errorText, isNetworkError } from '@/api/errors';
 import { keepTogether } from '@/domain/keep-together';
 import type { MobileDictionary } from '@/i18n/mobile';
 import { format } from '@/lib/i18n/format';
@@ -6,6 +7,11 @@ import type { LostMark } from '@/services/lost-marks';
 
 /** Numbers that are named; the rest is counted. */
 const NAMED = 4;
+
+/** The server's own words about a mark it refused; null — there was no answer: the mark says itself that it is not saved. */
+export function refusalText({ refusal }: Pick<LostMark, 'refusal'>, fallback: string): string | null {
+  return refusal === undefined || isNetworkError(refusal) ? null : errorText(refusal, fallback);
+}
 
 /**
  * «Отметки не сохранились: № 010206, 521», in a class «Не сохранилось: Полина — 010206; Захар — 521». A mark that was to be taken off is

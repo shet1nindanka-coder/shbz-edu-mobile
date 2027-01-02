@@ -25,7 +25,7 @@ import {
 } from '@/services/files';
 import { isOnline } from '@/services/network';
 import { createPreferencesStore, type AppPreferencesStore, type KeyValueStorage } from '@/services/preferences';
-import { createSessionCache, createSessionTokenSlot, guardApiClient, type SessionCache, type SessionErrorHandlers } from '@/services/session';
+import { apiOfSession, createSessionCache, createSessionTokenSlot, filesOfSession, guardApiClient, type SessionCache, type SessionErrorHandlers } from '@/services/session';
 
 /** Language sent with every request (`Accept-Language`); the preferences provider keeps it current. */
 let requestLocale: Locale = DEFAULT_LOCALE;
@@ -61,6 +61,10 @@ export type AppRuntime = AppServices & {
    * `sessionExpired` / role refusals, `files` for its 401s).
    */
   sessionGeneration(): number;
+  /** How many sessions have ended on this run of the app; a rotated token ends none. */
+  endedSessions(): number;
+  /** The client and the files for the session that is on now: once it is over they send and tell nothing. What the pages have (`useApi`); `api` is nobody's. */
+  ofSession(): Pick<AppServices, 'api' | 'files'>;
   /** The engine of a lesson's video call; the only line that knows which one (demo today, LiveKit with the server). */
   createCallEngine: CreateCallEngine;
   /** The mock backend with its controls — present only in mock builds (the "Demo data" screen). */
@@ -144,6 +148,13 @@ export function getAppRuntime(): AppRuntime {
     sessionCache: createSessionCache(storage),
     setSessionToken: (token) => tokenSlot.set(token),
     sessionGeneration: tokenSlot.generation,
+    endedSessions: tokenSlot.ended,
+    ofSession: () => {
+      const { api, files } = getAppRuntime();
+      const ended = tokenSlot.ended();
+      const isOver = () => tokenSlot.ended() !== ended;
+      return { api: apiOfSession(api, isOver), files: filesOfSession(files, isOver) };
+    },
     // The other participants are scripted by the mock; LiveKit takes this line together with the server.
     createCallEngine: (lesson) =>
       createDemoCallEngine(lesson, { api: getAppRuntime().api.lessonCalls, backend: mock.backend.lessonCalls, device: callDevice }),

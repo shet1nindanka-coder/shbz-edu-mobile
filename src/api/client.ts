@@ -1125,8 +1125,8 @@ export interface BoardApi {
   callStudents(lessonId: string, input: { clientId: string; to: WhiteboardCall; page: number }): Promise<void>;
 
   /**
-   * `POST /board/{lessonId}/images` (multipart) · S T D · idempotent for a retry of the same id by the same author (an
-   * existing id is looked at before the caps). ≤ 4 MiB, ≤ 60 Mpx, sniffed; `w` / `h` 8 … 20 000; page < pageCount. Scope `api:whiteboard-image`. Publishes `items`.
+   * `POST /board/{lessonId}/images` (multipart) · S T D · idempotent for a retry of the same id by the same author (his
+   * picture of this id is looked for before the lock, the sheet and the caps: 101 §18.3). ≤ 4 MiB, ≤ 60 Mpx, sniffed; `w` / `h` 8 … 20 000; page < pageCount. Scope `api:whiteboard-image`. Publishes `items`.
    * Errors: `404 lessonNotFound` · `409 boardNotOpenYet` · `409 boardUnscheduled` · `410 boardClosed` ·
    * `400 boardBadImage` · `400 boardTooManyPixels` · `400 boardBadPage` · `403 boardLocked` · `403 boardForeignSheet` · `413 boardTooMany` · `409 boardIdTaken` ·
    * `429 rateLimited`.
