@@ -8,7 +8,7 @@ import { describe, it } from 'node:test';
 
 import { darkColors, gradients, lightColors, type ThemeColors } from '../src/theme/colors';
 import { WIDE_TABLET_MIN_WIDTH, layoutClassFor, radii, sizes, spaceFor } from '../src/theme/metrics';
-import { typographyFor } from '../src/theme/typography';
+import { fontFamilies, typographyFor } from '../src/theme/typography';
 import {
   STREAK_COLOR_MILESTONES,
   STREAK_TIER_ORDER,
@@ -161,6 +161,9 @@ describe('scales', () => {
     assert.equal(typographyFor('phone').sectionTitle.fontSize, 17);
     assert.equal(typographyFor('tablet').sectionTitle.fontSize, 20);
     assert.equal(typographyFor('phone').dock.fontSize, 11);
+    // How many lessons a day of the month has: on the line of the marks, which every day has alike.
+    assert.deepEqual(typographyFor('phone').calendarCount, { fontFamily: fontFamilies.semibold, fontSize: 11, lineHeight: 12 });
+    assert.deepEqual(typographyFor('tablet').calendarCount, typographyFor('phone').calendarCount);
   });
 
   it('switches to the tablet layout from 768 points of width', () => {

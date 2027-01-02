@@ -11,6 +11,7 @@
 // - no two requests of one entry overlap;
 // - no spinning (a timer step sends at most once per entry), at most one backoff timer;
 // - while signed in and online, a waiting write has a request in flight or a timer armed (never stuck);
+// - a text that is still being written (`keep`, 102 · 5.7) is sent by nobody until it is released or the app starts again;
 // - the stored copy equals the memory once a read of it has succeeded.
 /// <reference path="../node_modules/@types/node/assert.d.ts" />
 /// <reference path="../node_modules/@types/node/assert/strict.d.ts" />
@@ -47,6 +48,8 @@ async function settle() {
 type Answer = "ok" | "okLostAnswer" | "network" | "503" | "429" | "400" | "404" | "401" | "401old";
 type Action =
   | { t: "submit"; key: string }
+  | { t: "keep"; key: string; overRefusal: boolean }
+  | { t: "release"; key: string }
   | { t: "answer"; idx: number; kind: Answer }
   | { t: "offline" }
   | { t: "online" }
@@ -101,6 +104,8 @@ async function run(actions: Action[]): Promise<string | null> {
   const fail = (message: string) => {
     violation ??= message;
   };
+  /** Texts nobody has finished yet. */
+  const unfinished = new Set<string>();
 
   const makeQueue = (): PendingWritesQueue<object> => {
     const mine = generation;
@@ -133,6 +138,7 @@ async function run(actions: Action[]): Promise<string | null> {
         if (mine !== generation) fail("sent from a dead queue instance");
         if (currentUser === null) fail(`sent while signed out: ${write.id}=${write.payload.note}`);
         else if (write.userId !== currentUser) fail(`sent ${write.userId}'s write as ${currentUser}`);
+        if (unfinished.has(write.payload.note)) fail(`sent while it was written: ${write.payload.note}`);
         if (!online) return Promise.reject(ApiError.network("offline"));
         const lane = `${currentUser}|${write.id}`;
         if ((inflight.get(lane) ?? 0) > 0) fail(`overlapping sends of ${write.id}`);
@@ -204,6 +210,23 @@ async function run(actions: Action[]): Promise<string | null> {
         });
         break;
       }
+      case "keep": {
+        const owner = currentUser ?? heldUser;
+        if (owner === null) break;
+        const seq = ++seqCounter;
+        const text = `${action.key}#${seq}`;
+        latest.set(`${owner}|${action.key}`, { seq, text, fate: "pending" });
+        unfinished.add(text);
+        void queue.keep<{ note: string }>(KIND, action.key, { note: text }, { overRefusal: action.overRefusal });
+        break;
+      }
+      case "release": {
+        if (currentUser === null && heldUser === null) break;
+        const held = queue.get<{ note: string }>(KIND, action.key);
+        if (held?.held) unfinished.delete(held.payload.note);
+        void queue.release(KIND, action.key);
+        break;
+      }
       case "answer": {
         if (calls.length === 0) break;
         const call = calls[action.idx % calls.length];
@@ -272,6 +295,8 @@ async function run(actions: Action[]): Promise<string | null> {
         generation += 1;
         heldUser = null;
         currentUser = null;
+        // Nobody is writing any more.
+        unfinished.clear();
         failNextReads = action.readFails ? (action.readFailsTwice ? 2 : 1) : 0;
         storedReadOk = !action.readFails;
         queue = makeQueue();
@@ -337,7 +362,7 @@ async function run(actions: Action[]): Promise<string | null> {
       if (entry && entry.fate === "dropped" && (write.payload as { note: string }).note === entry.text) fail(`dropped write ${entry.text} of ${write.userId} came back`);
     }
     if (currentUser !== null && online) {
-      const waiting = queue.list().filter((write) => write.userId === currentUser && !write.refusal);
+      const waiting = queue.list().filter((write) => write.userId === currentUser && !write.refusal && !write.held);
       if (waiting.length > 0 && calls.length === 0 && live.length === 0) {
         fail(`stuck: ${waiting.map((write) => (write.payload as { note: string }).note).join(",")} waits online with no timer and no request`);
       }
@@ -347,7 +372,8 @@ async function run(actions: Action[]): Promise<string | null> {
   return null;
 }
 
-function generate(seed: number, length: number): Action[] {
+/** `writes` — texts are kept while they are written, and released. */
+function generate(seed: number, length: number, writes = false): Action[] {
   const random = rng(seed);
   const pick = <T>(values: readonly T[]): T => values[Math.floor(random() * values.length)];
   const keys = ["k1", "k2", "k3"].slice(0, 1 + Math.floor(random() * 3));
@@ -355,7 +381,8 @@ function generate(seed: number, length: number): Action[] {
   const actions: Action[] = [];
   for (let i = 0; i < length; i += 1) {
     const x = random();
-    if (x < 0.25) actions.push({ t: "submit", key: pick(keys) });
+    if (writes && random() < 0.25) actions.push(random() < 0.6 ? { t: "keep", key: pick(keys), overRefusal: random() < 0.3 } : { t: "release", key: pick(keys) });
+    else if (x < 0.25) actions.push({ t: "submit", key: pick(keys) });
     else if (x < 0.55) actions.push({ t: "answer", idx: Math.floor(random() * 4), kind: pick(answers) });
     else if (x < 0.6) actions.push({ t: "offline" });
     else if (x < 0.66) actions.push({ t: "online" });
@@ -443,6 +470,15 @@ describe("pending writes: random histories (model)", () => {
     const failures: string[] = [];
     for (let seed = 1; seed <= 160; seed += 1) {
       const violation = await run(generate(seed, 50));
+      if (violation) failures.push(`seed ${seed}: ${violation}`);
+    }
+    assert.deepEqual(failures, []);
+  });
+
+  it("holds them with texts that are still being written in between", async () => {
+    const failures: string[] = [];
+    for (let seed = 1; seed <= 320; seed += 1) {
+      const violation = await run(generate(seed, 60, true));
       if (violation) failures.push(`seed ${seed}: ${violation}`);
     }
     assert.deepEqual(failures, []);

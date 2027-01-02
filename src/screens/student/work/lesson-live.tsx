@@ -51,6 +51,10 @@ export type LessonLiveProps = {
   serverOffsetMs: number;
   /** The tab is focused and the app is in the foreground. */
   live: boolean;
+  /** Over everything else of the page: the other lessons of his that are open (`OtherLessons`), and why one of them did not open. */
+  top?: ReactNode;
+  /** The camera, the crop or «Решение № …» is in his hands, or a solution is on its way: another lesson does not take the page meanwhile. */
+  onAtWork?: (atWork: boolean) => void;
   /** The number a link asks for (`?number=`), until it is followed. */
   asked?: string;
   /** Text of a failed re-read while the cached lesson stays on screen. */
@@ -66,7 +70,7 @@ export type LessonLiveProps = {
  * and the main action «Сдать фото» (camera first, then a look at the shots before they go to the check).
  * The tiles are coloured by the outcome; a student only chooses which number to look at. The extra part
  * that is still closed is a lock tile with its count at the end of the strip; a press on it says for a moment when it opens.
- * Over everything stand the student's requests to join other lessons (`LessonRequests`), if he has any.
+ * Over everything stand the other lessons of his that are open (`top`), then his requests to join other ones (`LessonRequests`), if he has any.
  *
  * The shots of a number lie in one place from the camera until the lesson has taken them (`@/services/unsent-photos`): the window that
  * shows them, a hand-in that has not arrived, another tab and a restart find the same ones, and only their own ✕ erases them.
@@ -77,7 +81,7 @@ export type LessonLiveProps = {
  * It draws the `Screen` itself, and its windows — the source of a photo, the crop, «Решение № 402» — beside it: a tablet that is split
  * swaps the panels for a page, and the number he was on and the shots he was looking at stay (round 6).
  */
-export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live, asked, refreshError, refreshing, onRefresh }: LessonLiveProps) {
+export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live, top, onAtWork, asked, refreshError, refreshing, onRefresh }: LessonLiveProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -114,6 +118,12 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
   const { clearProblem, openSheet } = source;
   /** He has the camera, the crop or «Решение № …» of this number open: its shots are in his hands, not forgotten. */
   const isAtWork = (itemId: string) => target?.id === itemId && (previewOpen || source.sheetOpen || source.preparing || onPhone.get(itemId)?.photos.some((shot) => shot.status === 'cropping') === true);
+  const atWork = state.uploadingItemId !== null || (target !== null && isAtWork(target.id));
+  useEffect(() => {
+    onAtWork?.(atWork);
+  }, [atWork, onAtWork]);
+  // … nor of the next lesson, once this page has gone.
+  useEffect(() => () => onAtWork?.(false), [onAtWork]);
   // Taken and never handed in: after a restart nothing but the card of that number knew of them (Мария, round 10).
   const keptIds: ReadonlySet<string> = new Set(
     items.filter((item) => item.canSubmit && !unsentIds.has(item.id) && state.uploadingItemId !== item.id && shotsOf(item.id).length > 0 && !isAtWork(item.id)).map((item) => item.id),
@@ -311,6 +321,7 @@ export function LessonLive({ header, data, lesson, lessons, serverOffsetMs, live
 
   const notices = (
     <>
+      {top}
       {boardAnswer ? (
         <Notice
           tone="warning"

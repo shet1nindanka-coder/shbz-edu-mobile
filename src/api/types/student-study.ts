@@ -11,7 +11,8 @@ import type { LessonNaming, StoredFileRef } from "./shared";
 /**
  * Light homework list item (home, calendar).
  * Label (client, `src/domain/homework-label.ts`): list rows `homeworkAssignmentLabelWithTopics`, a detail title
- * `homeworkAssignmentLabel`, a separate topics line `homeworkLabelTopics` — own title, else «ДЗ N · Тема».
+ * `homeworkAssignmentLabel`, a separate topics line `homeworkLabelTopics` — own title, else «ДЗ N · Тема»
+ * («ДЗ · Тема» for the first of a topic, 102 · 1.10).
  */
 export type HomeworkDeadlineSummary = {
   id: string;
@@ -31,7 +32,8 @@ export type HomeworkDeadlineSummary = {
   mistakesCount: number;
   /**
    * Some photo was attached by the deadline and no teacher has marked a number since (site `awaitsTeacherCheck`). Raw: whether the word
-   * «сдано, ждёт проверки» is said depends on the clock and on the AI — `homeworkWait` of `@/domain/homework-wait` (100 §3.2).
+   * «сдано, ждёт проверки» is said depends on the clock, on the AI and on how many numbers the photos can hold — `homeworkWait` of
+   * `@/domain/homework-wait` (100 §3.2, 102 · 9.13).
    */
   handedIn: boolean;
 };

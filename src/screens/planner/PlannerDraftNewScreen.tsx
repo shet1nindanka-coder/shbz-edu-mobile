@@ -24,7 +24,7 @@ export type PlannerDraftNewScreenProps = ScreenParams['planner.draftNew'];
  * «Новое ДЗ» (`planner.draftNew`, 97-sync-staff §2.6), built from the parts of «Новое занятие». From «Черновики ДЗ» it opens on
  * the student chooser; with a student — from his card, or just chosen — on the form; with a lesson («Выдать ДЗ по
  * итогам», optionally narrowed to one student) on the form for its participants. Choosing and «Сменить» set the params of
- * this very screen, so "back" always leaves it.
+ * this very screen, so "back" always leaves it. One tap is one student, as for a lesson: others are added inside the form (102 · 2.1).
  *
  * Another screen may lay down how the form begins («Такое же ещё ученику»): the page takes it when it opens and keeps it for as
  * long as it is open, so it survives the choice of the student and never turns up in the next homework.

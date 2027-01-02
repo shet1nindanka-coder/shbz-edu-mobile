@@ -99,21 +99,22 @@ describe('the window of a lesson (Даша, Алиса, Марк, Глеб, Со
     const own = lessons.find((lesson) => lesson.id === ids.own);
     if (!running || !own) throw new Error('the arranged lessons are needed');
     await openWindow(app, running);
-    const says = /^В это время у тебя уже:[\s\S]+\nЕсли пустят: во вкладке «Занятие» до \d\d:\d\d будет то, что с \d\d:\d\d\. Твоё, с \d\d:\d\d, не откроется\.$/;
+    // Nothing is lost by it any more: he chooses (102 · 4.14).
+    const says = /^В это время у тебя уже:[\s\S]+\nЕсли пустят, выберешь, какое открыть\.$/;
     expect(textIn(app, 'schedule-sheet-clash')).toMatch(says);
     // The warning says where: no second line about the same.
     expect(hasTestId(app, 'schedule-sheet-entry')).toBe(false);
     await tap(app, '#schedule-sheet-request');
     await wait(app, 2_000, 'asked');
     expect(textIn(app, 'schedule-sheet-clash')).toMatch(says);
-    // Let in, his own one never comes up in «Занятие»: its window does not promise a way in.
+    // Let in, he has two: each window says from when one goes in, its own five minutes, and where he chooses.
     app.mock.backend.store.participants.insert({ ...(app.mock.backend.store.participants.all()[0] as never as object), id: 'prt_dasha_in', lessonId: running.id, studentId: 'usr_dasha' } as never);
     await app.rntl.act(async () => void app.queryClient.refetchQueries({ queryKey: ['studentStudy', 'getSchedule'] }));
     await wait(app, 2_000, 'let in');
     await closeWindow(app);
     await openWindow(app, own);
-    expect(hasTestId(app, 'schedule-sheet-entry')).toBe(false);
-    expect(textIn(app, 'schedule-sheet-clash')).toMatch(/\nВо вкладке «Занятие» до \d\d:\d\d будет то, что с \d\d:\d\d\. Твоё, с \d\d:\d\d, не откроется\.$/);
+    expect(textIn(app, 'schedule-sheet-entry')).toMatch(/^Вход — во вкладке «Занятие», с \d\d:\d5$/);
+    expect(textIn(app, 'schedule-sheet-clash')).toMatch(/\nКакое открыть, выберешь во вкладке «Занятие»\.$/);
   });
 
   it('of a lesson that is over the board opens until it closes, and the window says when the PDF comes', async () => {
@@ -175,18 +176,16 @@ describe('«Расписание» (Софья, Марк, Тимур)', () => {
     expect(spoken(app, `schedule-lesson-${own.id}`)).toContain('Твоё занятие');
   });
 
-  it('«Сегодня — под календарём» of the past lessons leads to his own of today, which stand there unfolded', async () => {
+  it('his own lessons of today that are over stand unfolded in the day, and among his past ones as well', async () => {
     const app = await visit({ as: 'sofia@example.com', url: '/student/deadlines' });
     const today = new Date().toDateString();
     const own = (await scheduleOf(app)).filter((lesson) => lesson.enrolled && lesson.status === 'FINISHED' && new Date(lesson.startsAt).toDateString() === today);
     expect(own.length).toBeGreaterThan(0);
     const rows = () => idsOf(app, 'schedule-day-panel', /^schedule-lesson-les_/);
     for (const lesson of own) expect(rows()).toContain(`schedule-lesson-${lesson.id}`);
-    const before = rows();
     await tap(app, '#schedule-past-toggle');
-    await tap(app, '#schedule-day-elsewhere-past');
-    await wait(app, 1_000, 'there');
-    expect(rows()).toEqual(before);
+    // The last one first (102 · 1.9: «Сегодня — под календарём · 2» stood in their place).
+    expect(idsOf(app, 'schedule-past', /^schedule-lesson-les_/).slice(0, own.length)).toEqual(own.map((lesson) => `schedule-lesson-${lesson.id}`).reverse());
   });
 });
 
@@ -213,7 +212,7 @@ describe('«Обзор» (Глеб, Алиса, Марк, Вера)', () => {
       },
     });
     expect(hasTestId(app, 'home-upcoming') && !hasTestId(app, 'home-starter')).toBe(true);
-    expect(textIn(app, 'home-ignite')).toBe('Сдай ДЗ на проверку или реши номер на занятии — огонёк загорится');
+    expect(textIn(app, 'home-ignite')).toBe('Реши новый номер — огонёк загорится');
     expect(hasTestId(app, 'home-streak') || hasTestId(app, 'home-progress')).toBe(false);
     const { store } = app.mock.backend;
     const [mark] = store.statuses.all();

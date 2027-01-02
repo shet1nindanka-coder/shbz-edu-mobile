@@ -31,6 +31,7 @@ import { compareHomeworkNumbers, normalizeHomeworkNumber } from "@/domain/number
 import type { TimelineStatusRow } from "@/domain/progress-timeline";
 import { NEXT_LESSON_WINDOW_MS, nearestOpenHomeworkDue } from "@/domain/student-row-details";
 import { isTeacherFocusLesson, teacherFocusStudentIds } from "@/domain/teacher-focus";
+import { shortPersonName, shortPersonNames } from "@/domain/person-name";
 import { personNameKey } from "@/domain/text";
 import { arePhotosReviewed, awaitsTeacherCheck, teacherReviewOf, type TeacherMark, type TeacherReview } from "@/domain/teacher-marks";
 
@@ -69,6 +70,12 @@ export interface MockQueries {
    * alone, and the teacher could not tell which of the two she was.
    */
   namesakeLogin(studentId: string): string | null;
+  /**
+   * How the OTHER pupils of a lesson read a person, «Артём К.» — the one short form of the school (101 O5; 102, call-names): the sheets and the people of the
+   * whiteboard, and for a pupil the people of the video call. Made of all pupils of the lesson together, so two of them stay apart: «Анна Ко.», «Анна
+   * Кр.»; who is not one of them (a leader, the crowd of «Демо-данные») is shortened alone.
+   */
+  shortNameIn(lessonId: string, user: Pick<MockUser, "id" | "name">): string;
   /** The `StudentProfile` of a student (a brand-new account has none). */
   profile(studentId: string): StudentProfile | undefined;
   /** Ids of the teacher's favorite students («★ Избранные»). */
@@ -150,6 +157,11 @@ export interface MockQueries {
   isHandedIn(assignmentId: string): boolean;
   /** Every photo attached now was before a teacher when he marked (`arePhotosReviewed`): none of them waits. */
   arePhotosReviewed(assignmentId: string): boolean;
+  /**
+   * The «не решено» at a number of the homework is OLDER than the homework (`markedBefore`, 102 · 2.9): nobody has judged the number since it was given —
+   * neither a check of this homework —, and no teacher has looked at photos of this homework — a red he leaves then is his word about it. Green and yellow are counted and are never «before».
+   */
+  isMarkedBefore(assignmentId: string, homeworkNumberId: string): boolean;
 
   // ── homework
   homework(id: string | null | undefined): HomeworkAssignment | undefined;
@@ -168,7 +180,7 @@ export interface MockQueries {
   /** Snapshot photos of a check by `order`. */
   checkPhotos(checkId: string): HomeworkCheckPhoto[];
   /**
-   * N of «ДЗ N»: 1-based position by `createdAt` among the student's assignments of the same topic (titled
+   * N of «ДЗ N» (1 is not said, 102 · 1.10): 1-based position by `createdAt` among the student's assignments of the same topic (titled
    * ones count too). Pass it to `homeworkAssignmentLabel({ title, orderInTopic }, locale)`.
    */
   homeworkOrderInTopic(assignment: HomeworkAssignment): number;
@@ -320,6 +332,46 @@ export function createQueries(core: MockCore): MockQueries {
     return teacherReviewOf(teacherMarks(assignment.studentId, numberIds), assignmentId, numberIds);
   };
 
+  /**
+   * When the number was judged last, ms: 0 — not known, which is old. «Неверно» over a red that stands already writes nothing (`unchanged` of the
+   * policy), so `statusChangedAt` alone would call the verdict of today's check an old mark; the history has it.
+   */
+  const judgedAt = (studentId: string, homeworkNumberId: string): number => {
+    const changedAt = store.statuses.findUnique("studentNumber", `${studentId}|${homeworkNumberId}`)?.statusChangedAt;
+    const verdicts = store.progressEvents
+      .by("studentId", studentId)
+      .filter((event) => event.homeworkNumberId === homeworkNumberId && event.requestedStatus !== null)
+      .map((event) => Date.parse(event.createdAt));
+    return Math.max(0, changedAt ? Date.parse(changedAt) : 0, ...verdicts);
+  };
+
+  /**
+   * A teacher has looked at photos of THIS homework. Not `homeworkReview(…) !== null`: a mark he made from no card counts for every homework with the
+   * number, one of last month, too, and a mark from the card of a homework nobody has sent anything for has seen nothing (`seenUntil` is zero).
+   */
+  const hasTeacherSeenPhotos = (assignment: HomeworkAssignment): boolean => {
+    const review = homeworkReview(assignment.id);
+    if (review === null || review.seenUntil.getTime() <= Date.parse(assignment.createdAt)) return false;
+    return (
+      attachedAt(assignment.id).some((at) => at <= review.seenUntil) ||
+      // A finished check has taken its photos along (they lie in its history).
+      store.homeworkChecks.by("assignmentId", assignment.id).some((check) => Date.parse(check.createdAt) <= review.markedAt.getTime())
+    );
+  };
+
+  /**
+   * A check of THIS homework has said «неверно» of the number. Asked of the check itself and not of the history alone: the verdict on a red that stands
+   * already may have left no row there.
+   */
+  const isFoundWrong = (assignmentId: string, homeworkNumberId: string): boolean =>
+    store.homeworkChecks
+      .by("assignmentId", assignmentId)
+      .some(
+        (check) =>
+          check.status === "DONE" &&
+          store.homeworkCheckResults.by("checkId", check.id).some((result) => result.homeworkNumberId === homeworkNumberId && result.verdict === "INCORRECT")
+      );
+
   return {
     user: (id) => store.users.get(id),
     student: studentById,
@@ -338,6 +390,11 @@ export function createQueries(core: MockCore): MockQueries {
       if (!student) return null;
       const key = nameKey(student.name);
       return store.users.by("role", "STUDENT").some((user) => user.id !== student.id && nameKey(user.name) === key) ? student.email : null;
+    },
+    shortNameIn(lessonId, { id, name }) {
+      const pupils = store.participants.by("lessonId", lessonId).flatMap(({ studentId }) => store.users.get(studentId) ?? []);
+      const at = pupils.findIndex((pupil) => pupil.id === id);
+      return at < 0 ? shortPersonName(name) : shortPersonNames(pupils.map((pupil) => pupil.name))[at]!;
     },
     profile: (studentId) => store.profiles.findUnique("userId", studentId),
     favoriteIds,
@@ -383,6 +440,14 @@ export function createQueries(core: MockCore): MockQueries {
       return awaitsTeacherCheck(photos, assignment.deadlineAt === null ? null : new Date(assignment.deadlineAt), homeworkReview(assignmentId));
     },
     arePhotosReviewed: (assignmentId) => arePhotosReviewed(attachedAt(assignmentId), homeworkReview(assignmentId)),
+    isMarkedBefore(assignmentId, homeworkNumberId) {
+      const assignment = store.homeworks.get(assignmentId);
+      if (!assignment) return false;
+      if (store.statuses.findUnique("studentNumber", `${assignment.studentId}|${homeworkNumberId}`)?.status !== "RED") return false;
+      if (judgedAt(assignment.studentId, homeworkNumberId) >= Date.parse(assignment.createdAt)) return false;
+      if (isFoundWrong(assignmentId, homeworkNumberId)) return false;
+      return !hasTeacherSeenPhotos(assignment);
+    },
 
     homework: (id) => store.homeworks.get(id),
     homeworksOfStudent: (studentId) => store.homeworks.by("studentId", studentId).sort(byCreatedAsc),

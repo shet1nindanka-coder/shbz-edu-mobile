@@ -57,7 +57,7 @@ export type PhotoCropSheetProps = {
   /** «Фото {position} из {total}» among the photos that get the window. */
   position: number;
   total: number;
-  /** What the photo is for: «Фото к № 118», «Фото: ДЗ 1 · Линейные уравнения». In place of «Обрезка фото», which the frame shows. */
+  /** What the photo is for: «Фото к № 118», «Фото: ДЗ · Линейные уравнения». In place of «Обрезка фото», which the frame shows. */
   subject?: string;
   /** The cropped or turned JPEG, or the original: an untouched frame, «Без обрезки» of a photo not turned, one the device cannot draw. */
   onDone: (photo: PhotoUpload) => void;
@@ -281,7 +281,7 @@ function PhotoCropStage({ photo, position, total, subject, onDone, onCancel }: S
   const wide = theme.tablet;
   const counter = total > 1 ? format(t.counter, { n: position, total }) : null;
   const heading = subject ?? counter ?? t.title;
-  // Of «Фото: ДЗ 1 · Производная…» one line kept the word everybody knows and lost the topic (Кирилл): two, and the bar is as high as they
+  // Of «Фото: ДЗ 2 · Производная…» one line kept the word everybody knows and lost the topic (Кирилл): two, and the bar is as high as they
   // are from the start, so the photo does not move when the name of the homework comes.
   const { scale } = useTextScale();
   const { fontSize, lineHeight = fontSize * 1.4 } = theme.typography.bodyBold;

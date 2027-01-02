@@ -25,6 +25,7 @@ import type {
   DerivedLessonStatus,
   HomeworkAssignment,
   HomeworkCheck,
+  HomeworkNumberMark,
   HomeworkNumberStatus,
   HomeworkSummaryDto,
   Lesson,
@@ -425,6 +426,12 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       const row = q.status(assignment.studentId, number.id);
       return { number, status: row?.status ?? null, note: row?.note ?? "" };
     });
+
+  /** The mark at a number as the pupil gets it; `markedBefore` is there only when it is true (102 · 2.9). */
+  const markOf = (assignment: HomeworkAssignment, { number, status }: HomeworkNumberView): HomeworkNumberMark => ({
+    status,
+    ...(q.isMarkedBefore(assignment.id, number.id) ? { markedBefore: true } : {}),
+  });
 
   const solvedCountOf = (numbers: readonly HomeworkNumberView[]): number => numbers.filter((entry) => entry.status === "GREEN" || entry.status === "YELLOW").length;
 
@@ -837,7 +844,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
         aiMode: ctx.ai.mode(user.id, "homework"),
         assignments: sorted.map(({ view }) => ({
           ...view.summary,
-          numbers: view.numbers.map((entry) => ({ homeworkNumberId: entry.number.id, number: entry.number.number, status: entry.status })),
+          numbers: view.numbers.map((entry) => ({ homeworkNumberId: entry.number.id, number: entry.number.number, ...markOf(view.assignment, entry) })),
         })),
       };
     },
@@ -859,7 +866,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
           topicId: entry.number.topicId,
           topicTitle: topic?.title ?? "",
           conditionLatex: entry.number.conditionLatex,
-          status: entry.status,
+          ...markOf(assignment, entry),
           note: entry.note,
           topicTasksFile: ctx.files.storedRef(topic?.homeworkFileId ?? null),
           topicTheoryFile: ctx.files.storedRef(topic?.theoryFileId ?? null),
@@ -1080,11 +1087,15 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
         .slice(0, LIVE_LESSON_CANDIDATES);
 
       // Two lessons may be open back to back (one in its after-window, the next one already started):
-      // `pickOpenLesson` prefers the one running by the schedule (91-sync-student §2.2).
-      const openLesson = pickOpenLesson(
-        candidates.map((entry) => entry.lesson),
-        now,
-      );
+      // `pickOpenLesson` prefers the one running by the schedule (91-sync-student §2.2). [MOBILE] The one he has chosen himself goes before it while it
+      // is open for work (102 · 4.14); one that has closed, or is not his, is no error: the address may be an old link.
+      const asked = candidates.find((entry) => entry.lesson.id === opts?.lessonId && deriveLessonStatus(entry.lesson, now) === "ACTIVE");
+      const openLesson =
+        asked?.lesson ??
+        pickOpenLesson(
+          candidates.map((entry) => entry.lesson),
+          now,
+        );
       const active = openLesson ? candidates.find((entry) => entry.lesson === openLesson) : undefined;
       // Not yet inside its 5-minute entry window; computed even when a lesson is running.
       const upcoming = candidates.find((entry) => deriveLessonStatus(entry.lesson, now) === "PLANNED");
@@ -1173,7 +1184,7 @@ export function createStudentHomeworkLesson(ctx: MockContext): StudentHomeworkLe
       const assignment = ctx.guard.ownHomework(user, assignmentId);
       if (q.homeworkNumbers(assignment.id).length === 0) throw errors.notFound("homeworkNotFound");
 
-      // «ДЗ 1 · Тема — до 12 декабря.pdf» (93-sync-student §2.10, M8): the site's `filename*` (utf8) name. The
+      // «ДЗ 2 · Тема — до 12 декабря.pdf» (93-sync-student §2.10, M8): the site's `filename*` (utf8) name. The
       // label is the one of the document itself — always Russian, with every topic (`buildHomeworkPrintData`
       // uses `homeworkLabelWithTopics` with the ru dictionary); the deadline day is that of the downloader's zone.
       // `format: "html"` is the print version the app falls back to after `503 pdfRendererUnavailable` [MOBILE].

@@ -3,7 +3,8 @@
  *
  * - The call the app was closed in. The site keeps it for the browser tab; a phone's OS closes apps by itself, so the
  *   app writes it down and offers «Вернуться в звонок» for twenty minutes.
- * - What was on the last time: camera, microphone, which side of the phone. The next call starts the same way.
+ * - What was on the last time: camera, microphone, which side of the phone. The next call starts the same way. It is of the person,
+ *   not of the phone: one pupil's camera is not the next one's.
  * - The tag of this device, by which the server tells «the same phone came back» from «the call is open on another one».
  *
  * Pure: the storage is injected.
@@ -45,17 +46,41 @@ export type CallPrefs = { camera: boolean; mic: boolean; facing: "user" | "envir
 
 export const CALL_PREFS_KEY = "shbz-call-prefs";
 export const CALL_DEVICE_KEY = "shbz-call-device";
-export const DEFAULT_CALL_PREFS: CallPrefs = { camera: true, mic: true, facing: "user" };
 
-export function parseCallPrefs(raw: string | null): CallPrefs {
-  let stored: Partial<Record<keyof CallPrefs, unknown>> | null;
+/**
+ * [MOBILE] (102 · 3.8) Who has not switched anything himself yet: a leader comes in seen and heard, a pupil with both off — three of them were
+ * frightened by their own face (round 3). Nobody counts the calls: whoever came in silent and pressed nothing comes in silent again.
+ */
+export function defaultCallPrefs(role: LessonCallRole): CallPrefs {
+  const on = role === "leader";
+  return { camera: on, mic: on, facing: "user" };
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * What everybody of this phone wanted the last time, by user id. A field that is not understood is left to the default of his role. The record
+ * of the whole phone, as it was before (`{ camera, mic, facing }`), is nobody's: its values are no records, so they drop out here.
+ */
+export function parseCallPrefs(raw: string | null): Map<string, Partial<CallPrefs>> {
+  let stored: unknown;
   try {
-    stored = JSON.parse(raw ?? "null") as typeof stored;
+    stored = JSON.parse(raw ?? "null");
   } catch {
-    return DEFAULT_CALL_PREFS;
+    stored = null;
   }
-  if (typeof stored !== "object" || stored === null) return DEFAULT_CALL_PREFS;
-  return { camera: stored.camera !== false, mic: stored.mic !== false, facing: stored.facing === "environment" ? "environment" : "user" };
+  const people = new Map<string, Partial<CallPrefs>>();
+  if (!isRecord(stored)) return people;
+  for (const [userId, wish] of Object.entries(stored)) {
+    if (!isRecord(wish)) continue;
+    const { camera, mic, facing } = wish;
+    people.set(userId, {
+      ...(typeof camera === "boolean" ? { camera } : null),
+      ...(typeof mic === "boolean" ? { mic } : null),
+      ...(facing === "user" || facing === "environment" ? { facing } : null),
+    });
+  }
+  return people;
 }
 
 /** The site's `parseClientId`: what the server accepts as a device. */
@@ -71,19 +96,20 @@ export function newDeviceTag(): string {
 }
 
 export interface CallDeviceStore {
-  /** Read at the start of the app; the defaults until then. */
-  prefs(): CallPrefs;
-  savePrefs(prefs: CallPrefs): void;
+  /** How this person begins: as he was the last time, else by his role. Read at the start of the app; until then, and for nobody (null), by the role. */
+  prefs(userId: string | null, role: LessonCallRole): CallPrefs;
+  /** Of nobody nothing is written. */
+  savePrefs(userId: string | null, prefs: CallPrefs): void;
   /** One per install (the site: one per browser tab): starting the app again is a reload, not another device. */
   tag(): Promise<string>;
 }
 
 export function createCallDeviceStore(storage: KeyValueStorage): CallDeviceStore {
-  let prefs = DEFAULT_CALL_PREFS;
-  let touched = false;
-  void storage.getItem(CALL_PREFS_KEY).then(
+  let people = new Map<string, Partial<CallPrefs>>();
+  const read = storage.getItem(CALL_PREFS_KEY).then(
     (raw) => {
-      if (!touched) prefs = parseCallPrefs(raw);
+      // A wish that came before the read wins; the others of the phone keep theirs.
+      people = new Map([...parseCallPrefs(raw), ...people]);
     },
     () => undefined,
   );
@@ -100,11 +126,12 @@ export function createCallDeviceStore(storage: KeyValueStorage): CallDeviceStore
     });
 
   return {
-    prefs: () => prefs,
-    savePrefs(next) {
-      touched = true;
-      prefs = next;
-      void storage.setItem(CALL_PREFS_KEY, JSON.stringify(next)).catch(() => undefined);
+    prefs: (userId, role) => ({ ...defaultCallPrefs(role), ...(userId === null ? null : people.get(userId)) }),
+    savePrefs(userId, next) {
+      if (userId === null) return;
+      people.set(userId, next);
+      // After the read: one record for everybody, and written before it the others would be lost.
+      void read.then(() => storage.setItem(CALL_PREFS_KEY, JSON.stringify(Object.fromEntries(people)))).catch(() => undefined);
     },
     tag: () => tag,
   };

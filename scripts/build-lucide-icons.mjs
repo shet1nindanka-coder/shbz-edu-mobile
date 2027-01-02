@@ -89,6 +89,8 @@ const ICONS = {
   activity: 'activity',
   trendingUp: 'trending-up',
   printer: 'printer',
+  // «Сбросить» of an editor, and nothing else: as the mark of a yellow number it said «do it again» (102 · 2.11).
+  rotateCcw: 'rotate-ccw',
   message: 'message-square',
   sparkles: 'sparkles',
   flame: 'flame',
@@ -107,8 +109,8 @@ const ICONS = {
   alertCircle: 'circle-alert',
   checkCircle: 'circle-check',
   closeCircle: 'circle-x',
-  // number statuses
-  rotateCcw: 'rotate-ccw',
+  // number statuses: GREEN is `check`, RED is `close`
+  checkLine: 'check-line',
   circleDashed: 'circle-dashed',
   // sections
   presentation: 'presentation',

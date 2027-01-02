@@ -4,10 +4,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { qk, useApi } from '@/api';
+import { useApi } from '@/api';
 import type { LessonItemDto, LessonSubmissionDto } from '@/api/types';
 import { format, useI18n } from '@/i18n';
 import { useScreenLive } from '@/navigation';
+import { liveLessonQuery } from '@/services/live-lesson';
 
 import { lessonCheckErrorText } from '../student/work/lesson-check-error';
 import { isCheckRunning, lessonFailure, lessonOutcome } from '../student/work/logic';
@@ -28,7 +29,7 @@ export function useBoardOutcomes({ lessonId, onToast }: { lessonId: string; onTo
   const texts = useLessonOutcomeTexts();
   const [waiting, setWaiting] = useState<Waiting>(NONE);
   // The lesson as the tab under the board keeps it: `useLessonChecks` folds its answers into the same entry.
-  const { data } = useQuery({ queryKey: qk('studentWork', 'getLiveLesson'), queryFn: ({ signal }) => api.studentWork.getLiveLesson({ signal }), enabled: false });
+  const { data } = useQuery({ ...liveLessonQuery(api), enabled: false });
   const active = data?.active?.lessonId === lessonId ? data.active : null;
   const items = active?.items.filter((item) => item.submission !== null && waiting.get(item.id) === item.submission.id) ?? [];
   useLessonChecks(active && items.length > 0 ? { lessonId, items } : null, live);

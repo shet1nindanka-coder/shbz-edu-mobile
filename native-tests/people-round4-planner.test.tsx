@@ -23,9 +23,8 @@ const idsOf = (app: AppHandle, pattern: RegExp): string[] => idsIn(app.screen.co
 const saidIn = (app: AppHandle, id: string): string =>
   plain(all(byTestId(app, id)!, (node) => typeof node.props.accessibilityLabel === 'string').map((node) => String(node.props.accessibilityLabel)).join(' | '));
 
-/** The rows of the list under the calendar, in their order: lessons, and the day that is open beside it. */
-const listRows = (app: AppHandle): string[] =>
-  idsIn(byTestId(app, 'staff-schedule-upcoming')!, /^staff-schedule-(lesson|day-elsewhere)-/).map((id) => id.replace(/^staff-schedule-(lesson-|day-)/, ''));
+/** The rows of the list under the calendar, in their order. */
+const listRows = (app: AppHandle): string[] => idsIn(byTestId(app, 'staff-schedule-upcoming')!, /^staff-schedule-lesson-/).map((id) => id.replace('staff-schedule-lesson-', ''));
 const dayTitle = (app: AppHandle): string => textAt(app, 'staff-schedule-day-title');
 
 const isIos = () => (require('react-native') as typeof import('react-native')).Platform.OS === 'ios'; // eslint-disable-line @typescript-eslint/no-require-imports
@@ -74,47 +73,33 @@ describe('the picked day of the schedule', () => {
     expect(dayTitle(app)).toMatch(/^16 ноября/);
   });
 
-  it('under another month no day hangs, and its lessons are in the list; back in its month it is there again', async () => {
+  it('under a month that does not show it no day hangs; back in its month it is there again, and the list is whole all the while', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/schedule' });
+    const before = listRows(app);
+    expect(before).toEqual(expect.arrayContaining(['les_live', 'les_open_few', 'les_stale']));
     await tap(app, '#calendar-day-2026-11-19');
-    expect(listRows(app)).toContain('elsewhere-own');
-    expect(listRows(app)).not.toContain('les_open_few');
+    expect(listRows(app)).toEqual(before);
     await tap(app, '#calendar-next');
     expect(hasTestId(app, 'staff-schedule-day-panel')).toBe(false);
-    expect(listRows(app).filter((id) => id.startsWith('elsewhere'))).toEqual([]);
-    expect(listRows(app)).toEqual(expect.arrayContaining(['les_open_few', 'les_stale']));
+    expect(listRows(app)).toEqual(before);
     await tap(app, '#calendar-prev');
     expect(dayTitle(app)).toBe('19 ноября');
-    expect(listRows(app)).toContain('elsewhere-own');
+    expect(listRows(app)).toEqual(before);
   });
 
-  it("the developer's: the server leaves the day out of the list, the page puts it back under another month", async () => {
+  it("the developer's: the server leaves the picked day out of the list, the page puts it back in its place", async () => {
     const app = await visit({ as: DEV, url: '/developer/schedule' });
+    const before = listRows(app);
+    const { lessons } = app.mock.backend.store;
+    expect(before.filter((id) => String(lessons.get(id)?.startsAt).startsWith('2026-11-19'))).toHaveLength(5);
     await tap(app, '#calendar-day-2026-11-19');
     await app.settle();
-    const at = listRows(app).indexOf('elsewhere-all');
-    expect(at).toBeGreaterThan(0);
-    expect(textAt(app, 'staff-schedule-day-elsewhere-all')).toBe('Чт, 19 нояб. — под календарём5');
+    expect(listRows(app)).toEqual(before);
     await tap(app, '#calendar-next');
     await app.advance(1000);
     await app.settle();
     expect(hasTestId(app, 'staff-schedule-day-panel')).toBe(false);
-    // In the very place where the one row stood.
-    expect(app.mock.backend.store.lessons.get(listRows(app)[at]!)?.startsAt).toMatch(/^2026-11-19/);
-  });
-
-  it('a part of the list names the day it leaves out, where its first lesson would stand', async () => {
-    const app = await visit({ as: ANNA, url: '/teacher/schedule' });
-    await tap(app, '#calendar-day-2026-11-21');
-    const rows = listRows(app);
-    expect(rows.slice(rows.indexOf('elsewhere-own') - 1, rows.indexOf('elsewhere-own') + 2)).toEqual(['les_dasha_info', 'elsewhere-own', 'les_budget']);
-    expect(textAt(app, 'staff-schedule-day-elsewhere-own')).toBe('Сб, 21 нояб. — под календарём1');
-    expect(byTestId(app, 'staff-schedule-day-elsewhere-own')?.props.accessibilityLabel).toBe('Сб, 21 нояб. — под календарём, занятий: 1');
-
-    const tablet = await visit({ as: ANNA, url: '/teacher/schedule', arrange: onTablet });
-    await tap(tablet, '#calendar-day-2026-11-21');
-    expect(textAt(tablet, 'staff-schedule-day-elsewhere-own')).toBe('Сб, 21 нояб. — слева1');
-    expect(byTestId(tablet, 'staff-schedule-day-elsewhere-own')?.props.accessibilityRole).toBeUndefined();
+    expect(listRows(app)).toEqual(before);
   });
 
   it('an empty day leads to the nearest one from it, not from today', async () => {
@@ -125,6 +110,8 @@ describe('the picked day of the schedule', () => {
     expect(textAt(app, 'staff-schedule-day-jump')).toBe('Ближайшее — 22 ноября');
     await tap(app, '#calendar-day-2026-11-10');
     expect(textAt(app, 'staff-schedule-day-jump')).toBe('Ближайшее — сегодня');
+    // A day that is over is not composed for (102 · 4.3).
+    expect(hasTestId(app, 'staff-schedule-day-compose')).toBe(false);
     await tap(app, '#staff-schedule-day-jump');
     expect(dayTitle(app)).toMatch(/^16 ноября/);
   });
@@ -140,7 +127,7 @@ describe('the picked day of the schedule', () => {
 });
 
 describe('a row of the schedule', () => {
-  it("somebody else's lesson always says whether it has a teacher; one's own says nothing in a day of one's own", async () => {
+  it("somebody else's lesson always says whether it has a teacher", async () => {
     const app = await visit({ as: IGOR, url: '/teacher/schedule' });
     await tap(app, '#calendar-day-2026-11-18');
     expect(textAt(app, 'staff-schedule-lesson-les_dev_lead')).toContain('Ведущий уже назначен');
@@ -233,7 +220,7 @@ describe('«Перенести»', () => {
 
   it('waits for the board and leaves a header with the new day; without a connection no longer than four seconds', async () => {
     const app = await openMove('/teacher/lessons/les_ilya_tomorrow');
-    expect(saidIn(app, 'lesson-board-app-bar')).toMatch(/завтра, \d{2}:00/);
+    expect(textAt(app, 'lesson-board-app-bar')).toMatch(/завтра, \d{2}:00–\d{2}:00/);
     // Today at the same hour.
     await tap(app, '#lesson-move-value');
     await tap(app, 'button:Сегодня');
@@ -245,7 +232,7 @@ describe('«Перенести»', () => {
     expect(hasTestId(app, 'lesson-move-sheet')).toBe(true);
     for (let i = 0; i < 6; i += 1) await app.advance(500);
     expect(hasTestId(app, 'lesson-move-sheet')).toBe(false);
-    expect(saidIn(app, 'lesson-board-app-bar')).toMatch(/сегодня, \d{2}:\d{2}/);
+    expect(textAt(app, 'lesson-board-app-bar')).toMatch(/сегодня, \d{2}:\d{2}/);
   });
 });
 
@@ -331,14 +318,14 @@ describe('«Занятия» of today', () => {
   const rows = (app: AppHandle) => idsOf(app, /^lesson-open-/).map((id) => id.replace('lesson-open-', ''));
   const statusOf = (app: AppHandle, id: string) => (textAt(app, `lesson-open-${id}`).includes('Завершено') ? 'over' : 'ahead');
 
-  it('the running lesson is right under the untimed ones, what is over comes last; one that ends keeps its row until she leaves', async () => {
+  it('the running lesson is right under the untimed ones, what is over is behind the fold; one that ends keeps its row until she leaves', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons' });
     const before = rows(app);
     const live = before.indexOf('les_live');
     const { store } = app.mock.backend;
     expect(before.slice(0, live).every((id) => store.lessons.get(id)?.startsAt === null)).toBe(true);
     const today = before.slice(live).filter((id) => String(store.lessons.get(id)?.startsAt).startsWith('2026-11-16'));
-    expect(today.map((id) => statusOf(app, id))).toEqual(['ahead', 'ahead', 'over', 'over', 'over']);
+    expect(today).toEqual(['les_live', 'les_dasha_soon']);
 
     // It is finished from another device; the page only reads the list again.
     void app.runtime.api.planner.finishLesson('les_live');
@@ -352,7 +339,9 @@ describe('«Занятия» of today', () => {
     await app.settle();
     await tap(app, '#dock-lessons');
     await app.settle();
-    expect(rows(app).indexOf('les_live')).toBeGreaterThan(rows(app).indexOf('les_dasha_soon'));
+    // Its whiteboard is open for more than an hour yet: it stays at hand, after what is ahead (102 · 4.5).
+    expect(rows(app).indexOf('les_live')).toBe(rows(app).indexOf('les_dasha_soon') + 1);
+    expect(textAt(app, 'lesson-open-les_live')).toContain('Завершено');
   });
 
   it('a phone put away on the page and taken out hours later begins with what is on now', async () => {
@@ -376,9 +365,12 @@ describe('«Занятия» of today', () => {
     await away(20_000);
     expect(rows(app)).toEqual(before);
     await away(3 * 60 * 60_000);
-    expect(statusOf(app, 'les_live')).toBe('over');
-    expect(today()).toContain('ahead');
-    expect(today()).toEqual([...today()].sort());
+    // 15:00: the lesson of 11:35–13:05 is over, and its whiteboard closed an hour ago: it is behind the fold.
+    expect(rows(app)).not.toContain('les_live');
+    expect(today()).toEqual(['ahead', 'ahead', 'ahead', 'ahead']);
+    await tap(app, '#lessons-past-toggle');
+    await app.settle();
+    expect(rows(app)).toContain('les_live');
   });
 
   it('a pick lost long ago is an error in the list too, not a spinner that turns for ever', async () => {

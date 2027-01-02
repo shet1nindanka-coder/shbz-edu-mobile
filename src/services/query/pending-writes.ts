@@ -49,6 +49,14 @@
  *   REFUSED ──flush──▶ REFUSED      never re-sent by itself (a refused write cannot succeed unchanged); the
  *                                   UI shows `refusal`, the user re-submits or `discard`s it.
  *   any ──submit (newer payload)──▶ SENDING   last write wins; a refusal is forgotten with the old payload.
+ *   any ──keep (newer payload)──▶ HELD        [MOBILE] (102 · 5.7) a text that is still being written: on the device, and
+ *                                             sent to nobody — no flush, no backoff, no sign-in takes it. A request for the
+ *                                             text before it goes on; its answer neither takes the held one away nor sends it.
+ *                                             (`isHeld` of the options is another thing: a session that may not send.)
+ *   HELD ──release, or submit──▶ SENDING      it is finished.
+ *   HELD ──the app was killed──▶ WAITING      read at the next start as any waiting one: nobody is writing it any more.
+ *   REFUSED ──keep({ overRefusal })──▶ REFUSED   with the newer payload: while the wait the server has named runs nothing
+ *                                             is sent, and what is typed in it is on the device all the same.
  *   any ──discard / clear──▶ (none)           `clear` = explicit sign-out (the user confirmed losing them).
  *   other users' entries ──dropOtherUsers(id)──▶ (none)   a different account signed in on this device — also
  *                                                        the ones a stored copy not read yet still holds.
@@ -83,8 +91,10 @@
  * - One entry per `kind + id`: a newer payload replaces the older one (last write wins) — a queue of drafts
  *   for the same field would only replay stale text. "Newer" is the order of `submit` calls, so a caller
  *   must submit a draft when it is made, never hold it back privately and submit it later (two editors of
- *   one entry would otherwise let the held, older draft land last). The entry is the single source of
- *   truth of "what waits to be saved" for every editor of it.
+ *   one entry would otherwise let the older draft land last). One that is not finished yet is handed over
+ *   as well, by `keep`. The entry is the single source of truth of "what waits to be saved" for every editor of it.
+ * - Whoever keeps an entry sees to it that it is released: its writer stops, leaves, or the app goes away. The
+ *   queue does that by itself only at the next start.
  * - One request per `kind + id` at a time, `submit` and `flush` alike: a write waits until the previous
  *   request for the same entry has settled and then sends the NEWEST payload. Two overlapping requests could
  *   reach the server in the wrong order and the older text would win. A submit whose payload was superseded
@@ -118,6 +128,13 @@ export type PendingWrite<P = unknown> = {
   attempts: number;
   /** Set when the server refused this payload in the background and the refusal is kept for the UI. */
   refusal?: PendingWriteRefusal;
+  /** Still being written (`keep`): sent to nobody until it is released. Never set on an entry read from an earlier run. */
+  held?: true;
+  /**
+   * An earlier payload of this entry may have reached the server — it was on its way, or got no answer — when this one took its place. So
+   * the text the server is believed to have has to be sent as well, when it is put back: dropping the entry would leave the earlier one there.
+   */
+  unsure?: true;
 };
 
 /** What the queue remembers about a refused write (see `keepRefused`). */
@@ -192,6 +209,13 @@ export interface PendingWritesQueue<C> {
   register<P, R = unknown>(kind: string, handler: PendingWriteHandler<P, C, R>, isPayload?: (payload: unknown) => payload is P): () => void;
   /** Tries to send now; on a network failure the write is kept for later. */
   submit<P, R = unknown>(kind: string, id: string, payload: P): Promise<SubmitOutcome<R>>;
+  /**
+   * Puts a payload that is still being written in the place of whatever the entry holds: on the device, sent to nobody until `release` (or a
+   * `submit`). `overRefusal` — an entry the server has refused stays refused, with the newer payload. False — there is nobody it belongs to.
+   */
+  keep<P>(kind: string, id: string, payload: P, options?: { overRefusal?: boolean }): Promise<boolean>;
+  /** The kept payload is finished: sent like one just submitted. Null — nothing of the entry is held (any more). */
+  release<R = unknown>(kind: string, id: string): Promise<SubmitOutcome<R> | null>;
   /** Sends everything that can be sent. A call during a run joins it and makes it do one more pass. */
   flush(): Promise<FlushResult>;
   get<P = unknown>(kind: string, id: string): PendingWrite<P> | null;
@@ -266,6 +290,13 @@ function isPendingWrite(value: unknown): value is PendingWrite {
     typeof row.attempts === "number" &&
     "payload" in row
   );
+}
+
+/** The entry without its `held`: nobody is writing it any more. */
+function finished(write: PendingWrite): PendingWrite {
+  const rest = { ...write };
+  delete rest.held;
+  return rest;
 }
 
 /** Reads a stored queue; anything malformed is dropped entry by entry. */
@@ -369,7 +400,7 @@ export function createPendingWritesQueue<C>(options: PendingWritesOptions<C>): P
     }
   };
 
-  /** Merges a successful read into memory: what was added, and whether a stored entry was dropped. */
+  /** Merges a successful read into memory: what was added, and whether the stored copy has to be written anew. */
   const mergeStored = (read: { writes: PendingWrite[]; removed: Tombstones }): { added: boolean; dropped: boolean } => {
     let added = false;
     let dropped = false;
@@ -394,7 +425,9 @@ export function createPendingWritesQueue<C>(options: PendingWritesOptions<C>): P
           dropped = true;
           continue;
         }
-        entries.set(key, write);
+        // The app was closed in the middle of it: what there is of it goes like any other waiting one, also in the stored copy.
+        if (write.held) dropped = true;
+        entries.set(key, finished(write));
         added = true;
       }
     }
@@ -492,16 +525,22 @@ export function createPendingWritesQueue<C>(options: PendingWritesOptions<C>): P
   // ── backoff of the automatic flush ──
   let retryTimer: unknown = null;
   let retryStep = 0;
-  /** Entries the signed-in user could send now (not refused). */
+  /** Entries the signed-in user could send now (not refused, and not being written). */
   const hasWaiting = () => {
     const userId = getUserId();
     if (userId === null) return false;
-    for (const write of entries.values()) if (write.userId === userId && !write.refusal) return true;
+    for (const write of entries.values()) if (write.userId === userId && !write.refusal && !write.held) return true;
     return false;
   };
   const cancelRetry = () => {
     if (retryTimer !== null) timers.clear(retryTimer);
     retryTimer = null;
+  };
+  /** Nothing is left to send: no timer is. */
+  const restIfIdle = () => {
+    if (hasWaiting()) return;
+    cancelRetry();
+    retryStep = 0;
   };
   const scheduleRetry = () => {
     if (retryDelays.length === 0 || retryTimer !== null || !hasWaiting()) return;
@@ -528,8 +567,8 @@ export function createPendingWritesQueue<C>(options: PendingWritesOptions<C>): P
     const write = entries.get(key);
     if (!write) return { result: "skipped" };
     const handler = handlers.get(write.kind);
-    // No sender yet (its module is not loaded), another user's draft, or a refusal waiting for the user.
-    if (!handler || write.userId !== getUserId() || write.refusal) return { result: "skipped" };
+    // No sender yet (its module is not loaded), another user's draft, a refusal waiting for the user, or a text that is being written.
+    if (!handler || write.userId !== getUserId() || write.refusal || write.held) return { result: "skipped" };
     if (!payloadOk(write)) {
       // Unreadable (a guard registered after it was loaded): it can never be sent.
       removeEntry(key);
@@ -584,10 +623,7 @@ export function createPendingWritesQueue<C>(options: PendingWritesOptions<C>): P
         if (outcome.sentAt !== undefined) answered.set(key, { ...outcome, sentAt: outcome.sentAt });
         if (outcome.result === "retry") scheduleRetry();
         else if (outcome.result === "sent") retryStep = 0;
-        if (!hasWaiting()) {
-          cancelRetry();
-          retryStep = 0;
-        }
+        restIfIdle();
       },
       () => undefined,
     );
@@ -651,6 +687,39 @@ export function createPendingWritesQueue<C>(options: PendingWritesOptions<C>): P
     return flushing;
   };
 
+  /** Whose a write is that is made now: while a session that expired is being torn down, its user still owns what the editors flush. */
+  const owner = () => getUserId() ?? getOwnerId?.() ?? null;
+  /**
+   * The stamp of what takes the place of `previous`: strictly increasing per entry, so "still the same payload" checks hold even within one
+   * millisecond, and above any removal of the key: a tombstone never takes a draft made after it, clock or not.
+   */
+  const stampAfter = (key: string, previous: PendingWrite | undefined) => Math.max(now(), previous ? previous.updatedAt + 1 : -Infinity, aboveTombstone(key));
+
+  /** Puts a newer payload under its key, in the place of what was there. */
+  const put = (kind: string, id: string, payload: unknown, userId: string, state: Pick<PendingWrite, "held" | "refusal">) => {
+    const key = entryKey(kind, id);
+    touched.add(key);
+    const previous = entries.get(key);
+    const unsure = inFlight.has(key) || (previous !== undefined && (previous.unsure === true || previous.attempts > 0 || (!previous.held && !previous.refusal)));
+    const updatedAt = stampAfter(key, previous);
+    entries.set(key, { kind, id, payload, userId, createdAt: previous?.createdAt ?? updatedAt, updatedAt, attempts: 0, ...(unsure ? { unsure } : {}), ...state });
+    changed();
+  };
+
+  /** Sends what has just been put under `key`, and says what has come of it. */
+  const deliver = async <R>(key: string): Promise<SubmitOutcome<R>> => {
+    const mine = entries.get(key)?.updatedAt ?? now();
+    let outcome = await attempt(key);
+    if (outcome.result === "skipped") {
+      // An earlier request of this entry already carried this payload (or a newer one): its answer is ours.
+      const carrier = answered.get(key);
+      if (carrier && carrier.sentAt >= mine) outcome = carrier;
+    }
+    if (outcome.result === "sent") return { status: "sent", result: outcome.value as R };
+    if (outcome.result === "rejected") return { status: "rejected", error: outcome.error };
+    return { status: "queued" };
+  };
+
   return {
     hydrate,
     register<P, R = unknown>(kind: string, handler: PendingWriteHandler<P, C, R>, isPayload?: (payload: unknown) => payload is P) {
@@ -672,38 +741,30 @@ export function createPendingWritesQueue<C>(options: PendingWritesOptions<C>): P
     },
     async submit<P, R = unknown>(kind: string, id: string, payload: P): Promise<SubmitOutcome<R>> {
       await hydrate();
-      // While a session that expired is being torn down, its user still owns what the editors flush.
-      const userId = getUserId() ?? getOwnerId?.() ?? null;
+      const userId = owner();
       if (userId === null) return { status: "rejected", error: new Error("pending-writes: no signed-in user") };
       if (!handlers.has(kind)) return { status: "rejected", error: new Error(`pending-writes: kind "${kind}" is not registered`) };
-
+      put(kind, id, payload, userId, {});
+      return deliver<R>(entryKey(kind, id));
+    },
+    async keep<P>(kind: string, id: string, payload: P, options: { overRefusal?: boolean } = {}): Promise<boolean> {
+      await hydrate();
+      const userId = owner();
+      if (userId === null || !handlers.has(kind)) return false;
+      const refusal = options.overRefusal ? entries.get(entryKey(kind, id))?.refusal : undefined;
+      put(kind, id, payload, userId, refusal ? { refusal } : { held: true });
+      // It may have taken the place of the only one that waited.
+      restIfIdle();
+      return true;
+    },
+    async release<R = unknown>(kind: string, id: string): Promise<SubmitOutcome<R> | null> {
+      await hydrate();
       const key = entryKey(kind, id);
-      touched.add(key);
-      const previous = entries.get(key);
-      const stamp = now();
-      entries.set(key, {
-        kind,
-        id,
-        payload,
-        userId,
-        createdAt: previous?.createdAt ?? stamp,
-        // Strictly increasing per entry, so "still the same payload" checks hold even within one millisecond,
-        // and above any removal of the key: a tombstone never takes a draft made after it, clock or not.
-        updatedAt: Math.max(stamp, previous ? previous.updatedAt + 1 : -Infinity, aboveTombstone(key)),
-        attempts: 0,
-      });
+      const write = entries.get(key);
+      if (!write?.held || write.userId !== owner()) return null;
+      entries.set(key, { ...finished(write), updatedAt: stampAfter(key, write) });
       changed();
-      const mine = entries.get(key)?.updatedAt ?? stamp;
-
-      let outcome = await attempt(key);
-      if (outcome.result === "skipped") {
-        // An earlier request of this entry already carried this payload (or a newer one): its answer is ours.
-        const carrier = answered.get(key);
-        if (carrier && carrier.sentAt >= mine) outcome = carrier;
-      }
-      if (outcome.result === "sent") return { status: "sent", result: outcome.value as R };
-      if (outcome.result === "rejected") return { status: "rejected", error: outcome.error };
-      return { status: "queued" };
+      return deliver<R>(key);
     },
     flush,
     get<P = unknown>(kind: string, id: string) {

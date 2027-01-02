@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactElement } from 'react';
 
-import { qk, useApi } from '@/api';
+import { useApi } from '@/api';
 import type { GetHomeworksResponse, StudentProgressTopicDto } from '@/api/types';
 import { AllNumbersSheet } from '@/components/numbers';
 import { keepTogether } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { useCurrentTab, useSectionOpened } from '@/navigation';
+import { liveLessonQuery } from '@/services/live-lesson';
 
 import { progressReturn, unsetNumberIds, type ProgressReturn } from './home-model';
 
@@ -51,11 +52,7 @@ export function useTopicSheet({
   const { m } = useI18n();
   const copy = m.student.home;
   // Which of the numbers wait on the lesson that is on: nobody needs it before a topic is open.
-  const lesson = useQuery({
-    queryKey: qk('studentWork', 'getLiveLesson'),
-    queryFn: ({ signal }) => api.studentWork.getLiveLesson({ signal }),
-    enabled: openId !== null,
-  });
+  const lesson = useQuery({ ...liveLessonQuery(api), enabled: openId !== null });
   // The sheet keeps its topic while it slides away.
   const topic = openId ? (topics.find((entry) => entry.id === openId) ?? null) : null;
   const unset = topic && unsetNumberIds(topic, homeworks, lesson.data?.active, now);

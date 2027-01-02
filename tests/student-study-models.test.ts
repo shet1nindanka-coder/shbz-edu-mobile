@@ -9,9 +9,10 @@ import { describe, it } from "node:test";
 
 import type { ActiveLessonDto, GetHomeworksResponse, HomeworkDeadlineSummary, HomeworkSummaryDto, LessonItemDto, StudentProgressTopicDto, StudentStreak } from "../src/api/types";
 import { getDictionary } from "../src/i18n/get-dictionary";
+import { getMobileDictionary } from "@/i18n/mobile";
 import { markToneOf, toDeadlineItems } from "../src/screens/student/study/deadline-model";
-import { shownTopics, unsetNumberIds, upcomingHomeworks } from "../src/screens/student/study/home-model";
-import { homeworksWithNumber, lessonWord, numberInHomeworks, numberPlace, outcomeSaysMark, type LessonWordTexts } from "../src/screens/student/study/number-model";
+import { countedTotal, shownTopics, unsetNumberIds, upcomingHomeworks } from "../src/screens/student/study/home-model";
+import { homeworksWithNumber, lessonWord, numberInHomeworks, numberPlace, outcomeSaysMark, quotedHomeworkName, type LessonWordTexts } from "../src/screens/student/study/number-model";
 import { correctedNow } from "@/domain/server-clock";
 import {
   NOTE_MAX_LENGTH,
@@ -19,8 +20,12 @@ import {
   initialNoteText,
   isNoteDirty,
   isSavedNote,
+  isUntouchedNote,
+  nextNoteMove,
   normalizeNoteDraft,
+  noteEntryOf,
   noteStatus,
+  type NoteEntry,
 } from "../src/screens/student/study/note-model";
 import { flameTexts, streakTexts, weekCells } from "../src/screens/student/study/streak-model";
 
@@ -86,13 +91,34 @@ describe("homeworks of the overview (S1)", () => {
   const now = Date.parse("2026-11-16T09:00:00.000Z");
   const ids = (at: number, limit?: number) => upcomingHomeworks(items, at, new Set(), new Set(), limit).upcoming.map((item) => item.id);
 
-  it("takes the four to hand in next; the overdue one stands after them, a done one never appears", () => {
-    assert.deepEqual(ids(now), ["a", "b", "c", "d"]);
-    assert.deepEqual(ids(now, 10), ["a", "b", "c", "d", "e", "late"]);
-    // A deadline exactly now is still ahead; a minute later the homework is overdue and moves down.
+  // 102 · 1.8 (owner 02.01.2027): the overdue ones stood after the four, and on the page nothing said so but a red row.
+  it("takes four: the overdue one first, then what is to hand in next; a done one never appears", () => {
+    assert.deepEqual(ids(now), ["late", "a", "b", "c"]);
+    assert.deepEqual(ids(now, 10), ["late", "a", "b", "c", "d", "e"]);
+    // A deadline exactly now is still ahead; a minute later the homework is overdue and moves up.
     const edge = Date.parse("2026-11-18T17:00:00.000Z");
-    assert.equal(ids(edge)[0], "a");
-    assert.equal(ids(edge + 60_000)[0], "b");
+    assert.deepEqual(ids(edge), ["late", "a", "b", "c"]);
+    assert.deepEqual(ids(edge + 60_000), ["a", "late", "b", "c"]);
+  });
+
+  // 22.12.2026: four old overdue ones had pushed the one due the day after tomorrow off the page.
+  it("at most two overdue ones while something is ahead: the nearest deadline is always there", () => {
+    const late = (n: number) => summary({ id: `late-${n}`, deadlineAt: `2026-11-0${n}T17:00:00.000Z` });
+    const of = (list: HomeworkSummaryDto[], ...waiting: string[]) => {
+      const { upcoming, more } = upcomingHomeworks(list, now, new Set(waiting));
+      return [upcoming.map((item) => item.id).join(" "), more];
+    };
+    const four = [late(1), late(2), late(3), late(4)];
+    const [a, b, c] = ["a", "b", "c"].map((id) => items.find((item) => item.id === id)!);
+    assert.deepEqual(of([...four, a, b, c]), ["late-4 late-3 a b", { overdue: 4 }]);
+    // No room is left empty: with one ahead there are three of them, with none all four.
+    assert.deepEqual(of([...four, a]), ["late-4 late-3 late-2 a", { overdue: 4 }]);
+    assert.deepEqual(of(four), ["late-4 late-3 late-2 late-1", null]);
+    assert.deepEqual(of([...four, late(5)]), ["late-5 late-4 late-3 late-2", { overdue: 5 }]);
+    // One without a deadline is his as well; one that is with the teacher is not, and gives its place.
+    assert.deepEqual(of([...four, summary({ id: "no-deadline" }), a]), ["late-4 late-3 a no-deadline", { overdue: 4 }]);
+    assert.deepEqual(of([...four, a], "a"), ["late-4 late-3 late-2 late-1", { overdue: 0 }]);
+    assert.deepEqual(of([late(1), late(2), a, b], "a"), ["late-2 late-1 b a", null]);
   });
 
   it("keeps the order of «дз»: of two with one deadline the newer first", () => {
@@ -101,7 +127,7 @@ describe("homeworks of the overview (S1)", () => {
 
   it("«Все ДЗ»: only when not every one fits, with the overdue ones of the whole list", () => {
     const more = (list: HomeworkSummaryDto[], at = now, limit?: number, withTeacher: string[] = []) => upcomingHomeworks(list, at, new Set(withTeacher), new Set(), limit).more;
-    assert.deepEqual(more(items), { overdue: 1 });
+    assert.deepEqual(more(items), { overdue: 0 });
     assert.deepEqual(more(items, Date.parse("2026-11-22T00:00:00.000Z")), { overdue: 3 });
     assert.equal(more(items, now, 6), null);
     assert.equal(more([]), null);
@@ -113,10 +139,10 @@ describe("homeworks of the overview (S1)", () => {
   // Софья, round 9: the overdue one she had handed in stood before what was still to be done.
   it("one that waits for the teacher stands last, in time or late", () => {
     const order = (...waiting: string[]) => upcomingHomeworks(items, now, new Set(waiting), new Set(), 10).upcoming.map((item) => item.id);
-    assert.deepEqual(order("a"), ["b", "c", "d", "e", "late", "a"]);
+    assert.deepEqual(order("a"), ["late", "b", "c", "d", "e", "a"]);
     assert.deepEqual(order("a", "late"), ["b", "c", "d", "e", "a", "late"]);
     // With four rows it gives its place to another.
-    assert.deepEqual(upcomingHomeworks(items, now, new Set(["a"])).upcoming.map((item) => item.id), ["b", "c", "d", "e"]);
+    assert.deepEqual(upcomingHomeworks(items, now, new Set(["a"])).upcoming.map((item) => item.id), ["late", "b", "c", "d"]);
   });
 
   // Артём, round 10: two photos in his fifth homework, and «Обзор» had not a word of it.
@@ -125,17 +151,17 @@ describe("homeworks of the overview (S1)", () => {
       const { upcoming, more } = upcomingHomeworks(items, now, new Set(), new Set(unsent));
       return [upcoming.map((item) => item.id).join(" "), more];
     };
-    assert.deepEqual(of(), ["a b c d", { overdue: 1 }]);
-    assert.deepEqual(of("a"), ["a b c d", { overdue: 1 }]);
-    assert.deepEqual(of("e"), ["a b c d e", { overdue: 1 }]);
+    assert.deepEqual(of(), ["late a b c", { overdue: 0 }]);
+    assert.deepEqual(of("a"), ["late a b c", { overdue: 0 }]);
+    assert.deepEqual(of("e"), ["late a b c e", { overdue: 0 }]);
     // Every one is in sight then: no «Все ДЗ», and no row about what is over it.
-    assert.deepEqual(of("late", "e"), ["a b c d e late", null]);
-    const more = [...items, summary({ id: "f", deadlineAt: "2026-12-01T17:00:00.000Z" }), summary({ id: "late-2", deadlineAt: "2026-11-13T17:00:00.000Z" })];
-    const unsent = new Set(["f", "late", "late-2", "e"]);
-    const shown = upcomingHomeworks(more, now, new Set(), unsent);
-    assert.deepEqual([shown.upcoming.map((item) => item.id).join(" "), shown.more], ["a b c d e f", { overdue: 2 }]);
-    // The only overdue one is among the rows.
-    assert.deepEqual(upcomingHomeworks(items, now, new Set(), new Set(["late"])).more, { overdue: 0 });
+    assert.deepEqual(of("d", "e"), ["late a b c d e", null]);
+    const late = (day: number) => summary({ id: `late-${day}`, deadlineAt: `2026-11-${day}T17:00:00.000Z` });
+    const more = [...items, summary({ id: "f", deadlineAt: "2026-12-01T17:00:00.000Z" }), late(11), late(10)];
+    const shown = upcomingHomeworks(more, now, new Set(), new Set(["f", "late-10", "e"]));
+    assert.deepEqual([shown.upcoming.map((item) => item.id).join(" "), shown.more], ["late late-11 a b late-10 e", { overdue: 0 }]);
+    // One of them is still out of sight.
+    assert.deepEqual(upcomingHomeworks(more, now, new Set(), new Set(["e"])).more, { overdue: 3 });
   });
 
   it("something is left to hand in while one homework of all does not wait for the teacher", () => {
@@ -177,8 +203,31 @@ describe("«Мой прогресс» of a phone", () => {
   });
 });
 
+describe("«засчитано 10» of «Мой прогресс» (102 · 7.16)", () => {
+  const topic = (green: number, yellow: number, red = 0) => ({ counts: { green, yellow, red, none: 3, total: green + yellow + red + 3 } });
+
+  it("green and yellow of every topic, also of those behind «Показать ещё»; nothing but red is 0, and the word stands alone", () => {
+    assert.equal(countedTotal([topic(5, 0), topic(1, 2, 4), topic(0, 2)]), 10);
+    const year = Array.from({ length: 20 }, () => ({ ...topic(1, 1), numbers: [] }));
+    assert.equal(shownTopics(year, [], 0).shown.length, 6);
+    assert.equal(countedTotal(year), 40);
+    assert.equal(countedTotal([topic(0, 0, 2)]), 0);
+    assert.equal(countedTotal([]), 0);
+  });
+});
+
 // Полина, Даша, Саша, Софья, round 2: a red number of a homework that is done, or of none, said nothing.
 describe("where a number is set", () => {
+  it("names a homework in quotes by its own title, and the first one of a topic by the topic: it has no number (102 · 1.10)", () => {
+    const of = (patch: Partial<HomeworkSummaryDto>) => quotedHomeworkName(summary({ id: "hw", ...patch }));
+    assert.equal(of({}), "Логарифмы");
+    assert.equal(of({ topicTitle: "Логарифмы, Дроби" }), "Логарифмы, Дроби");
+    assert.equal(of({ title: " Подготовка к контрольной " }), "Подготовка к контрольной");
+    assert.equal(of({ orderInTopic: 2 }), null);
+    assert.equal(of({ orderInTopic: 2, title: "Своё" }), "Своё");
+    assert.equal(of({ topicTitle: "", mainTopicTitle: undefined }), null);
+  });
+
   const now = Date.parse("2026-11-16T09:00:00.000Z");
   const holds = (...ids: string[]) => ids.map((id) => ({ homeworkNumberId: id, number: id, status: null }));
   const list = (...assignments: HomeworkSummaryDto[]): Pick<GetHomeworksResponse, "available" | "assignments"> => ({ available: true, assignments });
@@ -203,6 +252,15 @@ describe("where a number is set", () => {
     assert.deepEqual(of("113", "RED", list(done)), { homework: "done", done: true, lesson: null, nowhere: null });
     assert.deepEqual(of("121", "GREEN", all), { homework: "doneLater", done: true, lesson: null, nowhere: null });
     assert.deepEqual(homeworksWithNumber(all.assignments, "121").map((entry) => entry.id), ["done", "doneLater"]);
+  });
+
+  // 102 · 1.8: «дз» has the overdue ones first. The number leads to the homework it can still be handed in with in time.
+  it("of two unfinished ones names the one that is in time, not the overdue one", () => {
+    const late = summary({ id: "late", deadlineAt: "2026-11-12T17:00:00.000Z", numbers: holds("113") });
+    const noDeadline = summary({ id: "noDeadline", deadlineAt: null, numbers: holds("113") });
+    assert.equal(of("113", "RED", list(late, far, near))?.homework, "near");
+    assert.equal(of("113", null, list(late, noDeadline))?.homework, "noDeadline");
+    assert.equal(of("113", null, list(late, done))?.homework, "late");
   });
 
   it("a number of no homework and no lesson is told so; of a red and of a solved one where the mark has come from", () => {
@@ -473,10 +531,13 @@ describe("streak block (S1)", () => {
 
   it("without the AI the flame is the teacher's: neither a homework nor a lesson alone lights it", () => {
     const weekly = ru.student.weekly;
-    const atLesson = { keepAlive: "урок держит", igniteToday: "урок зажжёт" };
-    const flame = (hasHomework: boolean, byTeacher: boolean) => flameTexts(weekly, atLesson, { hasHomework, byTeacher });
-    assert.deepEqual(flame(true, false), { keepAlive: weekly.keepAlive, igniteToday: weekly.igniteToday });
-    assert.deepEqual(flame(false, false), atLesson);
+    const home = getMobileDictionary("ru").student.home;
+    const texts = { ofNew: { keepAlive: home.keepAliveNew, igniteToday: home.igniteNew }, atLesson: { keepAlive: home.keepAliveAtLesson, igniteToday: home.igniteAtLesson } };
+    const flame = (hasHomework: boolean, byTeacher: boolean) => flameTexts(weekly, texts, { hasHomework, byTeacher });
+    // With it a NEW number does: one that is counted already, handed in once more, writes no mark (102 · 5.6).
+    assert.deepEqual(flame(true, false), { keepAlive: "Реши новый номер — огонёк не погаснет", igniteToday: "Реши новый номер — огонёк загорится" });
+    // On a lesson an old one does too.
+    assert.deepEqual(flame(false, false), { keepAlive: "Реши номер на занятии — огонёк не погаснет", igniteToday: "Реши номер на занятии — огонёк загорится" });
     for (const hasHomework of [true, false]) assert.deepEqual(flame(hasHomework, true), { keepAlive: weekly.keepAliveTeacher, igniteToday: weekly.igniteTeacher });
     assert.equal(weekly.igniteTeacher, "Огонёк загорится, когда учитель отметит номер");
   });
@@ -544,6 +605,85 @@ describe("personal note (S3)", () => {
     assert.equal(noteStatus({ saving: false, queued: true, savedFlash: false, online: false }), "queued");
     assert.equal(noteStatus({ saving: true, queued: true, savedFlash: false, online: true }), "saving");
     assert.equal(noteStatus({ saving: false, queued: false, savedFlash: true, online: true }), "saved");
+  });
+
+  it("a question that is being written is a draft, whatever is on its way", () => {
+    assert.equal(noteStatus({ held: true, saving: true, queued: true, savedFlash: false, online: true, sending: true }), "draft");
+    assert.equal(noteStatus({ held: true, saving: false, queued: true, savedFlash: false, online: false }), "draft");
+    const empty = { text: "", error: null, cleared: null };
+    // An erased question that has not gone yet is no untouched field.
+    assert.equal(isUntouchedNote({ ...empty, status: "draft" }), false);
+    assert.equal(isUntouchedNote({ ...empty, status: "queued" }), false);
+    assert.equal(isUntouchedNote({ ...empty, status: null }), true);
+  });
+
+  describe("what becomes of the text of an editor (102 · 5.7)", () => {
+    const entry = (patch: Partial<NoteEntry>): NoteEntry => ({ note: "один", at: 5, refused: false, refusedAt: null, retryAt: null, held: false, unsure: false, ...patch });
+    const held = entry({ held: true });
+    const refused = entry({ refused: true });
+    const move = (patch: Partial<Parameters<typeof nextNoteMove>[0]>) =>
+      nextNoteMove({ draft: "один", typed: true, own: true, saved: "", server: "", entry: null, keeps: false, question: true, moment: "pause", blocked: false, ...patch });
+
+    it("a question is kept at a pause and goes at every end; a note to oneself goes at the pause", () => {
+      assert.equal(move({}), "keep");
+      assert.equal(move({ entry: held, draft: "один два" }), "keep");
+      assert.equal(move({ entry: entry({}), draft: "один два" }), "keep");
+      for (const moment of ["done", "again", "away", "gone"] as const) assert.equal(move({ moment }), "submit", moment);
+      assert.equal(move({ question: false }), "submit");
+    });
+
+    it("what lies there goes as it is, and only by the one who has put it there — or by who leaves the field", () => {
+      const lies = { entry: held, typed: false } as const;
+      assert.equal(move({ ...lies, keeps: true }), "none");
+      for (const moment of ["done", "again", "away", "gone"] as const) assert.equal(move({ ...lies, keeps: true, moment }), "release", moment);
+      assert.deepEqual((["pause", "done", "again", "away", "gone"] as const).map((moment) => move({ ...lies, own: false, moment })), ["none", "none", "release", "none", "none"]);
+      // What the queue has is newer than what this editor has drawn.
+      assert.equal(move({ ...lies, own: false, draft: "о", moment: "gone" }), "none");
+    });
+
+    it("the saved text put back leaves nothing to send, but for one that may have been overtaken", () => {
+      const back = { draft: " старый ", saved: "старый", server: "старый" } as const;
+      assert.equal(move(back), "none");
+      assert.equal(move({ ...back, entry: held }), "discard");
+      assert.equal(move({ ...back, entry: refused }), "discard");
+      assert.equal(move({ ...back, entry: { ...held, unsure: true } }), "keep");
+      assert.equal(move({ ...back, entry: entry({}), moment: "again" }), "submit");
+      // … or of which the page says another thing.
+      assert.equal(move({ ...back, server: "с планшета", moment: "done" }), "submit");
+      assert.equal(move({ draft: "   ", moment: "again" }), "none");
+    });
+
+    it("what was refused, or has left the queue unanswered, is tried again where he has pressed or left, and only what was written here", () => {
+      const rests = { typed: false } as const;
+      assert.equal(move({ ...rests, entry: refused, moment: "done" }), "none");
+      assert.equal(move({ ...rests, entry: refused, moment: "again" }), "submit");
+      assert.equal(move({ ...rests, moment: "gone" }), "submit");
+      assert.equal(move({ ...rests, own: false, moment: "gone" }), "none");
+      assert.equal(move({ ...rests, entry: entry({}), moment: "again" }), "flush");
+      assert.equal(move({ ...rests, entry: entry({}), moment: "done" }), "none");
+    });
+
+    it("while the wait of a `429` runs nothing goes: the text lies in the queue, refused or kept; on the way out it goes rather than being lost", () => {
+      const waits = { blocked: true, moment: "again" } as const;
+      assert.equal(move({ ...waits, entry: refused, draft: "один два" }), "amend");
+      assert.equal(move({ ...waits, entry: refused, typed: false }), "none");
+      assert.equal(move(waits), "keep");
+      assert.equal(move({ ...waits, entry: held, keeps: true, typed: false }), "none");
+      assert.equal(move({ ...waits, question: false }), "wait");
+      assert.equal(move({ ...waits, moment: "gone" }), "submit");
+      assert.equal(move({ ...waits, entry: held, keeps: true, typed: false, moment: "gone" }), "release");
+    });
+
+    it("reads the entry of the queue", () => {
+      const write = { kind: "k", id: "i", userId: "u", createdAt: 1, updatedAt: 7, attempts: 0, payload: { note: "один" } };
+      assert.deepEqual(noteEntryOf(write), entry({ at: 7 }));
+      assert.deepEqual(noteEntryOf({ ...write, held: true }), entry({ at: 7, held: true }));
+      // A try that got no answer may have arrived.
+      assert.equal(noteEntryOf({ ...write, attempts: 1 })?.unsure, true);
+      assert.equal(noteEntryOf({ ...write, unsure: true })?.unsure, true);
+      assert.deepEqual(noteEntryOf({ ...write, refusal: { code: "rateLimited", message: null, retryAt: 9, at: 8 } }), entry({ at: 7, refused: true, refusedAt: 8, retryAt: 9 }));
+      assert.equal(noteEntryOf(null), null);
+    });
   });
 
   describe("a note that changed on the server under an open editor", () => {

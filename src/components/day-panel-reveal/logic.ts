@@ -28,3 +28,16 @@ export function dayPanelScrollDelta(panel: DayPanelPlace, band: VisibleBand, mar
   const room = panel.top - band.top - margin;
   return Math.max(0, Math.min(below, room));
 }
+
+/** Top edges in the window, read at one moment: of what scrolls, of its content, of the panel in it. */
+export type PanelTops = { scroller: number; content: number; panel: number };
+
+/**
+ * Where the scroller has to stand for the panel to be at `held` again, after what lies over it has become longer or shorter (102 · 4.10); null — it
+ * stands right, or as near as it can: over the top of the page there is nothing to scroll.
+ */
+export function heldScrollOffset({ scroller, content, panel }: PanelTops, held: number): number | null {
+  const scrolled = scroller - content;
+  const wanted = Math.max(0, scrolled + panel - held);
+  return Math.abs(wanted - scrolled) < 1 ? null : wanted;
+}

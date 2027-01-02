@@ -7,7 +7,7 @@ import { Platform } from 'react-native';
 import { byTestId, hasTestId, root, visibleText } from './support/drive';
 import { device } from './support/fakes';
 import { T0, currentApp, launch, type AppHandle } from './support/launch';
-import { all, flattenStyle, type HostNode } from './support/tree';
+import { all, flattenStyle, textOf, type HostNode } from './support/tree';
 
 // A phone, not a simulator: that one has no camera at all.
 jest.mock('expo-device', () => ({ ...(jest.requireActual('expo-device') as object), isDevice: true }));
@@ -34,9 +34,12 @@ const ready = async (app: AppHandle) => {
   await app.advance(100);
 };
 
+/** He has switched both on himself once: a pupil begins without them (102 · 3.8, `native-tests/call-silent-start.test.tsx`), and these tests follow his camera. */
+const SEEN_AND_HEARD = { 'shbz-call-prefs': JSON.stringify({ usr_artem: { camera: true, mic: true, facing: 'user' } }) };
+
 /** The way of a student: the lesson, the button, the check. */
 async function check(arrange?: (app: Pick<AppHandle, 'mock'>) => void): Promise<AppHandle> {
-  const app = await launch({ as: 'artem@example.com', url: '/student/lesson', device: (state) => void (state.picker.cameraPermission = true), arrange });
+  const app = await launch({ as: 'artem@example.com', url: '/student/lesson', storage: SEEN_AND_HEARD, device: (state) => void (state.picker.cameraPermission = true), arrange });
   await app.advance(1_000);
   await press(app, 'lesson-call');
   await app.advance(1_500);
@@ -106,11 +109,29 @@ describe('the video call', () => {
     expect(hasTestId(app, 'call-problem')).toBe(false);
   });
 
+  // 102, call-names: on the whiteboard of this lesson she is «Полина М.», and in the call beside it she was «Полина Морозова».
+  it('a pupil reads the others as on the whiteboard and the teacher whole; the teacher reads whole names', async () => {
+    const plain = (text: string) => text.replaceAll('\u00a0', ' ');
+    const app = await check();
+    expect(plain(textOf(byTestId(app, 'call-people') as HostNode))).toBe('В звонке: Анна Петрова, Полина М.');
+    await ready(app);
+    await press(app, 'call-join');
+    await app.advance(5_000);
+    const spoken = all(root(app), (node) => typeof node.props.accessibilityLabel === 'string').map((node) => plain(String(node.props.accessibilityLabel)));
+    expect(spoken.some((label) => label.includes('Полина М.'))).toBe(true);
+    expect([...spoken, visibleText(app)].some((text) => text.includes('Морозова'))).toBe(false);
+    await app.unmount();
+
+    const teacher = await launch({ as: 'teacher@example.com', url: '/call/les_live', device: (state) => void (state.picker.cameraPermission = true) });
+    await teacher.advance(2_500);
+    expect(plain(textOf(byTestId(teacher, 'call-people') as HostNode))).toContain('Артём Кузнецов');
+  });
+
   it('behind the biometric lock nothing opens: the camera, the question for it and the way back wait for the unlock', async () => {
     const app = await launch({
       as: 'artem@example.com',
       url: '/call/les_live',
-      storage: { 'shbz-app-device': JSON.stringify({ biometricLock: true }) },
+      storage: { ...SEEN_AND_HEARD, 'shbz-app-device': JSON.stringify({ biometricLock: true }) },
       device: (state) => {
         state.picker.cameraPermission = true;
         state.biometrics.nextResult = { success: false, error: 'user_cancel' };

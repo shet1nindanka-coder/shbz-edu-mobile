@@ -189,17 +189,15 @@ describe('«Расписание» (Даша, Тимур, Софья, Саша, 
     const lessons = await scheduleOf(app);
     const [first] = idsOf(app, 'schedule-day-panel', /^schedule-lesson-les_[a-z_\d]+$/);
     expect(lessons.find((lesson) => `schedule-lesson-${lesson.id}` === first)?.enrolled).toBe(true);
-    // All there are, whatever day is picked; those of the picked day are in its panel, and the line of that day says how many (round 7).
+    // All there are, whatever day is picked (round 7), and the list has them all, those of the picked day among them (102 · 1.9).
     const { splitStudentSchedule } = require('@/screens/student/study/schedule-model') as typeof import('@/screens/student/study/schedule-model'); // eslint-disable-line @typescript-eslint/no-require-imports
     const today = idsOf(app, 'schedule-day-panel', /^schedule-lesson-les_[a-z_\d]+$/);
     const { open } = splitStudentSchedule(lessons);
-    const listed = open.filter((lesson) => !today.includes(`schedule-lesson-${lesson.id}`));
     expect(textIn(app, 'schedule-to-sign-up')).toBe(`Можно записаться · ${open.length}`);
-    expect(open.length).toBeGreaterThan(listed.length);
-    expect(textIn(app, 'schedule-day-elsewhere-other')).toMatch(new RegExp(`под календарём${open.length - listed.length}$`));
+    expect(open.some((lesson) => today.includes(`schedule-lesson-${lesson.id}`))).toBe(true);
     // Four rows of them until he asks for the rest (round 9); the button leads to them all.
     const inList = () => idsOf(app, 'schedule-list', /^schedule-lesson-les_[a-z_\d]+$/);
-    const all = listed.map((lesson) => `schedule-lesson-${lesson.id}`);
+    const all = open.map((lesson) => `schedule-lesson-${lesson.id}`);
     expect(inList()).not.toEqual(expect.arrayContaining(all));
     const heard = listen();
     await tap(app, '#schedule-to-sign-up');
@@ -304,7 +302,7 @@ describe('the page of a number (Вера, Полина)', () => {
 });
 
 describe('English (Кирилл, Вера, Тимур)', () => {
-  it('to leave a lesson is not to cancel the question; which of two lessons will open is said', async () => {
+  it('to leave a lesson is not to cancel the question; of two lessons at one hour he will choose', async () => {
     const app = await visit({ as: 'kirill@example.com', url: '/student/deadlines', locale: 'en' });
     const lessons = await scheduleOf(app);
     const own = lessons.find((lesson) => lesson.enrolled && lesson.status === 'ACTIVE');
@@ -314,7 +312,7 @@ describe('English (Кирилл, Вера, Тимур)', () => {
     await app.open(`/student/deadlines?lesson=${theirs.id}`);
     await wait(app, 1_000, 'the window');
     expect(Date.parse(theirs.startsAt)).toBeLessThan(Date.parse(own.startsAt));
-    expect(textIn(app, 'schedule-sheet-clash')).toMatch(/^You have another lesson at this time:[\s\S]+\nIf you are let in: until \d\d:\d\d the Lesson tab shows the one from \d\d:\d\d instead of yours\. What you have handed in stays\.$/);
+    expect(textIn(app, 'schedule-sheet-clash')).toMatch(/^You have another lesson at this time:[\s\S]+\nIf you are let in, you choose which one to open\.$/);
     await answer(app, 'Close');
     await wait(app, 1_000, 'closed');
     await app.open(`/student/deadlines?lesson=${free.id}`);

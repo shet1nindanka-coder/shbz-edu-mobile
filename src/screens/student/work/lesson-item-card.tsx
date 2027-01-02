@@ -2,17 +2,18 @@ import { useMemo, type Ref } from 'react';
 import { View, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
 
 import type { LessonItemDto } from '@/api/types';
-import { MathContent, MathInlineText, findBrokenFormulas } from '@/components/math';
+import { MathInlineText, findBrokenFormulas } from '@/components/math';
 import { RetryWaitLine, type RetryWaitLineProps } from '@/components/retry-wait';
 import { formatInZone } from '@/domain/dates';
 import { keepEnd } from '@/domain/keep-together';
 import { format, plural, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
-import { makeStyles, useTheme } from '@/theme';
+import { makeStyles } from '@/theme';
 import { Button, Card, Notice, ProgressBar, Spinner, Text, TextButton } from '@/ui';
 
 import { joinFacts } from '../study/schedule-model';
 import { lessonCheckErrorText } from './lesson-check-error';
+import { LessonStatement, useLessonStatement } from './lesson-statement';
 import { isCheckRunning, lessonFailure, lessonOutcome, waitsForTeacher } from './logic';
 import { OutcomeLine } from './outcome-line';
 import { useLessonOutcomeTexts } from './use-lesson-outcome-texts';
@@ -71,7 +72,8 @@ export type LessonItemCardProps = {
  * The time left is of the lesson, not of the number, and stands in the line over the numbers.
  *
  * On a tablet the statement is set large: the card is mostly empty, and the tablet stands behind the notebook (Артём). A number with a
- * mistake in its statement says «Спроси учителя» there, and no «Перерешай» under it: it is not his to redo.
+ * mistake in its statement says «Спроси учителя» there, and no «Перерешай» under it: it is not his to redo. One without a statement says that there
+ * is none yet, and is not told how to hand it in; the button stays, the teacher may have given the problem on paper (102 · 1.7).
  */
 export function LessonItemCard({
   item,
@@ -98,7 +100,6 @@ export function LessonItemCard({
   style,
 }: LessonItemCardProps) {
   const styles = useStyles();
-  const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.student.lessonView;
 
@@ -112,6 +113,7 @@ export function LessonItemCard({
   const failure = lessonFailure(item);
   // His move: not handed in, «перерешай», or a check that broke off.
   const todo = outcome === null || outcome.tone === 'RED';
+  const statement = useLessonStatement(item);
   const about = joinFacts([topicTitle, item.isExtra ? t.extraChip : null]);
   // With the teacher nothing is asked of him: «Пересдать» under «проверит учитель» called to do it again.
   const waits = waitsForTeacher(item);
@@ -168,7 +170,7 @@ export function LessonItemCard({
         </View>
       ) : null}
 
-      {item.conditionLatex ? <MathContent value={item.conditionLatex} size={theme.tablet ? 'large' : 'normal'} testID={`lesson-condition-${item.number}`} /> : null}
+      <LessonStatement item={item} statement={statement} asks={todo} />
 
       {shown?.remark && !checking ? (
         // The AI may write formulas into its comment.
@@ -202,7 +204,7 @@ export function LessonItemCard({
               {keepEnd(counted)}
             </Text>
           ) : null}
-          {showNotebook && submission === null && counted === null && kept === 0 ? (
+          {showNotebook && submission === null && counted === null && kept === 0 && statement.place !== 'none' && statement.place !== 'reading' ? (
             <Text variant="small" color="label" testID={`lesson-notebook-${item.number}`}>
               {keepEnd(m.studentWork.homework.notebook)}
             </Text>

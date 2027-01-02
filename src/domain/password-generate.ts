@@ -1,5 +1,7 @@
 // Ported from the site (lib/password-generate.ts). [MOBILE] The default random source tolerates a runtime
 // without `globalThis.crypto` (see `cryptoRandomInt`).
+// [MOBILE] 102 · 8.1: the app proposes `shortPassword` («beho6245», short-password.ts) and takes only `createPasswordSeed` and `transliterateRuToLatin`
+// from here. `generatePasswordFromName`, `passwordFromSeed` and `generateReadablePassword` have no caller in the app any more; they stay as the port.
 /*
  * Генератор читаемых паролей для аккаунтов учеников и учителей.
  *

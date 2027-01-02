@@ -9,7 +9,6 @@ import type { LessonListItem, ScheduleLessonDto } from "@/api/types";
 import { scheduleReach } from "@/domain/schedule-days";
 import { fixedOffsetZone } from "@/domain/time-zone";
 import {
-  besidesDay,
   buildStaffWeeks,
   dayPanelOrder,
   hasMixedLessons,
@@ -28,13 +27,16 @@ import {
   ownTimeOf,
   platformDayMarks,
   relativeDay,
+  saysOwn,
   shiftMonth,
   staffBadge,
   staffDayMarks,
+  staffLegend,
   staffLessonMeta,
   staffListParts,
   staffRowAction,
   staffRowName,
+  staffRowOwn,
   staffRowSeats,
   staffRowState,
   staffSeats,
@@ -105,21 +107,45 @@ test("lessonsByDay: the device zone's day decides", () => {
   assert.deepEqual([...lessonsByDay([late], UTC).keys()], ["2026-12-10"]);
 });
 
-test("buildStaffWeeks: lesson counts, today, and the teacher's own lessons (a developer has none)", () => {
+test("buildStaffWeeks: whole weeks with the days of the neighbour months and what is marked on them (102 · 4.9)", () => {
+  const december = { year: 2026, monthIndex: 11 };
   const own = lesson({ id: "own", startsAt: "2026-12-10T15:00:00.000Z", canOpenBoard: true, lead: "release" });
-  const other = lesson({ id: "other", startsAt: "2026-12-10T17:00:00.000Z" });
-  const byDay = lessonsByDay([own, other], MSK);
-  const cells = buildStaffWeeks({ year: 2026, monthIndex: 11 }, staffDayMarks(byDay, "TEACHER"), "2026-12-08").flat();
-  const day10 = cells.find((cell) => cell?.key === "2026-12-10");
-  assert.deepEqual(day10 && { lessons: day10.lessons, ownLesson: day10.ownLesson }, { lessons: 2, ownLesson: true });
-  assert.equal(cells.find((cell) => cell?.key === "2026-12-08")?.isToday, true);
-  // December 2026 starts on a Tuesday: the Monday slot is empty.
-  assert.equal(cells[0], null);
-  // The developer's month comes as numbers per day: every mark is a ring.
-  const asDeveloper = buildStaffWeeks({ year: 2026, monthIndex: 11 }, platformDayMarks({ "2026-12-10": 12 }), "2026-12-08").flat();
-  const his = asDeveloper.find((cell) => cell?.key === "2026-12-10");
-  assert.deepEqual(his && { lessons: his.lessons, ownLesson: his.ownLesson }, { lessons: 12, ownLesson: false });
-  assert.equal(asDeveloper.find((cell) => cell?.key === "2026-12-11")?.lessons, 0);
+  const january = lesson({ id: "January", startsAt: "2027-01-02T15:00:00.000Z" });
+  const weeks = buildStaffWeeks(december, staffDayMarks(lessonsByDay([own, january], MSK), "TEACHER"), "2026-12-08");
+  // December 2026 starts on a Tuesday and ends on a Thursday: five weeks as before, and no empty place in them.
+  assert.deepEqual(weeks.map((week) => week.length), [7, 7, 7, 7, 7]);
+  const cells = weeks.flat();
+  assert.deepEqual(cells.filter((cell) => cell.outside).map((cell) => cell.key), ["2026-11-30", "2027-01-01", "2027-01-02", "2027-01-03"]);
+  const at = (key: string) => cells.find((cell) => cell.key === key);
+  assert.deepEqual(at("2027-01-02"), { key: "2027-01-02", day: 2, isToday: false, outside: true, lessons: 1, own: 0, figure: 1 });
+  assert.deepEqual(at("2026-12-10"), { key: "2026-12-10", day: 10, isToday: false, outside: false, lessons: 1, own: 1, figure: 1 });
+  assert.deepEqual([at("2026-12-08")?.isToday, at("2026-12-09")?.isToday, at("2026-12-09")?.lessons], [true, false, 0]);
+});
+
+test("the number at a mark counts what the mark stands for: his own at the dot, all lessons at the ring (102 · 9.7)", () => {
+  const on = (day: number, patch: Partial<ScheduleLessonDto> = {}, index = 0) => lesson({ id: `${day}-${index}`, startsAt: `2026-12-${day}T1${index}:00:00.000Z`, ...patch });
+  const his = { canOpenBoard: true };
+  const byDay = lessonsByDay([on(10, his, 0), on(10, his, 1), on(10, {}, 2), on(11, {}, 0), on(11, {}, 1), on(12, his, 0), on(12, {}, 1)], MSK);
+  const marks = staffDayMarks(byDay, "TEACHER");
+  assert.deepEqual(["2026-12-10", "2026-12-11", "2026-12-12"].map((day) => marks.get(day)), [
+    { lessons: 3, own: 2, figure: 2 },
+    { lessons: 2, own: 0, figure: 2 },
+    // One of his own among two: the bare dot, and the ear hears both.
+    { lessons: 2, own: 1, figure: 1 },
+  ]);
+  // The developer's month comes as numbers per day: every mark is a ring, and its number is the one of the day.
+  assert.deepEqual(platformDayMarks({ "2026-12-10": 12 }).get("2026-12-10"), { lessons: 12, own: 0, figure: 12 });
+  assert.deepEqual(staffDayMarks(byDay, "DEVELOPER").get("2026-12-10"), { lessons: 3, own: 0, figure: 3 });
+});
+
+test("staffLegend: only the marks the calendar has; the developer has one kind and no legend (102 · 1.13)", () => {
+  const mark = (lessons: number, own: number) => ({ lessons, own, figure: own || lessons });
+  assert.deepEqual(staffLegend([mark(1, 1), mark(2, 0)], "TEACHER"), { own: true, other: true });
+  assert.deepEqual(staffLegend([mark(2, 2)], "TEACHER"), { own: true, other: false });
+  // His own and somebody else's on one day: one dot is drawn, but the calendar holds both kinds.
+  assert.deepEqual(staffLegend([mark(2, 1)], "TEACHER"), { own: true, other: true });
+  assert.deepEqual(staffLegend([], "TEACHER"), { own: false, other: false });
+  assert.equal(staffLegend([mark(2, 0)], "DEVELOPER"), null);
 });
 
 test("relativeDay: «Сегодня» and «Завтра»", () => {
@@ -135,7 +161,7 @@ test("lessonsAhead: what is over stays in the calendar", () => {
   assert.deepEqual(lessonsAhead([]), []);
 });
 
-test("withAnsweredDay: the developer's list gets the lessons of his day back by time, not past the end of a portion", () => {
+test("withAnsweredDay: the developer's list is the same whatever day he has picked (102 · 1.9)", () => {
   const coming = [lesson({ id: "9th", startsAt: "2026-12-09T15:00:00.000Z" }), lesson({ id: "12th", startsAt: "2026-12-12T15:00:00.000Z" })];
   const day = [
     lesson({ id: "over", status: "FINISHED", startsAt: "2026-12-10T07:00:00.000Z" }),
@@ -143,20 +169,26 @@ test("withAnsweredDay: the developer's list gets the lessons of his day back by 
     lesson({ id: "10th late", startsAt: "2026-12-10T17:00:00.000Z" }),
   ];
   const ids = (list: { id: string }[]) => list.map((entry) => entry.id);
-  assert.deepEqual(ids(withAnsweredDay(coming, day, false)), ["9th", "10th", "10th late", "12th"]);
-  assert.deepEqual(ids(withAnsweredDay(coming, day, true)), ["9th", "10th", "10th late", "12th"]);
+  // The lessons of the day come back to their places by time; what is over is not ahead.
+  assert.deepEqual(ids(withAnsweredDay(coming, day, { more: false, show: 30 })), ["9th", "10th", "10th late", "12th"]);
+  assert.deepEqual(ids(withAnsweredDay([], day, { more: false, show: 30 })), ["10th", "10th late"]);
+  // A portion is as long as it was asked for, or the list would grow by the lessons of every day that is pressed.
+  assert.deepEqual(ids(withAnsweredDay(coming, day, { more: true, show: 2 })), ["9th", "10th"]);
+  assert.deepEqual(ids(withAnsweredDay(coming, day, { more: false, show: 3 })), ["9th", "10th", "10th late"]);
   // A day after the last lesson of the portion: it comes with the next one, else nobody would see the hole before it.
   const later = [lesson({ id: "20th", startsAt: "2026-12-20T15:00:00.000Z" })];
-  assert.deepEqual(ids(withAnsweredDay(coming, later, true)), ["9th", "12th"]);
-  assert.deepEqual(ids(withAnsweredDay(coming, later, false)), ["9th", "12th", "20th"]);
-  assert.deepEqual(ids(withAnsweredDay([], day, false)), ["10th", "10th late"]);
-});
+  assert.deepEqual(ids(withAnsweredDay(coming, later, { more: true, show: 2 })), ["9th", "12th"]);
+  assert.deepEqual(ids(withAnsweredDay(coming, later, { more: false, show: 30 })), ["9th", "12th", "20th"]);
+  // The next portion is on its way, the answer is still the shorter one: no hole either.
+  assert.deepEqual(ids(withAnsweredDay(coming, later, { more: true, show: 60 })), ["9th", "12th"]);
 
-test("besidesDay: what is left of the list next to the picked day", () => {
-  const list = [lesson({ id: "c" }), lesson({ id: "d", startsAt: "2026-12-10T18:00:00.000Z" }), lesson({ id: "e", startsAt: "2026-12-12T18:00:00.000Z" })];
-  assert.deepEqual([besidesDay(list, "2026-12-10", MSK), besidesDay(list, "2026-12-11", MSK), besidesDay(list, null, MSK)], [1, 3, 3]);
-  // The device zone decides the day: 15:00 and 18:00 UTC on 10 Dec are 11 Dec in Tokyo.
-  assert.equal(besidesDay(list.slice(0, 2), "2026-12-11", fixedOffsetZone(540)), 0);
+  // Every day he may pick gives the first three of all.
+  const all = [...coming, ...lessonsAhead(day), ...later].sort((left, right) => left.startsAt.localeCompare(right.startsAt));
+  for (const picked of ["2026-12-09", "2026-12-10", "2026-12-12", "2026-12-20", "2026-12-25"]) {
+    const others = all.filter((entry) => !entry.startsAt.startsWith(picked));
+    const answer = { coming: others.slice(0, 3), ofDay: all.filter((entry) => entry.startsAt.startsWith(picked)) };
+    assert.deepEqual(ids(withAnsweredDay(answer.coming, answer.ofDay, { more: others.length > 3, show: 3 })), ["9th", "10th", "10th late"], picked);
+  }
 });
 
 test("staffBadge: the status wins, then «Вы ведёте» (teacher only), then «Не для записи»", () => {
@@ -174,7 +206,7 @@ test("staffRowState: the row draws the state only where it says something new", 
   assert.equal(staffRowState(lesson({ id: "a", status: "ACTIVE", canOpenBoard: true }), "TEACHER", true), "statusActive");
   // A lesson that is over is a muted row; the word is spoken.
   assert.equal(staffRowState(lesson({ id: "a", status: "FINISHED" }), "TEACHER", true), null);
-  // «Вы ведёте» only in a day that has others' lessons too (98 O3), of what is over as well.
+  // «Вы ведёте» only where the day does not say it otherwise (`saysOwn`), of what is over as well.
   assert.equal(staffRowState(lesson({ id: "a", canOpenBoard: true }), "TEACHER", false), null);
   assert.equal(staffRowState(lesson({ id: "a", canOpenBoard: true }), "TEACHER", true), "ownBadge");
   assert.equal(staffRowState(lesson({ id: "a", status: "FINISHED", canOpenBoard: true }), "TEACHER", true), "ownBadge");
@@ -183,14 +215,32 @@ test("staffRowState: the row draws the state only where it says something new", 
   assert.equal(staffRowState(lesson({ id: "a" }), "TEACHER", true), null);
 });
 
+test("saysOwn: beside others' lessons and at the only lesson of a day — of several own ones the line under the date says it (102 · 4.4)", () => {
+  const own = lesson({ id: "own", canOpenBoard: true });
+  const other = lesson({ id: "other" });
+  const says = (lessons: ScheduleLessonDto[], older = 0, role: "TEACHER" | "DEVELOPER" = "TEACHER") => saysOwn(lessons, role, lessons.length + older);
+  assert.deepEqual([says([own]), says([own, other]), says([own, own]), says([own], 1), says([other, other])], [true, true, false, false, false]);
+  // A row of somebody else's never gets the word (`staffRowState`), the developer's none at all.
+  assert.equal(staffRowState(other, "TEACHER", says([other])), null);
+  assert.equal(staffRowState(lesson({ id: "a", isOpen: true, canOpenBoard: true }), "DEVELOPER", says([own], 0, "DEVELOPER")), null);
+});
+
+test("staffRowOwn: a running lesson of his says whose it is behind its state, where the rows say it at all", () => {
+  const running = lesson({ id: "own", canOpenBoard: true, status: "ACTIVE" });
+  assert.deepEqual([staffRowOwn(running, "TEACHER", true), staffRowOwn(running, "TEACHER", false), staffRowOwn(running, "DEVELOPER", true)], [true, false, false]);
+  assert.equal(staffRowOwn({ ...running, canOpenBoard: false }, "TEACHER", true), false);
+  // Of a lesson ahead or over the word is the state itself.
+  for (const status of ["PLANNED", "FINISHED"] as const) assert.equal(staffRowOwn({ ...running, status }, "TEACHER", true), false);
+});
+
 test("staffListParts: two titled parts only when a teacher has both kinds; the developer has one list", () => {
   const texts = { mine: "Мои занятия", open: "Открытые занятия", canSignUp: "Можно записаться", canLead: "Можно вести" };
   const own = lesson({ id: "own", canOpenBoard: true, lead: "own" });
   const free = lesson({ id: "free", lead: "claim" });
   const full = lesson({ id: "full", lead: "taken" });
   const shape = (parts: ReturnType<typeof staffListParts<ScheduleLessonDto>>) =>
-    parts.map((part) => [part.key, part.title, part.rows.map((row) => (row.kind === "day" ? `день ${row.dayKey}` : row.lesson.id))]);
-  const parts = (lessons: ScheduleLessonDto[], role: "TEACHER" | "DEVELOPER" = "TEACHER", foldedKey: string | null = null) => shape(staffListParts(lessons, role, texts, foldedKey, MSK));
+    parts.map((part) => [part.key, part.title, part.lessons.map((entry) => entry.id)]);
+  const parts = (lessons: ScheduleLessonDto[], role: "TEACHER" | "DEVELOPER" = "TEACHER") => shape(staffListParts(lessons, role, texts));
   assert.deepEqual(parts([free, own, full]), [
     ["own", "Мои занятия", ["own"]],
     ["other", "Можно вести", ["free", "full"]],
@@ -202,19 +252,6 @@ test("staffListParts: two titled parts only when a teacher has both kinds; the d
   assert.deepEqual(parts([free, own], "DEVELOPER"), [["all", null, ["free", "own"]]]);
   assert.deepEqual(parts([]), []);
   assert.deepEqual([hasMixedLessons([own, free], "TEACHER"), hasMixedLessons([own], "TEACHER"), hasMixedLessons([own, free], "DEVELOPER")], [true, false, false]);
-
-  // The picked day is one row of each part it has lessons in, and the titles do not change with it.
-  const january = lesson({ id: "own 1 Jan", canOpenBoard: true, lead: "own", startsAt: "2027-01-01T15:00:00.000Z" });
-  const second = lesson({ id: "own 1 Jan late", canOpenBoard: true, lead: "own", startsAt: "2027-01-01T17:00:00.000Z" });
-  const last = lesson({ id: "own 2 Jan", canOpenBoard: true, lead: "own", startsAt: "2027-01-02T15:00:00.000Z" });
-  assert.deepEqual(parts([own, free, january, second, last], "TEACHER", "2027-01-01"), [
-    ["own", "Мои занятия", ["own", "день 2027-01-01", "own 2 Jan"]],
-    ["other", "Можно вести", ["free"]],
-  ]);
-  assert.deepEqual(parts([free, january], "TEACHER", "2027-01-01"), [
-    ["own", "Мои занятия", ["день 2027-01-01"]],
-    ["other", "Можно вести", ["free"]],
-  ]);
 });
 
 test("staffRowName: an auto-titled lesson of one student is his name, and the caption goes on to who leads it", () => {
@@ -376,7 +413,7 @@ test("ownTimeOf: the picked day from two lessons on, its week from Monday to Sun
     return [day, week, month].map((span) => span && [span.lessons, span.minutes]);
   };
   assert.deepEqual(at("2026-12-27"), [[2, 90], [3, 150], [5, 300]]);
-  // One lesson of a day says its length in its row; an empty day still has its week.
+  // One lesson of a day says from when to when it goes in its row; an empty day still has its week.
   assert.deepEqual(at("2026-12-21"), [null, [3, 150], [5, 300]]);
   assert.deepEqual(at("2026-12-24"), [null, [3, 150], [5, 300]]);
   // The week of 28 December goes on into January, the month does not.
@@ -421,14 +458,12 @@ test("staffListParts: in «Можно вести» the lessons nobody leads come
   const on = (day: number, patch: Partial<ScheduleLessonDto> = {}) => lesson({ id: `${day}`, startsAt: `2026-12-${day}T15:00:00.000Z`, ...patch });
   const own = on(10, { canOpenBoard: true, lead: "release" });
   const list = [own, on(11), on(12, { lead: "claim", hasTeacher: false }), on(13), on(14, { lead: "claim", hasTeacher: false })];
-  const ids = (lessons: ScheduleLessonDto[], role: "TEACHER" | "DEVELOPER", folded: string | null = null) =>
-    staffListParts(lessons, role, texts, folded, MSK).map((part) => part.rows.map((row) => (row.kind === "day" ? `день ${row.dayKey}` : row.lesson.id)));
+  const ids = (lessons: ScheduleLessonDto[], role: "TEACHER" | "DEVELOPER") => staffListParts(lessons, role, texts).map((part) => part.lessons.map((entry) => entry.id));
   assert.deepEqual(ids(list, "TEACHER"), [["10"], ["12", "14", "11", "13"]]);
   // A teacher without a lesson of his own has one list: it is opened for the same.
   assert.deepEqual(ids(list.slice(1), "TEACHER"), [["12", "14", "11", "13"]]);
-  assert.deepEqual(ids(list, "TEACHER", "2026-12-14"), [["10"], ["12", "день 2026-12-14", "11", "13"]]);
   // … and says so as soon as their order is not that of time: «Пт, 1 янв.», «Сегодня», «Завтра» without a word looked broken (Светлана).
-  const titled = (lessons: ScheduleLessonDto[], role: "TEACHER" | "DEVELOPER" = "TEACHER") => staffListParts(lessons, role, texts, null, MSK).map((part) => part.title);
+  const titled = (lessons: ScheduleLessonDto[], role: "TEACHER" | "DEVELOPER" = "TEACHER") => staffListParts(lessons, role, texts).map((part) => part.title);
   assert.deepEqual(titled(list.slice(1)), ["Можно вести"]);
   assert.deepEqual([titled(list.slice(2)), titled([on(11), on(13)]), titled(list.slice(1), "DEVELOPER")], [["Можно вести"], [null], [null]]);
   assert.deepEqual(titled([on(11, { lead: "claim" }), on(13)]), [null]);
@@ -479,11 +514,11 @@ test("olderLessons: a month the schedule does not hold has his own lessons of «
   assert.equal(older.from, null);
 
   // The marks: the day the schedule begins in has both.
-  const marks = withOlderMarks(new Map([["2026-11-13", { lessons: 1, ownLesson: false }], ["2026-11-20", { lessons: 2, ownLesson: false }]]), older);
+  const marks = withOlderMarks(new Map([["2026-11-13", { lessons: 1, own: 0, figure: 1 }], ["2026-11-20", { lessons: 2, own: 0, figure: 2 }]]), older);
   assert.deepEqual([marks.get("2026-06-29"), marks.get("2026-11-13"), marks.get("2026-11-20")], [
-    { lessons: 2, ownLesson: true },
-    { lessons: 2, ownLesson: true },
-    { lessons: 2, ownLesson: false },
+    { lessons: 2, own: 2, figure: 2 },
+    { lessons: 2, own: 1, figure: 1 },
+    { lessons: 2, own: 0, figure: 2 },
   ]);
   assert.equal(withOlderMarks(marks, null), marks);
 

@@ -49,8 +49,8 @@ const EN = {
   retentionNever: "not run yet",
 };
 
-/** What the demo dataset starts with: the site's defaults and the calls switched on (96 R8). */
-const SEEDED_SETTINGS = { ...defaultSiteSettings(), lessonCallsMode: "all" as const };
+/** What the demo dataset starts with: the site's defaults, the calls switched on (96 R8) and thirty checks of homework an hour (102 · 10.3). */
+const SEEDED_SETTINGS = { ...defaultSiteSettings(), lessonCallsMode: "all" as const, aiPerStudentHourlyLimit: 30 };
 
 /** Awaits a rejection and returns the `ApiError`, asserting its code and status. */
 async function rejects(promise: Promise<unknown>, code: AnyApiErrorCode, status: number): Promise<ApiError> {

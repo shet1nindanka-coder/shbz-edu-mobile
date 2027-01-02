@@ -1331,7 +1331,7 @@ describe("planner.getSchedule (staff)", () => {
 });
 
 describe("planner.getPlatformSchedule (the developer's calendar)", () => {
-  it("counts the lessons of the month per day, answers every lesson of the day and the nearest in portions", async () => {
+  it("counts the lessons of the drawn month per day, answers every lesson of the day and the nearest in portions", async () => {
     const dev = await signedIn(DEV);
     const p = dev.api.planner;
     const today = await p.getPlatformSchedule({ day: "2026-11-16" });
@@ -1354,6 +1354,25 @@ describe("planner.getPlatformSchedule (the developer's calendar)", () => {
     const later = await p.getPlatformSchedule({ day: "2026-12-24", month: "2026-09" });
     assert.deepEqual([later.day, later.month, later.lessons, later.counts], ["2026-12-24", "2026-09", [], {}]);
     assert.deepEqual(later.upcoming.lessons.slice(0, 2).map((lesson) => lesson.status), ["ACTIVE", "ACTIVE"]);
+  });
+
+  // 102 · 4.9: the neighbour months stand pale in the same grid, and a lesson of theirs has its dot.
+  it("counts every day of the whole grid, from the Monday of the first week to the Sunday of the last one", async () => {
+    const dev = await signedIn(DEV);
+    const base = dev.store.lessons.get("les_manual")!;
+    // December 2026: 30 November … 3 January. In local time, as the grid is the viewer's.
+    const at = (year: number, month: number, day: number, hours: number, minutes = 0) => new Date(year, month - 1, day, hours, minutes).toISOString();
+    const placed = { before: at(2026, 11, 29, 23, 59), first: at(2026, 11, 30, 0), middle: at(2026, 12, 15, 18), last: at(2027, 1, 3, 23, 59), after: at(2027, 1, 4, 0) };
+    for (const [name, startsAt] of Object.entries(placed)) dev.store.lessons.insert({ ...base, id: `les_${name}`, startsAt });
+    const december = (await dev.api.planner.getPlatformSchedule({ day: "2026-12-15" })).counts;
+    for (const key of ["2026-11-30", "2026-12-15", "2027-01-03"]) assert.ok((december[key] ?? 0) >= 1, key);
+    assert.deepEqual([december["2026-11-29"], december["2027-01-04"]], [undefined, undefined]);
+    // The same day has the same number in both grids it stands in.
+    const november = (await dev.api.planner.getPlatformSchedule({ day: "2026-12-15", month: "2026-11" })).counts;
+    assert.equal(november["2026-11-30"], december["2026-11-30"]);
+    assert.ok((november["2026-11-29"] ?? 0) >= 1);
+    const january = (await dev.api.planner.getPlatformSchedule({ day: "2026-12-15", month: "2027-01" })).counts;
+    assert.deepEqual([january["2027-01-03"], january["2027-01-04"], january["2026-12-15"]], [december["2027-01-03"], 1, undefined]);
   });
 
   it("holds a day beyond the old common limits; the portion is 30…300, the total is real", async () => {

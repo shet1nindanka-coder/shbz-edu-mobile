@@ -555,6 +555,9 @@ The language is not reset (as on the site). **[DECISION] here:** the app-only de
 themselves are rebuilt from the signed-in user's data anyway. Key: `shbz-prefs-owner` in the same storage as
 the other preferences (not secure storage: it is a user id, not a secret).
 
+CORRECTION (102 · 1.4), owner 02.01.2027: a pupil who has done nothing yet gets the hints on by himself, once, while nobody has chosen on this phone (`<NewcomerHints />`). Who has put them away here is remembered by his id, in
+`shbz-hints-refused`, which a change of owner does not clear.
+
 ### 3.9 Screens and navigation
 
 No new `ScreenId`, route or dock item in the shell. Changes: `studentTarget` resolves `/student/lesson`

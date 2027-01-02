@@ -30,6 +30,10 @@ export type PreferencesValue = {
    * the stored theme and hints; this puts their defaults in effect for this run. The language stays.
    */
   resetOwnedPreferences: () => void;
+  /** May a new pupil get the hints without asking for them; see `AppPreferencesStore` and `<NewcomerHints />`. */
+  mayOfferHints: (userId: string) => Promise<boolean>;
+  /** Switches them on for him, unless somebody has chosen meanwhile. Not a press: his «off» of another day stays written down. */
+  giveHints: (userId: string) => Promise<void>;
 };
 
 const noop = () => undefined;
@@ -44,6 +48,8 @@ const PreferencesContext = createContext<PreferencesValue>({
   setBiometricLock: noop,
   setReminder: noop,
   resetOwnedPreferences: noop,
+  mayOfferHints: async () => false,
+  giveHints: async () => undefined,
 });
 
 export type PreferencesProviderProps = { store: AppPreferencesStore; children: ReactNode };
@@ -59,6 +65,8 @@ export function PreferencesProvider({ store, children }: PreferencesProviderProp
   const [localePending, setLocalePending] = useState<Locale | null>(null);
   const pendingRef = useRef<Locale | null>(null);
   const localeRef = useRef<Locale>(DEFAULT_APP_PREFERENCES.locale);
+  /** Grows with every press on «Подсказки» and every change of owner: what `giveHints` was asked for before that is over. */
+  const hintsTurn = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -87,6 +95,7 @@ export function PreferencesProvider({ store, children }: PreferencesProviderProp
 
   const setHints = useCallback(
     (hints: HintsMode) => {
+      hintsTurn.current += 1;
       setPreferences((current) => ({ ...current, hints }));
       void store.setHints(hints);
     },
@@ -139,9 +148,19 @@ export function PreferencesProvider({ store, children }: PreferencesProviderProp
 
   const resetOwnedPreferences = useCallback(() => {
     const { themeMode, hints } = DEFAULT_INTERFACE_PREFERENCES;
+    hintsTurn.current += 1;
     setPreferences((current) => ({ ...current, themeMode, hints }));
     noteInterfaceSnapshot({ themeMode });
   }, []);
+
+  const mayOfferHints = useCallback((userId: string) => store.mayOfferHints(userId), [store]);
+  const giveHints = useCallback(
+    async (userId: string) => {
+      const turn = hintsTurn.current;
+      if ((await store.giveHints(userId)) && hintsTurn.current === turn) setPreferences((current) => ({ ...current, hints: 'on' }));
+    },
+    [store],
+  );
 
   const value = useMemo<PreferencesValue>(
     () => ({
@@ -154,8 +173,10 @@ export function PreferencesProvider({ store, children }: PreferencesProviderProp
       setBiometricLock,
       setReminder,
       resetOwnedPreferences,
+      mayOfferHints,
+      giveHints,
     }),
-    [preferences, loaded, localePending, setThemeMode, setHints, setLocale, setBiometricLock, setReminder, resetOwnedPreferences],
+    [preferences, loaded, localePending, setThemeMode, setHints, setLocale, setBiometricLock, setReminder, resetOwnedPreferences, mayOfferHints, giveHints],
   );
 
   return <PreferencesContext value={value}>{children}</PreferencesContext>;

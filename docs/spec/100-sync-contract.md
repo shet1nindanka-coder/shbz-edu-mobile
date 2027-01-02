@@ -8,6 +8,7 @@ for decisions, names, shapes, codes, routes, the words of a state, the place of 
 Precedence: `100-sync-contract` > `100-sync-{consent,student,staff}` > `99` > `98` > `97-*` > `96` > … Where this file is silent, the
 area's 100 file rules; one that was wrong on a point carries a `CORRECTION (100 Rn)` note (list: §14). What the eight rounds of test
 people decided (`docs/qa/round-01…08.md`, the CORRECTION notes of the design doc) stays unless it is named under «Superseded».
+`102-owner-list.md` (the owner's list of 02.01.2027) goes before this file on the points it names; a row it cancels carries «CORRECTION (102 · item)».
 
 **Superseded.** Of `99`: §3 the count of methods · R18 (`PERSIST_BUSTER`) · R19 (`FIXTURES_REVISION`). Of `96` and `95-sync-{student,
 whiteboard}`: `503 checkDisabled` of a hand-in on a lesson and on the board, `BoardView.submitWindow: null` while the AI is off, the
@@ -97,7 +98,7 @@ Markers: ★ new · ✎ changed · ✗ removed · = unchanged · **[MOBILE]** th
 | Homework sent, waits for the teacher | **«сдано, ждёт проверки»** (`student.deadlineList.handedInBadge`, small first letter in a row and at the figures; whole as spoken text and in `schedule.calendar.legendHandedIn`) | **«на проверку · N номеров»** (`m.teacher.review.toReviewForms`), N = total − solved, the same figure on the overview, in the tab and on the card. Never red, never «просрочено» |
 | Some *numbers* of a homework or a lesson wait for him, the rest is the pupil's | «{n} у учителя» (`m.studentWork.lesson.withTeacher`), the outlined tile, `WaitingGlyph` — the legend of outlined tiles: where none is, it is not drawn (CORRECTION) | the same chip with its own N |
 | One number | «Проверит учитель» on its card | «не запускалась, отметьте номер сами» (`planner.lessonBoard.review.skipped`) on a lesson |
-| Its photos | card title «Решение проверит учитель» (`student.check.byTeacher`) | «Ждут проверки» (`student.photos.gallery.pending`) |
+| Its photos | card title «Решение проверит учитель» (`student.check.byTeacher`) — CORRECTION (102 · 10.8): before the hand-in alone | «Ждут проверки» (`student.photos.gallery.pending`) |
 | The teacher has looked | «Учитель проверил решение» (`byTeacherDone`), bell «Учитель проверил ДЗ», in the row «новый результат» while unread (CORRECTION, round 9: «проверено» went after one look, and the row read as if it had been un-checked), «перерешать» while a red number is left; an overdue one some numbers of which are counted is «можно досдать», an untouched one «можно сдать» | «Проверены учителем · …» (`gallery.reviewed`) |
 | Photo on the phone alone, or attached and not given to the AI that would check it — but not one the teacher has marked, nor one sent while the AI was not allowed (CORRECTION, §3.2) | «фото не сдано» | nothing |
 | The AI is at it | «Проверяется…» | as now |
@@ -124,6 +125,7 @@ homeworkWait(h: { completed: boolean; handedIn: boolean; photosCount: number; ph
 |---|---|
 | completed · a check runs · a photo on the phone alone | null |
 | every unsolved number was left to the teacher by the AI (`leftToTeacher.all`) | `none` |
+| CORRECTION (102 · 9.13), owner 02.01.2027: only a part is sent — more numbers are open than ten to a photo (`isPartSent`; `h` gains `totalNumbers?`, `solvedCount?`) | null: «1 фото у учителя» (`isPartWithTeacher`), the deadline in its own colour |
 | `showsHandedIn(h, aiChecks, now)`, the deadline has passed | `none` |
 | `showsHandedIn(…)`, ahead or without a deadline (only with the AI off: more photos may still go by it) | `muted` («сдано, ждёт проверки · до пятницы, 20:00») |
 | the AI is off, `photosCount > 0`, not reviewed, not `handedIn` = sent late (R4) | `late` (CORRECTION, round 9; it was `red`) |
@@ -135,7 +137,7 @@ such a homework is one «without the AI», **whatever is allowed now**: allowed 
 the teacher had the photos all the while. One more photo attached with the AI on ends it: that one is his to hand in. The site drops its badge there until the deadline has passed.
 
 `aiChecks = aiMode !== "off"`. The word is muted and never bold: bold is what waits for the pupil. A homework with the word, late or not (CORRECTION, round 9),
-is overdue in no count («Просрочено: N» of «дз», «Обзор», «Ближайшее»). Staff: `handedIn` alone is asked, of any pupil.
+is overdue in no count («Просрочено: N» of «дз», «Обзор», «Ближайшее»). Staff: `handedIn` alone is asked, of any pupil. CORRECTION (102 · 9.13): one of which only a part was sent does not have the word and is overdue as ever, for the pupil alone.
 
 ---
 
@@ -268,7 +270,7 @@ server `on`: he is asked once more, which harms nothing. So no page needs a poll
 |---|---|---|
 | no photo | «Сдать фото» | «Сдать фото» |
 | photos on the phone alone | «Сдать на проверку · 2 фото» | the same words → upload only, then spoken «Сдано». CORRECTION (round 9): with the AI off every new shot is such a one, until this press (R9) |
-| photos attached | «Сдать на проверку · 2 фото»; CORRECTION: while the page says «сдано, ждёт проверки» — `outline` «Проверить решение» (`student.check.start`, `sparkles`), and when it does not start `student.check.startFailed`, never «ДЗ не сдано» | `outline` «Добавить фото» |
+| photos attached | «Сдать на проверку · 2 фото»; CORRECTION: while the page says «сдано, ждёт проверки» — `outline` «Проверить решение» (`student.check.start`, `sparkles`), and when it does not start `student.check.startFailed`, never «ДЗ не сдано» | `outline` «Добавить фото»; CORRECTION (102 · 9.13): mint while only a part is sent |
 | reviewed, red or unmarked numbers left | «Сдать на проверку …»; CORRECTION (round 9): «Сдать фото» here too — the photos that lie there are those the teacher has judged | «Сдать фото», mint |
 
 First lines of the photo card with `off` (`bodyStrong` + `small` muted, never hints but the first): `byTeacher` + `<Hint>` `byTeacherHint` (nothing attached) · `byTeacher` + `byTeacherSent` · `byTeacherDone`. Under them why, only when `aiOff` is not
@@ -277,6 +279,7 @@ CORRECTION (round 9). **One line in every state**: handed in — `byTeacher` alo
 read as a reproach. `byTeacherDone` stands **with the AI on as well**, and under it what is left, in the words of a check — «Перерешать: 211», «Ещё сдать: 161002» (`reviewLines`), pressed: the number comes into sight and its card is lit for a moment. The hint
 `byTeacherDoneHint` is gone: it spoke of mistakes where nothing was red. **His own «no»** has no sentence; the link stands only over photos nobody has looked at and names what it does, «Включить и проверить нейросетью · 2 фото» (`turnOnForms`) — and not while a
 shot waits beside photos that were sent: two numbers of photos stood one over the other. Over photos that lay there unsent when the AI was switched off stands «Приложено 26 декабря» (`attachedAt`, `wereLeftUnsent`), not «Сдано».
+CORRECTION (102 · 10.8). Once a photo is with the teacher the block is not drawn at all; `byTeacherSent` is spoken with «Сдано сегодня, 16:42».
 
 ### 5.7 Profile (`SettingsScreen.tsx`)
 

@@ -21,6 +21,8 @@ const ru = {
     unsent: "фото не сдано",
     // … of a homework the teacher has already: the word over it would say that nothing of it is handed in. On its page, too.
     unsentMore: "не все фото сданы",
+    // … and of a large one of which the teacher has a part: more numbers are open than those sheets can hold (102 · 9.13). On its page under the bar, too.
+    partSentForms: ["{n} фото у учителя", "{n} фото у учителя", "{n} фото у учителя"],
     // Not «проверено»: it goes after one look, and the row read as if it had been un-checked (Кирилл, round 9).
     checked: "новый результат",
     // … and has left a red number in it: stays while there is one.
@@ -43,13 +45,13 @@ const ru = {
     // A mark belongs to the number, not to the homework: red tiles over photos nobody has answered yet read as the verdict on them (Полина, round 8).
     // On the page, on their way, being checked or with the teacher — one sentence; until a photo is there, `common.numbers.oldMarks`.
     oldMarksSent: "Отметки прежние",
-    // Under «Сдано, ждёт проверки» of a large homework: one sheet may be a part of it.
+    // Under «Сдано, ждёт проверки» of a homework of more than six numbers: how many the teacher has not marked.
     unmarkedOf: "без отметки: {n} из {total}",
     // Under the photos nobody has looked at, when he has switched the AI off himself: it starts the check of them at once, which the site's «Включить
     // проверку нейросетью» does not say. No figure: a check takes ten, and how many that is for him nobody knows while it is off.
     turnOn: "Включить и проверить нейросетью",
-    // The site's `overdueStillOpen`; its English says «hand in» where every button here says «submit».
-    overdue: "Срок прошёл, но ДЗ ещё можно сдать — учитель увидит, что оно сдано позже.",
+    // The site's `overdueStillOpen` in half the words (102 · 10.8): that the deadline has passed stands over it in red. A consequence, so never a hint.
+    overdue: "Ещё можно сдать, учитель увидит, что позже",
     // Under the bar, one of the three: what the teacher has changed («добавлен № 121; убран № 010205»), a homework whose every
     // number was solved before anything was handed in, the numbers counted with mistakes.
     changed: "Учитель изменил ДЗ: {changes}",
@@ -213,6 +215,12 @@ const ru = {
     // Five minutes before the start (the site's «Начинать можно уже сейчас» did not say what); `starts` — the set is still empty.
     opensEarly: "Начнётся в {time}, а решать номера можно уже сейчас",
     starts: "Начнётся в {time}",
+    // Two lessons of his at the same hour (102 · 4.14): the card in the place of a lesson, a row each: «Идёт до 17:40 · Анна Петрова», «Начнётся в 16:40 · …» …
+    chooseTitle: "Какое занятие открыть?",
+    // … and of one that is over, while it still takes solutions.
+    handInUntil: "Можно досдать до {time}",
+    // He has pressed one, and no answer has come, or it is not open any more: the page he had stands again under it.
+    switchFailed: "Не удалось открыть занятие",
     // The lock of the extra part answers a press, in the line over the numbers or beside the tile, and is spoken: how many are behind it and
     // how many are to be solved. «Закроешь основные» was read as «заперто», and «закрыть» — as closing the app (Кирилл, Полина). `moreOf` —
     // {of} are not counted yet, and {left} of them hold it; `after` — the last one or two by name (`lockHolds`).
@@ -300,6 +308,7 @@ const en: typeof ru = {
     refreshFailed: "Could not refresh the list. Showing saved data.",
     unsent: "photo not submitted",
     unsentMore: "not all photos are submitted",
+    partSentForms: ["{n} photo with your teacher", "{n} photos with your teacher"],
     checked: "new result",
     redo: "solve again",
     stillOpen: "still open",
@@ -315,7 +324,7 @@ const en: typeof ru = {
     oldMarksSent: "These marks are from before",
     unmarkedOf: "not marked: {n} of {total}",
     turnOn: "Turn on and check with AI",
-    overdue: "The deadline has passed, but you can still submit this homework — your teacher will see it was submitted late.",
+    overdue: "You can still submit, your teacher will see it was late",
     changed: "The teacher changed the homework: {changes}",
     changedDeadline: "The teacher changed the deadline",
     solvedBefore: "Nothing to submit",
@@ -415,6 +424,9 @@ const en: typeof ru = {
     boardOfEarly: "The teacher finished the lesson early",
     opensEarly: "Starts at {time}; you can already work on the problems",
     starts: "Starts at {time}",
+    chooseTitle: "Which lesson to open?",
+    handInUntil: "You can hand in until {time}",
+    switchFailed: "Could not open the lesson",
     extraLocked: {
       moreForms: ["{n} problem opens when you solve {left} more", "{n} problems open when you solve {left} more"],
       moreOfForms: ["{n} problem opens when you solve {left} of the other {of}", "{n} problems open when you solve {left} of the other {of}"],

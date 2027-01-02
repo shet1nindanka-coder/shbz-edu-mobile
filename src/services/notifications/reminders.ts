@@ -135,10 +135,11 @@ export function planLessonReminders({ schedule, live }: ReminderLessons, now: nu
     : next
       ? [{ id: next.lessonId, title: next.title, startsAt: next.startsAt }]
       : [];
-  const link: ReminderLink = { screen: "student.lesson" };
   return lessons.flatMap(({ id, title, startsAt }): LocalReminder[] => {
     const start = timeOf(startsAt);
     if (start === null || start <= now) return [];
+    // Of two lessons at one hour a press leads to the one it was about (102 · 4.14).
+    const link: ReminderLink = { screen: "student.lesson", lesson: id };
     const soon: LocalReminder = {
       id: `${id}:soon`,
       category: "lessonStart",

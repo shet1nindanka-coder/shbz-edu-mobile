@@ -373,7 +373,7 @@ export function newcomerState(lastActivityAt: string | null, studentName: string
   return format(mt.lastTime, { when: relativeDay(lastActivityAt, now, locale, zone, dict.students.row) });
 }
 
-/** «ДЗ 1 · Проценты» with «до 29 дек. · фото нет»: what a newcomer has been given, the newest first. */
+/** «ДЗ · Проценты» with «до 29 дек. · фото нет»: what a newcomer has been given, the newest first. */
 export function newcomerHomeworks(assignments: readonly TeacherHomeworkAssignment[], now: number, locale: Locale, zone: DisplayZone, { dict, m }: Texts): { id: string; title: string; facts: string[] }[] {
   return [...assignments]
     .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))

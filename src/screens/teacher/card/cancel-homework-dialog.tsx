@@ -12,7 +12,7 @@ import { Dialog, Notice, Text } from '@/ui';
 
 import { useLatched } from '../students/use-latched';
 import { dropHomework, invalidateStudentData } from './invalidate';
-import { orderRange, renumberedByCancel } from './review-logic';
+import { orderRange, renumberWords, renumberedByCancel } from './review-logic';
 
 export type CancelHomeworkDialogProps = {
   studentId: string;
@@ -36,7 +36,7 @@ export type CancelHomeworkDialogProps = {
  * cards of one topic look alike — and its buttons are «Не отменять» and «Отменить ДЗ»: «Отмена» beside «Да, отменить» were two
  * cancels. The text names what goes with it: the deadline and — when the student has sent anything — the solution photos and
  * the AI check results, which cannot be downloaded afterwards. Statuses already set are kept. Last, which of the others will be called by another
- * number (`renumberedByCancel`): a consequence, never a hint.
+ * number, or by none (`renumberedByCancel`, `renumberWords`): a consequence, never a hint.
  */
 export function CancelHomeworkDialog({ studentId, assignment, others, onClose, onCancelled, onMissing, wait }: CancelHomeworkDialogProps) {
   const api = useApi();
@@ -82,6 +82,7 @@ export function CancelHomeworkDialog({ studentId, assignment, others, onClose, o
   const photos = shown?.photoGallery.total ?? 0;
   const checks = shown?.checks.length ?? 0;
   const orders = shown ? renumberedByCancel(others, shown) : [];
+  const words = renumberWords(orders);
   const deadline = shown?.deadlineAt ? formatDayMonthTime(shown.deadlineAt, locale, zone) : null;
 
   return (
@@ -126,9 +127,9 @@ export function CancelHomeworkDialog({ studentId, assignment, others, onClose, o
       <Text variant="body" color="label">
         {mt.kept}
       </Text>
-      {orders.length > 0 ? (
+      {words ? (
         <Text variant="body" color="label" testID="cancel-homework-renumber">
-          {format(orders.length > 1 ? mt.renumberMany : mt.renumberOne, { from: orderRange(orders), to: orderRange(orders.map((order) => order - 1)) })}
+          {format(mt[words], { from: orderRange(orders), to: orderRange(orders.map((order) => order - 1)) })}
         </Text>
       ) : null}
       {error ? <Notice tone="error" text={error} testID="cancel-homework-error" /> : null}

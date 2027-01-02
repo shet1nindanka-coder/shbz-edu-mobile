@@ -13,7 +13,7 @@ import { HomeworkStateCaption } from '../work/homework-state-caption';
 import type { LessonOutcome } from '../work/logic';
 import { NumberCheckLines, type NumberCheckLinesProps } from '../work/number-check-lines';
 import { OutcomeLine } from '../work/outcome-line';
-import type { MarksOrigin } from '../work/sync-model';
+import { statementPlace, type MarksOrigin } from '../work/sync-model';
 import { NoteField } from './note-field';
 import type { NumberPlace } from './number-model';
 
@@ -53,6 +53,11 @@ export type NumberBodyProps = {
    * that were never handed in, perhaps the teacher's, who sees them (`marksOrigin`). Null — nothing is known of that.
    */
   markOrigin: MarksOrigin;
+  /**
+   * He has never handed in anything, and a photo of this number is still to come: who sets the marks is said (102 · 9.12), unless there is more to say
+   * of this one.
+   */
+  explains?: boolean;
   /** The note field got the focus. */
   onNoteFocus?: () => void;
   /** The field of the question stands open (`NoteField`): the page keeps it, a tablet that is split draws the card anew. */
@@ -90,7 +95,8 @@ export function numberName(number: string, status: HomeworkNumberStatus | null, 
  * and an unmarked problem begins with its statement. No status picker, no answer, no deadline. Under «с ошибками» stands what
  * it means, with the hints off too: the check says «Верно», and the number is still yellow (99 R16, §7.8) — but where the line under the
  * statement says it, the page begins with the statement as well: one yellow number said it three times.
- * A number with no statement points to its topic's tasks PDF instead, when the topic has one (93 §2.6). Under it stands what the
+ * A number with no statement points to its topic's tasks PDF instead, when the topic has one (93 §2.6), and says that there is none yet, when it has
+ * not (102 · 1.7): «спроси учителя» goes with it only where somebody hears him. Under it stands what the
  * last check has said, or a lesson, whichever is newer: in the look they have on the card of the homework and of the lesson; of a number with
  * a mistake in its statement nobody says «перерешай», as there. Nothing is
  * handed in here: the rows of its places lead to where it is (`NumberPlaceRows`), and a number that is set nowhere is told so. One card on
@@ -101,6 +107,7 @@ export function NumberBody({
   status,
   markIsSaid,
   markOrigin,
+  explains = false,
   onNoteFocus,
   noteOpen,
   onOpenNote,
@@ -118,11 +125,11 @@ export function NumberBody({
   const { dict, m } = useI18n();
   const t = dict.student.numberCard;
   const { number } = detail;
-  const hasCondition = Boolean(number.conditionLatex && number.conditionLatex.trim());
+  const place = statementPlace({ conditionLatex: number.conditionLatex, topicTasksFile: detail.topic.tasksFile });
   const isBroken = useMemo(() => findBrokenFormulas(number.conditionLatex ?? '').length > 0, [number.conditionLatex]);
   const hasMark = status !== null && !markIsSaid;
-  // «Спроси учителя» under a broken statement: where something is left to ask about, and somebody hears it — he reads the question of a number he has
-  // given, and on the lesson he is there (Саша, Илья, round 10).
+  // «Спроси учителя» under a broken statement, or in the place of one that is not there: where something is left to ask about, and somebody hears
+  // it — he reads the question of a number he has given, and on the lesson he is there (Саша, Илья, round 10).
   const canAsk = (status === null || status === 'RED') && (noteReaches !== false || atLesson);
 
   // A marked number that is set nowhere: where its mark has come from, one line, and at the mark. Under «Отметки ставит автопроверка» a second
@@ -131,16 +138,18 @@ export function NumberBody({
   const copy = m.student.number;
   const nowhereText = nowhere === null || lessonWord ? null : nowhere === 'solved' ? (wasAtLesson ? copy.markedAtLesson : copy.neverSet) : nowhere === 'red' ? copy.nowhereMarked : copy.nowhere;
   const originText = nowhere === 'unset' ? null : nowhereText;
-  // Who sets the marks: always seen, as over the numbers of a homework (owner 09.12.2026). Of a red number of a homework nothing was handed
-  // in for it was no explanation: «по фото», and there was no photo (Кирилл).
   // A mark older than the homework, by what its checks have said, is told at the mark and not under the statement as well: «Отметки ставит автопроверка»
-  // stood over it, and «Отметка — с прошлой работы» under it (Илья, round 10).
+  // stood over it, and «Отметка — с прошлой работы» under it (Илья, round 10). Who sets the marks is said to a newcomer alone, until his first hand-in
+  // (102 · 9.12): after a year it stood at every number of his, also at the solved ones and at those nobody has set (Артём).
   const isOld = markOrigin === 'old' || check?.markIsOlder === true;
-  const hint = (
-    <Text variant="small" color="textMuted" testID={originText ? 'number-nowhere' : 'number-card-hint'}>
-      {originText ?? (isOld ? m.common.numbers.oldMark : markOrigin === 'unsent' ? copy.oldMarkUnsent : detail.aiMode === 'off' ? t.statusHintTeacher : t.statusHint)}
-    </Text>
-  );
+  const who = explains ? (detail.aiMode === 'off' ? t.statusHintTeacher : t.statusHint) : null;
+  const hintText = originText ?? (isOld ? m.common.numbers.oldMark : markOrigin === 'unsent' ? copy.oldMarkUnsent : who);
+  const hint =
+    hintText === null ? null : (
+      <Text variant="small" color="textMuted" testID={originText ? 'number-nowhere' : 'number-card-hint'}>
+        {hintText}
+      </Text>
+    );
 
   return (
     <View style={styles.body}>
@@ -164,9 +173,13 @@ export function NumberBody({
         </View>
       ) : null}
 
-      {hasCondition && number.conditionLatex ? (
-        <MathContent value={number.conditionLatex} brokenNote={canAsk ? true : 'calm'} testID="number-condition" />
-      ) : detail.topic.tasksFile && onOpenTasks ? (
+      {place === 'text' ? (
+        <MathContent value={number.conditionLatex ?? ''} brokenNote={canAsk ? true : 'calm'} testID="number-condition" />
+      ) : place === 'none' ? (
+        <Text variant="small" color="label" testID="number-no-condition">
+          {canAsk ? m.common.math.noStatementStudent : m.common.math.noStatementCalm}
+        </Text>
+      ) : onOpenTasks ? (
         <ListRow
           inset={0}
           left={<Icon name="file" size={20} color="textMuted" />}

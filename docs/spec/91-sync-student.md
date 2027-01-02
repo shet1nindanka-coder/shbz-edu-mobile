@@ -179,7 +179,8 @@ homework row (§3.6).
   all topics, main first, then by first appearance of a number, joined with ", ".
 - `orderInTopic` = 1-based order of the student's homeworks **within the main topic** by `createdAt` asc
   (`homeworkOrderByTopic`, ties by id).
-- Labels (`dict.common.homeworkN` «ДЗ {n}», **new** `dict.common.homeworkNTopic` «ДЗ {n} · {topic}»):
+- Labels (`dict.common.homeworkN` «ДЗ {n}», **new** `dict.common.homeworkNTopic` «ДЗ {n} · {topic}»).
+  CORRECTION (102 · 1.10), owner 02.01.2027 [MOBILE]: the first homework of a topic has no number, «ДЗ · Логарифмы», then «ДЗ 2 · Логарифмы»:
 
 ```ts
 homeworkLabel({ title, orderInTopic, mainTopicTitle }, dict.common)          // own title, else «ДЗ N · <main>», else «ДЗ N»

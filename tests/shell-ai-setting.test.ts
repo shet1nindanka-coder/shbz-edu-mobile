@@ -38,9 +38,10 @@ describe("the AI in the profile and the homeworks", () => {
   it("three names at most", () => {
     const list = [homework(), homework({ title: "Повторение" }), homework({ orderInTopic: 2 }), homework({ orderInTopic: 3 }), homework({ orderInTopic: 4 })];
     const names = (count: number, locale: "ru" | "en" = "ru") => homeworkNames(list.slice(0, count), shell[locale].settings.aiOffPhotosMore, locale).replace(/\u00a0/g, " ");
-    assert.equal(names(1), "ДЗ 1 · Квадратные функции");
-    assert.equal(names(3), "ДЗ 1 · Квадратные функции, Повторение, ДЗ 2 · Квадратные функции");
-    assert.equal(names(5), "ДЗ 1 · Квадратные функции, Повторение, ДЗ 2 · Квадратные функции и ещё 2");
+    // The first one of a topic has no number (102 · 1.10).
+    assert.equal(names(1), "ДЗ · Квадратные функции");
+    assert.equal(names(3), "ДЗ · Квадратные функции, Повторение, ДЗ 2 · Квадратные функции");
+    assert.equal(names(5), "ДЗ · Квадратные функции, Повторение, ДЗ 2 · Квадратные функции и ещё 2");
     assert.match(names(5, "en"), / and 2 more$/);
   });
 });

@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it } from '@jest/globals';
 import type { BoardStreamEvent } from '@/api/types';
 
 import { byTestId, hasTestId, root, tap, visit, wait, type VisitOptions } from './support/drive';
-import type { AppHandle } from './support/launch';
-import { all, textOf, type HostNode } from './support/tree';
+import { launch, type AppHandle } from './support/launch';
+import { all, flattenStyle, textOf, type HostNode } from './support/tree';
 
 const POLINA = 'polina@example.com';
 const ANNA = 'teacher@example.com';
@@ -58,6 +58,42 @@ async function openBoard(as: VisitOptions['as'], lessonId: string, [width, heigh
   };
   return { app, join };
 }
+
+// 102 · 6.3: three pupils of round 6 had one white screen in a dark app.
+describe('the sheet in the evening', () => {
+  const shadeIn = (app: AppHandle, place: string) => byTestId(app, place) && all(byTestId(app, place)!, (node) => node.props.testID === 'board-sheet-shade')[0];
+  /** What is drawn in the same layer, in its order: the shade has to lie over the ink and under the laser. */
+  const layers = (shade: HostNode) => shade.parent!.children.filter((node): node is HostNode => typeof node !== 'string');
+
+  for (const as of [POLINA, ANNA] as const) {
+    it(`of ${as} has one flat shade over everything that is on it, and the laser alone over that`, async () => {
+      const app = await visit({ as, url: `/board/${LIVE}`, theme: 'dark' });
+      const shade = shadeIn(app, 'board-sheet')!;
+      expect(flattenStyle(shade.props.style)).toMatchObject({ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0, 0, 0, 0.12)' });
+      // A finger goes through it.
+      expect(shade.props.pointerEvents).toBe('none');
+      const inside = layers(shade);
+      expect(inside.length - 1 - inside.indexOf(shade)).toBe(1);
+      expect(inside.indexOf(shade)).toBeGreaterThanOrEqual(3);
+      // The edge of the sheet cuts it.
+      expect(flattenStyle(shade.parent!.parent!.props.style).overflow).toBe('hidden');
+    });
+  }
+
+  it('is there before the board has come, or the white sheet would flash', async () => {
+    const app = await launch({ as: POLINA, url: `/board/${LIVE}`, theme: 'dark', noSettle: true });
+    for (let step = 0; step < 100 && !hasTestId(app, 'board-loading'); step += 1) await app.advance(20);
+    expect(shadeIn(app, 'board-loading')).toBeTruthy();
+    await app.settle();
+    expect([hasTestId(app, 'board-loading'), Boolean(shadeIn(app, 'board-sheet'))]).toEqual([false, true]);
+  });
+
+  it('in the light theme is white as it was', async () => {
+    const { app } = await openBoard(POLINA, LIVE);
+    expect(hasTestId(app, 'board-sheet')).toBe(true);
+    expect(hasTestId(app, 'board-sheet-shade')).toBe(false);
+  });
+});
 
 describe('the list of sheets', () => {
   it('of a leader: whose each of them is and who is there now, the open one filled; a row turns to it', async () => {

@@ -112,7 +112,8 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
     fields: [
       { kind: 'bool', key: 'lessonCheckEnabled', label: 'lessonCheckOn', hint: 'lessonCheckHint' },
       int('lessonCheckDailyLimit', 'lessonDailyLimit', 'lessonDailyLimitHint', 1, 100_000),
-      int('lessonCheckPerStudentHourlyLimit', 'lessonHourlyLimit', 'lessonHourlyLimitHint', 1, 1000),
+      // [MOBILE] (102 · 10.3) Without the site's hint «лимит выше, чем у ДЗ»: the school has given the homework as many.
+      int('lessonCheckPerStudentHourlyLimit', 'lessonHourlyLimit', null, 1, 1000),
       int('lessonIdleWarnMinutes', 'idleWarn', 'idleWarnHint', 1, 120),
       int('lessonIdleAlertMinutes', 'idleAlert', 'idleAlertHint', 1, 240),
     ],

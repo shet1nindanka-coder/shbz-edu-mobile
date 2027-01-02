@@ -8,7 +8,7 @@ import { factsOf, keepNames, keepTogether, titleFacts } from '@/domain/keep-toge
 import { format, useI18n } from '@/i18n';
 import { useCurrentUser } from '@/providers';
 import { makeStyles } from '@/theme';
-import { Button, Chip, FactLine } from '@/ui';
+import { Button, Chip, FactLine, useWideTablet } from '@/ui';
 
 import { leadersLine } from './board-logic';
 import { useLessonWhen } from './use-lesson-when';
@@ -24,10 +24,10 @@ export type LessonDetailProps = {
 };
 
 /**
- * The head of the panel next to the list (tablet): the name of the row, when the lesson is, how long and who leads it (nobody is named
- * when the viewer leads alone), and right under it the way in — «Открыть доску», «Назначить время» for a lesson without one — with
- * «⋯» beside it. At the foot of the panel the button was half a screen away from the lesson it opens. Under the head — the class itself
- * (`LessonPreview`).
+ * The head of the panel next to the list (tablet): the name of the row, from when to when the lesson is and who leads it (nobody is named
+ * when the viewer leads alone), and right under it the way in — «Перейти к занятию», the one word for the page of a lesson in the whole app
+ * (102 · 1.11), «Назначить время» for a lesson without one — with «⋯» beside it. At the foot of the panel the button was half a screen away
+ * from the lesson it opens. Under the head — the class itself (`LessonPreview`).
  */
 export function LessonDetail({ lesson, missing = 0, now, onOpen, onMenu }: LessonDetailProps) {
   const styles = useStyles();
@@ -35,6 +35,8 @@ export function LessonDetail({ lesson, missing = 0, now, onOpen, onMenu }: Lesso
   const common = dict.planner.common;
   const whenOf = useLessonWhen(now);
   const viewer = useCurrentUser();
+  // On an iPad held upright the button is under 200 pt wide: with an arrow behind them the words would be cut.
+  const wide = useWideTablet();
   const { name, student } = lessonRowName(lesson, lesson.soloStudentName);
 
   // Without a leader the chip says so.
@@ -63,9 +65,9 @@ export function LessonDetail({ lesson, missing = 0, now, onOpen, onMenu }: Lesso
       <View style={styles.actions}>
         {/* The time is set on the board too: its field is the first block there. */}
         <Button
-          label={lesson.startsAt ? dict.schedule.card.openBoard : dict.planner.lessonsList.assignTime}
+          label={lesson.startsAt ? dict.schedule.card.goToLesson : dict.planner.lessonsList.assignTime}
           leftIcon={lesson.startsAt ? undefined : 'calendar'}
-          rightIcon={lesson.startsAt ? 'forward' : undefined}
+          rightIcon={lesson.startsAt && wide ? 'forward' : undefined}
           onPress={onOpen}
           style={styles.open}
           testID="lesson-detail-open"

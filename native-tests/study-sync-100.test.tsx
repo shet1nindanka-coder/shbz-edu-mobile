@@ -3,7 +3,7 @@
 // says how many people its video call holds. The demo data as they are: Лев — no AI, Артём — the AI, one homework sent in time.
 import { describe, expect, it } from '@jest/globals';
 
-import { byTestId, hasTestId, root, visit, wait } from './support/drive';
+import { byTestId, hasTestId, root, tap, visit, wait } from './support/drive';
 import type { AppHandle } from './support/launch';
 import { all, flattenStyle, isHidden, textOf, type HostNode } from './support/tree';
 
@@ -33,7 +33,8 @@ describe('a pupil without the AI (Лев)', () => {
     await wait(app, 2_000, 'the schedule');
     // On top stands one that is his to do; what was sent gives its place to it.
     expect(spoken(app, 'schedule-next-deadline')).not.toContain(WAITS);
-    // Green: the days of what was sent, in time and late.
+    // Green: the days of what was sent, in time and late; the late one lies before this week (102 · 4.10).
+    await tap(app, '#calendar-prev');
     expect(count(app, 'calendar-mark-sent')).toBe(2);
     const day = all(root(app), (node) => node.props.testID === 'calendar-mark-sent')[0]!;
     let cell: HostNode | null = day;
@@ -47,7 +48,7 @@ describe('a pupil without the AI (Лев)', () => {
     expect(said).toMatch(/^Огонёк (загорится, когда|не погаснет, если) учитель/);
   });
 
-  it('reads on the page of a number who sets the marks, and what became of its homework', async () => {
+  it('reads on the page of a number what became of its homework; who sets the marks only before his first hand-in (102 · 9.12)', async () => {
     const app = await as('lev@example.com', '/student');
     const list = app.mock.studentWork.listHomeworks();
     await app.advance(1_500);
@@ -57,10 +58,24 @@ describe('a pupil without the AI (Лев)', () => {
     if (!untouched) throw new Error('a number without a mark is needed');
     await app.open(`/student/numbers/${untouched.number}`);
     await wait(app, 2_000, 'the number');
-    expect(textIn(app, 'number-card-hint')).toBe('Отметки ставит учитель.');
+    expect(hasTestId(app, 'number-card-hint')).toBe(false);
     expect(spoken(app, 'number-homework')).toMatch(new RegExp(`${WAITS}, после срока$`));
     // All of it waits for the teacher: muted, nothing red.
     expect(colourOf(app, 'number-homework', WAITS)).toBe(colourOf(app, 'number-homework', 'после срока'));
+
+    const first = await visit({
+      as: 'lev@example.com',
+      url: `/student/numbers/${untouched.number}`,
+      consents: 'fixtures',
+      arrange: ({ mock }) => {
+        const { store } = mock.backend;
+        const lev = store.users.findUnique('email', 'lev@example.com')!.id;
+        const his = new Set(store.homeworks.all().flatMap((homework) => (homework.studentId === lev ? [homework.id] : [])));
+        store.homeworkPhotos.deleteWhere((row) => his.has(row.assignmentId));
+        store.homeworkChecks.deleteWhere((row) => his.has(row.assignmentId));
+      },
+    });
+    expect(textIn(first, 'number-card-hint')).toBe('Отметки ставит учитель.');
   });
 });
 

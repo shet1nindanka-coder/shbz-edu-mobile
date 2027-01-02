@@ -9,13 +9,14 @@ import { describe, it } from "node:test";
 import { ApiError, errorText } from "../src/api/errors";
 import { validatePasswordStrength } from "../src/domain/password-policy";
 import { getDictionary } from "../src/i18n/get-dictionary";
-import { generatePasswordFromName } from "../src/domain/password-generate";
+import { shortPassword } from "../src/domain/short-password";
 import {
   canSubmitPassword,
   canSubmitStudentForm,
   canSubmitTeacherStudentForm,
   passwordFeedback,
   shouldSuggestPassword,
+  suggestedPassword,
 } from "../src/screens/teacher/students/account-form";
 import { deletionLines } from "../src/screens/teacher/students/deletion-lines";
 import {
@@ -102,12 +103,33 @@ describe("add-student form", () => {
       seed = (seed * 31 + 11) % 9973;
       return seed % maxExclusive;
     };
-    for (const name of ["Мария Смирнова", "Ян Ли", "Ilya Smirnov", "Ёж", ""]) {
-      const suggestion = generatePasswordFromName(name, randomInt);
-      assert.equal(validatePasswordStrength(suggestion), null, suggestion);
-      assert.equal(canSubmitStudentForm({ name: name || "x", login: "login", password: suggestion }), true);
+    for (const name of ["Мария Смирнова", "Ян Ли", "Ilya Smirnov", "Ёж", "Вера Гришина", "x"]) {
+      for (const login of ["login", "roma.smirnov", "vera@example.com"]) {
+        const suggestion = shortPassword({ name, login }, randomInt);
+        // No name, no capital, no dash (102 · 8.1).
+        assert.match(suggestion, /^[a-z]{4}[2-9]{4}$/);
+        assert.equal(validatePasswordStrength(suggestion, { name, login }), null, suggestion);
+        assert.equal(canSubmitStudentForm({ name, login, password: suggestion }), true);
+      }
     }
-    assert.match(generatePasswordFromName("Мария Смирнова", randomInt), /^Smirnova-[a-z]{4}[2-9]{4}$/);
+  });
+
+  // 102 · 8.1: with the surname in it, it changed at every letter under the eye of the teacher who was copying it out.
+  it("the suggestion stays while the name is typed, and goes only when the name or the login has become that word", () => {
+    let drawn = 0;
+    const randomInt = () => (drawn += 1) % 4;
+    const first = suggestedPassword(null, { name: "В", login: "v" }, randomInt);
+    assert.ok(drawn > 0);
+    drawn = 0;
+    for (const name of ["Ве", "Вер", "Вера", "Вера Гришина"]) assert.equal(suggestedPassword(first, { name, login: "grishina.vera" }, randomInt), first);
+    assert.equal(drawn, 0);
+    const word = "vera6245";
+    assert.equal(suggestedPassword(word, { name: "Вер", login: "ver" }, randomInt), word);
+    for (const owner of [{ name: "Вера", login: "x" }, { name: "Мария Смирнова", login: "vera" }]) {
+      const next = suggestedPassword(word, owner, randomInt);
+      assert.notEqual(next, word);
+      assert.equal(canSubmitStudentForm({ ...owner, password: next }), true, next);
+    }
   });
 });
 

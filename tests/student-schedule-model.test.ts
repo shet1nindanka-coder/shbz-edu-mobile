@@ -8,18 +8,19 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { ScheduleLessonDto } from "../src/api/types";
+import { calendarWeeks, drawnSpan, isDrawn } from "../src/domain/calendar-weeks";
+import { addDaysToDayKey } from "../src/domain/moscow-time";
 import { fixedOffsetZone } from "../src/domain/time-zone";
+import { endedEarly } from "../src/domain/lesson-when";
 import { topicFact } from "../src/domain/student-lesson-name";
 import { getDictionary } from "../src/i18n/get-dictionary";
-import { format } from "../src/lib/i18n";
 import { shell as shellStrings } from "../src/i18n/mobile/shell";
 import { student as studentStrings } from "../src/i18n/mobile/student";
-import { alsoPending, nextDeadlineOf, type DeadlineItem } from "../src/screens/student/study/deadline-model";
+import { alsoPending, homeworksToDo, nextDeadlineOf, type DeadlineItem } from "../src/screens/student/study/deadline-model";
 import { schedulePlaceOf, type SchedulePart } from "../src/screens/student/study/kept-place";
 import { GALLERY_COLLAPSED_LIMIT, collapseGallery } from "../src/screens/student/work/logic";
 import {
   asOfNow,
-  behindOther,
   boardOpenUntil,
   boardPdfNote,
   bucketByDay,
@@ -31,9 +32,7 @@ import {
   alsoFollowing,
   clashingLessons,
   countdownText,
-  endedEarly,
   entryWhen,
-  hidesFromTab,
   isActionDone,
   isGreenBadge,
   joinFacts,
@@ -43,12 +42,10 @@ import {
   lessonMeta,
   lessonRowFacts,
   lessonWhen,
+  marksIn,
   monthOf,
   namedTopics,
-  opensInTab,
-  opensInsteadOf,
   ownDays,
-  monthOfDayKey,
   ownStateOf,
   placeOfOthers,
   relativeDay,
@@ -58,6 +55,7 @@ import {
   signUpRows,
   splitStudentSchedule,
   studentLessonName,
+  studentMonth,
   studentScheduleLayout,
   studentDay,
   teachersLine,
@@ -66,7 +64,6 @@ import {
   topicsLine,
   waitingRequests,
   withAccepted,
-  type ScheduleListRow,
   type ScheduleMutation,
 } from "../src/screens/student/study/schedule-model";
 
@@ -147,35 +144,11 @@ describe("the two lists under the calendar", () => {
   });
 
   // Илья, round 3: the last lesson had to be looked for in the month, one day after another.
-  it("the student's own lessons that are over: the last one first, the picked day as one row in its place", () => {
+  it("the student's own lessons that are over: the last one first", () => {
     const past = (id: string, day: number, patch: Partial<ScheduleLessonDto> = {}) =>
       lesson({ id, startsAt: `2026-12-${day}T15:00:00.000Z`, status: "FINISHED", enrolled: true, signup: "closed", ...patch });
     const split = splitStudentSchedule([past("old", 10), past("first", 23), past("second", 23, { startsAt: "2026-12-23T17:00:00.000Z" }), past("others", 24, { enrolled: false }), past("ahead", 28, { status: "PLANNED" })]);
     assert.deepEqual(split.past.map((entry) => entry.id), ["second", "first", "old"]);
-    const rows = (day: string | null) =>
-      studentScheduleLayout(split, day, MSK, { nextUpShown: true, texts: ru.schedule.sections }).past.map((row) => (row.kind === "lesson" ? row.lesson.id : row.dayKey));
-    assert.deepEqual(rows("2026-12-26"), ["second", "first", "old"]);
-    assert.deepEqual(rows("2026-12-23"), ["2026-12-23", "old"]);
-    // Under another month no day is open: nothing is left out.
-    assert.deepEqual(rows(null), ["second", "first", "old"]);
-    assert.deepEqual(studentScheduleLayout(splitStudentSchedule([]), "2026-12-26", MSK, { nextUpShown: false, texts: ru.schedule.sections }).past, []);
-  });
-
-  // Six people, round 7: 7, 9 and 8 lessons to sign up for while one pressed the days. The titles say the whole, whatever day is picked.
-  it("the rows of a list and the figure in the line of the picked day make the number of its title", () => {
-    const at = (id: string, day: number, patch: Partial<ScheduleLessonDto> = {}) => lesson({ id, startsAt: `2026-12-${day}T15:00:00.000Z`, ...patch });
-    const own = { enrolled: true, signup: "enrolled" } as const;
-    const over = { ...own, status: "FINISHED" } as const;
-    const split = splitStudentSchedule([
-      at("a", 13), at("b", 13), at("c", 14), at("d", 26), at("e", 29), at("asked", 29, { status: "ACTIVE", signup: "requested" }),
-      at("mine-1", 13, own), at("mine-2", 26, own), at("past-1", 9, over), at("past-2", 9, over), at("past-3", 10, over),
-    ]);
-    const counted = (rows: ReturnType<typeof studentScheduleLayout>["past"]) => rows.reduce((sum, row) => sum + (row.kind === "lesson" ? 1 : row.count), 0);
-    for (const day of ["2026-12-09", "2026-12-13", "2026-12-14", "2026-12-26", "2026-12-29", "2026-12-30", null]) {
-      const { list, past } = studentScheduleLayout(split, day, MSK, { nextUpShown: true, texts: ru.schedule.sections });
-      assert.deepEqual([counted(list!.other), counted(list!.own), counted(past)], [split.open.length, split.mine.length, split.past.length], String(day));
-    }
-    assert.deepEqual([split.open.length, split.mine.length, split.past.length], [6, 2, 3]);
   });
 
   // Вера, round 7: «Ближайшее — сегодня» led her to lessons of others; hers was three days away.
@@ -192,19 +165,16 @@ describe("the two lists under the calendar", () => {
   });
 
   // Артём, round 9: fourteen lessons of others stood before the fold of his own past ones.
-  it("under lessons of his own «Можно записаться» begins with four rows; the rest is counted in lessons", () => {
-    const rows = (...counts: number[]) => counts.map((count, index): ScheduleListRow => (count === 1 ? { kind: "lesson", lesson: lesson({ id: `l${index}` }) } : { kind: "day", dayKey: "2026-12-30", startsAt: "", count }));
-    const of = (list: ScheduleListRow[], whole = false) => {
-      const { rows: shown, hidden } = signUpRows(list, whole);
+  it("under lessons of his own «Можно записаться» begins with four rows", () => {
+    const of = (count: number, whole = false) => {
+      const { rows: shown, hidden } = signUpRows(Array.from({ length: count }, (_, index) => index), whole);
       return [shown.length, hidden];
     };
-    assert.deepEqual(of(rows(1, 1, 1, 1, 1, 1, 1, 1)), [4, 4]);
-    // The line of the day that is left out stands for several.
-    assert.deepEqual(of(rows(1, 1, 1, 1, 1, 3)), [4, 4]);
-    assert.deepEqual(of(rows(1, 1, 1, 1, 1, 1), true), [6, 0]);
+    assert.deepEqual(of(8), [4, 4]);
+    assert.deepEqual(of(6, true), [6, 0]);
     // One row alone is not worth another one.
-    assert.deepEqual(of(rows(1, 1, 1, 1, 1)), [5, 0]);
-    assert.deepEqual(of([]), [0, 0]);
+    assert.deepEqual(of(5), [5, 0]);
+    assert.deepEqual(of(0), [0, 0]);
   });
 
   // Мария, Кирилл, Полина, round 9.
@@ -220,14 +190,85 @@ describe("the two lists under the calendar", () => {
     assert.deepEqual(of(), [[], [], false]);
   });
 
+  const texts = { ...ru.schedule.sections, mineAndHomework: copy.mineAndHomework, homeworkOnly: copy.homeworkOnly };
+
   // Тимур, round 4: a page of lessons, and no word whether one of them was his.
   it("says that none of the lessons ahead is his own, unless the card on top does", () => {
-    const layout = (rows: ScheduleLessonDto[], nextUpShown = false) => studentScheduleLayout(splitStudentSchedule(rows), null, MSK, { nextUpShown, texts: ru.schedule.sections });
+    const layout = (rows: ScheduleLessonDto[], nextUpShown = false) => studentScheduleLayout(splitStudentSchedule(rows), [], { nextUpShown, texts });
     assert.equal(layout([lesson({ id: "open" })]).noneOwn, true);
     assert.equal(layout([lesson({ id: "open" })], true).noneOwn, false);
     assert.equal(layout([lesson({ id: "open" }), lesson({ id: "mine", enrolled: true, signup: "enrolled" })]).noneOwn, false);
     // Nothing at all is ahead: another line says it.
     assert.deepEqual([layout([]).noneOwn, layout([]).empty], [false, true]);
+  });
+
+  // 102 · 1.9, 4.11.
+  describe("his own part of the list", () => {
+    const homework = (id: string, deadlineAt: string) => ({ id, assignmentId: id, deadlineAt, status: "NOT_STARTED" }) as DeadlineItem;
+    const mine = (id: string, startsAt: string) => lesson({ id, startsAt, enrolled: true, signup: "enrolled" });
+    const layout = (rows: ScheduleLessonDto[], homeworks: DeadlineItem[], options: { openFirst?: boolean; tablet?: boolean } = {}) =>
+      studentScheduleLayout(splitStudentSchedule(rows), homeworks, { nextUpShown: true, texts, ...options });
+    const ids = (rows: readonly { kind: string; lesson?: { id: string }; homework?: { id: string } }[] | undefined) => rows?.map((row) => row.lesson?.id ?? row.homework?.id);
+    const open = lesson({ id: "open", startsAt: "2026-12-13T09:00:00.000Z" });
+
+    it("has his lessons and his homeworks by time; at one minute the lesson goes first", () => {
+      const { list } = layout(
+        [mine("sat", "2026-12-12T15:00:00.000Z"), mine("sun", "2026-12-13T15:00:00.000Z"), open],
+        [homework("sun-late", "2026-12-13T20:59:59.000Z"), homework("sat-too", "2026-12-12T15:00:30.000Z"), homework("first", "2026-12-12T06:00:00.000Z")],
+      );
+      assert.deepEqual(ids(list?.own), ["first", "sat", "sat-too", "sun", "sun-late"]);
+      assert.deepEqual(list?.other.map(({ id }) => id), ["open"]);
+    });
+
+    it("is called by what stands in it, and has a title only beside the lessons of others", () => {
+      const named = (rows: ScheduleLessonDto[], homeworks: DeadlineItem[], options?: { openFirst?: boolean; tablet?: boolean }) => {
+        const { parts, name } = layout(rows, homeworks, options);
+        return [parts.own, name];
+      };
+      const own = mine("own", "2026-12-12T15:00:00.000Z");
+      const due = homework("due", "2026-12-12T20:59:00.000Z");
+      assert.deepEqual(named([own, open], []), ["Мои занятия", "Ближайшие занятия"]);
+      assert.deepEqual(named([own, open], [due]), ["Мои занятия и ДЗ", "Ближайшие занятия"]);
+      assert.deepEqual(named([open], [due], { tablet: true }), ["Сроки ДЗ", "Ближайшие занятия"]);
+      // Nothing beside it: no title for the eye, and the whole list is called so.
+      assert.deepEqual(named([own], [due]), [null, "Мои занятия и ДЗ"]);
+      assert.deepEqual(named([], [due]), [null, "Сроки ДЗ"]);
+      assert.deepEqual(named([own], []), [null, "Ближайшие занятия"]);
+      assert.deepEqual(named([open], []), [null, "Ближайшие занятия"]);
+    });
+
+    it("without a lesson of his own the homeworks of a phone stand apart from what he can sign up for; a tablet has one list", () => {
+      const due = homework("due", "2026-12-12T20:59:00.000Z");
+      const phone = layout([open], [due]);
+      assert.deepEqual([phone.openFirst, ids(phone.list?.own), phone.list?.other.length, ids(phone.homeworks)], [true, [], 1, ["due"]]);
+      const tablet = layout([open], [due], { tablet: true });
+      assert.deepEqual([tablet.openFirst, ids(tablet.list?.own), ids(tablet.homeworks)], [true, ["due"], []]);
+      // He has signed up on this visit: nothing changes its place.
+      const signedUp = layout([mine("own", "2026-12-12T15:00:00.000Z"), open], [due], { openFirst: true });
+      assert.deepEqual([signedUp.parts.own, ids(signedUp.list?.own), ids(signedUp.homeworks)], ["Мои занятия", ["own"], ["due"]]);
+      // Only homeworks are ahead: they are the list.
+      const alone = layout([], [due]);
+      assert.deepEqual([alone.openFirst, ids(alone.list?.own), alone.homeworks.length, alone.empty], [false, ["due"], 0, false]);
+      assert.equal(layout([], []).list, null);
+    });
+
+    it("the homeworks that are still his to do: due yet, not done, not with the teacher as a whole", () => {
+      const now = Date.parse("2026-12-12T12:00:00.000Z");
+      const items = [
+        homework("late", "2026-12-12T11:59:59.000Z"),
+        // Due this very minute is still ahead.
+        homework("now", "2026-12-12T12:00:00.000Z"),
+        { ...homework("done", "2026-12-14T12:00:00.000Z"), status: "DONE" as const },
+        homework("sent", "2026-12-15T12:00:00.000Z"),
+        homework("running", "2026-12-16T12:00:00.000Z"),
+        homework("unknown", "2026-12-17T12:00:00.000Z"),
+      ];
+      const states = new Map([
+        ["sent", { settled: true }],
+        ["running", { settled: false }],
+      ]);
+      assert.deepEqual(homeworksToDo(items, states, now).map(({ id }) => id), ["now", "running", "unknown"]);
+    });
   });
 });
 
@@ -352,34 +393,6 @@ describe("a lesson row", () => {
     assert.equal(boardPdfNote(over, Date.parse("2026-12-12T20:00:00.000Z"), Date.parse("2026-12-12T17:30:00.000Z")), "empty");
   });
 
-  // Софья, round 5: at 17:36 the window of 17:40 said «Перейти к занятию», and the press led to the lesson that had just ended.
-  it("says when a lesson opens while «Занятие» still shows the one before it", () => {
-    const first = lesson({ id: "first", enrolled: true, signup: "locked", startsAt: "2026-12-12T13:05:00.000Z", durationMinutes: 90 });
-    const second = lesson({ id: "second", enrolled: true, signup: "enrolled", startsAt: "2026-12-12T14:40:00.000Z", durationMinutes: 60 });
-    const others = lesson({ id: "others", startsAt: "2026-12-12T13:00:00.000Z", durationMinutes: 120 });
-    const at = (time: string, shown = second, all: ScheduleLessonDto[] = [first, second, others]) => {
-      const now = Date.parse(`2026-12-12T${time}:00.000Z`);
-      const lessons = asOfNow(all, now);
-      const behind = behindOther(lessons.find(({ id }) => id === shown.id) ?? shown, lessons, now);
-      return behind && (behind.opensAt?.toISOString().slice(11, 16) ?? "never");
-    };
-    // It is not open by its own clock yet.
-    assert.equal(at("14:34"), null);
-    assert.equal(at("14:36"), "14:40");
-    assert.equal(at("14:40"), null);
-    // The first one's twenty minutes go on, and the tab has gone over to the second.
-    assert.equal(at("14:41", first), "never");
-    assert.equal(at("14:36", first), null);
-    // … and the promise before that is the same moment, not «с 17:35» that turns into 17:40 when he comes.
-    const opens = (all: ScheduleLessonDto[]) => opensInTab(second, all).toISOString().slice(11, 16);
-    assert.deepEqual([opens([first, second, others]), opens([second, others])], ["14:40", "14:35"]);
-    assert.equal(opens([lesson({ ...first, status: "FINISHED" }), second]), "14:35");
-    // Two at one hour: the one that began first is shown until its end.
-    const beside = lesson({ ...second, id: "beside", startsAt: "2026-12-12T14:00:00.000Z", durationMinutes: 90 });
-    assert.equal(at("14:10", beside, [first, beside]), "14:35");
-    assert.equal(at("14:36", second, [second, others]), null);
-  });
-
   // Илья, round 5: «через 23 ч 0 мин».
   it("the countdown writes no zeros", () => {
     const texts = (locale: "ru" | "en") => ({ ...getDictionary(locale).schedule.nextUp, inHoursOnly: getDictionary(locale).planner.lessonBoard.live.inHours });
@@ -412,53 +425,6 @@ describe("a lesson row", () => {
     const said = (name: string) => clashLine(`Ты уже ждёшь ответа: ${name}, 16:05–17:35`, name).replaceAll("\u00a0", "_");
     assert.equal(said("Открытое занятие · Логарифмические уравнения"), "Ты уже ждёшь ответа:\nОткрытое занятие\nЛогарифмические уравнения,_16:05–17:35");
     assert.equal(said("Математика"), "Ты уже ждёшь ответа: Математика,_16:05–17:35");
-  });
-
-  // Кирилл, round 6: «откроется то, что началось раньше», and he had to compare 15:50 with 16:05 himself.
-  it("says which of two lessons at one hour «Занятие» will open", () => {
-    const at = (time: string, enrolled: boolean, durationMinutes = 60) => ({ startsAt: `2026-12-12T${time}:00.000Z`, enrolled, durationMinutes });
-    const own = at("15:05", true);
-    const now = Date.parse("2026-12-12T13:00:00.000Z");
-    const says = (lesson: ReturnType<typeof at>, others: ReturnType<typeof at>[]) => {
-      const { key, startsAt } = opensInsteadOf(lesson, others, now);
-      return `${key} ${startsAt.slice(11, 16)}`;
-    };
-    assert.equal(says(at("14:50", false), [own]), "thenYours 14:50");
-    assert.equal(says(at("15:30", false), [own]), "yours 15:05");
-    // Two that begin together: nothing is promised.
-    assert.equal(says(at("15:05", false), [own]), "either 15:05");
-    // With several the earliest; one he waits to be let into only while he has none of his own.
-    assert.equal(says(at("14:50", false), [own, at("14:40", true)]), "yours 14:40");
-    assert.equal(says(at("14:50", false), [own, at("14:40", false)]), "thenYours 14:50");
-    // Мария, round 7: «откроется это» after the name of the other one was read as that one. The time is said, from either side the same.
-    assert.equal(says(at("14:50", false), [at("14:40", false)]), "theirs 14:40");
-    assert.equal(says(at("14:40", false), [at("14:50", false)]), "theirs 14:40");
-    // Даша, round 8: «откроется это, а не твоё», and nothing of what becomes of hers. It is over before the tab is free: it never opens.
-    const text = (lesson: ReturnType<typeof at>, others: ReturnType<typeof at>[], moment: number = now) => {
-      const { key, startsAt, endsAt, ownStartsAt } = opensInsteadOf(lesson, others, moment);
-      const [time, end, ownAt] = [startsAt, endsAt, ownStartsAt].map((value) => value.slice(11, 16));
-      return format(copy.opens[key], { place: "Во вкладке «Занятие»", time: time!, end: end!, own: ownAt! });
-    };
-    assert.equal(text(at("13:05", false, 90), [at("13:40", true, 50)]), "Во вкладке «Занятие» до 14:35 будет то, что с 13:05. Твоё, с 13:40, не откроется.");
-    assert.equal(text(at("13:05", false, 90), [at("13:40", true, 55)]), "Во вкладке «Занятие» до 14:35 будет то, что с 13:05. Твоё, с 13:40, не откроется.");
-    assert.equal(text(at("13:05", false, 90), [at("13:40", true, 60)]), "Во вкладке «Занятие» до 14:35 будет то, что с 13:05. Твоё, с 13:40, — после него.");
-    // The check of that round: hers was open already, five minutes before its start, with her numbers behind the window.
-    const opened = Date.parse("2026-12-12T13:35:00.000Z");
-    for (const minutes of [50, 60]) {
-      assert.equal(text(at("13:05", false, 90), [at("13:40", true, minutes)], opened), "Во вкладке «Занятие» до 14:35 вместо твоего будет то, что с 13:05. Сданное останется.");
-    }
-    assert.match(text(at("13:05", false, 90), [at("13:40", true, 50)], opened - 1), /не откроется/);
-  });
-
-  it("an own lesson that another own one covers never comes up in «Занятие», and does not promise it", () => {
-    const at = (time: string, durationMinutes: number, enrolled = true) => ({ startsAt: `2026-12-12T${time}:00.000Z`, durationMinutes, enrolled });
-    const short = at("13:40", 40);
-    assert.equal(hidesFromTab(short, [at("13:05", 90)])?.startsAt, "2026-12-12T13:05:00.000Z");
-    // Its last minutes are its own; it begins first; the other one is not his; it is not his itself.
-    assert.equal(hidesFromTab(short, [at("13:05", 70)]), null);
-    assert.equal(hidesFromTab(short, [at("13:40", 90)]), null);
-    assert.equal(hidesFromTab(short, [at("13:05", 90, false)]), null);
-    assert.equal(hidesFromTab({ ...short, enrolled: false }, [at("13:05", 90)]), null);
   });
 
   // Марк, Глеб, round 8: where does it take place? Nothing said it before the sign-up, nor while one waits for the answer.
@@ -562,24 +528,23 @@ describe("a lesson row", () => {
     assert.equal(schedulePlaceOf([], true), "day");
   });
 
-  it("«Отменить запись» stands at every own lesson that is not over: a press or a cause, never neither", () => {
+  // Вера, Даша, Артём: a dead button at every lesson the teacher had set (102 · 1.12).
+  it("«Отменить запись» is of what he has signed up for: a press, or grey once it has begun; a lesson the teacher has set has none", () => {
     const own = (patch: Partial<ScheduleLessonDto>) => lesson({ id: "x", enrolled: true, ...patch });
     const offers = (row: ScheduleLessonDto) => [lessonActions(row, BEFORE).mutation, cancelBlockedReason(row)];
     assert.deepEqual(offers(own({ signup: "enrolled" })), ["cancel", null]);
-    // An open lesson that has begun; a lesson the teacher set up, before the start and while it runs.
     assert.deepEqual(offers(own({ signup: "locked", status: "ACTIVE" })), [null, "cancelStarted"]);
-    assert.deepEqual(offers(own({ signup: null, isOpen: false })), [null, "cancelAssigned"]);
-    assert.deepEqual(offers(own({ signup: null, isOpen: false, status: "ACTIVE" })), [null, "cancelAssigned"]);
+    // The teacher set it up: neither a button nor a cause, before the start and while it runs.
+    assert.deepEqual(offers(own({ signup: null, isOpen: false })), [null, null]);
+    assert.deepEqual(offers(own({ signup: null, isOpen: false, status: "ACTIVE" })), [null, null]);
     // Nothing to cancel: it is over, or it is not his.
     assert.deepEqual(offers(own({ signup: "locked", status: "FINISHED" })), [null, null]);
     assert.deepEqual(offers(own({ signup: null, isOpen: false, status: "FINISHED" })), [null, null]);
     for (const signup of ["available", "full", "request", "requested", "declined", "closed"] as const) {
       assert.equal(cancelBlockedReason(lesson({ id: signup, signup })), null, signup);
     }
-    // A cause is one line under the button (99 O7).
-    for (const dict of [ru, getDictionary("en")]) {
-      for (const key of ["cancelStarted", "cancelAssigned"] as const) assert.ok(dict.schedule.card[key].length <= 36, dict.schedule.card[key]);
-    }
+    // The cause is one line under the button (99 O7).
+    for (const dict of [ru, getDictionary("en")]) assert.ok(dict.schedule.card.cancelStarted.length <= 36, dict.schedule.card.cancelStarted);
   });
 
   it("carries one label: the answer to his request, the status, then the student's state", () => {
@@ -835,7 +800,6 @@ describe("days of the device zone", () => {
     const edge = Date.parse("2026-11-30T22:00:00.000Z");
     assert.deepEqual(monthOf(edge, MSK), { year: 2026, monthIndex: 11 });
     assert.deepEqual(monthOf(edge, NEW_YORK), { year: 2026, monthIndex: 10 });
-    assert.deepEqual(monthOfDayKey("2027-01-05"), { year: 2027, monthIndex: 0 });
   });
 
   it("turns months without bounds", () => {
@@ -849,33 +813,83 @@ describe("the month grid", () => {
   const lessonsByDay = new Map([
     ["2026-12-04", [{ enrolled: false }]],
     ["2026-12-12", [{ enrolled: false }, { enrolled: true }]],
+    ["2026-12-15", [{ enrolled: true }, { enrolled: false }, { enrolled: true }]],
+    ["2027-01-02", [{ enrolled: true }]],
   ]);
   const deadlinesByDay = new Map([
+    ["2026-11-30", [{ status: "IN_PROGRESS" }]],
     ["2026-12-04", [{ status: "DONE" }]],
     ["2026-12-20", [{ status: "DONE" }, { status: "IN_PROGRESS" }]],
   ]);
-  const weeks = buildScheduleWeeks({ year: 2026, monthIndex: 11 }, lessonsByDay, deadlinesByDay, "2026-12-08");
-  const cell = (key: string) => weeks.flat().find((entry) => entry?.key === key) ?? null;
+  const DECEMBER = { year: 2026, monthIndex: 11 };
+  const build = <T extends { status: string }>(todayKey: string, deadlines: ReadonlyMap<string, readonly T[]>, stateOf?: (homework: T) => { settled: boolean; waits: boolean }) =>
+    buildScheduleWeeks(calendarWeeks(DECEMBER), DECEMBER, lessonsByDay, deadlines, todayKey, stateOf);
+  const weeks = build("2026-12-08", deadlinesByDay);
+  const cell = (key: string) => weeks.flat().find((entry) => entry.key === key);
 
-  it("starts on Monday and leaves the neighbouring months' days empty", () => {
-    // 1 December 2026 is a Tuesday.
-    assert.equal(weeks[0]?.[0], null);
-    assert.equal(weeks[0]?.[1]?.key, "2026-12-01");
-    assert.equal(weeks.length, 5);
-    assert.equal(weeks.flat().filter((entry) => entry !== null).length, 31);
+  // 102 · 4.9.
+  it("every week is whole, and the days of the neighbour months know what they have", () => {
+    // 1 December 2026 is a Tuesday, the 31st a Thursday.
+    assert.deepEqual([weeks.length, weeks.flat().length], [5, 35]);
+    assert.deepEqual(weeks.flat().filter((entry) => entry.outside).map((entry) => entry.key), ["2026-11-30", "2027-01-01", "2027-01-02", "2027-01-03"]);
+    assert.deepEqual([cell("2026-11-30")?.day, cell("2026-11-30")?.incomplete, cell("2026-11-30")?.past], [30, true, true]);
+    assert.deepEqual([cell("2027-01-02")?.day, cell("2027-01-02")?.own, cell("2027-01-02")?.past], [2, 1, false]);
   });
 
   it("marks lessons (solid for an own one) and deadlines (red while something is not done)", () => {
     // Six people, round 9: of a day that is over nobody signs up for a lesson of others, and a ring stood at nearly every one of them.
-    assert.deepEqual(cell("2026-12-04"), { key: "2026-12-04", day: 4, isToday: false, lessons: 0, ownLesson: false, deadlines: 1, incomplete: false, withTeacher: false, broken: false, past: true });
-    assert.equal(cell("2026-12-12")?.ownLesson, true);
-    assert.equal(cell("2026-12-12")?.lessons, 2);
-    const later = buildScheduleWeeks({ year: 2026, monthIndex: 11 }, lessonsByDay, deadlinesByDay, "2026-12-13");
-    const over = later.flat().find((entry) => entry?.key === "2026-12-12");
-    assert.deepEqual([over?.lessons, over?.ownLesson], [1, true]);
+    assert.deepEqual(cell("2026-12-04"), { key: "2026-12-04", day: 4, isToday: false, outside: false, lessons: 0, own: 0, figure: 0, deadlines: 1, incomplete: false, withTeacher: false, broken: false, past: true });
+    assert.deepEqual([cell("2026-12-12")?.lessons, cell("2026-12-12")?.own], [2, 1]);
+    const over = build("2026-12-13", deadlinesByDay).flat().find((entry) => entry.key === "2026-12-12");
+    assert.deepEqual([over?.lessons, over?.own], [1, 1]);
     assert.equal(cell("2026-12-20")?.incomplete, true);
     assert.equal(cell("2026-12-08")?.isToday, true);
     assert.equal(cell("2026-12-09")?.lessons, 0);
+  });
+
+  // 102 · 9.7: one lesson and eleven had one mark.
+  it("the number at the mark is of his own lessons; those of others have none", () => {
+    assert.deepEqual([cell("2026-12-15")?.lessons, cell("2026-12-15")?.own, cell("2026-12-15")?.figure], [3, 2, 2]);
+    const others = buildScheduleWeeks(calendarWeeks(DECEMBER), DECEMBER, new Map([["2026-12-16", Array.from({ length: 7 }, () => ({ enrolled: false }))]]), new Map(), "2026-12-08").flat();
+    assert.deepEqual(others.filter((entry) => entry.lessons > 0).map(({ key, lessons, figure }) => [key, lessons, figure]), [["2026-12-16", 7, 0]]);
+  });
+
+  // 102 · 1.13.
+  it("the line under the grid explains what the whole schedule has, not the shown month", () => {
+    const mine = lesson({ id: "a", enrolled: true, status: "FINISHED" });
+    assert.deepEqual(marksIn([mine, lesson({ id: "b", status: "FINISHED" })], []), { own: true, other: false, deadline: false });
+    // A newcomer: rings alone.
+    assert.deepEqual(marksIn([lesson({ id: "b" })], []), { own: false, other: true, deadline: false });
+    assert.deepEqual(marksIn([], [{}]), { own: false, other: false, deadline: true });
+  });
+
+  // 102 · 4.10.
+  describe("the month of today on a phone", () => {
+    const seen = (month: { year: number; monthIndex: number }, todayKey: string, unfolds = false) => {
+      const { weeks: drawn, folded } = studentMonth(month, todayKey, { unfolds });
+      return [drawnSpan(drawn).from, drawn.length, folded];
+    };
+
+    it("begins with the week of today and has four weeks at least", () => {
+      assert.deepEqual(seen(DECEMBER, "2026-12-16"), ["2026-12-14", 4, true]);
+      assert.deepEqual(seen(DECEMBER, "2026-12-07"), ["2026-12-07", 4, true]);
+      // The last days of the month: three weeks of January follow.
+      assert.deepEqual(seen(DECEMBER, "2026-12-28"), ["2026-12-28", 4, true]);
+      assert.equal(isDrawn(studentMonth(DECEMBER, "2026-12-28", { unfolds: false }).weeks, "2027-01-24"), true);
+      // In the first week nothing is folded, and no row is added.
+      assert.deepEqual(seen(DECEMBER, "2026-12-06"), ["2026-11-30", 5, false]);
+      assert.deepEqual(seen({ year: 2027, monthIndex: 1 }, "2027-02-03"), ["2027-02-01", 4, false]);
+    });
+
+    it("is whole when he has unfolded it, and so is every other month", () => {
+      assert.deepEqual(seen(DECEMBER, "2026-12-16", true), ["2026-11-30", 5, false]);
+      assert.deepEqual(seen({ year: 2027, monthIndex: 0 }, "2026-12-30"), ["2026-12-28", 5, false]);
+      assert.deepEqual(seen({ year: 2026, monthIndex: 10 }, "2026-12-16"), ["2026-10-26", 6, false]);
+    });
+
+    it("goes on by the clock: on Monday the week before is folded", () => {
+      assert.deepEqual([seen(DECEMBER, "2026-12-20")[0], seen(DECEMBER, addDaysToDayKey("2026-12-20", 1))[0]], ["2026-12-14", "2026-12-21"]);
+    });
   });
 
   // Марк, round 8, on an iPad: the button moved the panel by five points, the list was before his eyes.
@@ -888,8 +902,9 @@ describe("the month grid", () => {
   it("a homework that is wholly with the teacher does not call in red; beside another one that is to be done the day does", () => {
     const of = (...homeworks: { id: string; status: string }[]) => {
       const stateOf = ({ id }: { id: string }) => ({ settled: id === "theirs" || id === "broken", waits: id === "theirs" });
-      const month = buildScheduleWeeks({ year: 2026, monthIndex: 11 }, lessonsByDay, new Map([["2026-12-30", homeworks]]), "2026-12-08", stateOf);
-      const day = month.flat().find((entry) => entry?.key === "2026-12-30");
+      const day = build("2026-12-08", new Map([["2026-12-30", homeworks]]), stateOf)
+        .flat()
+        .find((entry) => entry.key === "2026-12-30");
       if (day?.broken) return "broken";
       return [day?.incomplete, day?.withTeacher];
     };

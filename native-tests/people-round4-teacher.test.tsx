@@ -208,10 +208,10 @@ describe('«Занятия» of a student', () => {
   it('tells a lesson of several from an hour with him alone', async () => {
     const app = await visit({ as: IGOR, url: '/teacher/students/usr_sofia/lessons' });
     const captions = idsOf(app, /^student-lesson-toggle-/).map((id) => textAt(app, id));
-    expect(captions.some((caption) => /60 мин5 учеников$/.test(caption))).toBe(true);
-    expect(captions.some((caption) => /45 мин$/.test(caption))).toBe(true);
+    expect(captions.some((caption) => /до \d\d:\d\d5 учеников$/.test(caption))).toBe(true);
+    expect(captions.some((caption) => /до \d\d:\d\d$/.test(caption))).toBe(true);
     const several = idsOf(app, /^student-lesson-toggle-/).find((id) => /5 учеников$/.test(textAt(app, id)))!;
-    expect(labelOf(app, several)).toMatch(/60 мин · 5 учеников/);
+    expect(labelOf(app, several)).toMatch(/\d\d:\d\d · до \d\d:\d\d · 5 учеников/);
   });
 });
 

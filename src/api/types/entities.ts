@@ -253,7 +253,7 @@ export interface HomeworkAssignment {
   studentId: string;
   /** MAIN topic = the topic of most numbers (`pickMainTopicId`); numbers may come from several topics. */
   topicId: string;
-  /** Own title; null = the label «ДЗ N · Тема» is built when shown. */
+  /** Own title; null = the label «ДЗ N · Тема» (of the first one of a topic «ДЗ · Тема», 102 · 1.10) is built when shown. */
   title: string | null;
   deadlineAt: IsoDateTime | null;
   /** Who issued it (SetNull on delete). A TEACHER may cancel / AI-edit only his own (or a null-issuer) homework. */

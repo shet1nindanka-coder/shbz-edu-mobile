@@ -30,6 +30,8 @@ export type HomeworkPhotosBlockProps = {
   withTeacher: readonly { at: string; photos: readonly AttachedPhoto[] }[] | null;
   /** What stands over the photos of one day: «Сдано {date}», or «Фото {date}» of those he may never have handed in (`wereLeftUnsent`). */
   handedInAt: (photos: readonly AttachedPhoto[]) => string;
+  /** … and he has not looked at them yet: a screen reader hears that he will, and how it is told (102 · 10.8). */
+  awaited: boolean;
   /** Nothing is attached and nothing ever was: of a homework that is done that is said. */
   isNone: boolean;
   nowMs: number;
@@ -62,7 +64,8 @@ export type HomeworkPhotosBlockProps = {
  * between the two they parted it into three heaps (Даша).
  *
  * What the teacher has is another group still (round 9): «Сдано сегодня, 16:42», the newest first — among twenty-five photos he looked whether the last one
- * had come —, and no ✕ on a tile: it can be taken off, but from the open photo, where the question says what it means. Over it, under «Ещё не сдано», what
+ * had come —, and no ✕ on a tile: it can be taken off, but from the open photo, where the question says what it means. That the teacher sees them and that
+ * the bell will tell is spoken with that line. Over it, under «Ещё не сдано», what
  * waits for his press.
  *
  * A photo that was to go up and has not stands dimmed with its own ✕, which asks as well (round 10), and ONE quiet line
@@ -70,7 +73,7 @@ export type HomeworkPhotosBlockProps = {
  * button. Red is a refusal of the server, with its reason and «Повторить»; it cannot be dismissed while such photos are there. Without the AI a shot
  * is held for the press (`notUploaded` does not have it): it stands like any other, and nothing is said of it.
  */
-export function HomeworkPhotosBlock({ state, windows, maxPhotos, aiChecks, withTeacher, handedInAt, isNone, nowMs, title, sentAt, handingIn, waitSaid, buttonSays }: HomeworkPhotosBlockProps) {
+export function HomeworkPhotosBlock({ state, windows, maxPhotos, aiChecks, withTeacher, handedInAt, awaited, isNone, nowMs, title, sentAt, handingIn, waitSaid, buttonSays }: HomeworkPhotosBlockProps) {
   const styles = useStyles();
   const online = useIsOnline();
   const { dict, m, locale, zone } = useI18n();
@@ -128,10 +131,17 @@ export function HomeworkPhotosBlock({ state, windows, maxPhotos, aiChecks, withT
       {grid(taken, !twoGroups, twoGroups ? 'homework-photos-sent' : 'homework-photos-grid')}
     </>
   ) : null;
+  const withTeacherAt = newest && format(handedInAt(newest.photos), { date: handedInMoment(newest.at, locale, zone, { now: nowMs, days: dict.planner.common.days }) });
   const teacherGroup = newest ? (
     <>
-      <Text variant="small" color="textMuted" style={twoGroups || running ? styles.second : undefined} testID="homework-photos-with-teacher-at">
-        {format(handedInAt(newest.photos), { date: handedInMoment(newest.at, locale, zone, { now: nowMs, days: dict.planner.common.days }) })}
+      <Text
+        variant="small"
+        color="textMuted"
+        accessibilityLabel={awaited ? `${withTeacherAt}. ${dict.student.check.byTeacherSent}` : undefined}
+        style={twoGroups || running ? styles.second : undefined}
+        testID="homework-photos-with-teacher-at"
+      >
+        {withTeacherAt}
       </Text>
       {grid(
         newest.photos.map((photo): PhotoGridItem => ({ ...tileOf(photo), locked: true })),

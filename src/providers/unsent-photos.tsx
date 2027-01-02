@@ -19,13 +19,15 @@ import { useQueryClient, type QueryCacheNotifyEvent } from '@tanstack/react-quer
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 
 import { qk, useApi } from '@/api';
-import type { GetHomeworkResponse, GetLessonResponse } from '@/api/types';
+import type { GetHomeworkResponse, GetLessonResponse, ScheduleResponse } from '@/api/types';
 import { format, getDictionary, getMobileDictionary, plural } from '@/i18n';
+import { LIVE_LESSON_KEY } from '@/services/live-lesson';
 import { subscribeOnline } from '@/services/network';
 import {
   createUnsentPhotoSender,
   createUnsentPhotosStore,
   isHomeworkGone,
+  isOpenInSchedule,
   unsentPhotoFiles,
   type UnsentPhotoSender,
   type UnsentPhotoTexts,
@@ -127,7 +129,6 @@ export function clearUnsentPhotos(): Promise<void> {
 // ───────────────────────────── what the reads of the app say of them ─────────────────────────────
 
 const HOMEWORK_KEY = qk('studentWork', 'getHomework');
-const LESSON_KEY = qk('studentWork', 'getLiveLesson');
 
 const isUnder = (queryKey: readonly unknown[], prefix: readonly unknown[]) => prefix.every((part, index) => queryKey[index] === part);
 
@@ -146,7 +147,11 @@ export function useKeepUnsentPhotos(): void {
       if (action.type === 'error' && isUnder(query.queryKey, HOMEWORK_KEY) && isHomeworkGone(action.error)) return sender.homeworkGone(String(query.queryKey[2]));
       if (action.type !== 'success') return;
       if (isUnder(query.queryKey, HOMEWORK_KEY)) sender.homeworkRead(String(query.queryKey[2]), (query.state.data as GetHomeworkResponse).assignment.photos);
-      else if (isUnder(query.queryKey, LESSON_KEY)) sender.lessonRead(query.state.data as GetLessonResponse, action.manual !== true);
+      else if (isUnder(query.queryKey, LIVE_LESSON_KEY)) {
+        const lesson = query.state.data as GetLessonResponse;
+        const schedule = queryClient.getQueryData<ScheduleResponse>(qk('studentStudy', 'getSchedule'));
+        sender.lessonRead(lesson, action.manual !== true, (lessonId) => isOpenInSchedule(schedule, lessonId, Date.parse(lesson.serverNow)));
+      }
     };
     const askAgain = () => {
       for (const place of store.places()) {

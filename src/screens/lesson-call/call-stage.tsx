@@ -8,7 +8,7 @@ import { makeStyles, useTheme } from '@/theme';
 import { Glass, Icon, IconButton, PressableScale, Text, type IconName } from '@/ui';
 
 import { CallBar, useDeviceItems, type CallBarItem } from './call-bar';
-import { CallMessageLine, useMessageText } from './call-message';
+import { CallMessageLine, useMessageText, type CallMessagePress } from './call-message';
 import { CallProblemCard } from './call-problem';
 import { BAR_BUTTON, type CallLayout, type Size } from './layout';
 import { canModerate, fitsLine, type CallMessage, type CallProblemView } from './logic';
@@ -76,7 +76,16 @@ export function CallStageChrome({ engine, role, snapshot, layout, field, main, m
   // Between the two buttons and the rail, in the middle; a long one goes under the buttons, where there is more room.
   const student = role === 'student';
   const said = useMessageText(line, student);
-  const text = said !== null && line?.kind === 'sharing' ? `${said} ${m.lessonCall.sharing.open}` : said;
+  const turnOnMic = () => {
+    onDevice('mic');
+    void engine.setMic(true);
+  };
+  const pressOf = (kind: CallMessage['kind'] | undefined): CallMessagePress | null => {
+    if (kind === 'sharing') return { label: m.lessonCall.sharing.open, onPress: onOpenShared, testID: 'call-shared-open' };
+    return kind === 'unheard' ? { label: m.lessonCall.unheard.turnOn, spoken: t.controls.micOn, onPress: turnOnMic, testID: 'call-unheard' } : null;
+  };
+  const press = pressOf(line?.kind);
+  const text = said !== null && press ? `${said} ${press.label}` : said;
   const across = floor.width - 2 * theme.space.sm;
   const before = side + boardWidth + theme.space.sm;
   const middle = across - before - side;
@@ -102,7 +111,7 @@ export function CallStageChrome({ engine, role, snapshot, layout, field, main, m
       </View>
 
       <View style={[styles.message, linePlace]} pointerEvents="box-none">
-        <CallMessageLine message={line} student={student} room={linePlace.width} onOpen={onOpenShared} />
+        <CallMessageLine message={line} student={student} room={linePlace.width} press={press} />
       </View>
 
       {main ? (

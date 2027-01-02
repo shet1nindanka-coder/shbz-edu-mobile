@@ -6,8 +6,7 @@ import type { GetLessonResponse, ScheduleLessonDto, TheoryLibraryResponse, Upcom
 import { useCountdown, useWaitText } from '@/components/retry-wait';
 import { formatInZone } from '@/domain/dates';
 import { keepEnd, keepNames, keepTimes, keepTogether, nameLines } from '@/domain/keep-together';
-import { formatLessonWhen } from '@/domain/lesson-when';
-import { pickFollowingLesson } from '@/domain/schedule-view';
+import { endedEarly, formatLessonWhen } from '@/domain/lesson-when';
 import { studentLessonName } from '@/domain/student-lesson-name';
 import { capitalized } from '@/domain/text';
 import { whiteboardWindow } from '@/domain/whiteboard';
@@ -18,10 +17,11 @@ import { useServerNow } from '@/services/clock';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, CardPressArea, Divider, EmptyState, Icon, ListRow, PressableScale, Spinner, Text } from '@/ui';
 
-import { countUpcomingOpenLessons, endedEarly, entryWhen, joinFacts, lessonRange } from '../study/schedule-model';
+import { countUpcomingOpenLessons, entryWhen, joinFacts, lessonRange } from '../study/schedule-model';
 import { FollowingLesson } from '../study/following-lesson';
 import { ScheduleRequests } from '../study/schedule-requests';
 import { useLessonSheet } from '../study/use-lesson-sheet';
+import { lessonUnderTab } from './lesson-choice';
 import { secondsUntil } from './logic';
 import { heldLessonLine, leadersLabel, nextLessonLine, requestRows, theoryOfLesson, topicsToName } from './sync-model';
 import { useFirstHandIn } from './use-first-hand-in';
@@ -55,11 +55,11 @@ export type LessonWaitingProps = {
  * zone), «Индивидуальное · Математика» and who leads it, and in the last hour a countdown to its
  * START: under «сегодня, 17:40» a figure is read as the time left until 17:40, and «Обзор» and «Расписание» say the same one. The
  * upper part is pressed as a whole and opens the window of this lesson over the page. What will be here and when — «Завтра в 11:55
- * здесь сами откроются задачи и видеозвонок», five minutes before the start — is a plain line for a newcomer, whose hints are off, and for everybody in the
+ * здесь сами откроются задачи и видеозвонок», five minutes before the start — is a plain line for whoever has handed in nothing yet, and for everybody in the
  * last half an hour; on all the other days of a year it is a hint (Илья, Полина, round 10). The whiteboard opens half an hour before the lesson, its button stands over the card then, and the line begins
  * with that: it had promised everything at once, and the button beside it looked like a mistake (Тимур, round 8). Under a
  * hairline the topics of the lesson that have a theory file, each opens it: what can be done meanwhile. The row is «Теория: …» with the
- * topic, as on the page of a number: a bare «Теория» opened a file here and a list on «Обзор» (Вера, round 7). Last, the lesson after this
+ * topic, as on the page of a number: a bare «Теория» opened a file here and a list on «Обзор» (Вера, round 7). Last, the lesson at the same hour, or after this
  * one (`FollowingLesson`). The card has its words and its height from the first frame: nothing in it is read after it has come. No
  * lesson of his own ahead: that, and the way on: «Записаться» while there is an open one, else «Расписание».
  *
@@ -207,7 +207,7 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
   );
   // The next one of his own goes by this one's place in his schedule; one that is not in it yet has nobody after it.
   const own = lessons?.filter((lesson) => lesson.enrolled) ?? [];
-  const following = scheduled ? pickFollowingLesson(own, scheduled, nowMs) : null;
+  const following = scheduled ? lessonUnderTab(own, scheduled, nowMs) : null;
 
   return (
     <View style={styles.cards}>
@@ -270,7 +270,7 @@ function WaitingCards({ upcoming, pendingJoinRequest, lessons, serverOffsetMs, l
               </PressableScale>
             ))}
             {theory.length > 0 && following ? <Divider color="rowBorder" /> : null}
-            {following ? <FollowingLesson lesson={following} nextId={upcoming.lessonId} lessons={own} now={nowMs} onOpen={(lesson) => onOpenLesson(lesson.id)} style={styles.following} testID="lesson-following" /> : null}
+            {following ? <FollowingLesson lesson={following.lesson} sameTime={following.sameTime} nextId={upcoming.lessonId} lessons={own} now={nowMs} onOpen={(lesson) => onOpenLesson(lesson.id)} style={styles.following} testID="lesson-following" /> : null}
           </View>
         ) : null}
       </Card>

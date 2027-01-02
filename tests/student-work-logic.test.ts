@@ -34,7 +34,6 @@ import {
   isOlderSubmission,
   isPollBroken,
   latestHandIn,
-  hiddenOverdue,
   homeworkRowState,
   lessonFailure,
   lessonOutcome,
@@ -43,6 +42,7 @@ import {
   lessonParts,
   lessonProgress,
   nextPollDelay,
+  overdueHomeworks,
   pickLessonItemId,
   planGroups,
   portionWith,
@@ -55,6 +55,7 @@ import {
   waitsForTeacher,
 } from "@/screens/student/work/logic";
 import { lessonCheckErrorText } from "@/screens/student/work/lesson-check-error";
+import { shownMarks } from "@/screens/student/work/sync-model";
 import { serverClockOffset } from "@/domain/server-clock";
 import { getMobileDictionary } from "@/i18n/mobile";
 import { en } from "@/lib/i18n/dictionaries/en";
@@ -117,7 +118,7 @@ describe("homework list", () => {
       hw("missed", 0, 3, { deadlineAt: "2026-11-15T17:00:00.000Z" }),
       hw("sent-late", 0, 3, { deadlineAt: "2026-11-14T17:00:00.000Z" }),
     ];
-    assert.deepEqual(splitHomeworks(list, NOW, new Set(["sent", "sent-late"])).active.map((item) => item.id), ["friday", "missed", "sent", "sent-late"]);
+    assert.deepEqual(splitHomeworks(list, NOW, new Set(["sent", "sent-late"])).active.map((item) => item.id), ["missed", "friday", "sent", "sent-late"]);
   });
 
   it("the done ones come by thirty, and the one that is open beside the list is always among them", () => {
@@ -129,7 +130,8 @@ describe("homework list", () => {
     assert.equal(portionWith(rows, 30, "elsewhere"), 30);
   });
 
-  it("active: what is to be handed in next first, then without a deadline, then the overdue ones, the freshest first", () => {
+  // 102 · 1.8 (owner 02.01.2027): they stood last, and a red line over the list led down to them.
+  it("active: the overdue ones first, the freshest on top, then the nearest deadline ahead, then without one", () => {
     const list = [
       hw("oldest", 0, 3, { deadlineAt: "2026-11-01T17:00:00.000Z" }),
       hw("missed", 0, 3, { deadlineAt: "2026-11-15T17:00:00.000Z" }),
@@ -138,11 +140,15 @@ describe("homework list", () => {
       hw("done", 3, 3, { deadlineAt: "2026-11-02T17:00:00.000Z" }),
       hw("today", 0, 3, { deadlineAt: "2026-11-16T17:00:00.000Z" })
     ];
-    assert.deepEqual(splitHomeworks(list, NOW).active.map((item) => item.id), ["today", "friday", "none", "missed", "oldest"]);
-    // The deadline has passed while the list is open: the homework moves down by itself.
+    assert.deepEqual(splitHomeworks(list, NOW).active.map((item) => item.id), ["missed", "oldest", "today", "friday", "none"]);
+    // Due exactly now it is still ahead; a second later it moves up to the overdue ones by itself, while the list is open.
+    assert.deepEqual(
+      splitHomeworks(list, Date.parse("2026-11-16T17:00:00.000Z")).active.map((item) => item.id),
+      ["missed", "oldest", "today", "friday", "none"]
+    );
     assert.deepEqual(
       splitHomeworks(list, Date.parse("2026-11-16T17:00:01.000Z")).active.map((item) => item.id),
-      ["friday", "none", "today", "missed", "oldest"]
+      ["today", "missed", "oldest", "friday", "none"]
     );
   });
 });
@@ -162,17 +168,12 @@ describe("homework list: what a row and the line over it say", () => {
     assert.deepEqual(splitHomeworks([...list].reverse(), NOW).active.map((item) => item.id), ["new", "old", "a", "b"]);
   });
 
-  it("the overdue ones past the first rows are named over the list", () => {
-    const ahead = [due("1", "17"), due("2", "18"), due("3", "19")];
-    const late = [due("late", "15"), due("later", "10")];
-    assert.deepEqual(hiddenOverdue([...ahead, ...late], NOW, new Set())?.map((item) => item.id), ["late", "later"]);
-    // Among the first three they are seen by themselves.
-    assert.equal(hiddenOverdue([...ahead.slice(0, 2), ...late], NOW, new Set()), null);
-    assert.equal(hiddenOverdue(ahead, NOW, new Set()), null);
-    assert.equal(hiddenOverdue([], NOW, new Set()), null);
-    // One that is wholly with the teacher has nothing for him to do: its row says «сдано, ждёт проверки».
-    assert.deepEqual(hiddenOverdue([...ahead, ...late], NOW, new Set(["late"]))?.map((item) => item.id), ["later"]);
-    assert.equal(hiddenOverdue([...ahead, ...late], NOW, new Set(["late", "later"])), null);
+  it("overdue are those he has something to come for, in the order of the list", () => {
+    const list = [due("ahead", "20"), due("late", "15"), due("sent", "14"), due("later", "10")];
+    const waiting = new Set(["sent"]);
+    const { active } = splitHomeworks(list, NOW, waiting);
+    assert.deepEqual(overdueHomeworks(active, NOW, waiting).map((item) => item.id), ["late", "later"]);
+    assert.deepEqual(overdueHomeworks(active, NOW, new Set(["late", "sent", "later"])), []);
   });
 
   const marks = (...statuses: ("GREEN" | "YELLOW" | "RED" | null)[]) => statuses.map((status, index) => ({ homeworkNumberId: `n${index}`, status }));
@@ -257,6 +258,33 @@ describe("homework list: what a row and the line over it say", () => {
     assert.equal(homeworkRowState(sent, undefined, { aiChecks: true, isSent: true, isOverdue: true }), "waits");
     // With the AI on and the deadline ahead he still has to start the check.
     assert.equal(homeworkRowState(sent, undefined, { aiChecks: true }), "unsent");
+  });
+
+  // 102 · 9.13: one sheet of forty numbers was «сдано, ждёт проверки», and the other thirty had no deadline any more.
+  it("a large homework of which one sheet is with the teacher says that, before its news", () => {
+    const part = { totalNumbers: 40, solvedCount: 0, photosCount: 1, latestCheckStatus: null, numbers: marks(...Array.from({ length: 40 }, () => null)) };
+    assert.equal(homeworkRowState(part, isNew, { aiChecks: false, isPart: true }), "part");
+    assert.equal(homeworkRowState(part, isChanged, { aiChecks: false, isPart: true, isOverdue: true }), "part");
+    // Sent while the AI was off, and it is on again: not «фото не сдано», the teacher has it.
+    assert.equal(homeworkRowState({ ...part, sentWithoutAi: true }, undefined, { aiChecks: true, isPart: true }), "part");
+    // One more on the phone is said first, and so is a check that runs.
+    assert.equal(homeworkRowState(part, undefined, { aiChecks: false, onPhone: true, isPart: false }), "unsentMore");
+    assert.equal(homeworkRowState({ ...part, latestCheckStatus: "CHECKING" }, undefined, { aiChecks: true }), "running");
+    assert.equal(homeworkRowState({ ...part, solvedCount: 40 }, undefined, { aiChecks: false, isPart: true }), null);
+  });
+
+  // 102 · 2.9: the homework does not show a red of before it, so its row does not ask to solve that «again».
+  it("a red mark that is older than the homework is not «перерешать»", () => {
+    const old = [{ homeworkNumberId: "n0", status: "GREEN" as const }, { homeworkNumberId: "n1", status: "RED" as const, markedBefore: true }];
+    const of = (numbers: readonly { homeworkNumberId: string; status: "GREEN" | "RED"; markedBefore?: boolean }[], wrong: string[] = []) => ({
+      totalNumbers: 3, solvedCount: 1, photosCount: 0, latestCheckStatus: "DONE" as const, numbers: shownMarks(numbers, new Set(wrong)),
+    });
+    assert.equal(homeworkRowState(of(old)), null);
+    assert.equal(homeworkRowState({ ...of([]), numbers: old }), null);
+    assert.equal(homeworkRowState(of(old), undefined, { isOverdue: true }), "stillOpenPart");
+    assert.equal(homeworkRowState(of([...old, { homeworkNumberId: "n2", status: "RED" }])), "redo");
+    // A check of this homework has found it wrong.
+    assert.equal(homeworkRowState(of(old, ["n1"])), "redo");
   });
 
   // Тимур, round 10: one photo is with the teacher, the second on the phone, and the row said that nothing was handed in.

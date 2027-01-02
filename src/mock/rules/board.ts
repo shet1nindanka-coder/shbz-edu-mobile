@@ -59,7 +59,6 @@ import type {
   WhiteboardState,
 } from "@/api/types";
 import { lessonClosesAt, lessonOpensAt } from "@/domain/lesson-status";
-import { shortPersonName, shortPersonNames } from "@/domain/person-name";
 import {
   WHITEBOARD_PAGE_CEILING,
   canDrawOnSheet,
@@ -501,19 +500,12 @@ export function createBoards(core: MockCore, deps: MockBoardDeps): MockBoards {
 
   const membersOf = (lessonId: string): WhiteboardMember[] => [...(presence.get(lessonId)?.values() ?? [])].map((member) => ({ ...member }));
 
-  /** As his sheet is called; of a teacher the same short form. */
-  const shortNameOf = (lessonId: string, { id, name }: Pick<MockUser, "id" | "name">): string => {
-    const students = q.participants(lessonId).flatMap(({ studentId }) => q.user(studentId) ?? []);
-    const at = students.findIndex((student) => student.id === id);
-    return at < 0 ? shortPersonName(name) : shortPersonNames(students.map((student) => student.name))[at]!;
-  };
-
   /**
    * The site's `joinWhiteboard`: a clientId of another user is not taken over; leaving removes only the own record. The list goes to every pupil of the lesson, so
-   * the name in it is the short one of the sheets (owner 01.01.2027; the site still sends the whole one — 101 §17).
+   * the name in it is the short one of the sheets, of a teacher, too (`q.shortNameIn`, owner 01.01.2027; the site still sends the whole one — 101 §17).
    */
   const join = (lessonId: string, user: Pick<MockUser, "id" | "name">, { clientId, role }: Pick<WhiteboardMember, "clientId" | "role">): (() => void) => {
-    const member: WhiteboardMember = { clientId, userId: user.id, name: shortNameOf(lessonId, user), role };
+    const member: WhiteboardMember = { clientId, userId: user.id, name: q.shortNameIn(lessonId, user), role };
     const list = presence.get(lessonId) ?? new Map<string, WhiteboardMember>();
     const existing = list.get(member.clientId);
     if (existing && existing.userId !== member.userId) return () => undefined;

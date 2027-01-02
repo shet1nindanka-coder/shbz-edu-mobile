@@ -12,6 +12,8 @@ const ru = {
     name: "Вопрос учителю, № {number}",
     // Under a text that is saved: who reads it. A consequence, not a hint.
     seen: "Учитель видит этот вопрос",
+    // In its place while he writes: the question goes when it is finished, not at every pause (102 · 5.7).
+    draft: "Учитель увидит, когда допишешь",
     // In the place of «Сохранено» after the field was emptied: a question, a note to oneself; the button beside it.
     cleared: "Вопрос удалён",
     ownCleared: "Заметка удалена",
@@ -40,15 +42,21 @@ const ru = {
     // The same card without marks: the site's words, and in English its own ones («No problems done» — none is left to do?).
     weekEmpty: "За 7 дней ни одного номера",
     // The hint of the week card: what lights the flame. The site's «Засчитываются и отметки учителя» seven of nine pupils could not
-    // relate to anything (round 7); it is spoken with the flame.
-    streakHint: "Огонёк — дни подряд, когда засчитан хоть один номер",
-    // The site's `weekly.keepAlive` / `igniteToday` without «сдай ДЗ на проверку»: every homework is done already.
+    // relate to anything (round 7); it is spoken with the flame. «Новый»: a number that was counted before lights nothing (102 · 5.6).
+    streakHint: "Огонёк — дни подряд, когда засчитан новый номер",
+    // In the place of the site's `weekly.keepAlive` / `igniteToday`, «Сдай ДЗ на проверку или реши номер на занятии — …»: a homework whose
+    // numbers were counted already was handed in, and the flame stayed out (102 · 5.6).
+    keepAliveNew: "Реши новый номер — огонёк не погаснет",
+    igniteNew: "Реши новый номер — огонёк загорится",
+    // The same when every homework is done: on a lesson a number lights it also when it is not new.
     keepAliveAtLesson: "Реши номер на занятии — огонёк не погаснет",
     igniteAtLesson: "Реши номер на занятии — огонёк загорится",
     // «Мой прогресс» without marks: one line. «Отметок пока нет» was read as school grades.
     progressEmpty: "Решённых номеров пока нет",
     // … over the column of its fractions: green and yellow together, which is not the «решено» of the week card.
     progressColumn: "засчитано",
+    // … with how many that makes in all the topics, also those behind «Показать ещё» (102 · 7.16). Of nothing but red marks the word alone.
+    progressTotal: "засчитано\u00a0{n}",
     // The same of one topic: under the title of its sheet, and spoken with its row.
     progressDone: "Засчитано {done} из {total}",
     // The last group of that sheet: the unmarked numbers that nothing asks for. «Не отмечено» alone looked like a debt.
@@ -79,7 +87,7 @@ const ru = {
   number: {
     // Where the problem is set: the homework it belongs to, under that homework's own label («ДЗ 2 · …»).
     inHomework: "Задан в {homework}",
-    // … and under a name the teacher gave it.
+    // … and under a name the teacher gave it, or, of the first one of a topic, under that topic (102 · 1.10).
     inNamedHomework: "Задан в ДЗ «{homework}»",
     // The same of a homework that is done.
     wasInHomework: "Был в {homework}",
@@ -133,7 +141,7 @@ const ru = {
     cancelConfirm: "Отменить запись",
     cancelPending: "Отменяем…",
     // Under the card of the next lesson, with the hints on: the site's `nextUp.noteUpcoming` does not say where the way in is.
-    noteUpcoming: "Вход — во вкладке «Занятие», за {minutes} минут до начала",
+    noteUpcoming: "Вход — во вкладке «Занятие», за {minutes}\u00a0минут до начала",
     // The sheet of a lesson he is not in, before he signs up: where such a lesson takes place at all (Марк, a newcomer).
     place: "Пройдёт в приложении, во вкладке «Занятие»",
     // … of one that is on, to be let into, before the request and after it; over that very tab.
@@ -173,8 +181,6 @@ const ru = {
       requestJoin: "Просьба не отправлена",
       withdrawRequest: "Просьба не отозвана"
     },
-    // In the place of «Перейти к занятию» while «Занятие» still shows the lesson before it.
-    opensAfter: "Откроется в {time}, когда закончится прошлое занятие",
     // The label of a lesson that is over, in its window: his own one, and one of others — led by his teacher, it looked like one he had
     // missed (Вера).
     pastOwn: "Твоё занятие · прошло",
@@ -196,29 +202,17 @@ const ru = {
     // The other one is a lesson he has asked to be let into.
     busyAsked: "Ты уже ждёшь ответа: {title}, {time}",
     busyMore: "{busy} и ещё {n}",
-    // Goes on from either of them before a sign-up, and before a request and after it: which of the two «Занятие» opens (`opensInsteadOf`).
-    // «Откроется это, а не твоё», right after the name of his own lesson, was read as his own (Даша).
-    opens: {
-      thenYours: "{place} до {end} будет то, что с {time}. Твоё, с {own}, — после него.",
-      notYours: "{place} до {end} будет то, что с {time}. Твоё, с {own}, не откроется.",
-      // … when his own is open already: it is taken over in the middle.
-      overYours: "{place} до {end} вместо твоего будет то, что с {time}. Сданное останется.",
-      yours: "На странице «Занятие» откроется твоё, в {time}: оно раньше.",
-      // The other one is not his yet. {time} — when the earlier of the two begins: «это» right after the name of the other one was read as
-      // that one (Мария).
-      theirs: "На странице «Занятие» откроется то, что начинается в {time}.",
-      // They begin at one time.
-      either: "На странице «Занятие» откроется одно из них."
-    },
-    // {place} of the first three: «Во вкладке «Занятие»» was said to one who stood on that very tab.
-    opensTab: "во вкладке «Занятие»",
-    opensHere: "здесь",
-    // Over those three, of a lesson he can only ask to be let into; {text} begins with a small letter.
-    opensIfLetIn: "Если пустят: {text}",
+    // Goes on from it in a line of its own (102 · 4.14): nothing is lost, he will choose. Over the tab itself — «здесь»; while one of the two is only a request
+    // — if he is let in.
+    chooseInTab: "Какое открыть, выберешь во вкладке «Занятие».",
+    chooseHere: "Какое открыть, выберешь здесь.",
+    chooseIfLetIn: "Если пустят, выберешь, какое открыть.",
     // His own request is sent already, and another one waits for the same hour.
     askedToo: "В это же время у тебя есть ещё просьба: {title}, {time}",
     // Who leads the next lesson, when there are three of them or more: the first one and how many besides.
     leadersMore: "{name} и\u00a0ещё\u00a0{n}",
+    // Under the next lesson in the place of «Потом:», of one that goes at the same time.
+    sameTime: "В это же время:",
     // «Потом: …» when more lessons of his own follow on the day it names: all of them at that very hour, or not.
     followingMore: "и ещё {n} в это время",
     followingMoreDay: "и ещё {n} в этот день",
@@ -246,6 +240,11 @@ const ru = {
     nextDeadline: "Ближайший срок",
     deadlineMore: "и ещё {n} ДЗ в этот день",
     deadlineMoreOverdue: "и ещё {n} просрочено",
+    // The name of his own part of the list with homeworks in it, and with nothing but them (102 · 4.11); of lessons alone it is the site's «Мои занятия».
+    mineAndHomework: "Мои занятия и ДЗ",
+    homeworkOnly: "Сроки ДЗ",
+    // Spoken: ‹ of the month while the weeks before today's are folded (102 · 4.10).
+    monthStart: "Показать начало месяца",
     // The fold at the end of the page: the month has lessons of others that are over too.
     pastMine: "Мои прошедшие занятия ({n})",
     // The fold of a day that is over: the lessons of others, after what was his.
@@ -264,6 +263,7 @@ const en: typeof ru = {
     placeholder: "A question for the teacher: what is unclear?",
     name: "A question for the teacher, No. {number}",
     seen: "The teacher sees this question",
+    draft: "Your teacher will see it when you finish",
     cleared: "Question deleted",
     ownCleared: "Note deleted",
     undo: "Undo",
@@ -281,11 +281,14 @@ const en: typeof ru = {
     streakFailed: "Could not load the streak.",
     weekTitle: "Last 7 days",
     weekEmpty: "Nothing solved in 7 days",
-    streakHint: "The flame counts days in a row with at least one problem counted",
+    streakHint: "The flame counts days in a row with a new problem counted",
+    keepAliveNew: "Solve a new problem — your streak stays alive",
+    igniteNew: "Solve a new problem — your streak lights up",
     keepAliveAtLesson: "Solve a problem in a lesson — your streak stays alive",
     igniteAtLesson: "Solve a problem in a lesson — your streak lights up",
     progressEmpty: "Nothing solved yet",
     progressColumn: "done",
+    progressTotal: "{n}\u00a0done",
     progressDone: "{done} of {total} done",
     progressUnset: "Not assigned now",
     progressHint: "Green — solved, yellow — with mistakes (counted too), red — not solved, grey — not marked.",
@@ -337,7 +340,7 @@ const en: typeof ru = {
     },
     cancelConfirm: "Leave",
     cancelPending: "Leaving…",
-    noteUpcoming: "Join in the Lesson tab, {minutes} minutes before the start",
+    noteUpcoming: "Join in the Lesson tab, {minutes}\u00a0minutes before the start",
     place: "It takes place in the app, in the Lesson tab",
     ifLetIn: "If you are let in, it opens in the Lesson tab",
     ifLetInHere: "If you are let in, it opens here",
@@ -363,7 +366,6 @@ const en: typeof ru = {
       requestJoin: "Request not sent",
       withdrawRequest: "Request not withdrawn"
     },
-    opensAfter: "Opens at {time}, when the previous lesson is over",
     pastOwn: "Your lesson · over",
     pastOther: "Over · you were not signed up",
     pastOwnEarly: "Your lesson · finished early",
@@ -376,19 +378,12 @@ const en: typeof ru = {
     busy: "You have another lesson at this time: {title}, {time}",
     busyAsked: "You are already waiting for an answer: {title}, {time}",
     busyMore: "{busy} and {n} more",
-    opens: {
-      thenYours: "Until {end} {place} shows the one from {time}. Yours, from {own}, comes after it.",
-      notYours: "Until {end} {place} shows the one from {time}. Yours, from {own}, will not open.",
-      overYours: "Until {end} {place} shows the one from {time} instead of yours. What you have handed in stays.",
-      yours: "The Lesson page will open yours at {time}: it starts earlier.",
-      theirs: "The Lesson page will open the one that starts at {time}.",
-      either: "The Lesson page will open one of them."
-    },
-    opensTab: "the Lesson tab",
-    opensHere: "this tab",
-    opensIfLetIn: "If you are let in: {text}",
+    chooseInTab: "You choose which one to open in the Lesson tab.",
+    chooseHere: "You choose here which one to open.",
+    chooseIfLetIn: "If you are let in, you choose which one to open.",
     askedToo: "At the same time you have also asked to join: {title}, {time}",
     leadersMore: "{name} and\u00a0{n}\u00a0more",
+    sameTime: "At the same time:",
     followingMore: "and {n} more at this time",
     followingMoreDay: "and {n} more that day",
     requestJoin: "Ask to join the lesson",
@@ -405,6 +400,9 @@ const en: typeof ru = {
     nextDeadline: "Next deadline",
     deadlineMore: "and {n} more due that day",
     deadlineMoreOverdue: "and {n} more overdue",
+    mineAndHomework: "My lessons and homework",
+    homeworkOnly: "Homework deadlines",
+    monthStart: "Show the start of the month",
     pastMine: "My past lessons ({n})",
     pastOthers: "Other lessons ({n})",
     pastOthersToday: "Other past lessons ({n})",

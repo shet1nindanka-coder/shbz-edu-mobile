@@ -8,6 +8,7 @@ wins over it. Visual rules stay with `docs/design/glass-over-paper.md`.
 > **The reconciled contract is `98-sync-contract.md`.** It wins on names, shapes, codes, routes and on the look of rows, titles and
 > captions (98 §3). Where this file differs:
 >
+> - **CORRECTION (102 · 3.3)**: wherever this file writes or speaks «60 мин» of one lesson, its end is said, «16:00–17:00», «до 17:00».
 > - **CORRECTION (98 R27)** §2.4: the subtitle of the lesson board is `formatLessonWhen` + « · 60 мин»; «сегодня» and «завтра» are said there too.
 > - **CORRECTION (98 R6)** §2.2, §2.9: a row of a lesson has one fact in its caption. «· 60 мин» is spoken and stands on the board, not in the row; on the student's card the caption is the first of «Идёт» · «Завершено» · the time (own title) · «время не назначено» · «60 мин».
 > - **CORRECTION (98 R13)** §3.1: `TeacherHomeSummary` has no lessons (the overview reads `planner.listLessons`); `LessonNaming` lives in `shared.ts` and is a part of six DTOs.
@@ -152,10 +153,10 @@ Tablet: the same list in the left panel; the detail panel's head = near-time nam
 - **Two parts inside one card** for a teacher — `scheduleListParts(lessons, "TEACHER", texts)`: `own` = `sections.mine` «Мои
   занятия» only when both kinds are there; `other` = `sections.canLead` «Можно вести» when any of them can be taken, else
   `sections.open` «Открытые занятия». One kind only → no caption. The developer: one list, no captions.
-- The own badge `calendar.legendMineTeacher` «Вы ведёте» only in the day panel, and only when that day has others' lessons too.
+- The own badge `calendar.legendMineTeacher` «Вы ведёте» only in the day panel, and only when that day has others' lessons too. CORRECTION (102 · 4.4): and at the only lesson of a day.
 - Nothing ahead: `empty.staffNoneAhead` «Впереди занятий нет.» when there have been lessons (teacher: `lessons.length > 0`;
   developer: some count of the shown month), else `empty.staff`. Everything ahead is in the picked day → the section is not
-  drawn (tablet: **[PROPOSAL Q8]**).
+  drawn (tablet: **[PROPOSAL Q8]**) — cancelled by 102 · 1.9: the list has the picked day too.
 - **«Отказаться» asks first** (new): `Dialog`, title `card.releaseConfirmTitle` «Отказаться от занятия?»; text
   `card.releaseConfirmText` ««{title}», {when}. Вы перестанете его вести.» (`nameNearTime`, `formatLessonWhen`) +
   `releaseConfirmSignups` «Записались: {n}.» when `taken > 0` + `releaseConfirmAlone` «Других ведущих нет — занятие останется без учителя.» when the viewer leads alone;
@@ -171,14 +172,14 @@ a lesson's «Выдать ДЗ по итогам» → `?lessonId=[&studentId=]`
 |---|---|
 | Header | title `hp.new.title`; subtitle only from a lesson: `hp.new.afterLesson` «По итогам занятия «{title}»» |
 | Chooser | `TargetChooser` over `planner.getLessonTargets`, placeholder `m.planner.draftNew.forStudent` «Кому ДЗ — имя или логин» **[MOBILE]** (`hp.new.forStudent` «… ученика» is cut in a phone's field and stays its spoken name) |
-| Student | one member: the field «Ученик» as in `solo-lesson-form` (avatar, name, login for a namesake), «Сменить» unless from a lesson. Several: `CheckRow` list, all checked, reader label `createForm.studentsLabel`. None: `hp.new.nobody` |
+| Student | one member: the field «Ученик» as in `solo-lesson-form` (avatar, name, login for a namesake), «Сменить» unless from a lesson. Several: `CheckRow` list, all checked, reader label `createForm.studentsLabel`. None: `hp.new.nobody`. CORRECTION (102 · 2.1): not from a lesson others are added inside the form, «Ещё ученику» → «Кому ДЗ» |
 | Срок сдачи | `DateTimeField`, label `deadlineLabel`, placeholder `deadlinePlaceholder` «Выбрать дату и время» |
-| Минут в день | AI mode only: stepper 15…240, step 5, default 60. Right of it, not a hint: `totalTime` «всего до срока ≈ {time}», `time = formatDuration(minutes × daysUntil(deadline), planner.statistics.hours.duration)`; absent without a deadline. `<Hint>` `dailyMinutesHint` |
-| Задания | `Segmented` `lessonCompose.modeAi` / `modeManual` (label `createForm.modeAria`). AI: `noteLabel`, `notePlaceholder`, ≤ 500. Manual: `LessonNumberPicker` over `model.topics`; numbers counted for the only member are disabled with `hp.board.solvedBlocked`; several members → the bank without marks |
+| Минут в день | AI mode only: stepper 15…240, step 5, default 60 (CORRECTION (102 · 10.6): the form offers 30). Right of it, not a hint: `totalTime` «всего до срока ≈ {time}», `time = formatDuration(minutes × daysUntil(deadline), planner.statistics.hours.duration)`; absent without a deadline. `<Hint>` `dailyMinutesHint` |
+| Задания | `Segmented` `lessonCompose.modeAi` / `modeManual` (label `createForm.modeAria`). AI: `noteLabel`, `notePlaceholder`, ≤ 500. Manual: `LessonNumberPicker` over `model.topics`; numbers counted for the only member are disabled with `hp.board.solvedBlocked`; several members → the bank without marks (CORRECTION (102 · 2.1): with a line by name, «Вера не получит: уже засчитан»; counted for all — locked) |
 | AI off | the segment is absent, manual mode, `Notice` `hp.new.aiUnavailable` |
 | Button | sticky as in `solo-lesson-form`: AI `createForm.submit` «Подобрать ДЗ» (sparkles), manual `submitManual` «Собрать черновик» (plus); busy `creating`. Over it in manual mode `lessonCompose.selected` «Выбрано: {n}» and `clearSelection`; limit 40 — `lessonCompose.limitReached` |
 
-Enabled only when: deadline > now, ≥ 1 student, and in manual mode ≥ 1 number. No «выберите срок» errors. After success
+Enabled only when: deadline > now, ≥ 1 student, and in manual mode ≥ 1 number (CORRECTION (rounds 8 and 10; 102 · 2.1): never off without a word, it names the first missing step, «Выбрать ученика» first). No «выберите срок» errors. After success
 `nav.replace` to `planner.draftBoard`. Tablet: two panels as in the lesson form (left — who and when, right — tasks).
 
 ### 2.7 The draft (`PlannerDraftBoardScreen.tsx`, `drafts/*`)

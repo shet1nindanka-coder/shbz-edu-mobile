@@ -3,9 +3,10 @@ import { View, type GestureResponderEvent, type StyleProp, type ViewStyle } from
 
 import { makeStyles, useTheme, type HomeworkNumberStatus } from '@/theme';
 
-import { Icon, type IconName } from './icon';
+import { Icon } from './icon';
 import { PressableScale } from './internal/pressable-scale';
 import { Spinner } from './spinner';
+import { STATUS_ICONS } from './status-icons';
 import { Text } from './text';
 
 const DenseContext = createContext(false);
@@ -20,9 +21,6 @@ export function DenseTiles({ dense = true, children }: { dense?: boolean; childr
 
 /** The ring of a running check, inside the 16-point place of a mark. */
 const SPINNER_SIZE = 14;
-
-/** Mark of a status: «решено» — check, «с ошибками» — turn-back arrow, «не решено» — cross. */
-export const STATUS_ICONS: Record<HomeworkNumberStatus, IconName> = { GREEN: 'check', YELLOW: 'rotateCcw', RED: 'close' };
 
 export type NumberTileProps = {
   /** What the tile shows: the number as recorded («051004» — a string, leading zeros kept) or its tail («004»). */

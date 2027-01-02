@@ -20,13 +20,14 @@ import { useNoteEditor } from '../study/use-note-editor';
 import { isOlderMark, numberVerdict, type KeptVerdict, type MissingKind } from './check-model';
 import { NumberCheckLines } from './number-check-lines';
 import { OutcomeLine } from './outcome-line';
-import { conditionInPdf } from './sync-model';
+import { statementPlace, type ShownMark } from './sync-model';
 import { useHearLessonWord, useHasLessonSpoken, useLessonWord } from './use-lesson-word';
 
 export type HomeworkNumberCardProps = {
   /** A line of a result has just led here: the ring of a chosen card, for a moment. */
   lit?: boolean;
-  number: StudentHomeworkNumberDto;
+  /** With the mark the homework shows (`shownMarks`): an old red of other work is «не отмечено» here (102 · 2.9). */
+  number: ShownMark<StudentHomeworkNumberDto>;
   /** false only when the server has no notes column. */
   notesEnabled: boolean;
   /** `limits.noteMaxLength` (240). */
@@ -75,7 +76,7 @@ export type HomeworkNumberCardProps = {
  * read-only status, the mark and its word as on the page of the number; the statement; what the last check has said about it;
  * and the student's question to the teacher with autosave — the site's note, under a name that says what it is for. A number
  * without a statement whose topic has a tasks PDF offers «Условие — в PDF заданий темы», which opens it (93-sync-student §2.5
- * item 6). Who sets the marks is said over the numbers, not on the card (item 4); what a yellow mark means is said here, by the
+ * item 6); with no file either, one line says that there is none yet (102 · 1.7). Who sets the marks is said over the numbers, not on the card (item 4); what a yellow mark means is said here, by the
  * mark itself and with the hints off too (99 R16, §7.8). The reference answer is never
  * sent to a student. The note uses the same editor as the number screen (the site renders both with one
  * component): a refused save stays unsaved and is sent again on blur, on «Повторить» and when the card
@@ -105,8 +106,8 @@ export function HomeworkNumberCard({ lit = false, number, notesEnabled, noteMaxL
   // The server's wait is the editor's own gate (a duration: a clock set back does not lengthen it), so
   // «Повторить» appears exactly when it can send.
   const wait = note.error ? note.waitSeconds : 0;
-  // No statement but the topic's tasks PDF holds it; with no file there is no phrase at all.
-  const tasksFile = conditionInPdf(number) ? number.topicTasksFile : null;
+  const place = statementPlace(number);
+  const tasksFile = place === 'pdf' ? number.topicTasksFile : null;
   const conditionInPdfText = format(t.conditionInPdf, { link: t.conditionPdfLink });
   const broken = useMemo(() => findBrokenFormulas(number.conditionLatex ?? '').length > 0, [number.conditionLatex]);
   const unsolved = number.status === null || number.status === 'RED';
@@ -124,8 +125,8 @@ export function HomeworkNumberCard({ lit = false, number, notesEnabled, noteMaxL
   // alone, which was taken for something not read yet (Мария).
   const saidBelow = (said !== null && said !== 'teacher') || lessonSays?.tone === 'RED' || lessonSays?.tone === 'waiting';
   const markSaid = saidBelow || (checking && number.status === 'RED');
-  // Solved, with the teacher, or with a mistake in its statement — there is nothing to take a photo of.
-  const toSolve = notebook !== null && unsolved && !broken && said !== 'teacher' && lessonSays?.tone !== 'waiting';
+  // Solved, with the teacher, with a mistake in its statement or without one — there is nothing to take a photo of.
+  const toSolve = notebook !== null && unsolved && !broken && place !== 'none' && said !== 'teacher' && lessonSays?.tone !== 'waiting';
   const how = toSolve ? (
     <Text variant="small" color={notebook === 'said' ? 'label' : 'textMuted'} testID={`number-notebook-${number.number}`}>
       {keepEnd(oneByOne ? m.studentWork.homework.notebookOneByOne : m.studentWork.homework.notebook)}
@@ -198,9 +199,9 @@ export function HomeworkNumberCard({ lit = false, number, notesEnabled, noteMaxL
           ) : null}
         </View>
 
-        {number.conditionLatex?.trim() ? (
+        {place === 'text' ? (
           // `MathContent` draws the soft panel of a statement itself.
-          <MathContent value={number.conditionLatex} variant={nested ? 'bare' : 'card'} brokenNote={unsolved ? true : 'calm'} testID={`number-condition-${number.number}`} />
+          <MathContent value={number.conditionLatex ?? ''} variant={nested ? 'bare' : 'card'} brokenNote={unsolved ? true : 'calm'} testID={`number-condition-${number.number}`} />
         ) : tasksFile ? (
           <PressableScale
             accessibilityRole="link"
@@ -216,7 +217,12 @@ export function HomeworkNumberCard({ lit = false, number, notesEnabled, noteMaxL
               {conditionInPdfText}
             </Text>
           </PressableScale>
-        ) : null}
+        ) : (
+          // In the very place of the statement (102 · 1.7). The row «Спросить учителя» under it is the way to do it; of a counted number there is nothing to ask.
+          <Text variant="small" color="label" testID={`number-no-condition-${number.number}`}>
+            {unsolved ? m.common.math.noStatementStudent : m.common.math.noStatementCalm}
+          </Text>
+        )}
       </View>
 
       {newer ? null : (

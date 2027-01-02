@@ -67,6 +67,8 @@ describe('two editors of one number: the text typed last lands', () => {
     app.mock.controls.set('latency', { minMs: 2500, maxMs: 2500 });
     await openQuestion(app, '120');
     await type(app, 'number-note-input', 'номер 1');
+    // A question goes when it is finished (102 · 5.7): he leaves the field, and comes back to it.
+    await blur(app, 'number-note-input');
     await app.advance(700); // save #1 in flight
     await type(app, 'number-note-input', 'номер 1 и 2');
     await app.advance(300);
@@ -82,6 +84,7 @@ describe('two editors of one number: the text typed last lands', () => {
 
     await type(app, 'number-note-120', 'карточка новая');
     await app.advance(700);
+    await blur(app, 'number-note-120');
     for (let second = 0; second < 10; second += 1) await app.advance(1000);
     await app.settle();
     expect(await serverNote(app, '120')).toBe('карточка новая');
@@ -103,10 +106,11 @@ describe('two editors of one number: the text typed last lands', () => {
     await openQuestion(app, '120');
     app.mock.controls.set('latency', { minMs: 4000, maxMs: 4000 });
     await type(app, 'number-note-120', 'карточка 1');
+    await blur(app, 'number-note-120');
     await app.advance(700); // save #1 in flight (4 s)
     await type(app, 'number-note-120', 'карточка 2');
-    await app.advance(700); // submitted at once: the queue sends it after #1
-    await blur(app, 'number-note-120');
+    await app.advance(700);
+    await blur(app, 'number-note-120'); // submitted at once: the queue sends it after #1
     app.mock.controls.set('latency', { minMs: 300, maxMs: 300 });
     await app.rntl.act(async () => {
       app.router.push(NUM);

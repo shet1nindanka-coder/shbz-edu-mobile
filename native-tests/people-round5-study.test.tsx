@@ -175,7 +175,7 @@ describe('signing up and leaving with a bad connection (Тимур, Мария, 
 });
 
 describe('the lessons and the clock (Софья, Саша)', () => {
-  it('a lesson that follows says when it opens; at its start the button comes', async () => {
+  it('a lesson that follows is entered from its own five minutes on, also while the one before it can still be handed in', async () => {
     const app = await visit({ as: 'artem@example.com', url: '/student/deadlines' });
     const { lessons, participants } = app.mock.backend.store;
     const mine = participants.filter((row) => row.studentId === 'usr_artem').map((row) => row.lessonId);
@@ -188,12 +188,11 @@ describe('the lessons and the clock (Софья, Саша)', () => {
     await app.rntl.act(async () => void app.queryClient.refetchQueries({ queryKey: ['studentStudy', 'getSchedule'] }));
     await wait(app, 1_500, 'the schedule');
     await openLesson(app, next.id);
-    expect(textIn(app, 'schedule-sheet-note')).toMatch(/^Откроется в \d\d:\d\d, когда закончится прошлое занятие$/);
-    expect(hasTestId(app, 'schedule-sheet-enter')).toBe(false);
-    await app.advance(3 * 60_000);
-    await wait(app, 21_000, 'it has begun');
-    expect(hasTestId(app, 'schedule-sheet-enter')).toBe(true);
-    expect(seen(app)).not.toContain('когда закончится прошлое');
+    // The button led to the lesson that had just ended (Софья); now it leads to this one (102 · 4.14).
+    await tap(app, '#schedule-sheet-enter');
+    expect(app.path().split('?')[0]).toBe('/student/lesson');
+    expect(app.queryClient.getQueryData<{ active: { lessonId: string } | null }>(['studentWork', 'getLiveLesson'])?.active?.lessonId).toBe(next.id);
+    expect(hasTestId(app, 'lesson-other-les_live')).toBe(true);
   });
 
   it('without a connection a lesson that is over is over: no «Идёт сейчас», nothing to ask for', async () => {
@@ -245,15 +244,22 @@ describe('a question to the teacher (Илья, Полина, Даша, Кири�
     await wait(app, 1_000, 'the page of the number');
     await openQuestion(app, number);
     const field = () => byTestId(app, 'number-note-input') as never;
-    const type = (text: string) => app.rntl.fireEvent.changeText(field(), text);
+    /** … and leaves the field: a question goes when it is finished (102 · 5.7). */
+    const type = async (text: string) => {
+      await app.rntl.fireEvent.changeText(field(), text);
+      await app.rntl.fireEvent(field(), 'blur', { nativeEvent: {} });
+    };
     await type('');
     await app.settle();
     const words = () => plain([byTestId(app, 'number-note-status-owner'), byTestId(app, 'number-note-status')].map((node) => (node ? textOf(node) : '')).join('|')).trim();
 
     await online(app, false);
-    await type('Почему минус?');
+    await app.rntl.fireEvent.changeText(field(), 'Почему минус?');
     expect(words()).toBe('|');
     await app.advance(1_500);
+    expect(words()).toBe('Учитель увидит, когда допишешь|');
+    await type('Почему минус?');
+    await app.advance(500);
     expect(words()).toBe('|Сохраним при подключении');
     await online(app, true);
     await wait(app, 2_000, 'sent');

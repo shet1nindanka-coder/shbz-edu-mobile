@@ -109,11 +109,11 @@ describe('lesson board: when the lesson is and how much of it is left are in the
     expect(within(byTestId(app, 'lesson-board-app-bar')!, kicker!)).toBe(false);
   });
 
-  it('before the lesson: its day, time, length and places are in the header, and nothing stands above the class', async () => {
+  it('before the lesson: its day, both its times and places are in the header, and nothing stands above the class', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/les_tomorrow_group' });
-    // «завтра, 17:00 · 60 мин · занято 3 из 10» (98 R27): the clock of the device zone, without a «МСК» suffix.
+    // «завтра, 17:00–18:00 · занято 3 из 10» (98 R27; 102 · 3.3): the clock of the device zone, without a «МСК» suffix.
     const header = saidIn(app, 'lesson-board-app-bar');
-    expect(header).toMatch(/завтра, \d{2}:\d{2} · \d+ мин · занято \d+ из \d+/);
+    expect(header).toMatch(/завтра, \d{2}:\d{2}–\d{2}:\d{2} · занято \d+ из \d+/);
     expect(header).not.toContain('МСК');
     expect(hasTestId(app, 'lesson-board-clock')).toBe(false);
   });
@@ -121,7 +121,8 @@ describe('lesson board: when the lesson is and how much of it is left are in the
   it('after it: the state in a word, the day is in the header', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons/les_held_anna' });
     expect(plain(textOf(byTestId(app, 'lesson-board-kicker')!))).toBe('Завершено');
-    expect(saidIn(app, 'lesson-board-app-bar')).toMatch(/(сегодня|вчера), \d{2}:\d{2} · 30 мин/);
+    // One fact is a plain text and speaks for itself.
+    expect(plain(textOf(byTestId(app, 'lesson-board-app-bar')!))).toMatch(/(сегодня|вчера), \d{2}:00–\d{2}:30/);
   });
 
   it('an open lesson without a leader and a limit: who has signed up and the missing leader stand in the header', async () => {

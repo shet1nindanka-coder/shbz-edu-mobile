@@ -92,6 +92,8 @@ describe("student mobile strings", () => {
     "m.studentWork.list.done",
     // … and here the numbers a fraction counts, «засчитано».
     "m.student.home.progressColumn",
+    // The site's “Homework deadlines” is «Дедлайны по ДЗ»: here the word is «срок» (102 · 4.11).
+    "m.student.schedule.homeworkOnly",
   ]);
 
   // Written for their English: the site's words can be read two ways in an app (“Cancel my place” beside “Keep my place”), and a key has
@@ -109,7 +111,6 @@ describe("student mobile strings", () => {
     "m.student.schedule.card.cancelConfirmKeep",
     "m.student.schedule.cancelConfirm",
     "m.student.schedule.cancelPending",
-    "m.studentWork.homework.overdue",
     "m.studentWork.lesson.liveUntil",
   ]);
 

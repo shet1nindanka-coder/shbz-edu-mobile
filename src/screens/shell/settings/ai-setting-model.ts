@@ -27,7 +27,7 @@ export function isWithTeacherStill(homeworks: readonly SentHomework[]): boolean 
 
 const NAMED = 3;
 
-/** «ДЗ 1 · Квадратные функции, ДЗ 2 · Логарифмы и ещё 2»: the names of «дз», three at most; «ДЗ» does not stay at the end of a line. `more` — «{homeworks} и ещё {n}». */
+/** «ДЗ · Квадратные функции, ДЗ 2 · Логарифмы и ещё 2»: the names of «дз», three at most; «ДЗ» does not stay at the end of a line. `more` — «{homeworks} и ещё {n}». */
 export function homeworkNames(homeworks: readonly Pick<HomeworkSummaryDto, 'title' | 'orderInTopic' | 'mainTopicTitle'>[], more: string, locale: Locale): string {
   const names = homeworks.slice(0, NAMED).map((homework) => keepLead(homeworkAssignmentLabel(homework, locale))).join(', ');
   return homeworks.length > NAMED ? format(more, { homeworks: names, n: homeworks.length - NAMED }) : names;

@@ -11,6 +11,7 @@ import { mskToday } from '@/domain/moscow-time';
 import { useI18n } from '@/i18n';
 import { getAppRuntime, useBellRows, useCurrentUser, useKeptCheckRecords, useLessonMoves, useRole, useSession } from '@/providers';
 import { useNowTick } from '@/services/clock';
+import { liveLessonQuery } from '@/services/live-lesson';
 
 import { bellNews } from './bell-news';
 import {
@@ -176,12 +177,14 @@ export function useReadHomeworkNews(assignmentId: string, looking: boolean): voi
 
 /**
  * … and so do «Тебя пустили на занятие …» and «Назначено занятие …» while the student is at that lesson: the header of «Занятие»
- * itself knows that it is in front (`looking`), and which lesson is on is in the cache.
+ * itself knows that it is in front (`looking`), and which lesson is on is in the cache. Only once he has entered it: while the tab asks which of two
+ * lessons to open (102 · 4.14), the cache holds the server's pick, and he has seen nothing of it.
  */
 export function useReadLessonNews(looking: boolean): void {
   const api = useApi();
-  const lesson = useQuery({ queryKey: qk('studentWork', 'getLiveLesson'), queryFn: ({ signal }) => api.studentWork.getLiveLesson({ signal }), enabled: false });
-  const startsAt = looking ? lesson.data?.active?.startsAt : undefined;
+  const lesson = useQuery({ ...liveLessonQuery(api), enabled: false });
+  const active = looking ? lesson.data?.active : null;
+  const startsAt = active?.joinedAt ? active.startsAt : undefined;
   useReadRows(useMemo(() => (startsAt === undefined ? null : (rows) => unreadOfLesson(rows, startsAt)), [startsAt]));
 }
 

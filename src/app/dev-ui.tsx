@@ -646,18 +646,18 @@ function Gallery({ mode, onModeChange }: { mode: ThemeMode; onModeChange: (mode:
         <ListCard testID="dev-list-card">
           <ListCardTitle>Мои занятия</ListCardTitle>
           <ListRow
-            left={<ScheduleRowTime day="Сегодня" time="17:00" duration="60 мин" />}
+            left={<ScheduleRowTime day="Сегодня" time="17:00" until="до 18:00" />}
             title="Математика"
             subtitle="Ведёт Анна Петрова"
           />
           <ListRow
-            left={<ScheduleRowTime day="Сб, 15 ноября 2025" time="9:00" duration="90 мин" />}
+            left={<ScheduleRowTime day="Сб, 15 ноября 2025" time="9:00" until="до 10:30" />}
             title="Открытое занятие · Логарифмические уравнения"
             titleLines={3}
             meta="3/10"
           />
           <ListCardTitle right={<TextButton label="Все" />}>Можно записаться</ListCardTitle>
-          <ListRow left={<ScheduleRowTime day="Пт, 18 дек." time="18:30" duration="60 мин" />} title="Разбор пробника" />
+          <ListRow left={<ScheduleRowTime day="Пт, 18 дек." time="18:30" until="до 19:30" />} title="Разбор пробника" />
         </ListCard>
 
         <View>

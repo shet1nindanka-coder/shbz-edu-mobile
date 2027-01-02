@@ -4,9 +4,9 @@ import { useRef, useState } from 'react';
 import { failedActionText, hasErrorCode, isNetworkError, qk, useApi } from '@/api';
 import type { AccountCreateInput, CreatedAccount } from '@/api/types';
 import { useRetryWait } from '@/components/retry-wait';
-import { generatePasswordFromName } from '@/domain/password-generate';
+import { shortPassword } from '@/domain/short-password';
 import { useI18n } from '@/i18n';
-import { secureRandomInt, shouldSuggestPassword, type CreatedCredentials } from '@/screens/teacher/students';
+import { secureRandomInt, shouldSuggestPassword, suggestedPassword, type CreatedCredentials } from '@/screens/teacher/students';
 
 import { canSubmitAccountForm, type AccountRole } from './accounts-logic';
 
@@ -18,7 +18,7 @@ export type CreateAccountFormOptions = {
 /**
  * State of the "new account" form (docs/spec/04-teacher-students.md S9a, §3.7; 91-sync-developer C2): a
  * student (shared — no owner) or a teacher; name, login and a password in plain text — the developer passes it
- * on. A readable password built from the surname is offered when the empty field gets focus.
+ * on. A short password («beho6245», `shortPassword`) is offered when the empty field gets focus.
  *
  * The state lives outside the fields so the same form is a sheet on a phone and a panel on a tablet, and
  * the typed values survive closing the sheet by accident. After a success the fields are cleared while the
@@ -111,22 +111,23 @@ export function useCreateAccountForm({ onCreated }: CreateAccountFormOptions) {
     },
     changeName: (value: string) => {
       setName(value);
-      // The surname changed: the cached suggestion is stale, a new one is built on the next focus.
-      setSuggestion(null);
+      // Offered anew on the next focus: the name may have become the very word of the suggestion.
       setSuggestOpen(false);
     },
     changeLogin: (value: string) => {
       setLogin(value);
       setLoginError(null);
+      // The row may stand open while he corrects the login.
+      setSuggestion((current) => current && suggestedPassword(current, { name, login: value }, secureRandomInt));
     },
     changePassword: (value: string) => {
       setPassword(value);
       setSuggestOpen(false);
     },
-    /** The empty password field got the focus: offer a readable password built from the surname. */
+    /** The empty password field got the focus: offer a password, the same one while it is no word of the name or the login. */
     offerSuggestion: () => {
       if (!shouldSuggestPassword(values)) return;
-      setSuggestion((current) => current ?? generatePasswordFromName(name, secureRandomInt));
+      setSuggestion((current) => suggestedPassword(current, { name, login }, secureRandomInt));
       setSuggestOpen(true);
     },
     pickSuggestion: (value: string) => {
@@ -134,7 +135,7 @@ export function useCreateAccountForm({ onCreated }: CreateAccountFormOptions) {
       setSuggestOpen(false);
       setFormError(null);
     },
-    anotherSuggestion: () => setSuggestion(generatePasswordFromName(name, secureRandomInt)),
+    anotherSuggestion: () => setSuggestion(shortPassword({ name, login }, secureRandomInt)),
     closeSuggestion: () => setSuggestOpen(false),
   };
 }

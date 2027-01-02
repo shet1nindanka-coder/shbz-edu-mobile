@@ -115,7 +115,10 @@ describe('«Обзор»: a card explains itself (98 §3.7)', () => {
     const lesson = byTestId(app, 'teacher-home-lesson')!;
     expect(textOf(lesson)).not.toMatch(/Следующее занятие|Сейчас идёт/);
     const spoken = all(lesson, (node) => typeof node.props.accessibilityLabel === 'string').map((node) => String(node.props.accessibilityLabel));
-    expect(spoken.some((label) => /^(Следующее занятие|Сейчас идёт)\. .+\d+ мин/.test(label))).toBe(true);
+    // Until when it is, once (102 · 3.3): the length left everybody to count.
+    const head = spoken.find((label) => /^(Следующее занятие|Сейчас идёт)\. /.test(label)) ?? '';
+    expect(head.match(/до \d\d:\d\d/g)).toHaveLength(1);
+    expect(head).not.toMatch(/\d+ мин/);
   });
 
   it('invites to compose a lesson when nothing is ahead, once', async () => {

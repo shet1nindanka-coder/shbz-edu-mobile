@@ -7,9 +7,13 @@ import assert from "node:assert/strict";
 import { collectAvailableNumbers } from "@/domain/lesson-plan";
 import {
   daysUntil,
+  DEFAULT_DAILY_MINUTES,
+  MAX_DAILY_MINUTES,
   MAX_HOMEWORK_DAYS,
   MAX_HOMEWORK_TOPICS,
+  MIN_DAILY_MINUTES,
   normalizeHomeworkParams,
+  OFFERED_DAILY_MINUTES,
   pickDominantTopicId
 } from "@/domain/homework-plan";
 
@@ -83,6 +87,17 @@ test("normalizeHomeworkParams defaults dailyMinutes to 60", () => {
     normalizeHomeworkParams({ topicId: "t1", deadlineAt: "2026-08-07T10:00:00+03:00" }, now)?.dailyMinutes,
     60
   );
+});
+
+// [MOBILE] 102 · 10.6: what the form offers is not what the server takes when nothing is sent.
+test("the form offers 30 minutes a day, the server's own default stays 60", () => {
+  const now = new Date("2026-07-28T10:00:00+03:00");
+  const sent = { deadlineAt: "2026-08-07T10:00:00+03:00", dailyMinutes: OFFERED_DAILY_MINUTES };
+
+  assert.deepEqual([OFFERED_DAILY_MINUTES, DEFAULT_DAILY_MINUTES], [30, 60]);
+  assert.ok(OFFERED_DAILY_MINUTES >= MIN_DAILY_MINUTES && OFFERED_DAILY_MINUTES <= MAX_DAILY_MINUTES);
+  assert.equal(OFFERED_DAILY_MINUTES % 5, 0, "a step of the stepper");
+  assert.equal(normalizeHomeworkParams(sent, now)?.dailyMinutes, 30);
 });
 
 test("pickDominantTopicId picks the majority with a deterministic tie-break", () => {

@@ -412,7 +412,10 @@ export type PlatformScheduleResponse = {
   /** The resolved address: rubbish in the query falls back to today. */
   day: string;
   month: string;
-  /** Lessons per day of `month`; a day without lessons is absent. */
+  /**
+   * Lessons per day of the whole GRID of `month` — from the Monday of its first week to the Sunday of its last one, so the pale days of the neighbour
+   * months have their dots (102 · 4.9). A day without lessons is absent. [MOBILE] The site counts the days of the month alone.
+   */
   counts: Record<string, number>;
   /** Every lesson of `day`, `startsAt` asc (cap 1000). */
   lessons: ScheduleLessonDto[];
@@ -430,6 +433,11 @@ export type HomeworkPlanListItem = {
   /** Main topic, or null before the first generation. */
   topicTitle: string | null;
   participantsCount: number;
+  /**
+   * [MOBILE] The full names of its students, in the order of names: two drafts for «3 ученика» on one topic could not be told apart (102 · 2.1).
+   * Not sent by the site yet.
+   */
+  studentNames: string[];
   readyCount: number;
   failedCount: number;
   /** Students who have the homework of this draft now; a cancelled homework is a draft again (98 R20). */
@@ -471,7 +479,10 @@ export type CreateHomeworkPlanInput = {
   deadlineAt: IsoDateTime;
   /** ≤ 500 chars */
   teacherNote?: string;
-  /** 15..240, default 60 */
+  /**
+   * 15..240; nothing sent = 60. The form offers 30 (`OFFERED_DAILY_MINUTES`, 102 · 10.6) and sends it with `numberIds`, too: a set made by hand may be
+   * picked anew by the AI later, and then it counts by these minutes.
+   */
   dailyMinutes?: number;
   sourceLessonId?: string;
   /** 1..30 */

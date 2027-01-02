@@ -1,9 +1,10 @@
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
-import { qk, useApi } from '@/api';
+import { useApi } from '@/api';
 import type { LessonSubmissionDto } from '@/api/types';
 import { keepLessonRecords, type LessonRecordOf, type LessonRecordsOf } from '@/domain/lesson-record';
+import { liveLessonQuery } from '@/services/live-lesson';
 import { PERSIST_MAX_AGE_MS } from '@/services/query';
 
 import { dataBeganAt } from './demo';
@@ -22,7 +23,7 @@ const NONE: LessonRecordsOf<LessonSubmissionDto> = {};
 export function useKeepLessonRecords(): void {
   const api = useApi();
   const queryClient = useQueryClient();
-  const lesson = useQuery({ queryKey: qk('studentWork', 'getLiveLesson'), queryFn: () => api.studentWork.getLiveLesson(), enabled: false }).data;
+  const lesson = useQuery({ ...liveLessonQuery(api), enabled: false }).data;
   useEffect(() => {
     if (!lesson) return;
     const kept = queryClient.getQueryData<LessonRecordsOf<LessonSubmissionDto>>(RECORDS_KEY) ?? NONE;

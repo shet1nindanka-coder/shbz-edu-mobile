@@ -42,18 +42,19 @@ export type PlannerScheduleScreenProps = NonNullable<ScreenParams['planner.sched
 
 /**
  * `planner.schedule` (site `/teacher/schedule`, redesign of 02.12.2026). From the top: the month with the picked
- * day under it in the same card (as Calendly / Cal.com), then ONE card of the lessons ahead with the day in every row
- * (owner 23.12.2026, 97-sync-staff §2.5): no headings of days, no counts. A lesson is not made here but in «Занятия» (owner
- * 24.12.2026, 99 O4).
+ * day under it in the same card (as Calendly / Cal.com), then ONE card of the lessons ahead, whole whatever day is picked, the day at
+ * the first row of it (owner 23.12.2026, 97-sync-staff §2.5; 102 · 1.9, 6.1): no headings of days, no counts. A lesson is made here in one place
+ * alone, under a day that has none and is not over (102 · 4.3, which narrows 99 O4).
  *
- * A row of a lesson the viewer leads — for the developer, of any — opens a sheet with «Открыть доску» and the one lesson menu, the
+ * A row of a lesson the viewer leads — for the developer, of any — opens a sheet with «Перейти к занятию» and the one lesson menu, the
  * same as in «Занятия» (99 §6.3); a row of somebody else's lesson — its facts and one button, «Вести занятие» or «Вести тоже»
  * (`ScheduleLeadSheet`); with nothing to do any more the row is no button.
  *
  * It opens on today, or on the day a link names; the picked day stays while the teacher is elsewhere, and «Сегодня» — or a second press on
- * «расписание» in the dock — brings today back. While another month is turned to, no day hangs under it. A tablet puts the month and the
+ * «расписание» in the dock — brings today back. The day hangs under the grid while it is among the drawn days, the pale ones of the neighbour
+ * months too; a tap never turns the month (102 · 4.9). A tablet puts the month and the
  * day on the left and the list on the right. A tap on a day scrolls its lessons into view, in the page of a phone and in the left panel of
- * a tablet: on its side, that one has room for the month and two lessons and a half.
+ * a tablet: on its side, that one has room for the month and two lessons and a half. ‹ and › of the day keep it where it is.
  * Where the lessons come from differs by role and is hidden in `useStaffSchedule`. Times are in the device zone. `schedule-changed`
  * invalidates the schedule (shell realtime); refetch on focus and pull-to-refresh are the fallbacks.
  */
@@ -99,7 +100,7 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
   /** The lesson whose menu is open (one the viewer leads), and the one he may take (somebody else's). */
   const [menuId, setMenuId] = useState<string | null>(null);
   const [leadId, setLeadId] = useState<string | null>(null);
-  const menu = useLessonListMenu({ now, testID: 'schedule', leads: (lessonId) => calendar.all?.some((lesson) => lesson.id === lessonId && lesson.manage !== null) ?? true });
+  const menu = useLessonListMenu({ now, testID: 'schedule', listed: (lessonId) => calendar.all && (calendar.all.find((lesson) => lesson.id === lessonId && lesson.manage !== null) ?? null) });
 
   // A lesson that starts or ends by the clock changes its row (and what its sheet offers): nobody pushes
   // an event at that moment, so the schedule re-reads itself then (93-sync-lessons §2.8).
@@ -129,7 +130,12 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
     choose();
     reveal.reveal();
   };
-  const openLesson = (lesson: ScheduleLessonDto) => (staffRowAction(lesson, role) === 'own' ? setMenuId(lesson.id) : setLeadId(lesson.id));
+  const openLesson = (lesson: ScheduleLessonDto) => {
+    // He goes on: the next answer, «Занятие перенесено: …», must not wait behind this one.
+    setTaken(null);
+    if (staffRowAction(lesson, role) === 'own') setMenuId(lesson.id);
+    else setLeadId(lesson.id);
+  };
 
   // The schedule knows only how many have signed up for an open lesson. Its own page names them, and it is the most likely next step: it is
   // read while the menu is open, and then opens at once.
@@ -146,7 +152,8 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
   const subject = menuLesson ? menuLessonOfSchedule(menuLesson, names) : null;
   const menuActions: SheetAction[] = subject
     ? [
-        { key: 'openBoard', label: t.card.openBoard, icon: 'presentation', onPress: () => navigation.open({ screen: 'planner.lessonBoard', lessonId: subject.id }) },
+        // Its page; the whiteboard is another thing (102 · 1.11).
+        { key: 'openBoard', label: t.card.goToLesson, icon: 'presentation', onPress: () => navigation.open({ screen: 'planner.lessonBoard', lessonId: subject.id }) },
         ...menu.actionsOf(subject),
       ]
     : [];
@@ -171,6 +178,7 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
     <StaffCalendar
       bare={bare}
       marks={calendar.marks}
+      legend={calendar.legend}
       month={calendar.month}
       todayKey={calendar.todayKey}
       selectedKey={calendar.selectedKey}
@@ -180,7 +188,7 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
       dayPanelRef={reveal.dayPanelRef}
       onDayPanelLayout={reveal.onDayPanelLayout}
       dayPanel={
-        calendar.dayInMonth ? (
+        calendar.dayDrawn ? (
           <StaffDayPanel
             dayKey={calendar.selectedKey}
             lessons={calendar.dayLessons}
@@ -195,7 +203,12 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
             nearestKey={calendar.nearestKey}
             now={now}
             onJump={(dayKey) => showDay(() => calendar.jumpTo(dayKey))}
-            onStep={calendar.stepDay}
+            onCompose={(dayKey) => navigation.open({ screen: 'planner.lessonNew', day: dayKey })}
+            onStep={(delta) => {
+              // The month may turn to one with more weeks: the arrow stays under the finger.
+              reveal.hold();
+              calendar.stepDay(delta);
+            }}
             onOpenLesson={openLesson}
             onOpenOlder={(lesson) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id })}
             onUnfold={theme.tablet ? reveal.reveal : scroll.showRest}
@@ -203,26 +216,18 @@ export function PlannerScheduleScreen({ day: linkedDay }: PlannerScheduleScreenP
         ) : calendar.dayFailure ? (
           <StaffMonthFailure failure={calendar.dayFailure} onRetry={calendar.retry} />
         ) : bare ? (
-          // The soft floor of the panel stays under the grid, empty until a day of this month is picked.
+          // The soft floor of the panel stays under the grid, empty until a day of this grid is picked.
           <View testID="staff-schedule-no-day" />
         ) : undefined
       }
     />
   );
-  // Every lesson ahead is in the picked day: a phone has said it all, the second panel of a tablet says so in a line (98 R29).
-  const nothingElse = theme.tablet ? <StaffNothingAhead text={m.planner.schedule.nothingElse} /> : null;
   const list =
-    calendar.upcoming.rest === 0 ? (
-      calendar.upcoming.lessons.length > 0 ? (
-        nothingElse
-      ) : (
-        <StaffNothingAhead text={calendar.everHeld ? t.empty.staffNoneAhead : t.empty.staff} />
-      )
+    calendar.upcoming.length === 0 ? (
+      <StaffNothingAhead text={calendar.everHeld ? t.empty.staffNoneAhead : t.empty.staff} />
     ) : (
       <StaffLessonList
-        lessons={calendar.upcoming.lessons}
-        foldedKey={calendar.upcoming.foldedKey}
-        onShowDay={theme.tablet ? undefined : scroll.toDay}
+        lessons={calendar.upcoming}
         role={role}
         clashes={calendar.clashes}
         numbersOf={numbersOf}

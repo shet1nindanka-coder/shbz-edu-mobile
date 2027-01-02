@@ -56,6 +56,8 @@ describe('a day that is over (Мария, Кирилл, Полина)', () => {
     const app = await visit({ as: 'ilya@example.com', url: '/student/deadlines', arrange: (launched) => void others(launched, 3, -4) });
     const own = (await scheduleOf(app)).filter((lesson) => lesson.enrolled && lesson.startsAt.startsWith('2026-11-12'));
     expect(own.length).toBeGreaterThan(0);
+    // The week before this one is folded on a phone (102 · 4.10).
+    await tap(app, '#calendar-prev');
     await tap(app, '#calendar-day-2026-11-12');
     const rows = () => idsOf(app, 'schedule-day-panel', ROWS);
     expect(rows()).toEqual(own.map((lesson) => `schedule-lesson-${lesson.id}`));
@@ -77,17 +79,22 @@ describe('a day that is over (Мария, Кирилл, Полина)', () => {
     expect(textIn(app, 'schedule-day-body')).toMatch(/^Другие занятия \(\d+\)$/);
   });
 
-  it('‹ and › lead to its neighbours, over the end of the month too, and the arrows are the same ones', async () => {
+  it('‹ and › lead to its neighbours, past the last drawn day too, and the arrows are the same ones', async () => {
     const app = await visit({ as: 'ilya@example.com', url: '/student/deadlines' });
-    await tap(app, '#calendar-day-2026-11-30');
+    const now = () => [textIn(app, 'schedule-day-title'), textIn(app, 'calendar-month')];
+    // The days of December that are drawn under November turn no month (102 · 4.9).
+    await tap(app, '#calendar-day-2026-12-12');
     const arrow = byTestId(app, 'schedule-day-next');
     await tap(app, '#schedule-day-next');
-    expect([textIn(app, 'schedule-day-title'), textIn(app, 'calendar-month')]).toEqual(['1 декабря', 'Декабрь 2026 г.']);
+    expect(now()).toEqual(['13 декабря', 'Ноябрь 2026 г.']);
+    await tap(app, '#schedule-day-next');
+    expect(now()).toEqual(['14 декабря', 'Декабрь 2026 г.']);
     // Not drawn anew for the other day: a screen reader stays on it.
     expect(byTestId(app, 'schedule-day-next')).toBe(arrow);
+    await tap(app, '#calendar-day-2026-11-30');
+    expect(now()).toEqual(['30 ноября', 'Декабрь 2026 г.']);
     await tap(app, '#schedule-day-prev');
-    await tap(app, '#schedule-day-prev');
-    expect([textIn(app, 'schedule-day-title'), textIn(app, 'calendar-month')]).toEqual(['29 ноября', 'Ноябрь 2026 г.']);
+    expect(now()).toEqual(['29 ноября', 'Ноябрь 2026 г.']);
   });
 
   it('before the first day the server gives lessons of it says so, and not that there was nothing', async () => {

@@ -73,7 +73,7 @@ export function daySpan(dayKey: string, zone: DisplayZone): TimeSpan {
   return { from: zonedDayStart(dayKey, zone), to: zonedDayStart(calendarKeyTarget(dayKey, "ArrowRight")!, zone) };
 }
 
-/** Календарный месяц в поясе пользователя. */
+/** Календарный месяц в поясе пользователя. [MOBILE] Kept as the port: the app counts over the drawn weeks (`calendarWeeks`, 102 · 4.9). */
 export function monthSpan(month: ScheduleMonth, zone: DisplayZone): TimeSpan {
   const next = new Date(Date.UTC(month.year, month.monthIndex + 1, 1)); // [MOBILE] UTC calendar arithmetic
 

@@ -150,16 +150,20 @@ describe('red that is of earlier work (Кирилл, Даша)', () => {
   it('is explained in an overdue homework too', async () => {
     const app = await visit({ as: 'kirill@example.com', url: '/student/homeworks/hw_kirill_overdue1', arrange: ({ mock }) => mark(mock.backend.store, 'usr_kirill', '204', 'RED', 12 * 24 * 60 * MINUTE) });
     const hint = textIn(app, 'homework-hint');
-    expect(hint).toMatch(/^Срок прошёл, но ДЗ ещё можно сдать/);
+    expect(hint).toMatch(/^Ещё можно сдать, учитель увидит, что позже/);
     expect(hint).toMatch(/Отметки — с прошлых работ$/);
   });
 
-  it('is told of a number the last photo did not hold and no check has judged', async () => {
+  // The homework was given two days ago.
+  it.each([
+    ['is not shown when it is older than the homework (102 · 2.9)', 3, false],
+    ['is told of a number another work has judged since, when the last photo did not hold it', 1, true],
+  ])('%s', async (_, days, isShown) => {
     const app = await visit({
       as: SOFIA,
       url: '/student/homeworks/hw_sofia_1',
       arrange: ({ mock }) => {
-        mark(mock.backend.store, 'usr_sofia', '310', 'RED', 3 * 24 * 60 * MINUTE);
+        mark(mock.backend.store, 'usr_sofia', '310', 'RED', days * 24 * 60 * MINUTE);
         mock.controls.set('nextCheckOutcome', { kind: 'verdicts', verdicts: ['CORRECT'] });
       },
     });
@@ -169,8 +173,8 @@ describe('red that is of earlier work (Кирилл, Даша)', () => {
     expect(left).toBe('310');
     await showHomeworkNumber(app, '310');
     // One line (round 10): two grey ones under a red tile were a paragraph.
-    expect(textIn(app, 'number-left-310')).toBe('Ещё не сдан. Отметка — с прошлой работы');
-    expect(isRedChip(app, '310')).toBe(true);
+    expect(textIn(app, 'number-left-310')).toBe(isShown ? 'Ещё не сдан. Отметка — с прошлой работы' : 'Ещё не сдан');
+    expect(isRedChip(app, '310')).toBe(isShown);
     // There is nothing to be done again in it: the list said «перерешать», and inside stood «Ещё сдать: 310» (Даша, the last look).
     await go(app, '/student');
     expect(textIn(app, 'home-upcoming-card-hw_sofia_1')).not.toContain('перерешать');

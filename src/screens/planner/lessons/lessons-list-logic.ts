@@ -8,6 +8,7 @@ import { deriveLessonStatus } from '@/domain/lesson-status';
 import { toEpochMs } from '@/domain/moscow-time';
 import { todayOrder } from '@/domain/schedule-days';
 import { DEVICE_ZONE, zonedDayKey, type DisplayZone } from '@/domain/time-zone';
+import { whiteboardWindow } from '@/domain/whiteboard';
 
 export type LessonSectionKey = 'untimed' | 'today' | 'upcoming' | 'past';
 
@@ -20,9 +21,9 @@ export function lessonDateOf(lesson: Pick<LessonListItem, 'startsAt' | 'createdA
 
 /**
  * The site's sections, empty ones dropped (93-sync-lessons §2.4): «Без времени» (no start, not finished,
- * newest first) → «Сегодня» (the rest whose day in the device zone — the start, else the creation — is
- * today) → «Ближайшие» (not today, not finished, ascending: a lesson that runs over midnight heads it) →
- * «Прошедшие» (not today, finished, descending). A finished lesson without a time is placed by its creation day. The
+ * newest first) → «Сегодня» (the day of the start in the device zone is today) → «Ближайшие» (not today, not finished,
+ * ascending: a lesson that runs over midnight heads it) → «Прошедшие» (not today, finished, descending; one that never had a time
+ * by its creation, and never among today's: the server counts it with the earlier ones). The
  * server reads past lessons only when they are asked for (95-sync-lessons §2.1), so «Прошедшие» holds just the portion
  * on the screen. [MOBILE] Today begins with what is on and what is still ahead (`todayOrder`), what is over stands after it, the last one
  * first: the site has them by time, and in the evening the running lesson was the fourth row of a phone. Today's is told by the clock: a
@@ -37,7 +38,7 @@ export function groupLessons(lessons: readonly LessonListItem[], now: number, zo
 
   for (const lesson of lessons) {
     if (isUntimedLesson(lesson)) untimed.push(lesson);
-    else if (zonedDayKey(lessonDateOf(lesson), zone) === todayKey) today.push(lesson);
+    else if (lesson.startsAt !== null && zonedDayKey(lesson.startsAt, zone) === todayKey) today.push(lesson);
     else if (lesson.status === 'FINISHED') past.push(lesson);
     else upcoming.push(lesson);
   }
@@ -64,9 +65,26 @@ function statusNow(lesson: Pick<LessonListItem, 'startsAt' | 'durationMinutes' |
   return lesson.status === 'FINISHED' ? 'FINISHED' : deriveLessonStatus(lesson, now);
 }
 
-/** The two halves of today in the list: a lesson keeps the one it was first seen in for the whole visit (`useStableGroups`, `useVisit`). */
-export function todayHalf(lesson: Pick<LessonListItem, 'startsAt' | 'durationMinutes' | 'status'>, now: number): 'ahead' | 'over' {
-  return statusNow(lesson, now) === 'FINISHED' ? 'over' : 'ahead';
+/**
+ * [MOBILE] (102 · 4.5) Where a lesson of today stands in «Занятия»: with what is ahead; after it, with «Завершено», while its whiteboard is still
+ * open — in the hour after the end its homework is given and its marks are corrected, and behind thirty coming lessons and a fold it would be
+ * lost; else under «Прошедшие занятия», as every other lesson that is over. It keeps the place it was first seen in for the whole visit
+ * (`useStableGroups`, `useVisit`).
+ */
+export type TodayPlace = 'ahead' | 'recent' | 'past';
+
+export function todayPlace(lesson: Pick<LessonListItem, 'startsAt' | 'durationMinutes' | 'status'>, now: number): TodayPlace {
+  if (statusNow(lesson, now) !== 'FINISHED') return 'ahead';
+  const board = whiteboardWindow(lesson);
+  return board !== null && now < board.closesAt.getTime() ? 'recent' : 'past';
+}
+
+/**
+ * Whether the server has counted this lesson in `pastTotal`, which it does of everything that was over before the day of its answer began. Today's
+ * ones are in the answer whole and in no figure: «Прошедшие занятия (19)» adds them up.
+ */
+export function isCountedAsPast(lesson: Pick<LessonListItem, 'startsAt' | 'status'>, serverNow: string, zone: DisplayZone = DEVICE_ZONE): boolean {
+  return lesson.status === 'FINISHED' && (lesson.startsAt === null || zonedDayKey(lesson.startsAt, zone) < zonedDayKey(serverNow, zone));
 }
 
 /**
@@ -90,28 +108,35 @@ export function lessonListQuery(show: LessonPortions): LessonListQuery {
   return show.past > 0 ? { upcoming: show.upcoming, past: show.past } : { upcoming: show.upcoming };
 }
 
+/** What is left when no lesson is ahead and none has just ended: past ones, those of today among them or not; null — something is, or nothing at all. */
+export type OnlyPast = 'today' | 'earlier' | null;
+
 /**
- * How many past lessons to show: what the teacher has chosen, else folded — but on a tablet without a single current
- * lesson the section opens by itself, or the second panel would stand empty (design §1 rule 7).
+ * How many past lessons to show: what the teacher has chosen, else folded — but without a single current lesson the section opens by
+ * itself: on a tablet always, or the second panel would stand empty (design §1 rule 7), on a phone when it holds lessons of today (102 · 4.5),
+ * or the page of an evening would be one closed row.
  */
-export function pastPortion(chosen: number | null, tablet: boolean, onlyPast: boolean): number {
+export function pastPortion(chosen: number | null, tablet: boolean, onlyPast: OnlyPast): number {
   if (chosen !== null) return chosen;
-  return tablet && onlyPast ? LESSON_LIST_STEP : 0;
+  return onlyPast === 'today' || (tablet && onlyPast !== null) ? LESSON_LIST_STEP : 0;
 }
 
-/** There are past lessons and not a single current one (`sections` — of the last answer). */
-export function hasOnlyPast(sections: readonly LessonSection[], pastTotal: number): boolean {
-  return pastTotal > 0 && sections.every((section) => section.key === 'past');
+/** `current` — so many rows stand over the fold, `today` — so many lessons of today are under it, `earlier` — so many of the days before. */
+export type PastAnswer = { current: number; today: number; earlier: number };
+
+export function onlyPastOf({ current, today, earlier }: PastAnswer): OnlyPast {
+  if (current > 0) return null;
+  return today > 0 ? 'today' : earlier > 0 ? 'earlier' : null;
 }
 
 /**
- * Whether the past section of a tablet opens by itself (`onlyPast` of `pastPortion`). Only an answer that was read WITHOUT
+ * Whether the past section opens by itself (`onlyPast` of `pastPortion`). Only an answer that was read WITHOUT
  * the past lessons decides — `answer` is null for any other, and the decision stands. A past portion may hold a lesson that
  * is not over yet (the site's server counts a lesson that runs over midnight as a past one): read from it, «there is a
  * current lesson after all» folded the section, the answer without it opened the section again, and so without end.
  */
-export function nextOnlyPast(before: boolean, answer: { sections: readonly LessonSection[]; pastTotal: number } | null): boolean {
-  return answer === null ? before : hasOnlyPast(answer.sections, answer.pastTotal);
+export function nextOnlyPast(before: OnlyPast, answer: PastAnswer | null): OnlyPast {
+  return answer === null ? before : onlyPastOf(answer);
 }
 
 const STATUS_RANK: Record<DerivedLessonStatus, number> = { PLANNED: 0, ACTIVE: 1, FINISHED: 2 };

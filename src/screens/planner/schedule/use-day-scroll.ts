@@ -9,8 +9,6 @@ import { useTheme } from '@/theme';
 import { useDockInset, useFloatingInset, useWindowContentTop } from '@/ui';
 
 export type DayScroll = {
-  /** «Пт, 1 янв. — под календарём»: the page goes back up until the day stands under the clock. */
-  toDay: () => void;
   /** A link names the day, and the page may have been left anywhere: up to it as well as down. */
   showDay: () => void;
   /** The rows of a fold have come at the end of the day: down by as much as is missing, the pressed line stays in sight. */
@@ -32,13 +30,13 @@ export function useDayScroll({ scrollRef, dayPanelRef, reveal }: Pick<DayPanelRe
   const top = contentTop + insets.top;
   const bottom = window.height - (dockInset > 0 ? dockInset : insets.bottom) - floatingInset;
 
+  /** Back up until the day stands under the clock. */
   const toDay = () => {
     const place = placeOf(scrollRef, dayPanelRef);
     if (!place) return;
     place.panel.measureLayout(place.content, (_x, y) => place.scroll.scrollTo({ y: Math.max(0, y - insets.top - theme.space.md), animated: !reducedMotion }));
   };
   return {
-    toDay,
     showDay: () => {
       const place = placeOf(scrollRef, dayPanelRef);
       if (!place) return;

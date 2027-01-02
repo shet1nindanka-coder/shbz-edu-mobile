@@ -439,9 +439,9 @@ export function conditionFileKind(mimeType: string | null | undefined): 'image' 
 
 /* ───────────── navigation and layout ───────────── */
 
-/** Where «Назад» leads (the site's `backHref`): the student's lesson tab, the staff's lesson card. */
-export function boardBackLink(role: UserRole, lessonId: string): { screen: 'student.lesson' } | { screen: 'planner.lessonBoard'; lessonId: string } {
-  return role === 'STUDENT' ? { screen: 'student.lesson' } : { screen: 'planner.lessonBoard', lessonId };
+/** Where «Назад» leads (the site's `backHref`): the student's lesson tab with this very lesson — another may be on at that hour (102 · 4.14) —, the staff's lesson card. */
+export function boardBackLink(role: UserRole, lessonId: string): { screen: 'student.lesson'; lesson: string } | { screen: 'planner.lessonBoard'; lessonId: string } {
+  return role === 'STUDENT' ? { screen: 'student.lesson', lesson: lessonId } : { screen: 'planner.lessonBoard', lessonId };
 }
 
 /** What the button that leads to the teacher says while he is on another sheet: nothing (the notes over the tools do), «К учителю», or where he is. */

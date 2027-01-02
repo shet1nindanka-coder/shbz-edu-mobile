@@ -15,6 +15,7 @@ import {
   allRoutePatterns,
   callsScopeParam,
   canOpen,
+  composeDayParam,
   examParam,
   fileViewerFilesParam,
   goneParam,
@@ -631,6 +632,40 @@ describe("route params", () => {
     const read = (file: string) => readFileSync(`src/app/${file}`, "utf8");
     for (const role of ["(teacher)/teacher", "(developer)/developer"]) assert.ok(read(`${role}/(tabs)/schedule.tsx`).includes("day={dayParam(day)}"), role);
     assert.ok(read("(student)/student/(tabs)/deadlines.tsx").includes("signUp={signUpParam(signUp)} top={topParam(top)}"));
+  });
+
+  it("«Новое занятие» comes with the day it is composed for, unless that day is over (102 · 4.3)", () => {
+    const path = (link: AppLink, role: UserRole) => hrefToPath(hrefFor(link, role)!);
+    assert.equal(path({ screen: "planner.lessonNew", day: "2027-01-08" }, "TEACHER"), "/teacher/lessons/new?day=2027-01-08");
+    // … through the chooser, and through the switch of the kind, which keeps the student.
+    assert.equal(path({ screen: "planner.lessonNew", studentId: "s", day: "2027-01-08" }, "DEVELOPER"), "/developer/lessons/new?studentId=s&day=2027-01-08");
+    assert.deepEqual(hrefFor({ screen: "planner.lessonNew", kind: "open", studentId: "s", day: "2027-01-08" }, "TEACHER"), {
+      pathname: "/teacher/lessons/new",
+      params: { kind: "open", studentId: "s", day: "2027-01-08" },
+    });
+    for (const day of ["2027-13-01", "8 января", "2027-01-08T16:00", "", "2027-02-31"]) {
+      assert.deepEqual(hrefFor({ screen: "planner.lessonNew", day }, "TEACHER"), { pathname: "/teacher/lessons/new" }, day);
+      assert.equal(composeDayParam(day, "2026-12-01"), undefined, day);
+    }
+
+    assert.equal(composeDayParam("2027-01-08", "2027-01-08"), "2027-01-08");
+    assert.equal(composeDayParam(["2027-01-09", "2027-01-10"], "2027-01-08"), "2027-01-09");
+    assert.equal(composeDayParam("2027-01-07", "2027-01-08"), undefined);
+    assert.equal(composeDayParam(undefined, "2027-01-08"), undefined);
+    for (const prefix of ["(teacher)/teacher", "(developer)/developer"]) {
+      assert.ok(readFileSync(`src/app/${prefix}/lessons/new.tsx`, "utf8").includes("day={composeDayParam(day, today)}"), prefix);
+    }
+  });
+
+  it("«Занятие» is asked for one lesson of two that are on at once (102 · 4.14)", () => {
+    const path = (link: AppLink, role: UserRole) => hrefToPath(hrefFor(link, role)!);
+    assert.equal(path({ screen: "student.lesson", lesson: "les_1" }, "STUDENT"), "/student/lesson?lesson=les_1");
+    assert.equal(path({ screen: "student.lesson", number: "312", lesson: "les_1" }, "STUDENT"), "/student/lesson?number=312&lesson=les_1");
+    assert.deepEqual(hrefFor({ screen: "student.lesson", lesson: "" }, "STUDENT"), { pathname: "/student/lesson" });
+    // A tapped reminder.
+    assert.deepEqual(parseAppLink({ screen: "student.lesson", lesson: "les_1" }), { screen: "student.lesson", lesson: "les_1" });
+    for (const lesson of [undefined, "", 5, null]) assert.deepEqual(parseAppLink({ screen: "student.lesson", lesson }), { screen: "student.lesson" });
+    assert.ok(readFileSync("src/app/(student)/student/(tabs)/lesson.tsx", "utf8").includes("number={stringParam(number)} lesson={stringParam(lesson)}"));
   });
 
   it("reads the new params in the route files (94 WP-5)", () => {

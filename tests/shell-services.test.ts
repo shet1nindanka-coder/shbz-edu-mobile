@@ -497,7 +497,8 @@ describe("local reminders", () => {
     // 13:00 Moscow time: the student can go in five minutes before it.
     assert.equal(both[0]?.body, "Занятие от 16 ноября. Вход откроется в 12:55");
     assert.equal(both[1]?.body, "Занятие от 16 ноября");
-    assert.deepEqual(both[0]?.link, { screen: "student.lesson" });
+    // To this very lesson: another one of his may be on at the same hour (102 · 4.14).
+    assert.deepEqual(both.map((reminder) => reminder.link), [{ screen: "student.lesson", lesson: "les_1" }, { screen: "student.lesson", lesson: "les_1" }]);
     // Less than ten minutes left: only the start is announced.
     const late = plan(lesson(5 * 60_000));
     assert.deepEqual(
@@ -521,6 +522,7 @@ describe("local reminders", () => {
       ["les_t:soon", "les_t:start", "les_w:soon", "les_w:start"],
     );
     assert.ok(planned[0]?.body.endsWith("Вход откроется в 16:55"), planned[0]?.body);
+    assert.deepEqual(planned.map((reminder) => reminder.link.lesson), ["les_t", "les_t", "les_w", "les_w"]);
     // Wednesday is cancelled: its reminders go with it.
     assert.deepEqual(
       plan([...others, tomorrow]).map((reminder) => reminder.id),

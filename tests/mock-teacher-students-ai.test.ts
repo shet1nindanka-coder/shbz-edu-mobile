@@ -327,7 +327,9 @@ describe("teacherStudents.downloadHomeworkPdf", () => {
     await mock.signIn(ANNA);
     const api = mock.api.teacherStudents;
     const tasks = (await api.downloadHomeworkPdf("hw_ilya_far", "tasks")).fileName;
-    assert.match(tasks, /^ДЗ \d+ · .+ — до \d{1,2} [а-я]+\.pdf$/);
+    // The first homework of its topic: no number in the name of its file either (102 · 1.10).
+    assert.match(tasks, /^ДЗ · .+ — до \d{1,2} [а-я]+\.pdf$/);
+    assert.match((await api.downloadHomeworkPdf("hw_ilya_today", "tasks")).fileName, /^ДЗ 2 · .+ — до \d{1,2} [а-я]+\.pdf$/);
     assert.equal((await api.downloadHomeworkPdf("hw_ilya_far", "answers")).fileName, `Ответы — ${tasks}`);
     // Any teacher may download any homework; an unknown id is a 404.
     await mock.signIn(IGOR);

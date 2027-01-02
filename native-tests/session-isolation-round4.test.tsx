@@ -61,7 +61,8 @@ describe('session isolation, round 4', () => {
     await openQuestion(app, '113');
     app.mock.controls.set('latency', { minMs: 8000, maxMs: 8000 });
     await type(app, 'number-note-113', 'Даша: личная заметка');
-    await app.advance(1200); // the debounce sends it
+    await app.rntl.fireEvent(byTestId(app, 'number-note-113') as never, 'blur', { nativeEvent: {} }); // leaving the field sends it (102 · 5.7)
+    await app.advance(1200);
     app.mock.controls.set('latency', { minMs: 200, maxMs: 600 });
     await app.rntl.act(async () => {
       app.router.push('/settings');

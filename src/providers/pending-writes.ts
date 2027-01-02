@@ -129,6 +129,19 @@ export function saveStudentNote(homeworkNumberId: string, note: string): Promise
   return getPendingWrites().submit<StudentNotePayload, StudentNoteResult>(STUDENT_NOTE_WRITE, homeworkNumberId, { note });
 }
 
+/**
+ * [MOBILE] The question is still being written (102 · 5.7): on the device, and sent to nobody until `releaseStudentNote`. `overRefusal` — a text the
+ * server has refused is replaced and stays refused: nothing goes while the wait it has named runs.
+ */
+export function keepStudentNote(homeworkNumberId: string, note: string, options: { overRefusal?: boolean } = {}): Promise<boolean> {
+  return getPendingWrites().keep<StudentNotePayload>(STUDENT_NOTE_WRITE, homeworkNumberId, { note }, options);
+}
+
+/** It is finished: what lies there goes, like a note just saved. Null — nothing of it is being written any more. */
+export function releaseStudentNote(homeworkNumberId: string): Promise<SubmitOutcome<StudentNoteResult> | null> {
+  return getPendingWrites().release<StudentNoteResult>(STUDENT_NOTE_WRITE, homeworkNumberId);
+}
+
 /** Forgets the refused (or waiting) draft of a number: the student has put the saved text back. */
 export function discardStudentNote(homeworkNumberId: string): Promise<void> {
   return getPendingWrites().discard(STUDENT_NOTE_WRITE, homeworkNumberId);
@@ -202,11 +215,12 @@ export function usePendingStudentProfile(studentId: string): PendingWrite<Studen
 
 /**
  * The same entry read now, outside render: an editor decides against the queue's CURRENT entry (another
- * editor of the number may have replaced it since the last render).
+ * editor of the number may have replaced it since the last render). When the session has expired it is still that of the user who is leaving: his
+ * editors, on their way out, finish what lies there.
  */
 export function getPendingStudentNote(homeworkNumberId: string): PendingWrite<StudentNotePayload> | null {
   const write = getPendingWrites().get<unknown>(STUDENT_NOTE_WRITE, homeworkNumberId);
-  return write && write.userId === currentUserId && isStudentNotePayload(write.payload) ? (write as PendingWrite<StudentNotePayload>) : null;
+  return write && write.userId === (currentUserId ?? heldUserId) && isStudentNotePayload(write.payload) ? (write as PendingWrite<StudentNotePayload>) : null;
 }
 
 /**

@@ -145,6 +145,9 @@ describe("what fits into the row", () => {
     const guest = (window: number, names: string[]) => callButtonGuest({ names, waited: true, width: window - 32 - 97, label: "Видеозвонок", fontSize: 13, chrome: 27, iconWidth: 24 });
     for (const window of [375, 402]) assert.equal(guest(window, ["Анна Петрова", "Артём Кузнецов"]), "Анна\u00a0+1", String(window));
     assert.equal(guest(402, ["Анна Петрова"]), "Анна");
+    // A pupil gets the other pupils short (102, call-names): the button reads the same.
+    assert.equal(guest(402, ["Анна Петрова", "Артём К."]), "Анна\u00a0+1");
+    assert.equal(guest(402, ["Артём К."]), "Артём");
     assert.equal(guest(320, ["Анна Петрова", "Артём Кузнецов"]), null);
     // The leaders come first, however the server sends them; of students alone the button keeps the number.
     const people = [...PAGE.people].reverse();

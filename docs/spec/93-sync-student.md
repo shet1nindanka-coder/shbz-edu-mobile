@@ -65,14 +65,14 @@ realtime).
 | O6 | Home: «решено N, с ошибками M» for the week (`mistakesThisWeek`). The streak counts teacher marks too, and the home says so. | §2.7 |
 | O7 | A brand-new student (no homework, no marks) sees «С чего начать» instead of empty widgets. | §3.8 S1 |
 | O8 | There is no separate progress tab: «Мой прогресс» lives on the home screen. | §3.8 S1 |
-| O9 | A number without a condition points to the topic's tasks PDF (`Topic.homeworkFile`). With no file there is no phrase. This never appears on the lesson page. | §2.5, §2.6 |
-| O10 | The status hint is shown once: above the numbers on the homework card, under the number on its own page. | §2.5, §2.6 |
+| O9 | A number without a condition points to the topic's tasks PDF (`Topic.homeworkFile`). With no file there is no phrase. This never appears on the lesson page. CORRECTION (102 · 1.7), owner 02.01.2027: with no file one line, «Условия пока нет, спроси учителя» / «Условия пока нет»; both on the lesson too | §2.5, §2.6 |
+| O10 | The status hint is shown once: above the numbers on the homework card, under the number on its own page. CORRECTION (102 · 9.12): only until his first hand-in | §2.5, §2.6 |
 | O11 | A homework's numbers are grouped by topic (`groupNumbersByTopic`). | §2.5 |
 | O12 | The number page goes back through history. | §2.6 |
 | O13 | Each solution photo is cropped before upload. | §2.12, §3.8 S8 |
 | O14 | The «Расписание» lists under the calendar leave out the selected day. When the student has no lessons of their own but open lessons exist, the open lessons go above the calendar. | §2.8 |
 | O15 | Cancelling a sign-up asks for confirmation. | §2.8 |
-| O16 | The homework PDF is named «ДЗ 1 · Тема — до 12 декабря.pdf». | §2.10 |
+| O16 | The homework PDF is named «ДЗ 1 · Тема — до 12 декабря.pdf». CORRECTION (102 · 1.10): the first of a topic «ДЗ · Тема — …», then «ДЗ 2 · …» | §2.10 |
 | O17 | API: 401 only when there is no session; the wrong role gets 403. | §3.3 (already true in the app) |
 | O18 | *(15.12.2026)* The student enters the whiteboard from the «Занятие» tab while the board is open. The board reuses the photo-crop dialog for PDF pages. | §2.9, §3.8 S8 |
 
@@ -154,7 +154,7 @@ decided both.
 
 The design doc's words «решил сам / исправил / нужна помощь» in §2, §6 and §7 follow:
 - `NumberStatusMark` spells out RED as «не решено».
-- The icon names `check` / `rotate-ccw` / `x` stay.
+- The icon names `check` / `rotate-ccw` / `x` stay. CORRECTION (102 · 2.11): yellow is `check-line`; `rotate-ccw` is «Сбросить» alone.
 
 This is a shared change (common + design doc). The reconciler applies it once for all areas.
 
@@ -223,7 +223,7 @@ This is a shared change (common + design doc). The reconciler applies it once fo
 4. **Status hint once.**
    - `dict.student.homework.statusHint` («Отметки ставит автопроверка по фото, учитель может их поправить.»)
      is the screen's `<Hint>` above the numbers, when there is no overdue hint. With an overdue hint, the
-     overdue one wins: one hint per screen.
+     overdue one wins: one hint per screen. CORRECTION (102 · 9.12): it stands only until his first hand-in, while something here is his to hand in.
    - The selected-number card no longer repeats it (`homework-number-card.tsx:92` goes).
 5. **Grouping by topic.**
    - The site groups the numbers with `groupNumbersByTopic(assignment.topicId, numbers)`: main topic first, then
@@ -237,8 +237,8 @@ This is a shared change (common + design doc). The reconciler applies it once fo
    - The card shows one pressable line: `format(dict.student.numberCard.conditionInPdf, {link:
      dict.student.numberCard.conditionPdfLink})` → «Условие — в PDF заданий темы», icon `file-text`.
    - A tap opens the file viewer with that `StoredFileRef`.
-   - With no file: nothing (no phrase).
-   - Not on the lesson tab (`lesson-item-card.tsx` stays as it is).
+   - With no file: nothing (no phrase). CORRECTION (102 · 1.7): one line in its very place, «Условия пока нет, спроси учителя»; of a counted number, or of one nobody has set, «Условия пока нет».
+   - Not on the lesson tab (`lesson-item-card.tsx` stays as it is). CORRECTION (102 · 1.7): there too; the app reads the page of that number to learn whether its topic has the PDF.
 7. The number sign is `dict.common.numberSign` («№ {n}» / en «No. {n}») wherever a site text composes it.
    `m.*` strings that hard-code «№» keep their own en wording.
 
@@ -252,7 +252,7 @@ This is a shared change (common + design doc). The reconciler applies it once fo
    - `useAppNavigation().back()` already falls back to the role home.
 2. **Tasks PDF.** `topic.tasksFile` (new, §3.1) drives the «Условие — в PDF заданий темы» line (§2.5 item 6).
 3. **Status hint.** The site shows `numberCard.statusHint` under the number on this page. In the app it is the
-   page's `<Hint>` under the status (unchanged position, now the only one).
+   page's `<Hint>` under the status (unchanged position, now the only one). CORRECTION (102 · 9.12): a plain line, only until his first hand-in and at a number that is still to be handed in.
 4. **Note, «Сохранено».**
    - The saved state stays until the next edit, with `role="status"`.
    - In the app, `use-note-editor.ts` drops the `savedFlash` timeout: status `saved` persists until the next
@@ -274,7 +274,7 @@ This is a shared change (common + design doc). The reconciler applies it once fo
 - **Site texts.**
   - `weekly.goalDays` «до {days} подряд»: the next threshold of the flame colour. It replaces `daysToGo`.
   - `goalHint` (no params) «Тогда огонёк сменит цвет».
-  - `keepAlive` (streak > 0) / `igniteToday` (streak 0), shown while `solvedToday === 0`.
+  - `keepAlive` (streak > 0) / `igniteToday` (streak 0), shown while `solvedToday === 0`. CORRECTION (102 · 5.6): the app says `m.student.home.keepAliveNew` / `igniteNew`, «Реши новый номер — огонёк не погаснет / загорится».
   - `teacherMarksCount` «Засчитываются и отметки учителя», always shown.
   - Week summary: `weekEmpty` / `weekSolved {solved}` / `weekSolvedWithMistakes {solved: solvedThisWeek −
     mistakes, mistakes}`.
@@ -394,7 +394,7 @@ This is a shared change (common + design doc). The reconciler applies it once fo
   caps the result at 120 characters plus «…».
 - **[DECISION — this spec]** The app's `DownloadedFile.name` is the **utf8** name. With `format: "html"` the
   extension is swapped to `.html` **[MOBILE]**.
-- The title is the homework label: `homeworkLabel` («ДЗ 1 · Тема», or the teacher's own title).
+- The title is the homework label: `homeworkLabel` («ДЗ 1 · Тема», or the teacher's own title; CORRECTION (102 · 1.10): the first of a topic «ДЗ · Тема»).
 - The teacher area's `teacherStudents.downloadHomeworkPdf` uses the same helper with `answersOnly`.
 
 ### 2.11 Exam info (`student.info`) **[CODE]** `lib/exam-scores.ts` @ `87caef3`; `components/student-exam-info.tsx`; `app/(dashboard)/student/info/page.tsx`

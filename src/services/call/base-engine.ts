@@ -116,7 +116,10 @@ export abstract class BaseCallEngine implements CallEngine {
   protected disposed = false;
   private readonly options: BaseCallEngineOptions;
   private readonly listeners = new Set<() => void>();
+  /** What is wanted in this call: a leader who mutes the person ends his wish to be heard, too. */
   private prefs: CallPrefs;
+  /** What he has wished himself, for the next call: nobody else changes it (102 · 3.8). */
+  private saved: CallPrefs;
 
   private status: CallStatus = "preview";
   private ended: CallEnd | null = null;
@@ -170,7 +173,7 @@ export abstract class BaseCallEngine implements CallEngine {
     this.options = options;
     this.lessonId = options.lessonId;
     this.role = options.role;
-    this.prefs = options.prefs;
+    this.prefs = this.saved = options.prefs;
     this.snapshot = this.build();
   }
 
@@ -508,9 +511,14 @@ export abstract class BaseCallEngine implements CallEngine {
 
   // ───────────────────────────── the devices ─────────────────────────────
 
+  /**
+   * A wish of the person, written down with what he had wished before: muted by the teacher, he would otherwise begin every later lesson silent,
+   * because he had pressed the camera afterwards.
+   */
   private setPrefs(patch: Partial<CallPrefs>): void {
     this.prefs = { ...this.prefs, ...patch };
-    this.options.savePrefs(this.prefs);
+    this.saved = { ...this.saved, ...patch };
+    this.options.savePrefs(this.saved);
   }
 
   /** Nobody needs a device any more: the call is over. */
@@ -587,8 +595,8 @@ export abstract class BaseCallEngine implements CallEngine {
     const facing = previous === "user" ? "environment" : "user";
     if (this.camera !== "on") {
       // The camera was off: turning it over is a request to show the other side.
-      this.prefs = { ...this.prefs, facing };
-      await this.setCamera(true);
+      this.setPrefs({ camera: true, facing });
+      await this.startCamera(true);
       return;
     }
     const op = (this.cameraOp += 1);
@@ -613,7 +621,7 @@ export abstract class BaseCallEngine implements CallEngine {
     }
     if (isCurrent()) this.cameraBusy = false;
     if (this.disposed) return;
-    this.setPrefs({});
+    this.setPrefs({ facing: this.prefs.facing });
     this.emit();
   }
 

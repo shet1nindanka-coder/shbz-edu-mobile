@@ -4,7 +4,7 @@
 import type { Locale } from "@/lib/i18n/locale";
 
 import { formatInZone, type DateStyle } from "./dates";
-import type { DateInput } from "./moscow-time";
+import { toEpochMs, type DateInput } from "./moscow-time";
 import { capitalized } from "./text";
 import { DEVICE_ZONE, yearMatters, zonedDayNumber, type DisplayZone } from "./time-zone";
 
@@ -75,4 +75,34 @@ export function lessonRowDay(
   }
 
   return capitalized(farDay(startsAt, now, locale, zone, { near: "weekdayDayMonthShort", withYear: "weekdayDayMonthYear" }));
+}
+
+/** What the end of a lesson is told from: a list knows its state, the page of a lesson also when it was finished. */
+export type LessonTimes = { startsAt: DateInput | null; durationMinutes: number; status?: string; finishedAt?: DateInput | null };
+
+/** The end of a lesson that has a start, by the timetable. */
+const plannedEnd = ({ startsAt, durationMinutes }: { startsAt: DateInput; durationMinutes: number }) => toEpochMs(startsAt) + Math.max(0, durationMinutes) * 60_000;
+
+/**
+ * [MOBILE] The teacher has finished the lesson, and its end by the schedule is still ahead: «Сегодня, 16:05–17:35», «прошло» at 16:42 was untrue
+ * (Кирилл, round 10). Only until that end: a schedule does not say when a lesson was finished, and after it nothing tells it from another one.
+ */
+export function endedEarly(lesson: LessonTimes & { startsAt: DateInput }, now: number): boolean {
+  return (lesson.status === "FINISHED" || Boolean(lesson.finishedAt)) && now < plannedEnd(lesson);
+}
+
+/**
+ * [MOBILE] The end that is said of ONE lesson in the place of its length, by the timetable (102 · 3.3): «60 мин» left everybody to count until when it is.
+ * Null — it has none to say: a lesson without a time, and one that was finished before its time, as long as that end is ahead (`endedEarly`).
+ */
+export function lessonUntil(lesson: LessonTimes, now: number): Date | null {
+  const { startsAt } = lesson;
+  if (startsAt === null || endedEarly({ ...lesson, startsAt }, now)) return null;
+  return new Date(plannedEnd({ startsAt, durationMinutes: lesson.durationMinutes }));
+}
+
+/** [MOBILE] The same in words, for the eye and for the ear: «до 18:25». `until` — `m.common.schedule.until`. Null — nothing is said. */
+export function lessonUntilText(lesson: LessonTimes, now: number, locale: Locale, until: string, zone: DisplayZone = DEVICE_ZONE): string | null {
+  const end = lessonUntil(lesson, now);
+  return end && until.replace("{time}", clock(end, locale, zone));
 }

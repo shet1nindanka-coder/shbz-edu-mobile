@@ -16,7 +16,7 @@ export type LessonClockView = {
   progress: number | null;
   /** «Время занятия, прошло 23 из 90 мин». */
   progressLabel: string;
-  /** The one figure on the right: what waits for a mark, else how much is marked / counted; the places of an open lesson in the entry window. */
+  /** The one figure on the right: what waits for a mark, else how much counts as done; the places of an open lesson in the entry window. */
   figure: string | null;
   /** …and in words, with what is not drawn. */
   figureLabel: string | null;
@@ -68,12 +68,12 @@ export function useLessonClock(lesson: LessonBoardModel, overview: ClassOverview
   let figureLabel: string | null = null;
   const group = lesson.participants.length >= 2;
   if (!isEntryWindow(lesson, now) && group && overview.total > 0) {
-    const count = (done: number) => format(t.overview.count, { done, total: overview.total });
-    const marked =
-      lesson.status === 'ACTIVE' ? format(t.overview.marked, { count: count(overview.marked) }) : format(m.planner.lessonBoard.countedTotal, { count: count(overview.solved) });
+    // [MOBILE] (102 · 3.2) As in the rows, and the same while the lesson runs and after it: what counts, not what is marked (`overview.marked` of the
+    // site's port is not read).
+    const counted = format(m.planner.lessonBoard.countedTotal, { count: format(t.overview.count, { done: overview.solved, total: overview.total }) });
     const awaiting = overview.awaiting > 0 ? plural(locale, overview.awaiting, m.planner.lessonBoard.awaitingForms) : null;
-    figure = awaiting ?? marked;
-    figureLabel = awaiting ? `${awaiting}, ${marked}` : marked;
+    figure = awaiting ?? counted;
+    figureLabel = awaiting ? `${awaiting}, ${counted}` : counted;
   } else if (lesson.status !== 'FINISHED' && lesson.isOpen) {
     const taken = lesson.participants.length;
     figure = lesson.capacity !== null ? format(m.planner.schedule.seatsShort, { taken, capacity: lesson.capacity }) : null;

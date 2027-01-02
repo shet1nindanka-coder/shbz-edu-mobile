@@ -5,13 +5,15 @@ import { formatInZone } from '@/domain/dates';
 import { deadlineCaption } from '@/domain/deadline-caption';
 import { keepLead, keepNames, keepTimes, nameLines } from '@/domain/keep-together';
 import { LESSON_OPEN_AFTER_MS, LESSON_OPEN_BEFORE_MS } from '@/domain/lesson-status';
-import { dayOffset, pickFollowingLesson, pickNextLesson } from '@/domain/schedule-view';
+import { dayOffset, pickNextLesson } from '@/domain/schedule-view';
 import { studentLessonName } from '@/domain/student-lesson-name';
 import { format, plural, useI18n } from '@/i18n';
 import { Hint, useLessonMove } from '@/providers';
+import { useChosenLesson } from '@/services/live-lesson';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, CardPressArea, Divider, FactLine, Icon, ListRow, Text, accessibilityLabelOf, useInsideSurface } from '@/ui';
 
+import { lessonUnderTab, tabLesson } from '../work/lesson-choice';
 import { alsoPending, nextDeadlineOf, type DeadlineItem } from './deadline-model';
 import { HomeworkTopics } from './homework-topics';
 import { FollowingLesson } from './following-lesson';
@@ -35,7 +37,8 @@ export type ScheduleNextUpProps = {
   canSignUp?: boolean;
   /** The server-corrected clock, ticking every 20 s (site `TICK_MS`). */
   now: number;
-  onEnterLesson: () => void;
+  /** «Занятие» with this very lesson: of two at once the button opened the one that began first (102 · 4.14). */
+  onEnterLesson: (lessonId: string) => void;
   /** A lesson that cannot be entered yet: its window with everything about it, over this page (`useLessonSheet`). */
   onOpenLesson: (lesson: ScheduleLessonDto) => void;
   onOpenHomework?: (item: DeadlineItem) => void;
@@ -56,6 +59,7 @@ export function hasNextUp(lessons: readonly ScheduleLessonDto[], deadlines: read
  * for it. The phase note is in the card's accessible name. A lesson set up for the student
  * alone says «Индивидуальное» in both places: «Потом: Математика» under «Математика» was taken for the same lesson. One the teacher has
  * moved says «перенесено» before its time until it begins: here the time is looked at, not in the bell (Саша came an hour late).
+ * Of two lessons at one hour it is the one he has chosen, and the other one stands under it, «В это же время: …» (102 · 4.14).
  *
  * The homework is a row of «дз», not a card with a bar: 137 pt of it pushed the last week of the month under the dock (Софья). It says
  * what that row says: a photo that was not handed in, a check that runs. How many days are left is only spoken: the date says it. Of one
@@ -77,7 +81,8 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
   const nested = useInsideSurface();
   const pad = nested ? styles.padNested : styles.pad;
 
-  const next = pickNextLesson(lessons, now);
+  const { chosen } = useChosenLesson();
+  const next = tabLesson(lessons, chosen, now);
   const { next: nextDeadline, asking } = nextDeadlineOf(deadlines, homeworkStates, now);
   const deadline = variant === 'full' ? nextDeadline : null;
   // Neither a lesson nor a pending homework: empty cards on top would only be in the way (site).
@@ -125,12 +130,13 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
     const topics = topicsLine(lesson, t);
     const name = studentLessonName(lesson, copy.individual);
     const moved = moveOf(lesson) ? copy.moved : null;
-    const following = variant === 'lesson' ? pickFollowingLesson(lessons, lesson, now) : null;
+    const following = variant === 'lesson' ? lessonUnderTab(lessons, lesson, now) : null;
+    const enter = () => onEnterLesson(lesson.id);
 
     return (
       <Card padded={false} testID="schedule-next-lesson">
         <CardPressArea
-          onPress={open ? onEnterLesson : () => onOpenLesson(lesson)}
+          onPress={open ? enter : () => onOpenLesson(lesson)}
           accessibilityLabel={name}
           accessibilityParts={[kicker, moved, when, countdown, topics, leaders, note]}
           style={[styles.lessonArea, nested ? styles.areaNested : null]}
@@ -176,7 +182,7 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
         </CardPressArea>
         {open ? (
           <View style={pad}>
-            <Button label={t.enter} rightIcon="forward" fullWidth onPress={onEnterLesson} testID="schedule-next-enter" />
+            <Button label={t.enter} rightIcon="forward" fullWidth onPress={enter} testID="schedule-next-enter" />
           </View>
         ) : (
           <Hint>
@@ -189,7 +195,8 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
           <>
             <Divider color="rowBorder" style={nested ? styles.hairlineNested : styles.hairline} />
             <FollowingLesson
-              lesson={following}
+              lesson={following.lesson}
+              sameTime={following.sameTime}
               nextId={lesson.id}
               lessons={lessons}
               now={now}
@@ -255,8 +262,8 @@ export function ScheduleNextUp({ lessons, variant = 'full', deadlines = [], home
                   state === null ? null : running ? (
                     state.text
                   ) : (
-                    // What waits for the teacher is muted: bold is what waits for the student.
-                    <Text key="state" variant={state.waits ? 'small' : 'smallStrong'} color={state.waits ? 'textMuted' : 'label'}>
+                    // What is with the teacher is muted, «1 фото у учителя» of a large homework, too (102 · 9.13): bold is what waits for the student.
+                    <Text key="state" variant={state.calm ? 'small' : 'smallStrong'} color={state.calm ? 'textMuted' : 'label'}>
                       {state.text}
                     </Text>
                   ),

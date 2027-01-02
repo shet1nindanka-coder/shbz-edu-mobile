@@ -235,7 +235,7 @@ describe('the crop window (Вера)', () => {
     await tap(app, '#photo-source-library');
     await app.advance(2_500);
     const title = textIn(app, 'photo-crop-title');
-    expect(title).toMatch(/^Фото: ДЗ 1 · /);
+    expect(title).toMatch(/^Фото: ДЗ · /);
     expect(textIn(app, 'photo-crop-counter')).toBe('1 из 2');
     expect(plain(String(byTestId(app, 'photo-crop-title')?.props.accessibilityLabel))).toBe(`${title}. Фото 1 из 2`);
 

@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import type { ScheduleLessonDto, TheoryLibraryResponse } from '@/api/types';
 import { formatInZone } from '@/domain/dates';
 import { keepDots, keepNames, keepTimes, keepTogether } from '@/domain/keep-together';
-import { formatLessonWhen } from '@/domain/lesson-when';
+import { endedEarly, formatLessonWhen } from '@/domain/lesson-when';
 import { dayOffset, lessonPhase } from '@/domain/schedule-view';
 import { studentLessonName } from '@/domain/student-lesson-name';
 import { capitalized } from '@/domain/text';
@@ -18,27 +18,21 @@ import { Badge, BottomSheet, Button, Dialog, FactLine, Icon, ListRow, Notice, Sk
 import { theoryOfLesson } from '../work/sync-model';
 import { LessonReminder } from './lesson-reminder';
 import {
-  behindOther,
   boardOpenUntil,
   boardPdfNote,
   callSeatsLine,
   cancelBlockedReason,
   clashLine,
   clashingLessons,
-  endedEarly,
   entryWhen,
-  hidesFromTab,
   isActionDone,
   isGreenBadge,
   lessonActions,
   lessonBadge,
-  lessonEnd,
   lessonMeta,
   lessonRange,
   lessonWhen,
   namedTopics,
-  opensInTab,
-  opensInsteadOf,
   placeOfOthers,
   teachersLine,
   titleBesideSame,
@@ -95,13 +89,14 @@ const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
  * the site's row offers — «Записаться», «Отменить запись», «Попроситься на занятие», «Отозвать просьбу» — plus «Перейти
  * к занятию» while an own lesson can be entered. An own lesson that is ahead says where and from when one goes in, and whether the
  * phone will remind of it; one he is not in — that it takes place in the app, and in which tab: nobody had told a newcomer (Марк, round 8). One the teacher has moved says where it stood. Another lesson of his at the same time, or one he waits to be
- * let into, is named over the button: nothing is forbidden. Under its topics — the theory of each that has a file, as on «Занятие»: the only
+ * let into, is named over the button: nothing is forbidden, and both are open to him — which one he goes to he chooses in «Занятие» itself, or by the
+ * button of this very window (102 · 4.14). Under its topics — the theory of each that has a file, as on «Занятие»: the only
  * thing to press in the window of a lesson the teacher had set was a grey «Отменить запись» (Вера). One of others that is over has the theory
  * of the topic its name says, word for word.
  *
  * What the press will come to is said before it (test people, round 4; consequences, not hints: 98 O10): a sign-up can be cancelled
- * until the start, a full lesson gets its button back when a place becomes free, of two lessons at one hour it says which one «Занятие»
- * will open and what becomes of the other (`opensInsteadOf`) — before a request, and as long as it waits. One line of it per state.
+ * until the start, a full lesson gets its button back when a place becomes free, of two lessons at one hour it says that he will choose — before a
+ * request, and as long as it waits. One line of it per state.
  *
  * Every accepted press answers in the sheet, with the new state in it: a sign-up, a request, a request taken back, a sign-up
  * cancelled — the sheet that simply went away was taken for a fault by seven people. A failed one says how things stand, «Запись не
@@ -113,8 +108,9 @@ const BUSY = { signUp: 'signingUp', requestJoin: 'requestingJoin' } as const;
  * finished before its time has no end, and says that it ended earlier (`endedEarly`).
  *
  * The rare action — cancel, withdraw — is the quiet button under the main one: a student can do one thing with a lesson, and
- * a menu of one row is not made (96 R21, 99 §6). «Отменить запись» stands at every own lesson that is not over; where it
- * cannot be cancelled it is grey and one line under it says why (99 §7.3).
+ * a menu of one row is not made (96 R21, 99 §6). «Отменить запись» stands at every lesson he is signed up for; once that one has begun it is
+ * grey and one line under it says why: a minute ago it was his own way out. A lesson the teacher has set has no such button, three people had tried a
+ * dead one: «Назначено учителем» says whose it is (102 · 1.12).
  *
  * «Отменить запись» frees a seat someone else may take, and the set the teacher has made for him goes with it, so it asks first (site
  * `cancelConfirm*`, 93 §2.8): the sheet slides away and the confirm dialog takes its place — one window at a time, as everywhere in
@@ -196,7 +192,6 @@ export function ScheduleLessonSheet({
   }, [cancelled, confirmId]);
 
   const offers = lesson ? { ...lessonActions(lesson, now), blocked: cancelBlockedReason(lesson) } : null;
-  const behind = lesson ? behindOther(lesson, lessons, now) : null;
   // «Сегодня в 16:05» of a lesson that was finished before its time; one that has begun before midnight has its day.
   const startedText = ({ startsAt }: ScheduleLessonDto) =>
     dayOffset(new Date(startsAt), new Date(now), zone) === 0
@@ -210,15 +205,11 @@ export function ScheduleLessonSheet({
 
   const footer = (() => {
     if (!lesson || !offers) return null;
-    const { mutation, blocked } = offers;
+    const { mutation, blocked, goToLesson } = offers;
     const { boardPdfUntil } = lesson;
-    // «Занятие» shows another lesson of his: the way in would lead to that one.
-    const goToLesson = offers.goToLesson && behind === null;
-    const opensAt = behind?.opensAt ? format(copy.opensAfter, { time: timeOf(behind.opensAt) }) : null;
     // Over the main button, or alone where there is none: the answer to the last press, else what this one will come to.
     const line =
       answer ??
-      opensAt ??
       (mutation === 'signUp'
         ? copy.canCancel
         : mutation === 'requestJoin'
@@ -379,26 +370,17 @@ export function ScheduleLessonSheet({
       const title = titleBesideSame(name, studentLessonName(lesson, copy.individual), clash.teacherNames);
       const one = clashLine(format(sentence, { title, time: lessonRange(clash, locale, zone) }), name);
       const all = more.length > 0 ? format(copy.busyMore, { busy: one, n: more.length }) : one;
-      const asks = offers?.mutation === 'requestJoin' || lesson.signup === 'requested';
-      // Two of his own at one hour: said where this one never comes up in «Занятие».
-      const hidden = hidesFromTab(lesson, clashing);
-      const opens = hidden
-        ? ({ key: 'notYours', startsAt: hidden.startsAt, endsAt: lessonEnd(hidden), ownStartsAt: lesson.startsAt } as const)
-        : asks || offers?.mutation === 'signUp'
-          ? opensInsteadOf(lesson, clashing, now)
-          : null;
-      if (!opens) return all;
-      const said = format(copy.opens[opens.key], { place: inLessonTab ? copy.opensHere : copy.opensTab, time: timeOf(opens.startsAt), end: timeOf(opens.endsAt), own: timeOf(opens.ownStartsAt) });
-      const onlyIf = asks && (opens.key === 'thenYours' || opens.key === 'notYours' || opens.key === 'overYours');
-      return `${all}.\n${keepTimes(onlyIf ? format(copy.opensIfLetIn, { text: said.charAt(0).toLocaleLowerCase() + said.slice(1) }) : capitalized(said))}`;
+      // There are two to choose from only when he is in both: one of them may still be a request, this one or the other.
+      const ifLetIn = offers?.mutation === 'requestJoin' || lesson.signup === 'requested' || !clash.enrolled;
+      return `${all}.\n${ifLetIn ? copy.chooseIfLetIn : inLessonTab ? copy.chooseHere : copy.chooseInTab}`;
     })();
     // Where it takes place, one line under its state. Beside another lesson of his at that hour the warning says it.
     const entryTexts = { today: copy.entryToday, tomorrow: copy.entryTomorrow, date: copy.entryDate };
     const place = clashText ? null : placeOfOthers(lesson);
-    const entry =
-      ahead && !hidesFromTab(lesson, clashing)
-        ? format(inLessonTab ? copy.entryHere : copy.entry, { when: entryWhen(lesson.startsAt, now, locale, zone, entryTexts, opensInTab(lesson, lessons)) })
-        : place && { place: copy.place, ifLetIn: inLessonTab ? copy.ifLetInHere : copy.ifLetIn }[place];
+    const entry = ahead
+      ? // Its own five minutes, whatever else goes on at that hour.
+        format(inLessonTab ? copy.entryHere : copy.entry, { when: entryWhen(lesson.startsAt, now, locale, zone, entryTexts) })
+      : place && { place: copy.place, ifLetIn: inLessonTab ? copy.ifLetInHere : copy.ifLetIn }[place];
     const callSeats = callSeatsLine(lesson, locale, t.callSeatsForms);
     const badge = lessonBadge(lesson);
     const isEarly = endedEarly(lesson, now);

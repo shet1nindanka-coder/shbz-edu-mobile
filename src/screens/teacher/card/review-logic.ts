@@ -654,6 +654,18 @@ export function renumberedByCancel(
     .sort((left, right) => left - right);
 }
 
+/**
+ * How the question before a cancel says it. The first homework of a topic has no number (102 · 1.10), so a «ДЗ 2» that becomes the first one loses
+ * its own: «ДЗ 2 станет ДЗ 1» would name a homework that is nowhere called so. Null — nothing is renumbered.
+ */
+export function renumberWords(orders: readonly number[]): 'renumberOne' | 'renumberMany' | 'renumberFirst' | 'renumberFromFirst' | null {
+  const [first] = orders;
+  if (first === undefined) return null;
+  const isMany = orders.length > 1;
+  if (first === 2) return isMany ? 'renumberFromFirst' : 'renumberFirst';
+  return isMany ? 'renumberMany' : 'renumberOne';
+}
+
 /** «3–5» of numbers in a row, else «3, 5». */
 export function orderRange(orders: readonly number[]): string {
   const [first = 0] = orders;

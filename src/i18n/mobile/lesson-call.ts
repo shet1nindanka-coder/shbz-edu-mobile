@@ -3,7 +3,7 @@
 // where a phone allows the camera, the sheet actions. As on the site, no sentence of the call says «ты» or «вы»: the
 // same screen is a student's and a teacher's. The exceptions have two forms by the role: the label of one's own
 // picture (`you`; the site's «Вы» stays for the staff), the line over the check before the call (`setup.unseen…`), the one right after
-// joining without the devices (`said.unseen…`) and the one after the red handset (`left…`).
+// joining without the devices (`said.unseen…`), the one after the red handset (`left…`) and the one only a student reads (`unheard`).
 // The lesson-call area owns this file and adds its keys here.
 const ru = {
   // On the check before the call while the other participants are simulated; a real connection has no such line.
@@ -35,6 +35,9 @@ const ru = {
   },
   // A leader shares his screen while another picture is pinned over it; the link takes the pin off.
   sharing: { text: "{name} показывает экран", open: "Открыть" },
+  // To a pupil alone with the teacher until his microphone has been on once: he comes in silent (102 · 3.8). Only he reads it, so «тебя».
+  // Spoken with the site's `controls.micOn` after it.
+  unheard: { text: "Тебя не слышно", turnOn: "Включить" },
   // Over «Вернуться в звонок», for a few seconds after the red handset.
   leftStudent: "Тебя больше не видно и не слышно",
   left: "Вас больше не видно и не слышно",
@@ -83,6 +86,7 @@ const en: typeof ru = {
     enlarged: "Enlarged on this screen only"
   },
   sharing: { text: "{name} is sharing the screen", open: "Open" },
+  unheard: { text: "Nobody hears you", turnOn: "Turn on" },
   leftStudent: "Nobody sees or hears you now",
   left: "Nobody sees or hears you now",
   opens: "Opens on {time}",

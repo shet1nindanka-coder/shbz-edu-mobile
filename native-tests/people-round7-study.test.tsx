@@ -214,7 +214,9 @@ describe('the page of a number (Полина, Артём, Мария, Кирил
 describe('the overview (nine of ten)', () => {
   it('the fractions have their word, and the window of a topic says what they count and which numbers nobody has given', async () => {
     const app = await visit({ as: 'dasha@example.com', url: '/student' });
-    expect(textIn(app, 'home-progress-column')).toBe('засчитано');
+    // … and the sum of them (102 · 7.16).
+    const fractions = idsOf(app, 'home-progress', /^home-progress-topic-/).map((id) => Number(/(\d+)\/\d+$/.exec(textIn(app, id))?.[1]));
+    expect(textIn(app, 'home-progress-column')).toBe(`засчитано ${fractions.reduce((sum, done) => sum + done, 0)}`);
     const [topic] = idsOf(app, 'home-progress', /^home-progress-topic-/);
     const [, done, total] = /(\d+)\/(\d+)$/.exec(textIn(app, topic as string)) ?? [];
     expect(spoken(app, topic as string)).toContain(`Засчитано ${done} из ${total}`);
@@ -311,11 +313,12 @@ describe('«Расписание», «Теория» and «Баллы» (Вер�
     expect(textIn(app, 'schedule-sheet-board-pdf')).toMatch(/^PDF доски · до \d+ [а-я]+$/);
   });
 
-  it('on a tablet the lessons of the picked day stand under it alone, also for one with nothing of his own ahead (Саша)', async () => {
+  // The owner, 02.01.2027 (102 · 1.9): they stood for one row «Сегодня — слева», and five people took the lessons for missing.
+  it('on a tablet the list beside the month has the lessons of the picked day, too, also of one with nothing of his own ahead (Саша)', async () => {
     const app = await visit({ as: 'sasha@example.com', url: '/student/deadlines', device: onTablet, arrange: ({ mock }) => void mock.backend.store.participants.deleteWhere((row) => row.studentId === 'usr_sasha') });
     // Between the two stands how a sign-up goes, with the hints on (the sync of 27.12.2026).
-    expect(textIn(app, 'schedule-lists-panel')).toMatch(/Можно записаться\s*Записаться можно до начала\.[^.]+\.\s*Сегодня — слева\d/);
-    expect(textIn(app, 'schedule-lists-panel')).not.toMatch(/Сегодня\d\d:\d\d/);
+    expect(textIn(app, 'schedule-lists-panel')).toMatch(/Можно записаться\s*Записаться можно до начала\.[^.]+\.\s*Сегодня\s*\d\d:\d\d/);
+    expect(textIn(app, 'schedule-lists-panel')).not.toContain('слева');
   });
 
   it('«Открыть расписание» of a newcomer shows today, whatever day was picked in the calendar before', async () => {
@@ -331,7 +334,7 @@ describe('«Расписание», «Теория» and «Баллы» (Вер�
     });
     const picked = () => idsOf(app, 'schedule-calendar', /^calendar-day-/).filter((id) => (byTestId(app, id)?.props.accessibilityState as { selected?: boolean } | undefined)?.selected);
     const [today] = picked();
-    const other = idsOf(app, 'schedule-calendar', /^calendar-day-/).find((id) => id < (today as string) && !(byTestId(app, id)?.props.accessibilityState as { disabled?: boolean } | undefined)?.disabled) as string;
+    const other = idsOf(app, 'schedule-calendar', /^calendar-day-/).find((id) => id > (today as string)) as string;
     await tap(app, `#${other}`);
     expect(picked()).toEqual([other]);
     await tap(app, '#dock-overview');

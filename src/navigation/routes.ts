@@ -26,7 +26,7 @@
  * │ (mock builds) Demo data   │ /demo                                         │ root stack               │
  * ├───────────────────────────┼───────────────────────────────────────────────┼──────────────────────────┤
  * │ student.home              │ /student                                      │ tab 1 «обзор» (stack)    │
- * │ student.lesson            │ /student/lesson ?number=                      │ tab 2 «занятие»          │
+ * │ student.lesson            │ /student/lesson ?number ?lesson               │ tab 2 «занятие»          │
  * │ student.homeworks         │ /student/homeworks ?gone=1                    │ tab 3 «дз» (stack)       │
  * │ student.deadlines         │ /student/deadlines ?day ?lesson ?signUp=1 ?top=1 │ tab 4 «расписание»    │
  * │ student.theory            │ /student/theory ?topic                        │ tab 5 «теория»           │
@@ -47,7 +47,7 @@
  * │ teacher.student.review    │ /teacher/students/[studentId]/review ?assignmentId │ teacher stack       │
  * │ teacher.student.assign    │ /teacher/students/[studentId]/assign          │ teacher stack, over tabs │
  * │ teacher.student.lessons   │ /teacher/students/[studentId]/lessons         │ teacher stack, over tabs │
- * │ planner.lessonNew         │ /teacher/lessons/new ?studentId ?kind=open    │ teacher stack, over tabs │
+ * │ planner.lessonNew         │ /teacher/lessons/new ?studentId ?kind=open ?day │ teacher stack, over tabs │
  * │ planner.lessonBoard       │ /teacher/lessons/[lessonId]                   │ teacher stack, over tabs │
  * │ planner.draftNew          │ /teacher/homework-plans/new ?lessonId ?studentId │ teacher stack         │
  * │ planner.draftBoard        │ /teacher/homework-plans/[planId]              │ teacher stack, over tabs │
@@ -64,7 +64,7 @@
  * │ developer.journal         │ /developer/panel/journal ?outcome ?days ?section ?actor │ tab 5 (seg. 2) │
  * │ stats.main                │ /developer/panel/statistics ?period ?from ?to ?sort │ tab 5 (seg. 3)     │
  * │ stats.students            │ /developer/panel/statistics/students ?topic ?q │ tab 5 stack, over seg. 3 │
- * │ planner.lessonNew / …     │ /developer/lessons/new ?studentId ?kind, /lessons/[lessonId], /homework-plans/new, /[planId] │ developer stack │
+ * │ planner.lessonNew / …     │ /developer/lessons/new ?studentId ?kind ?day, /lessons/[lessonId], /homework-plans/new, /[planId] │ developer stack │
  * │ teacher.consents          │ /developer/students/consents                  │ developer stack, over tabs│
  * │ teacher.student.about     │ /developer/students/[studentId]               │ developer stack, over tabs│
  * │ teacher.student.review    │ /developer/students/[studentId]/review ?assignmentId │ developer stack   │
@@ -147,8 +147,11 @@ export type ScreenParams = {
   "board.pdf": { lessonId: string };
   "lessonCall.main": { lessonId: string };
   "student.home": undefined;
-  /** `number` — the number of the lesson whose card is open (`?number=312`), from the page of that number. */
-  "student.lesson": { number?: string } | undefined;
+  /**
+   * `number` — the number of the lesson whose card is open (`?number=312`), from the page of that number. `lesson` — which of his lessons to open
+   * (`?lesson=`) when two are on at once: open now, it is his choice; else the link is the plain one (102 · 4.14). Untrusted, like every param.
+   */
+  "student.lesson": { number?: string; lesson?: string } | undefined;
   /** `gone` — the homework the student opened was cancelled or is not his (`?gone=1`, the site's redirect). */
   "student.homeworks": { gone?: true } | undefined;
   /** `checked` — opened from a finished check (`?checked=1`): the student came for its result, not for the list of numbers. */
@@ -182,8 +185,10 @@ export type ScreenParams = {
   /**
    * «Новое занятие»: `kind: "open"` = an open lesson with sign-up (`?kind=open`; a `studentId` beside it is only for the way back to
    * «Одному ученику»); otherwise no `studentId` = the student chooser (`planner.getLessonTargets`), with it = the individual lesson form.
+   * `day` — «Составить» under an empty day of the schedule (`?day=2027-01-08`, 102 · 4.3): the form opens with that day and no hour. The page carries it
+   * through its own `replace`s; a day that is over is not handed to it (`composeDayParam`).
    */
-  "planner.lessonNew": { studentId?: string; kind?: "open" };
+  "planner.lessonNew": { studentId?: string; kind?: "open"; day?: string };
   /**
    * `studentId` — whose window to open over the board («Нужен твой взгляд» of the overview); an unknown one changes nothing.
    * `homeworkNumberId` — on which of his numbers; it says nothing without the student.
@@ -400,6 +405,7 @@ function paramsOf(link: AppLink): Record<string, string> {
       break;
     case "student.lesson":
       if (link.number) params.number = link.number;
+      if (link.lesson) params.lesson = link.lesson;
       break;
     case "student.homeworks":
       if (link.gone) params.gone = "1";
@@ -449,12 +455,15 @@ function paramsOf(link: AppLink): Record<string, string> {
       params.topicId = link.topicId;
       params.number = link.number;
       break;
-    case "planner.lessonNew":
+    case "planner.lessonNew": {
       // SPEC-GAP: an open lesson has no student, and the site's kind switch drops `studentId` (93-sync-lessons §2.5.1). Here it is carried
       // along, ignored by the open form: a look at «Открытое» and back asked the teacher again whom the lesson is for (round 10).
       if (link.kind === "open") params.kind = "open";
       if (link.studentId) params.studentId = link.studentId;
+      const day = dayParam(link.day);
+      if (day) params.day = day;
       break;
+    }
     case "planner.lessonBoard":
       params.lessonId = link.lessonId;
       if (link.studentId) {
@@ -526,11 +535,11 @@ export function homeHref(role: UserRole): AppHref {
 
 /**
  * Where «back» of a lesson's full-screen route leads when a link opened it by itself (96 §4.2): the screen the role
- * finds the lesson on. The PDF of a past lesson is in the student's schedule, its call on the running lesson.
+ * finds the lesson on. The PDF of a past lesson is in the student's schedule, its call on the running lesson — that very one of two (102 · 4.14).
  */
 export function lessonParentLink(screen: "board.pdf" | "lessonCall.main", role: UserRole, lessonId: string): AppLink {
   if (role !== "STUDENT") return { screen: "planner.lessonBoard", lessonId };
-  return { screen: screen === "board.pdf" ? "student.deadlines" : "student.lesson" };
+  return screen === "board.pdf" ? { screen: "student.deadlines" } : { screen: "student.lesson", lesson: lessonId };
 }
 
 export type NavigationPlan =
@@ -677,6 +686,15 @@ export function panelTabParam(value: RawParam): DeveloperPanelTab {
 export function dayParam(value: RawParam): string | undefined {
   const day = stringParam(value)?.trim();
   return day && parseDayKey(day) ? day : undefined;
+}
+
+/**
+ * `day` of «Новое занятие» (102 · 4.3): a day a lesson can still be given on. One that is over — an old link, a tab of the browser left open since
+ * yesterday — is dropped: the form is then the plain one. `today` — the day of the device (`zonedDayKey`), the clock the day was picked on.
+ */
+export function composeDayParam(value: RawParam, today: string): string | undefined {
+  const day = dayParam(value);
+  return day !== undefined && day >= today ? day : undefined;
 }
 
 /**
@@ -836,7 +854,6 @@ export function parseAppLink(raw: unknown): AppLink | null {
   const data = raw as Record<string, unknown>;
   switch (data.screen) {
     case "student.home":
-    case "student.lesson":
     case "teacher.home":
     case "teacher.students":
     case "content.topics":
@@ -845,6 +862,10 @@ export function parseAppLink(raw: unknown): AppLink | null {
     case "shell.settings":
     case "shell.notifications":
       return { screen: data.screen };
+    case "student.lesson": {
+      const lesson = text(data.lesson);
+      return lesson ? { screen: "student.lesson", lesson } : { screen: "student.lesson" };
+    }
     case "student.homeworks":
       return data.gone === true ? { screen: "student.homeworks", gone: true } : { screen: "student.homeworks" };
     case "student.info":

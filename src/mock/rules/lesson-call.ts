@@ -321,7 +321,15 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
       .some((row) => row.id !== lessonId && row.kind === "LESSON" && deriveLessonStatus(row, core.now()) === "ACTIVE");
   }
 
-  /** Who is in the call now, leaders first, then by name; `viewer` is never shown as a scripted person. */
+  /**
+   * The name of a person of the call as the viewer reads it (102, call-names): a PUPIL reads the other pupils as on the whiteboard of this lesson,
+   * «Артём К.», and the leaders whole, as every page of his calls his teacher; the staff read whole names. Made at every read: who is let in or removed
+   * in between changes what «Анна К.» has to say.
+   */
+  const nameFor = (lessonId: string, viewerId: string | null, person: Pick<LessonCallParticipant, "id" | "name" | "role">): string =>
+    person.role === "student" && q.student(viewerId) ? q.shortNameIn(lessonId, person) : person.name;
+
+  /** Who is in the call now, leaders first, then by the whole name; `viewer` is never shown as a scripted person. */
   function peopleIn(lesson: Lesson, viewerId: string | null): LessonCallParticipant[] {
     const room = rooms.get(lesson.id);
     const people = new Map<string, LessonCallParticipant>();
@@ -333,7 +341,9 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
       ? room.script.people()
       : expectedInCall(actorsOf(lesson, new Set([...people.keys(), ...(viewerId ? [viewerId] : [])])), core.now());
     for (const { id, name, role } of scripted) if (id !== viewerId && !people.has(id)) people.set(id, { id, name, role });
-    return [...people.values()].sort((left, right) => Number(right.role === "leader") - Number(left.role === "leader") || compareByName(left, right));
+    return [...people.values()]
+      .sort((left, right) => Number(right.role === "leader") - Number(left.role === "leader") || compareByName(left, right))
+      .map((person) => ({ ...person, name: nameFor(lesson.id, viewerId, person) }));
   }
 
   // ───────────────────────────── the room ─────────────────────────────
@@ -464,7 +474,10 @@ export function createLessonCallRooms(core: MockCore, deps: MockLessonCallDeps):
         }),
       );
     const real = new Set([viewerId, ...others.map((person) => person.id)]);
-    return [...others, ...(room.script?.people() ?? []).filter((person) => !real.has(person.id))];
+    return [...others, ...(room.script?.people() ?? []).filter((person) => !real.has(person.id))].map((person) => ({
+      ...person,
+      name: nameFor(room.lessonId, viewerId, person),
+    }));
   }
 
   async function connect(lessonId: string, pass: LessonCallPass): Promise<DemoCallConnection> {

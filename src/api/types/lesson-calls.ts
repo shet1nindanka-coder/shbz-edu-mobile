@@ -33,7 +33,10 @@ export type LessonCallPage = LessonCallView & {
   title: string;
   /** False: calls are off, or this lesson's leaders are not among the selected teachers. Everything below is then empty. */
   enabled: boolean;
-  /** Who is in the call; [] unless `phase === "open"`. */
+  /**
+   * Who is in the call; [] unless `phase === "open"`. For a student the other STUDENTS have short names, «Артём К.», word for word as on the whiteboard
+   * of that lesson; the leaders keep their whole name, and the staff get whole names of everybody (102, call-names).
+   */
   people: LessonCallParticipant[];
   /** Device tag of the caller's own connection, null when he is not in the call. */
   myDevice: string | null;

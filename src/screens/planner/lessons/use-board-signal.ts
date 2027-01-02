@@ -45,9 +45,9 @@ export type ClassRowView = {
    * отмечена», which is left for the teacher to do. Null — there were numbers: «4/9» says it.
    */
   attendance: { text: string; toMark: boolean } | null;
-  /** The figure on the right: marked / counted of all; null — no numbers, or the lesson is still ahead. */
+  /** The figure on the right: how many of all his numbers count as done; null — no numbers, or the lesson is still ahead. */
   figure: string | null;
-  /** The figure counts what counts as done (a finished lesson), and there is something: the check stands before it. «✓ 0/2» read as done. */
+  /** There is something that counts: the check stands before the figure. «✓ 0/2» read as done. */
   counted: boolean;
   signal: SignalView | null;
   /** Everything the row shows and does not show, in words. */
@@ -170,12 +170,13 @@ export function useBoardSignals() {
     const saysNumbers = signal?.kind === 'noNumbers' || signal?.kind === 'planFailed' || signal?.kind === 'planPending' || signal?.kind === 'away';
     const noNumbers = !finished && row.total === 0 && !saysNumbers ? overview.noNumbers : null;
 
-    const solved = [...row.main, ...row.extra].filter((segment) => segment === 'SOLVED' || segment === 'PARTIAL').length;
-    const done = live ? row.marked : solved;
+    // [MOBILE] (102 · 3.2) One figure before and after the end: green and yellow. The site counts the marked ones while the lesson runs (`row.marked` of
+    // the ported overview, not read here): «7/9» of a student with three red ones was taken for solved, and fell to «4/9» when the lesson was over.
+    // What is left to mark is said by the signal under the name and by the outlined parts of his scale.
+    const done = [...row.main, ...row.extra].filter((segment) => segment === 'SOLVED' || segment === 'PARTIAL').length;
     const figure = row.total > 0 && (live || finished) ? `${done}/${row.total}` : null;
-    const count = format(overview.count, { done, total: row.total });
     // In words: the «3/7» the eye reads would be spoken as a fraction.
-    const figureText = row.total > 0 && (live || finished) ? format(live ? overview.marked : m.planner.lessonBoard.countedTotal, { count }) : size;
+    const figureText = figure !== null ? format(m.planner.lessonBoard.countedTotal, { count: format(overview.count, { done, total: row.total }) }) : size;
     const presence = live
       ? row.joinedAt
         ? format(t.inClassSince, { time: formatClockTime(row.joinedAt, locale, zone) })
@@ -192,7 +193,7 @@ export function useBoardSignals() {
       noNumbers,
       attendance,
       figure,
-      counted: finished && figure !== null && done > 0,
+      counted: figure !== null && done > 0,
       signal: lost ?? view,
       label: [
         row.studentName,

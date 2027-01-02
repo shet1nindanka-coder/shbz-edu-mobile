@@ -67,15 +67,16 @@ export type ListCardTitleProps = {
   first?: boolean;
   /** Horizontal padding, as of the rows under it. `ListCard` knows it; elsewhere the default is `useRowInset()`, else the card padding. */
   inset?: number;
-  /** One mark at the right edge: a button, a chip, the time of a snapshot. Never a count. */
+  /** One mark at the right edge: a button, a chip, the time of a snapshot. Never a count, but for «Мой прогресс» (below). */
   right?: ReactNode;
   testID?: string;
 };
 
 /**
  * The title of a card of rows, or of one of its equal parts («Мои занятия», «Можно записаться») — INSIDE the card, on the
- * left edge of its rows (98 §3.2). It has no count: what is on the screen is not counted. The row before a second title
- * keeps its hairline. A part that is subordinate to a title above it in the same surface is a `SectionCaption`.
+ * left edge of its rows (98 §3.2). It has no count: what is on the screen is not counted. The one exception is «засчитано 10» of the
+ * student's «Мой прогресс», the sum of its column, which is not on the screen (owner 02.01.2027, 102 · 7.16); no other title takes it for a
+ * leave. The row before a second title keeps its hairline. A part that is subordinate to a title above it in the same surface is a `SectionCaption`.
  */
 export function ListCardTitle({ children, first = false, inset, right, testID }: ListCardTitleProps) {
   const theme = useTheme();

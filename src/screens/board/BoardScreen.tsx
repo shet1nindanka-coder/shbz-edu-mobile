@@ -27,7 +27,7 @@ import { BOARD_ISLAND, boardInsets } from './board-insets';
 import { openingSheet, recallBoard } from './board-memory';
 import { BoardNotFound } from './board-not-found';
 import { BOARD_DESK } from './board-palette';
-import { SheetGrid, SheetPaper } from './board-paper';
+import { SheetClip, SheetGrid, SheetPaper, SheetShade } from './board-paper';
 import { BoardRoom } from './board-room';
 import { boardPlace } from './board-kept-outbox';
 import { useOwnSheet } from './use-own-sheet';
@@ -71,7 +71,11 @@ function LoadingSheet({ onBack }: Pick<BoardScreenProps, 'onBack'>) {
   return (
     <View style={styles.desk} testID="board-loading">
       <SheetPaper view={view} width={width} height={height} />
-      <SheetGrid view={view} width={width} height={height} />
+      <SheetClip view={view} width={width} height={height}>
+        <SheetGrid view={view} width={width} height={height} />
+        {/* As on the board: a white sheet that went grey a second later would flash. */}
+        <SheetShade />
+      </SheetClip>
       <View style={[styles.topRow, { top: insets.top + gap, left: insets.left + gap, right: insets.right + gap }]}>
         <BoardIsland>
           <BoardToolButton icon="back" label={t.back} onPress={onBack} testID="board-loading-back" />

@@ -32,9 +32,9 @@ export type ParticipantRowProps = {
  * there is neither scale nor «3/7»: «Логарифмы · 7 номеров» under the name, and «номеров пока нет» in ink under who has none, so that he
  * is seen among the others the day before. The whole row opens the student's numbers.
  *
- * After the lesson the figure counts what counts as done — green and yellow — and has a check before it, when there is anything: a minute
- * earlier the same «7/9» counted what was marked, and «4/9» in its place read as lost marks. Without numbers the row says whether he was
- * there: three bare names were all that was left of such a lesson.
+ * The figure counts what counts as done — green and yellow — and has a check before it, when there is anything, while the lesson runs and after
+ * it alike (102 · 3.2): «7/9» of the marked ones read as solved, and «4/9» in its place a minute later as lost marks. After a lesson without
+ * numbers the row says whether he was there: three bare names were all that was left of such a lesson.
  */
 export function ParticipantRow({ row, view, unseen, lessonStatus, planPending, selected = false, divider = true, onPress }: ParticipantRowProps) {
   const styles = useStyles();

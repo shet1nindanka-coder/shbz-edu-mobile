@@ -9,6 +9,7 @@ import type { ComposeBoardTopic, HomeworkPlanBoardModel, HomeworkPlanItem, Homew
 import {
   buildDraftInput,
   clampDailyMinutes,
+  countedToLeave,
   countIssuable,
   countIssued,
   deadlineReady,
@@ -29,6 +30,7 @@ import {
   draftTotalTime,
   formPickerTopics,
   givenHomework,
+  groupPickerTopics,
   homeworkGivenTo,
   issueOutcomeOf,
   issuedText,
@@ -37,6 +39,7 @@ import {
   markDraftIssued,
   markDraftParticipantPending,
   markDraftUnissued,
+  namesInLine,
   otherDraftsOf,
   replaceDraftItems,
   sameDraftSeed,
@@ -106,12 +109,14 @@ const boardOf = (participants: HomeworkPlanParticipant[]): HomeworkPlanBoardMode
 
 // ───────────────────────────── list ─────────────────────────────
 
-const students = (count: number) => `${count} уч.`;
+const AND_MORE = "и ещё {n}";
+const plain = (text: string | null | undefined) => (text ?? "").replaceAll("\u00a0", " ");
 const plan = (patch: Partial<Parameters<typeof draftRowName>[0] & Parameters<typeof draftRowMark>[0]> = {}) => ({
   title: "ДЗ · Логарифмы",
   topicTitle: "Логарифмы",
   soloStudentName: null,
   soloItemsCount: null,
+  studentNames: ["Вера Гришина", "Кирилл Зайцев", "Саша Ким"],
   participantsCount: 3,
   failedCount: 0,
   pendingCount: 0,
@@ -119,15 +124,32 @@ const plan = (patch: Partial<Parameters<typeof draftRowName>[0] & Parameters<typ
   ...patch,
 });
 
-test("draftRowName: one student is the title and the topic goes to the caption; several — the title and how many", () => {
-  assert.deepEqual(draftRowName(plan({ soloStudentName: "Илья Смирнов", participantsCount: 1 }), students), { title: "Илья Смирнов", fact: "Логарифмы" });
+test("draftRowName: a draft is called by its students, and the caption begins with its topic or a title of its own", () => {
+  const solo = (patch: Parameters<typeof plan>[0] = {}) => plan({ soloStudentName: "Илья Смирнов", studentNames: ["Илья Смирнов"], participantsCount: 1, ...patch });
+  assert.deepEqual(draftRowName(solo(), AND_MORE), { title: "Илья Смирнов", fact: "Логарифмы" });
   // Before the first pick there is no topic: the caption keeps what the title was.
-  assert.deepEqual(draftRowName(plan({ soloStudentName: "Илья Смирнов", participantsCount: 1, topicTitle: null, title: "ДЗ" }), students), { title: "Илья Смирнов", fact: "ДЗ" });
+  assert.deepEqual(draftRowName(solo({ topicTitle: null, title: "ДЗ" }), AND_MORE), { title: "Илья Смирнов", fact: "ДЗ" });
   // A title of its own is what the page of the draft is called; an automatic one in the other language is one too.
-  const factOf = (title: string) => draftRowName(plan({ soloStudentName: "Мария Волкова", participantsCount: 1, title }), students).fact;
+  const factOf = (title: string) => draftRowName(solo({ title }), AND_MORE).fact;
   assert.deepEqual(["Добор по теме", "Homework · Logarithms", "Homework", "ДЗ на каникулы"].map(factOf), ["Добор по теме", "Логарифмы", "Логарифмы", "ДЗ на каникулы"]);
-  assert.deepEqual(draftRowName(plan(), students), { title: "ДЗ · Логарифмы", fact: "3 уч." });
-  assert.deepEqual(draftRowName(plan({ participantsCount: 0 }), students), { title: "ДЗ · Логарифмы", fact: null });
+
+  // Several (102 · 2.1): «3 ученика» on one topic twice could not be told apart.
+  assert.deepEqual(draftRowName(plan(), AND_MORE), { title: "Вера, Кирилл, Саша", fact: "Логарифмы" });
+  assert.deepEqual(draftRowName(plan({ title: "Закрепление занятия" }), AND_MORE), { title: "Вера, Кирилл, Саша", fact: "Закрепление занятия" });
+  const five = ["Вера Гришина", "Кирилл Зайцев", "Саша Ким", "Тимур Новиков", "Яна Титова"];
+  assert.equal(plain(draftRowName(plan({ studentNames: five, participantsCount: 5 }), AND_MORE).title), "Вера, Кирилл, Саша и ещё 2");
+  // Nobody in it; an answer kept by an older build, or the site's own for now, has no names.
+  assert.deepEqual(draftRowName(plan({ participantsCount: 0, studentNames: [] }), AND_MORE), { title: "ДЗ · Логарифмы", fact: null });
+  assert.deepEqual(draftRowName({ ...plan(), studentNames: undefined }, AND_MORE), { title: "ДЗ · Логарифмы", fact: null });
+});
+
+test("namesInLine: first names, full ones where two share the first, three and how many more; a name is not torn", () => {
+  const said = (...names: string[]) => namesInLine(names, AND_MORE);
+  assert.equal(said("Вера Гришина"), "Вера");
+  assert.equal(said("Вера Гришина", "Кирилл Зайцев"), "Вера, Кирилл");
+  assert.equal(said("Артём Белов", "Артём Жуков", "Кирилл Зайцев"), "Артём\u00a0Белов, Артём\u00a0Жуков, Кирилл");
+  assert.equal(said("Вера Гришина", "Кирилл Зайцев", "Саша Ким", "Тимур Новиков"), "Вера, Кирилл, Саша и\u00a0ещё\u00a01");
+  assert.equal(said(), "");
 });
 
 test("draftMade: when a draft was made, in the row of one that has waited for two weeks (Игорь, round 9)", () => {
@@ -196,11 +218,11 @@ test("draftFormReady: a deadline ahead, somebody to give it to and — by hand �
   assert.equal(draftFormReady({ ...state, mode: "manual", numberIds: ["num_1"] }, now), true);
 });
 
-test("clampDailyMinutes: 15..240, default 60 for garbage", () => {
+test("clampDailyMinutes: 15..240; for garbage what the form offers, not the server's hour (102 · 10.6)", () => {
   assert.equal(clampDailyMinutes(5), 15);
   assert.equal(clampDailyMinutes(500), 240);
   assert.equal(clampDailyMinutes(62.4), 62);
-  assert.equal(clampDailyMinutes(Number.NaN), 60);
+  assert.equal(clampDailyMinutes(Number.NaN), 30);
 });
 
 test("buildDraftInput: device wall clock → ISO instant, no title and no topic, the source lesson when present", () => {
@@ -220,12 +242,13 @@ test("buildDraftInput: device wall clock → ISO instant, no title and no topic,
   });
 });
 
-test("buildDraftInput: a set picked by hand sends its numbers — no wish, no minutes", () => {
+test("buildDraftInput: a set picked by hand sends its numbers — no wish, but the minutes for the AI that may pick it anew (102 · 10.6)", () => {
   const state = { mode: "manual" as const, deadlineAt: "2026-11-20T18:00", dailyMinutes: 45, teacherNote: "логарифмы", studentIds: ["a"], numberIds: ["num_2", "num_1"] };
   assert.deepEqual(buildDraftInput(state, { sourceLessonId: "les_1" }, MSK), {
     deadlineAt: "2026-11-20T15:00:00.000Z",
     sourceLessonId: "les_1",
     studentIds: ["a"],
+    dailyMinutes: 45,
     numberIds: ["num_2", "num_1"],
   });
 });
@@ -257,27 +280,82 @@ test("draftTotalTime: only the figure is one piece, the words around it may go t
 
 // ───────────────────────────── the number picker ─────────────────────────────
 
-test("formPickerTopics: a counted number is locked with its reason; several students — the bank without marks", () => {
+test("formPickerTopics: for one student a counted number is locked with its reason, and a card says where he has the number already", () => {
   const number = (id: string, status: "GREEN" | "YELLOW" | "RED" | null) => ({ id, number: id, status, lessonMark: "past" as const, inHomeworkUntil: iso(DAY), conditionLatex: null });
   const topics: ComposeBoardTopic[] = [{ id: "t", title: "T", totalNumbers: 4, conditionsLoaded: true, numbers: [number("1", "GREEN"), number("2", "YELLOW"), number("3", "RED"), number("4", null)] }];
-  const member = (id: string) => ({ id, name: id, login: null, aiByNoteOnly: false });
-  const solo = formPickerTopics({ topics, members: [member("a")] }, "уже засчитан");
+  const solo = formPickerTopics(topics, "уже засчитан");
   assert.deepEqual(solo[0]?.numbers.map((entry) => [entry.status, entry.blockedReason]), [["GREEN", "уже засчитан"], ["YELLOW", "уже засчитан"], ["RED", null], [null, null]]);
-  const several = formPickerTopics({ topics, members: [member("a"), member("b")] }, "уже засчитан");
-  assert.ok(several[0]?.numbers.every((entry) => entry.status === undefined && !entry.blockedReason && entry.lessonMark === null && entry.inHomeworkUntil === null));
   // Where the student has the number already; «Уже был на занятии» beside it would say the same lesson twice.
   const noteOf = (id: string) => (id === "4" ? "На занятии сегодня, ещё без отметки" : null);
   const facts = { noteOf, isOnLesson: (id: string) => id === "4" };
-  const noted = formPickerTopics({ topics, members: [member("a")] }, "уже засчитан", facts);
+  const noted = formPickerTopics(topics, "уже засчитан", facts);
   assert.deepEqual(noted[0]?.numbers.slice(2).map((entry) => [entry.note, entry.lessonMark]), [[null, "past"], ["На занятии сегодня, ещё без отметки", null]]);
   // A note about a homework says nothing of a lesson: «Уже был на занятии» of three weeks ago stays beside it.
-  const overdue = formPickerTopics({ topics, members: [member("a")] }, "уже засчитан", { noteOf: () => "Уже в ДЗ до 25 дек., просрочено", isOnLesson: () => false });
+  const overdue = formPickerTopics(topics, "уже засчитан", { noteOf: () => "Уже в ДЗ до 25 дек., просрочено", isOnLesson: () => false });
   assert.deepEqual([overdue[0]?.numbers[2]?.note, overdue[0]?.numbers[2]?.lessonMark], ["Уже в ДЗ до 25 дек., просрочено", "past"]);
-  assert.ok(formPickerTopics({ topics, members: [member("a"), member("b")] }, "уже засчитан", facts)[0]?.numbers.every((entry) => !entry.note));
   // «Есть в запланированном занятии · на занятии завтра, 19:00» would be the same twice; of a lesson the note does not know the mark stays.
   const planned = topics.map((topic) => ({ ...topic, numbers: topic.numbers.map((entry) => ({ ...entry, lessonMark: "planned" as const })) }));
-  const ahead = formPickerTopics({ topics: planned, members: [member("a")] }, "уже засчитан", { noteOf: () => null, isOnLesson: () => false, isOnLessonAhead: (id) => id === "4" });
+  const ahead = formPickerTopics(planned, "уже засчитан", { noteOf: () => null, isOnLesson: () => false, isOnLessonAhead: (id) => id === "4" });
   assert.deepEqual(ahead[0]?.numbers.slice(2).map((entry) => entry.lessonMark), ["planned", null]);
+});
+
+const GROUP_TEXTS = { ...getMobileDictionary("ru").planner.draftNew, andMore: getMobileDictionary("ru").planner.lessonBoard.finish.andMore };
+
+test("groupPickerTopics: several students — the bank without marks, and by name whom a number does not fit (102 · 2.1)", () => {
+  type Marks = Partial<Record<string, "GREEN" | "YELLOW" | "RED" | "ahead">>;
+  const labels = ["1", "2", "3", "4", "5"];
+  const bankOf = (marks: Marks): ComposeBoardTopic[] => [
+    {
+      id: "t",
+      title: "T",
+      totalNumbers: labels.length,
+      conditionsLoaded: true,
+      numbers: labels.map((number) => {
+        const mark = marks[number];
+        return { id: number, number, status: mark === undefined || mark === "ahead" ? null : mark, lessonMark: "past" as const, inHomeworkUntil: mark === "ahead" ? iso(DAY) : null, conditionLatex: null };
+      }),
+    },
+  ];
+  // 1 — counted for all; 2 — for one; 3 — for two; 4 — a homework ahead of all; 5 — of one, beside a red mark of another.
+  const vera = { name: "Вера Гришина", topics: bankOf({ 1: "GREEN", 2: "YELLOW", 3: "GREEN", 4: "ahead", 5: "ahead" }) };
+  const kirill = { name: "Кирилл Зайцев", topics: bankOf({ 1: "YELLOW", 3: "GREEN", 4: "ahead", 5: "RED" }) };
+  const sasha = { name: "Саша Ким", topics: bankOf({ 1: "GREEN", 2: "ahead", 4: "ahead" }) };
+  const numbers = (...members: Parameters<typeof groupPickerTopics>[1]) => groupPickerTopics(bankOf({ 5: "GREEN" }), members, GROUP_TEXTS)[0]!.numbers;
+  const said = (...members: Parameters<typeof groupPickerTopics>[1]) => numbers(...members).map((entry) => entry.blockedReason ?? entry.note ?? null);
+
+  const three = numbers(vera, kirill, sasha);
+  assert.deepEqual(said(vera, kirill, sasha), ["Уже засчитан всем", "Вера не получит: уже засчитан", "Вера, Кирилл не получат: уже засчитан", "Уже в ДЗ: Вера, Кирилл, Саша", "Уже в ДЗ: Вера"]);
+  // Only what is counted for all is locked; what all have at home goes into the fold «Уже заданы», what some have does not.
+  assert.deepEqual(three.map((entry) => [Boolean(entry.blockedReason), entry.given === true]), [[true, false], [false, false], [false, false], [false, true], [false, false]]);
+  // A mark is said about nobody, the one of the student the form was opened for neither.
+  assert.ok(three.every((entry) => entry.status === undefined && entry.lessonMark === null && entry.inHomeworkUntil === null));
+
+  // With one of them gone a number that was counted for the others is locked again.
+  assert.equal(said(vera, kirill)[2], "Уже засчитан всем");
+  // A form that could not be read: nothing is said about him, and nothing is «for all».
+  assert.deepEqual(said(vera, { ...kirill, topics: null })[0], "Вера не получит: уже засчитан");
+  assert.equal(said({ ...vera, topics: null }, { ...kirill, topics: null }).every((text) => text === null), true);
+  // Nobody is ticked: the bare bank.
+  assert.ok(numbers().every((entry) => entry.status === undefined && !entry.blockedReason && !entry.note && !entry.given));
+  // Two of one first name: who of them is said, also where only one is named.
+  assert.equal(plain(said(vera, { name: "Вера Котова", topics: bankOf({}) })[1]), "Вера Гришина не получит: уже засчитан");
+  // From the fourth name on they are counted.
+  const many = ["Анна", "Борис", "Вера", "Глеб", "Даша"].map((name) => ({ name, topics: bankOf({ 1: "GREEN" }) }));
+  assert.equal(plain(said(...many, { name: "Егор", topics: bankOf({}) })[0]), "Анна, Борис, Вера и ещё 2 не получат: уже засчитан");
+});
+
+test("countedToLeave: whose set made by hand has to lose what he has counted, and what stays of it (102 · 2.1)", () => {
+  const items = [item("112"), item("118"), item("204")];
+  const leave = countedToLeave([
+    participant("nothing", { items }),
+    participant("some", { items, statuses: { num_112: "GREEN", num_118: "YELLOW", num_204: "RED", num_999: "GREEN" } }),
+    participant("all", { items: [item("112")], statuses: { num_112: "GREEN" } }),
+    participant("empty", { items: [], statuses: { num_112: "GREEN" } }),
+  ]);
+  assert.deepEqual(leave, [
+    { participantId: "some", rest: ["num_204"], known: ["num_112", "num_118", "num_204"] },
+    { participantId: "all", rest: [], known: ["num_112"] },
+  ]);
 });
 
 const formOf = (members: { id: string; name: string }[], topics: ComposeBoardTopic[]) => ({ members: members.map((member) => ({ ...member, login: null, aiByNoteOnly: false })), topics });
@@ -293,7 +371,8 @@ const LOGS = composeTopic("top_log", "Логарифмические уравн�
 
 test("draftFormStart: the fields of a form handed over by another screen; nothing handed over — the form's own defaults", () => {
   const now = new Date(NOW);
-  const empty = { deadlineAt: "", dailyMinutes: 60, teacherNote: "", numberIds: [], mode: null };
+  // Half an hour a day is what the app offers (102 · 10.6); the server takes an hour when nothing is sent.
+  const empty = { deadlineAt: "", dailyMinutes: 30, teacherNote: "", numberIds: [], mode: null };
   const form = formOf([POLINA], [LOGS]);
   assert.deepEqual(draftFormStart(null, form, now, MSK), empty);
   // The same wish for somebody else: the student is not named, any will do; the deadline is shown on the device's clock.

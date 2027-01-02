@@ -11,6 +11,7 @@ import { useI18n } from '@/i18n';
 import { navigateTo } from '@/navigation/navigate';
 import { linkAfterSignIn } from '@/navigation/pending-link';
 import { sessionBottomRoute } from '@/navigation/root-stack';
+import { liveLessonQuery } from '@/services/live-lesson';
 import {
   localNotifications,
   planHomeworkReminders,
@@ -25,6 +26,7 @@ import { useRealtimeBridge } from '@/services/realtime';
 import { HomeworkCheckFollower } from './homework-check-follower';
 import { useKeepLessonMoves } from './lesson-moves';
 import { useKeepLessonRecords } from './lesson-records';
+import { NewcomerHints } from './newcomer-hints';
 import { usePreferences } from './preferences-provider';
 import { useOpenRole, useSession } from './session-provider';
 import { useKeepUnsentPhotos } from './unsent-photos';
@@ -40,7 +42,8 @@ const DUE_CALLS = { scope: 'all', show: STUDENT_LIST_MAX } as const;
 
 /**
  * Background work of the shell while a user is signed in (00 §3.2 "Background calls"): the realtime
- * bridge, the local reminders, the check of a student's homework, his moved lessons, his unsent photos and what opens after a sign-in. Renders nothing.
+ * bridge, the local reminders, the check of a student's homework, his moved lessons, his unsent photos, the hints of a new one and what opens after a
+ * sign-in. Renders nothing.
  */
 export function ShellEffects() {
   const { user, landing } = useSession();
@@ -55,6 +58,7 @@ export function ShellEffects() {
       {role === 'STUDENT' ? <LessonMoveKeeper /> : null}
       {role === 'STUDENT' ? <LessonRecordKeeper /> : null}
       {role === 'STUDENT' ? <UnsentPhotosKeeper /> : null}
+      {role === 'STUDENT' && user ? <NewcomerHints key={user.id} userId={user.id} /> : null}
       {landing ? <SignInLanding role={role} /> : null}
     </>
   );
@@ -123,8 +127,7 @@ function ReminderSync() {
     refetchInterval: REMINDER_REPLAN_MS,
   });
   const lesson = useQuery({
-    queryKey: qk('studentWork', 'getLiveLesson'),
-    queryFn: () => api.studentWork.getLiveLesson(),
+    ...liveLessonQuery(api),
     enabled: wantLesson,
     refetchInterval: REMINDER_REPLAN_MS,
   });

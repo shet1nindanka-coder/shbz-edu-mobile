@@ -3,8 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { failedActionText, isNetworkError, isNotFoundError, qk, useApi } from '@/api';
 import type { HomeworkPlanBoardModel, HomeworkPlanItem, HomeworkPlanParticipant, ParticipantPlanRequest } from '@/api/types';
-import { META_LIMITS, POLLING } from '@/api/types/limits';
+import { POLLING } from '@/api/types/limits';
 import { useRetryWait } from '@/components/retry-wait';
+import { OFFERED_DAILY_MINUTES } from '@/domain/homework-plan';
 import { serverClockOffset } from '@/domain/server-clock';
 import { format, plural, useI18n } from '@/i18n';
 
@@ -311,7 +312,7 @@ export function useDraftBoard(planId: string) {
       // The words of a whole set begin the next request of it. An empty one repeats what was asked before, an edit is about
       // single numbers. One student's own request is not the wish of the others.
       if (params && !('edit' in params) && params.teacherNote !== '') {
-        const minutes = wishFor(participantId)?.minutes ?? META_LIMITS.homeworkDailyMinutes.default;
+        const minutes = wishFor(participantId)?.minutes ?? OFFERED_DAILY_MINUTES;
         rememberWish(data?.participants.length === 1 ? planId : participantId, { note: params.teacherNote, minutes });
       }
       noteEditWish(queryClient, participantId, params);

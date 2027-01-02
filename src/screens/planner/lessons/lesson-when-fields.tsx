@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { View } from 'react-native';
 
 import { META_LIMITS } from '@/api/types/limits';
@@ -13,12 +14,25 @@ import { DurationStepper } from './duration-stepper';
 import { lessonSlot, type LessonWhen } from './new-lesson-logic';
 import type { NoticeReveal } from './use-notice-reveal';
 
+/** What a form of a new lesson is told by its page (102 · 4.3). */
+export type LessonDayProps = {
+  /** The day of the schedule the lesson is composed for: the form opens with it, without an hour. */
+  day?: string;
+  /** A start has been picked, or cleared: the page follows its day. */
+  onPickStart: (startsAt: string) => void;
+};
+
 export type LessonWhenFieldsProps = {
   value: LessonWhen;
   onChange: (patch: Partial<LessonWhen>) => void;
   /** The date sheet, which the form's button «Поставить время» opens too. */
   dateOpen: boolean;
   onDateOpenChange: (open: boolean) => void;
+  /**
+   * The day of the schedule the form was opened for (102 · 4.3). While it is all that stands in the field and nobody has touched it, the missing
+   * hour is no mistake of his: the main button asks for it, and the red line stays away.
+   */
+  askedDay?: string;
   /** Whose lesson it is: he may be busy at that time with another teacher. */
   student?: { id: string; name: string };
   reveal?: NoticeReveal;
@@ -34,12 +48,14 @@ export type LessonWhenFieldsProps = {
  * The empty title shows the name the lesson gets without one, with the picked day in it: an example («суббота 18:00») beside a picked
  * Friday read as a mistake of the app.
  */
-export function LessonWhenFields({ value, onChange, dateOpen, onDateOpenChange, student, reveal, disabled = false, testID }: LessonWhenFieldsProps) {
+export function LessonWhenFields({ value, onChange, dateOpen, onDateOpenChange, askedDay, student, reveal, disabled = false, testID }: LessonWhenFieldsProps) {
   const styles = useStyles();
   const { dict, locale, zone } = useI18n();
   const t = dict.planner.lessonCreateForm;
   const dateTimeLabels = useDateTimeLabels();
   const slot = lessonSlot(value, zone);
+  const [touched, setTouched] = useState(false);
+  const untouched = !touched && askedDay !== undefined && value.startsAt === askedDay;
   return (
     <View style={styles.fields}>
       <DateTimeField
@@ -49,12 +65,14 @@ export function LessonWhenFields({ value, onChange, dateOpen, onDateOpenChange, 
         today={() => zonedDayKey(Date.now(), zone)}
         requireTime
         placeholder={t.dateTimePlaceholder}
-        labels={dateTimeLabels}
+        labels={untouched ? { ...dateTimeLabels, timeRequired: undefined } : dateTimeLabels}
         locale={locale}
         open={dateOpen}
         onOpenChange={(open) => {
           onDateOpenChange(open);
-          if (!open) reveal?.reveal();
+          if (open) return;
+          setTouched(true);
+          reveal?.reveal();
         }}
         disabled={disabled}
         testID={`${testID}-starts-at`}

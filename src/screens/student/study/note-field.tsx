@@ -30,13 +30,13 @@ export type NoteFieldProps = {
 
 /**
  * The student's question to the teacher — the site's personal note (02 S3, §4.7): a two-line sticker, 240 characters at most,
- * saved by itself — on a typing pause, on blur and when the screen goes away. Clearing the text deletes the note, and «Вернуть» brings
- * it back. The field has one name: the placeholder while it is empty, «Учитель видит этот вопрос» under it (`NoteFooter`) once its text
- * is saved.
+ * saved by itself: on the phone at every pause, and sent when he has finished — on blur, when the screen or the app goes away (`useNoteEditor`).
+ * Clearing the text deletes the note, and «Вернуть» brings it back. The field has one name: the placeholder while it is empty, «Учитель видит
+ * этот вопрос» under it (`NoteFooter`) once its text is saved.
  * A question is a row, «Спросить учителя», until it is pressed or something is written, as on the card of the number in its homework: right
  * under a statement an empty box was taken for the place of the answer, here as there (Глеб, round 8).
- * A number that stands in no homework has a note that nobody else reads: the field says so before a word is typed, and under what
- * has been written — at the lesson that is on also where to ask instead.
+ * A number that stands in no homework has a note that nobody else reads, and that is sent at every pause: the field says so before a word is
+ * typed, and under what has been written — at the lesson that is on also where to ask instead.
  * Mount it with `key={homeworkNumberId}`: the draft belongs to one problem.
  */
 export function NoteField({ homeworkNumberId, number, serverNote, reaches, atLesson = false, open, onOpen, onFocus }: NoteFieldProps) {
@@ -44,7 +44,7 @@ export function NoteField({ homeworkNumberId, number, serverNote, reaches, atLes
   const { m } = useI18n();
   const t = m.student.note;
   const own = reaches === false;
-  const editor = useNoteEditor(homeworkNumberId, serverNote, t.failed);
+  const editor = useNoteEditor(homeworkNumberId, serverNote, t.failed, { question: !own });
   // The server's wait is the editor's own gate (a duration: a clock set back does not lengthen it), so
   // «Повторить» appears exactly when it can send.
   const wait = editor.error ? editor.waitSeconds : 0;

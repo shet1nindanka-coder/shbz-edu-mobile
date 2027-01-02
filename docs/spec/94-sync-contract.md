@@ -41,7 +41,7 @@ New in this sync:
 | 09.12.2026 | Journal: filter by **sections**, several at once; more events are written; the panel's pages switch through the header title | R23, developer C3 |
 | 09.12.2026 | Parent-call form: day choice (today / yesterday / another date, ≤ 60 days back); the form stays open until fresh data arrive | teacher-students §2.12 |
 | 09.12.2026 | Interface preferences belong to a user (prefs owner) | shell §3.8 |
-| 09.12.2026 | Homework PDF name «ДЗ 1 · Тема — до 12 декабря.pdf» | student §2.10 |
+| 09.12.2026 | Homework PDF name «ДЗ 1 · Тема — до 12 декабря.pdf» (CORRECTION (102 · 1.10): the first of a topic without a number) | student §2.10 |
 | 09.12.2026 | Brand from the dictionary (`dict.brand`) | shell §2.7 |
 | 10.12.2026 | Statistics is **replaced** wholesale: pulse, teachers, students at risk, footer; period «Эта неделя / 30 дней» | R23 |
 | 14.12.2026 | Server state and an external availability monitor on the panel's «Статус» tab | R24 |

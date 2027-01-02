@@ -16,9 +16,10 @@ import type { QueryClient } from '@tanstack/react-query';
 
 import { errorText, hasErrorCode, isNetworkError, isNotFoundError, isSessionExpired, retryAfterOf } from '@/api/errors';
 import type { ApiClient } from '@/api/client';
-import type { AttachedPhoto, GetHomeworkResponse, GetHomeworksResponse, GetLessonResponse, PhotoUpload } from '@/api/types';
+import type { AttachedPhoto, GetHomeworkResponse, GetHomeworksResponse, GetLessonResponse, PhotoUpload, ScheduleResponse } from '@/api/types';
 import { LESSON_SUBMISSION_MAX_TOTAL_BYTES } from '@/domain/lesson-live';
 import { alreadyAttached, arrivedShots, batchParts, isTooHeavy, localShots, partBytes, type LocalShot } from '@/domain/photo-batch';
+import { lessonPhase } from '@/domain/schedule-view';
 
 import { mergeLocalWrite } from '../query/merge-local-write';
 import { mergeQueryData } from '../query/merge-query-data';
@@ -66,8 +67,11 @@ export type UnsentPhotoSender = {
   homeworkRead(assignmentId: string, photos: readonly AttachedPhoto[]): void;
   /** The homework is gone, and its shots with it. */
   homeworkGone(assignmentId: string): void;
-  /** The lesson has been read. `fresh` — by the server just now, not a poll or a mark written into an older answer. */
-  lessonRead(lesson: Pick<GetLessonResponse, 'active'>, fresh: boolean): void;
+  /**
+   * The lesson has been read. `fresh` — by the server just now, not a poll or a mark written into an older answer. `isStillOpen` — asked of a lesson
+   * that is not the one in the answer: of two that are on at once the answer brings one, and the shots of the other wait on (102 · 4.14).
+   */
+  lessonRead(lesson: Pick<GetLessonResponse, 'active'>, fresh: boolean, isStillOpen?: (lessonId: string) => boolean): void;
 };
 
 export function createUnsentPhotoSender(deps: {
@@ -250,13 +254,14 @@ export function createUnsentPhotoSender(deps: {
       if (leftOf(assignmentId) === 0) store.note(place, { failure: null, refusal: null });
     },
     homeworkGone,
-    lessonRead({ active }, fresh) {
+    lessonRead({ active }, fresh, isStillOpen = () => false) {
       for (const place of store.places()) {
         if (place.kind !== 'lesson') continue;
         const photos = store.entries(place);
         if (active?.lessonId !== place.lessonId) {
-          // The lesson is over. An answer kept from an earlier run may be older than the shot: it closes nothing.
-          if (fresh) store.remove(photos.map(({ key }) => key));
+          // The lesson is over: none is open, or another one is and this one is not. An answer kept from an earlier run may be older than the shot:
+          // it closes nothing.
+          if (fresh && !(active && isStillOpen(place.lessonId))) store.remove(photos.map(({ key }) => key));
           continue;
         }
         const item = active.items.find(({ id }) => id === place.id);
@@ -279,4 +284,15 @@ export function isFileRefusal(failure: unknown): boolean {
 /** A read of the homework that failed because there is no such homework any more. */
 export function isHomeworkGone(error: unknown): boolean {
   return isNotFoundError(error);
+}
+
+/**
+ * Whether a lesson the live lesson says nothing of still takes solutions: of two that overlap the answer names one, and in the last twenty minutes of a
+ * lesson the next one. By the schedule the app has; not read yet, it is not known, and what he has made is not thrown away for that.
+ */
+export function isOpenInSchedule(schedule: Pick<ScheduleResponse, 'lessons'> | undefined, lessonId: string, now: number): boolean {
+  if (!schedule) return true;
+  const lesson = schedule.lessons.find(({ id }) => id === lessonId);
+  const phase = lesson?.enrolled ? lessonPhase(lesson, now) : null;
+  return phase !== null && phase !== 'upcoming';
 }

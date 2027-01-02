@@ -104,7 +104,10 @@ export interface CallEngine {
   /** Same reference until something changes (`useSyncExternalStore`). Changes of one microtask are one emit. */
   getSnapshot(): CallSnapshot;
 
-  /** Before joining: turns on what was on the last time (the site's `startDevices`). Asks for the permission once. */
+  /**
+   * Before joining: turns on what was on the last time (the site's `startDevices`), for a pupil at first nothing. Asks for the permission once,
+   * and only when the camera is to be on.
+   */
   prepare(): Promise<void>;
   /** From `preview` / `ended`; no-op while connecting or live. Never rejects: a failure is `problem`. */
   join(options?: { takeover?: boolean }): Promise<void>;
@@ -147,5 +150,5 @@ export interface CallEngine {
   pickAudioRoute(): void;
 }
 
-/** The factory of the composition root (`AppRuntime.createCallEngine`). */
-export type CreateCallEngine = (input: { lessonId: string; role: LessonCallRole }) => CallEngine;
+/** The factory of the composition root (`AppRuntime.createCallEngine`). `userId` — whose devices: what was on the last time is his own; null — nobody is known. */
+export type CreateCallEngine = (input: { lessonId: string; role: LessonCallRole; userId: string | null }) => CallEngine;

@@ -11,6 +11,7 @@ import {
   callShape,
   canModerate,
   fitsLine,
+  isUnheard,
   joinBlocked,
   joinButton,
   mainTileOf,
@@ -157,6 +158,12 @@ describe("names on narrow tiles", () => {
     assert.deepEqual(names("Егор Лебедев", "Егор Лебедев"), ["Егор", "Егор"]);
     assert.deepEqual(names("Мария"), ["Мария"]);
   });
+  it("a pupil gets the others short already (102, call-names): nothing is cut twice", () => {
+    assert.deepEqual(names("Анна Петрова", "Артём К.", "Кирилл З."), ["Анна", "Артём", "Кирилл"]);
+    assert.deepEqual(names("Полина М.", "Полина Г."), ["Полина М.", "Полина Г."]);
+    assert.deepEqual(names("Полина Мо.", "Полина Ма."), ["Полина Мо.", "Полина Ма."]);
+    assert.deepEqual(names("Егор Л.", "Егор Л."), ["Егор", "Егор"]);
+  });
   it("a person with a camera and a screen is one person", () => {
     const people = [{ userId: "anna", name: "Анна Петрова" }, { userId: "anna", name: "Анна Петрова" }];
     assert.equal(shortNames(people).get("anna"), "Анна");
@@ -246,6 +253,36 @@ describe("the one message", () => {
     assert.deepEqual([joined(false, false), joined(true, false), joined(false, true), joined(true, true)], ["unseen", "cameraOff", "micOff", null]);
     // The camera is still being opened.
     assert.equal(joined(true, false, true), null);
+  });
+  // 102 · 3.8: a pupil comes in silent. Alone with the teacher he has to find out at once that nobody hears him.
+  it("a pupil alone with his teacher is told that he is not heard, until his microphone has been on once", () => {
+    const silent = (patch: Partial<CallSnapshot> = {}) => snapshot({ micOn: false, cameraOn: false, tiles: [ANNA, ME], ...patch });
+    assert.equal(isUnheard(silent(), "student", false), true);
+    // The teacher shares his screen: that is no second person.
+    assert.equal(isUnheard(silent({ tiles: [ANNA, tile("anna", { role: "leader", screen: true }), ME] }), "student", false), true);
+    const quiet: [string, ReturnType<typeof isUnheard>][] = [
+      ["a teacher", isUnheard(silent(), "leader", false)],
+      ["he has been heard", isUnheard(silent(), "student", true)],
+      ["it is on", isUnheard(silent({ micOn: true }), "student", false)],
+      ["it does not work: the card says so", isUnheard(silent({ micProblem: "denied" }), "student", false)],
+      ["a lesson of several", isUnheard(silent({ tiles: [ANNA, KIRILL, ME] }), "student", false)],
+      ["two leaders", isUnheard(silent({ tiles: [ANNA, tile("igor", { role: "leader" }), ME] }), "student", false)],
+      ["alone with a pupil", isUnheard(silent({ tiles: [KIRILL, ME] }), "student", false)],
+      ["nobody is there", isUnheard(silent({ tiles: [ME] }), "student", false)],
+      ["still on his way", isUnheard(silent({ status: "connecting" }), "student", false)],
+      ["the link is broken", isUnheard(silent({ status: "reconnecting" }), "student", false)],
+    ];
+    for (const [when, told] of quiet) assert.equal(told, false, when);
+  });
+  it("that line takes the place of what is off after joining, and waits for everything that is more important", () => {
+    for (const said of ["unseen", "micOff"] as const) assert.deepEqual(message({ said, unheard: true }), { kind: "unheard" });
+    for (const said of ["cameraOn", "cameraOff", "rotated", "enlarged"] as const) assert.deepEqual(message({ said, unheard: true }), { kind: "said", said });
+    assert.deepEqual(message({ unheard: true, frozen: true, weak: "own" }), { kind: "unheard" });
+    const sharing = { key: "anna:screen", name: "Анна" };
+    assert.deepEqual(message({ unheard: true, sharing }), { kind: "sharing", ...sharing });
+    assert.deepEqual(message({ unheard: true, link: null }), { kind: "link", address: null });
+    assert.deepEqual(message({ unheard: true, snapshot: snapshot({ notice: { kind: "flipFailed", at: 0 } }) }), { kind: "notice", notice: "flipFailed" });
+    assert.deepEqual(message({ said: "unseen", unheard: false }), { kind: "said", said: "unseen" });
   });
   it("a leader's screen that comes behind a pinned picture is told of until the pin is off", () => {
     const screen = tile("anna", { role: "leader", screen: true });

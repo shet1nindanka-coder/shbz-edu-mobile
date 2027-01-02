@@ -43,6 +43,7 @@ describe('«Новое ДЗ» by hand, and the draft it makes (97-sync-staff §2
     await app.settle();
     // The student stands in the field, not under the title; back still leads to the list.
     expect(textAt(app, 'draft-new-student')).toBe('ТНТимур Новиков');
+    expect(textAt(app, 'draft-new-one-more')).toBe('Ещё ученику');
     expect(textAt(app, 'draft-new-app-bar')).toBe('Черновики ДЗНовое ДЗ');
     // Without a deadline the button asks for it and opens the date (round 2 of the test people).
     expect(hasTestId(app, 'draft-new-submit')).toBe(false);
@@ -51,7 +52,7 @@ describe('«Новое ДЗ» by hand, and the draft it makes (97-sync-staff §2
     await tap(app, 'button:Сегодня');
     await tap(app, 'button:Готово');
     await slide(app);
-    expect(textAt(app, 'draft-new-total')).toBe('всего до срока ≈ 1 ч');
+    expect(textAt(app, 'draft-new-total')).toBe('всего до срока ≈ 30 мин');
     // The AI needs nothing more; by hand there has to be a number.
     expect(isDisabled(app, 'draft-new-submit')).toBe(false);
     await tap(app, 'radio:Выбрать вручную');
@@ -68,7 +69,7 @@ describe('«Новое ДЗ» by hand, and the draft it makes (97-sync-staff §2
     const create = jest.spyOn(app.runtime.api.planner, 'createHomeworkPlan');
     await tap(app, '#draft-new-submit');
     await app.settle();
-    expect(create).toHaveBeenCalledWith({ deadlineAt: expect.any(String), studentIds: ['usr_timur'], numberIds: ['num_113', 'num_112'] });
+    expect(create).toHaveBeenCalledWith({ deadlineAt: expect.any(String), studentIds: ['usr_timur'], dailyMinutes: 30, numberIds: ['num_113', 'num_112'] });
     expect(app.path()).toMatch(/^\/teacher\/homework-plans\/hp_/);
     expect(textAt(app, 'draft-board-app-bar')).toContain('ДЗ · Линейные уравнения');
     expect(saidIn(app, 'draft-board-app-bar')).toContain('Черновик · ученик его не видит');
@@ -133,7 +134,9 @@ describe('«Новое ДЗ» by hand, and the draft it makes (97-sync-staff §2
     expect(idsOf(app, /^draft-new-student-/)).toHaveLength(3);
     await tap(app, 'radio:Выбрать вручную');
     // Nobody's mark is said about several students.
-    expect(String(byTestId(app, 'draft-new-numbers-number-112')?.props.accessibilityLabel)).not.toMatch(/отмечено|решено/);
+    const cards = idsOf(app, /^draft-new-numbers-number-/);
+    expect(cards.length).toBeGreaterThan(0);
+    for (const id of cards) expect(String(byTestId(app, id)?.props.accessibilityLabel)).not.toMatch(/отмечено|решено/);
 
     const off = await visit({ as: ANNA, url: '/teacher/homework-plans/new?studentId=usr_ilya', arrange: ({ mock }) => void mock.backend.store.patchSettings({ aiEnabled: false }) });
     expect(textAt(off, 'draft-new-ai-unavailable')).toBe('ИИ-подбор сейчас недоступен — выберите номера вручную.');
@@ -181,7 +184,7 @@ describe('«Черновики ДЗ» (98 §3.5, R18)', () => {
     const app = await visit({ as: ANNA, url: '/teacher/homework-plans' });
     const list = jest.spyOn(app.runtime.api.planner, 'listHomeworkPlans');
     expect(plain(textOf(byTestId(app, 'draft-card-hp_solo')!))).toMatch(/^Илья СмирновЛогарифмические уравнения.+4 номера$/);
-    expect(plain(textOf(byTestId(app, 'draft-card-hp_issued')!))).toMatch(/^Закрепление занятия2 ученика.+1\/2$/);
+    expect(plain(textOf(byTestId(app, 'draft-card-hp_issued')!))).toMatch(/^Артём, ПолинаЗакрепление занятия.+1\/2$/);
     expect(plain(textOf(byTestId(app, 'draft-card-hp_past')!))).toContain('просрочено');
     expect(hasTestId(app, 'draft-card-hp_full')).toBe(false);
     expect(textAt(app, 'drafts-issued-toggle')).toBe('Выданные (1)');
@@ -209,7 +212,7 @@ describe('the lesson board and the schedule around the start (98 R27, R29)', () 
       arrange: ({ mock }) => void mock.backend.store.lessons.update('les_ilya_tomorrow', { startsAt: new Date(Date.now() + 4 * 60_000 + 30_000).toISOString() }),
     });
     expect(textAt(app, 'lesson-board-kicker')).toMatch(/^Вход открыт · начало через [45] мин$/);
-    expect(saidIn(app, 'lesson-board-app-bar')).toMatch(/сегодня, \d{2}:\d{2} · 60 мин/);
+    expect(textAt(app, 'lesson-board-app-bar')).toMatch(/сегодня, \d{2}:\d{2}–\d{2}:\d{2}/);
   });
 
   /** Leaves the teacher only what stands on the day the app starts on. */
@@ -220,13 +223,17 @@ describe('the lesson board and the schedule around the start (98 R27, R29)', () 
     }
   };
 
-  it('every lesson ahead is in the picked day: a phone draws no list under it, another day brings the list back', async () => {
+  const lessonsIn = (app: AppHandle, id: string): string[] =>
+    all(byTestId(app, id)!, (node) => /^staff-schedule-lesson-/.test(String(node.props.testID ?? ''))).map((node) => String(node.props.testID).replace('staff-schedule-lesson-', ''));
+
+  it('every lesson ahead is in the picked day: the list has them all the same (102 · 1.9)', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/schedule', arrange: onlyToday });
-    expect(hasTestId(app, 'staff-schedule-day-panel')).toBe(true);
-    expect(hasTestId(app, 'staff-schedule-upcoming')).toBe(false);
+    const ahead = ['les_live', 'les_dasha_soon'];
+    expect(lessonsIn(app, 'staff-schedule-day-panel')).toEqual(expect.arrayContaining(ahead));
+    expect(lessonsIn(app, 'staff-schedule-upcoming')).toEqual(expect.arrayContaining(ahead));
   });
 
-  it('the same day on a tablet: the second panel says in one line that nothing else stands ahead', async () => {
+  it('the same day on a tablet: today stands in both panels', async () => {
     const app = await visit({
       as: ANNA,
       url: '/teacher/schedule',
@@ -237,7 +244,8 @@ describe('the lesson board and the schedule around the start (98 R27, R29)', () 
         onlyToday(handle);
       },
     });
-    expect(textAt(app, 'staff-schedule-upcoming-empty')).toBe('Других занятий впереди нет.');
+    expect(lessonsIn(app, 'staff-schedule-upcoming')).toEqual(expect.arrayContaining(['les_live', 'les_dasha_soon']));
+    expect(hasTestId(app, 'staff-schedule-upcoming-empty')).toBe(false);
   });
 
   it('nothing ahead after lessons that were: «Впереди занятий нет.»', async () => {
@@ -254,12 +262,13 @@ describe('the lesson board and the schedule around the start (98 R27, R29)', () 
     expect(textAt(app, 'staff-schedule-upcoming-empty')).toBe('Впереди занятий нет.');
   });
 
-  it('own and others\' lessons are two titled parts of one card; the day stands in the row', async () => {
+  it('own and others\' lessons are two titled parts of one card; the day stands at its first row, with both times of the lesson', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/schedule' });
     const parts = idsOf(app, /^staff-schedule-part-/);
     expect(parts).toEqual(['staff-schedule-part-own', 'staff-schedule-part-other']);
     expect([textAt(app, parts[0]!), textAt(app, parts[1]!)]).toEqual(['Мои занятия', 'Можно вести']);
-    expect(plain(textOf(byTestId(app, 'staff-schedule-lesson-les_open_few')!))).toMatch(/^(Сегодня|Завтра|[А-Я][а-я], \d{1,2} \S+)\d{2}:\d{2}60 мин/);
+    const first = (part: string) => plain(textOf(all(byTestId(app, 'staff-schedule-upcoming')!, (node) => node.props.testID === `staff-schedule-lesson-${part}`)[0]!));
+    expect(first(lessonsIn(app, 'staff-schedule-upcoming')[0]!)).toMatch(/^Сегодня\d{2}:\d{2}до \d{2}:\d{2}/);
     // In a day that has others' lessons too «Вы ведёте» tells hers apart.
     expect(plain(visibleText(app))).toContain('Вы ведёте');
   });

@@ -93,6 +93,7 @@ import {
   numberWord,
   orderRange,
   portionWith,
+  renumberWords,
   renumberedByCancel,
   numbersGroups,
   rowNumberIds,
@@ -561,6 +562,8 @@ describe("review: placement of the cards", () => {
     const all = [of("1", 1), of("3", 3), of("2", 2), of("4", 4, { title: "К зачёту" }), of("5", 5), of("x", 9, { topicId: "other" })];
     assert.deepEqual(renumberedByCancel(all, all[0]), [2, 3, 5]);
     assert.deepEqual(renumberedByCancel(all, all[4]), []);
+    // 102 · 1.10: «ДЗ 2» that becomes the first one has no number any more; «ДЗ 1» is the name of nothing.
+    assert.deepEqual([[], [3], [3, 4], [2], [2, 3, 5]].map(renumberWords), [null, "renumberOne", "renumberMany", "renumberFirst", "renumberFromFirst"]);
     assert.deepEqual([orderRange([3]), orderRange([3, 4]), orderRange([3, 4, 5]), orderRange([2, 3, 5])], ["3", "3, 4", "3–5", "2, 3, 5"]);
   });
 
@@ -939,17 +942,18 @@ describe("lessons segment", () => {
     const msk = fixedOffsetZone(180);
     // Monday 16 Nov 2026, 12:00 at UTC+3.
     const now = Date.parse("2026-11-16T09:00:00.000Z");
+    const UNTIL = getMobileDictionary("ru").common.schedule.until;
     const auto = (extra: Partial<TeacherStudentLesson> = {}) =>
       lesson({ title: "Математика, пятница 18:30", autoTitle: true, nameNearTime: "Математика", startsAt: "2026-11-20T15:30:00.000Z", ...extra });
     const own = (extra: Partial<TeacherStudentLesson> = {}) => lesson({ title: "Разбор пробника", nameNearTime: "Разбор пробника", startsAt: "2026-11-20T15:30:00.000Z", ...extra });
     const read = (entry: TeacherStudentLesson, folded = false) => {
-      const { title, caption, tone, alert } = lessonCardTexts(entry, folded, now, "ru", ru, msk);
+      const { title, caption, tone, alert } = lessonCardTexts(entry, folded, now, "ru", ru, UNTIL, msk);
       return [title, caption, alert === null ? tone : `red: ${alert}`];
     };
 
-    it("calls a lesson without a title of its own by its day and time, and says its length under it", () => {
-      assert.deepEqual(read(auto()), ["Пт, 20 ноября, 18:30", "60 мин", "muted"]);
-      assert.deepEqual(read(auto({ startsAt: "2026-11-17T14:00:00.000Z" })), ["Завтра, 17:00", "60 мин", "muted"]);
+    it("calls a lesson without a title of its own by its day and time, and says until when it is under it (102 · 3.3)", () => {
+      assert.deepEqual(read(auto()), ["Пт, 20 ноября, 18:30", "до 19:30", "muted"]);
+      assert.deepEqual(read(auto({ startsAt: "2026-11-17T14:00:00.000Z" })), ["Завтра, 17:00", "до 18:00", "muted"]);
     });
 
     it("keeps the teacher's own title and puts the time under it", () => {
@@ -965,15 +969,15 @@ describe("lessons segment", () => {
       assert.deepEqual(read(auto({ status: "ACTIVE", startsAt: "2026-11-16T08:30:00.000Z" })), ["Сегодня, 11:30", "Идёт", "live"]);
       assert.deepEqual(read(own({ status: "FINISHED", startsAt: "2026-11-16T06:00:00.000Z" })), ["Разбор пробника", "Завершено", "muted"]);
       assert.deepEqual(read(own({ status: "FINISHED", startsAt: "2026-11-15T06:00:00.000Z" }), true), ["Разбор пробника", "вчера, 09:00", "muted"]);
-      assert.deepEqual(read(auto({ status: "FINISHED", startsAt: "2026-11-15T06:00:00.000Z" }), true), ["Вчера, 09:00", "60 мин", "muted"]);
+      assert.deepEqual(read(auto({ status: "FINISHED", startsAt: "2026-11-15T06:00:00.000Z" }), true), ["Вчера, 09:00", "до 10:00", "muted"]);
     });
 
     it("goes by the timetable, not by the doors: open five minutes before, taking solutions twenty minutes after", () => {
       // 12:04 – 13:04, now 12:00: the student may enter already.
       const soon = { status: "ACTIVE" as const, startsAt: "2026-11-16T09:04:00.000Z" };
       assert.deepEqual(read(own(soon)), ["Разбор пробника", "сегодня, 12:04", "muted"]);
-      assert.deepEqual(read(auto(soon)), ["Сегодня, 12:04", "60 мин", "muted"]);
-      assert.equal(lessonCardTexts(own(soon), false, now, "ru", ru, msk).spoken, "сегодня, 12:04 · 60 мин");
+      assert.deepEqual(read(auto(soon)), ["Сегодня, 12:04", "до 13:04", "muted"]);
+      assert.equal(lessonCardTexts(own(soon), false, now, "ru", ru, UNTIL, msk).spoken, "сегодня, 12:04 · до 13:04");
       // 10:50 – 11:50: over, the last solutions are still taken.
       const late = { status: "ACTIVE" as const, startsAt: "2026-11-16T07:50:00.000Z" };
       assert.deepEqual(read(own(late)), ["Разбор пробника", "Завершено", "muted"]);
@@ -982,40 +986,49 @@ describe("lessons segment", () => {
     });
 
     it("says of a lesson with several students how many, once the schedule is read (test people, round 4)", () => {
-      const withStudents = (entry: TeacherStudentLesson, students: number | null, folded = false) => lessonCardTexts(entry, folded, now, "ru", ru, msk, students);
-      assert.equal(withStudents(auto(), 5).caption, "60 мин · 5 учеников");
-      assert.equal(withStudents(auto(), 2).caption, "60 мин · 2 ученика");
+      const withStudents = (entry: TeacherStudentLesson, students: number | null, folded = false) => lessonCardTexts(entry, folded, now, "ru", ru, UNTIL, msk, students);
+      assert.equal(withStudents(auto(), 5).caption, "до 19:30 · 5 учеников");
+      assert.equal(withStudents(auto(), 2).caption, "до 19:30 · 2 ученика");
       assert.equal(withStudents(own(), 5).caption, "пт, 20 ноября, 18:30 · 5 учеников");
-      assert.equal(withStudents(auto(), 5).spoken, "пт, 20 ноября, 18:30 · 60 мин · 5 учеников");
+      assert.equal(withStudents(auto(), 5).spoken, "пт, 20 ноября, 18:30 · до 19:30 · 5 учеников");
       // With him alone, or not known.
-      assert.equal(withStudents(auto(), 1).caption, "60 мин");
-      assert.equal(withStudents(auto(), null).caption, "60 мин");
+      assert.equal(withStudents(auto(), 1).caption, "до 19:30");
+      assert.equal(withStudents(auto(), null).caption, "до 19:30");
       // It is on or over: that is the fact.
       assert.equal(withStudents(auto({ status: "ACTIVE", startsAt: "2026-11-16T08:30:00.000Z" }), 5).caption, "Идёт");
       assert.equal(withStudents(own({ status: "FINISHED", startsAt: "2026-11-16T06:00:00.000Z" }), 5).caption, "Завершено");
-      assert.equal(withStudents(auto({ status: "FINISHED", startsAt: "2026-11-15T06:00:00.000Z" }), 5, true).caption, "60 мин");
+      assert.equal(withStudents(auto({ status: "FINISHED", startsAt: "2026-11-15T06:00:00.000Z" }), 5, true).caption, "до 10:00");
     });
 
-    it("says under the fold how a lesson has ended; the length is only spoken then (test people, round 7)", () => {
-      const ended = (entry: TeacherStudentLesson, outcome: { text: string; toMark: boolean } | null) => lessonCardTexts(entry, true, now, "ru", ru, msk, null, outcome);
+    it("says under the fold how a lesson has ended; until when it was is only spoken then (test people, round 7)", () => {
+      const ended = (entry: TeacherStudentLesson, outcome: { text: string; toMark: boolean } | null) => lessonCardTexts(entry, true, now, "ru", ru, UNTIL, msk, null, outcome);
       const yesterday = { status: "FINISHED" as const, startsAt: "2026-11-15T14:00:00.000Z" };
       const absent = { text: "не был", toMark: false };
       assert.deepEqual([ended(auto(yesterday), absent).title, ended(auto(yesterday), absent).caption, ended(auto(yesterday), absent).tone], ["Вчера, 17:00", "не был", "muted"]);
       assert.equal(ended(own(yesterday), absent).caption, "вчера, 17:00 · не был");
-      assert.equal(ended(auto(yesterday), absent).spoken, "вчера, 17:00 · 60 мин · Завершено · не был");
+      assert.equal(ended(auto(yesterday), absent).spoken, "вчера, 17:00 · до 18:00 · Завершено · не был");
       // That the attendance was never marked is for the teacher to mend.
       assert.equal(ended(auto(yesterday), { text: "посещаемость не отмечена", toMark: true }).alert, "посещаемость не отмечена");
       // … and the day beside it is not red.
       assert.equal(ended(own(yesterday), { text: "посещаемость не отмечена", toMark: true }).caption, "вчера, 17:00 · посещаемость не отмечена");
       // Not known yet: the caption stands as it was.
-      assert.equal(ended(auto(yesterday), null).caption, "60 мин");
+      assert.equal(ended(auto(yesterday), null).caption, "до 18:00");
       // Above the fold the lesson is «Завершено».
-      assert.equal(lessonCardTexts(auto(yesterday), false, now, "ru", ru, msk, null, absent).caption, "Завершено");
+      assert.equal(lessonCardTexts(auto(yesterday), false, now, "ru", ru, UNTIL, msk, null, absent).caption, "Завершено");
     });
 
     it("speaks everything the eye does not get", () => {
-      assert.equal(lessonCardTexts(own({ status: "FINISHED" }), true, now, "ru", ru, msk).spoken, "пт, 20 ноября, 18:30 · 60 мин · Завершено");
-      assert.equal(lessonCardTexts(auto({ startsAt: null }), false, now, "ru", ru, msk).spoken, "время не назначено · 60 мин");
+      assert.equal(lessonCardTexts(own({ status: "FINISHED", startsAt: "2026-11-15T15:30:00.000Z" }), true, now, "ru", ru, UNTIL, msk).spoken, "вчера, 18:30 · до 19:30 · Завершено");
+      assert.equal(lessonCardTexts(auto({ startsAt: null }), false, now, "ru", ru, UNTIL, msk).spoken, "время не назначено");
+    });
+
+    it("says no end that is not true: finished before its time, a lesson has none while that end is ahead", () => {
+      // 11:30 – 12:30, finished by the teacher at noon; the card does not know when, only that it is over.
+      const early = { status: "FINISHED" as const, startsAt: "2026-11-16T08:30:00.000Z" };
+      assert.deepEqual(read(auto(early), true), ["Сегодня, 11:30", "", "muted"]);
+      assert.equal(lessonCardTexts(auto(early), true, now, "ru", ru, UNTIL, msk).spoken, "сегодня, 11:30 · Завершено");
+      // At 12:30 nothing tells it from the others any more.
+      assert.equal(lessonCardTexts(auto(early), true, Date.parse("2026-11-16T09:30:00.000Z"), "ru", ru, UNTIL, msk).caption, "до 12:30");
     });
   });
 

@@ -4,8 +4,8 @@ import { View } from 'react-native';
 
 import { failedActionText } from '@/api';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
-import { createPasswordSeed, passwordFromSeed } from '@/domain/password-generate';
 import { MAX_PASSWORD_LENGTH } from '@/domain/password-policy';
+import { shortPassword } from '@/domain/short-password';
 import { format, useI18n } from '@/i18n';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button, Notice, Text, TextButton, TextField } from '@/ui';
@@ -43,8 +43,8 @@ export type PasswordResetSheetProps = {
   testIDPrefix: string;
 };
 
-/** A readable password with the surname, as the form of a new student offers it. */
-const suggestPassword = (name: string) => passwordFromSeed(name, createPasswordSeed(secureRandomInt));
+/** «beho6245», as the form of a new account offers it; drawn against the login, too, so that the sheet does not refuse its own word. */
+const suggestPassword = ({ name, login = '' }: ResetPasswordTarget) => shortPassword({ name, login }, secureRandomInt);
 
 /**
  * "Reset password" of an account (docs/spec/04-teacher-students.md D2, §3.3, §3.9): one visible field with
@@ -87,7 +87,7 @@ export function PasswordResetSheet({
   if (targetId !== openedFor) {
     setOpenedFor(targetId);
     if (target) {
-      setPassword(suggestPassword(target.name));
+      setPassword(suggestPassword(target));
       setError(null);
     }
   }
@@ -192,7 +192,7 @@ export function PasswordResetSheet({
               label={dict.students.createForm.anotherPassword}
               disabled={reset.isPending}
               onPress={() => {
-                if (shown) setPassword(suggestPassword(shown.name));
+                if (shown) setPassword(suggestPassword(shown));
                 setError(null);
               }}
               testID={`${testIDPrefix}-another`}

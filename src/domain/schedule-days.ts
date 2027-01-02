@@ -1,5 +1,5 @@
 // The days of a «Расписание», one set of rules for the student and the staff (test people, round 4): where the button of an empty
-// day leads, in what order the lessons of today stand, what a list says in the place of the day that is open beside it. Days are
+// day leads, in what order the lessons of today stand, which rows of a list of many days say their day. Days are
 // day keys «2026-12-27» of the device zone. No React — tests/domain-schedule-days.test.ts.
 import type { DerivedLessonStatus } from "./lesson-status";
 import { DAY_MS, addDaysToDayKey } from "./moscow-time";
@@ -59,20 +59,11 @@ export function todayOrder<T extends LessonOfToday>(lessons: readonly T[], isOwn
 }
 
 /**
- * A row of a list of many days: a lesson, or the day that is left out because it is open beside the list. `count` — so many lessons
- * of THIS list it stands for: with it the rows are as many as the title of the list says.
+ * Which rows of a list of many days say their day (102 · 6.1): the first one, and every one whose neighbour right above is of another day — «Сегодня»
+ * stood seven times in a list of seven (Игорь). Only that one row is asked, so a list that goes back to an earlier day («Можно вести») writes it again.
+ * Called once per PART of a list: under a new title the day is said anew. The spoken name of a row begins with its day always.
  */
-export type DayFoldedRow<T> = { kind: "lesson"; lesson: T } | { kind: "day"; dayKey: string; startsAt: string; count: number };
-
-/**
- * The lessons with those of the chosen day folded into ONE row at the place of the first of them: left out without a word, they
- * were taken for cancelled. `selectedKey` null — nothing is left out.
- */
-export function withDayFolded<T extends { startsAt: string }>(lessons: readonly T[], selectedKey: string | null, zone: DisplayZone): DayFoldedRow<T>[] {
-  const isLeftOut = (lesson: T) => selectedKey !== null && zonedDayKey(lesson.startsAt, zone) === selectedKey;
-  const leftOut = lessons.filter(isLeftOut);
-  return lessons.flatMap((lesson): DayFoldedRow<T>[] => {
-    if (selectedKey === null || !isLeftOut(lesson)) return [{ kind: "lesson", lesson }];
-    return lesson === leftOut[0] ? [{ kind: "day", dayKey: selectedKey, startsAt: lesson.startsAt, count: leftOut.length }] : [];
-  });
+export function dayOnce<T>(rows: readonly T[], dayKeyOf: (row: T) => string): boolean[] {
+  const keys = rows.map(dayKeyOf);
+  return keys.map((key, index) => index === 0 || key !== keys[index - 1]);
 }

@@ -4,7 +4,7 @@ import { FactLine, Text } from '@/ui';
 export type HomeworkStateCaptionProps = {
   /** «новое», «фото не сдано». */
   state: string;
-  /** «сдано, ждёт проверки»: muted, not bold — bold is what waits for the student (100 §3). */
+  /** «сдано, ждёт проверки», «1 фото у учителя»: muted, not bold — bold is what waits for the student (100 §3; `HomeworkRowWords.calm`). */
   calm?: boolean;
   /** The deadline, in its own colour; absent in a homework that is done. */
   deadline?: string;

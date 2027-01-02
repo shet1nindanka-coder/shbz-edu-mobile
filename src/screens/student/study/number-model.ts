@@ -1,6 +1,7 @@
 // Pure rules of the page of one number: where it is set, and what is said when it is not. No React: unit-tested in
 // tests/student-study-models.test.ts.
 import type { ActiveLessonDto, GetHomeworksResponse, HomeworkNumberStatus, HomeworkSummaryDto, LessonItemDto } from "@/api/types";
+import { sortHomeworksForStudent } from "@/domain/homework-attention";
 import type { LessonRecordOf, RecordedSubmission } from "@/domain/lesson-record";
 import { DAY_MS } from "@/domain/moscow-time";
 import { normalizeHomeworkNumber } from "@/domain/numbers";
@@ -16,6 +17,16 @@ import { isCheckRunning, lessonFailure, lessonOutcome, lessonParts, splitHomewor
  */
 export function homeworksWithNumber<T extends { numbers: readonly { homeworkNumberId: string }[] }>(assignments: readonly T[], homeworkNumberId: string): T[] {
   return assignments.filter((homework) => homework.numbers.some((entry) => entry.homeworkNumberId === homeworkNumberId));
+}
+
+/**
+ * The name a homework has in quotes, «Задан в ДЗ «Линейные уравнения»»: the one its teacher gave it, or, of the first one of a topic, its topics — it has
+ * no number (102 · 1.10), and «Задан в ДЗ · Линейные уравнения» was no sentence. Null — it goes by its label, «Задан в ДЗ 2 · …».
+ */
+export function quotedHomeworkName(assignment: Pick<HomeworkSummaryDto, "title" | "orderInTopic" | "mainTopicTitle" | "topicTitle">): string | null {
+  const title = assignment.title?.trim();
+  if (title) return title;
+  return assignment.orderInTopic > 1 ? null : assignment.topicTitle.trim() || assignment.mainTopicTitle?.trim() || null;
 }
 
 /** A number as the homeworks know it. */
@@ -37,8 +48,8 @@ export function numberInHomeworks(assignments: readonly Pick<HomeworkSummaryDto,
 /** What the page says of the number; `null` — the homeworks are not read yet, and nothing is said. */
 export type NumberPlace = {
   /**
-   * The homework it is handed in with, or — `done` — was: an unfinished one comes first, then the newest. Null — it stands in none,
-   * and the teacher does not see its note.
+   * The homework it is handed in with, or — `done` — was: an unfinished one comes first — of those the one still in time, by the nearest deadline
+   * (102 · 1.8: not as «дз» has them, overdue first) —, then the newest. Null — it stands in none, and the teacher does not see its note.
    */
   homework: { assignment: HomeworkSummaryDto; done: boolean } | null;
   /** The lesson that is on has set it. */
@@ -61,7 +72,9 @@ export function numberPlace(
 ): NumberPlace | null {
   if (!homeworks?.available) return null;
   const { active, archived } = splitHomeworks(homeworksWithNumber(homeworks.assignments, number.id), now);
-  const homework = active[0] ? { assignment: active[0], done: false } : archived[0] ? { assignment: archived[0], done: true } : null;
+  // The overdue ones stand first in «дз», and the number would lead to an old homework though it is set in one that can still be in time.
+  const [next] = sortHomeworksForStudent(active, now);
+  const homework = next ? { assignment: next, done: false } : archived[0] ? { assignment: archived[0], done: true } : null;
   // The numbers of the extra part are not named before it opens: here neither.
   const items = lesson && Date.parse(lesson.closesAt) > now ? visibleLessonItems(lessonParts(lesson.items)) : [];
   const lessonItem = items.find((item) => item.homeworkNumberId === number.id) ?? null;

@@ -10,7 +10,7 @@ import type { LessonCallPage } from "../src/api/types";
 import { MINUTE_MS } from "../src/domain/moscow-time";
 import { CALL_ROOM_TIMINGS } from "../src/mock/rules/lesson-call";
 import type { TestMock } from "../src/mock/testing";
-import { LIVE, LOGIN, SOON, callMock, enter, inside, names, rejectsWith, settle, userOf } from "./mock-lesson-call-support";
+import { LIVE, LOGIN, SOON, callMock, enter, inside, rejectsWith, settle, userOf } from "./mock-lesson-call-support";
 
 const DEVICE = "device_of_the_test";
 
@@ -384,10 +384,11 @@ describe("what ends a call (95 §3.5.4)", () => {
     await mock.signIn(LOGIN.artem);
     const timers = mock.clock.pendingTimers();
     const artem = await enter(mock, "usr_artem");
-    assert.ok(names((await mock.api.lessonCalls.getCall(LIVE)).people).includes("Артём Кузнецов"));
+    const isIn = (page: LessonCallPage) => page.people.some((person) => person.id === "usr_artem");
+    assert.ok(isIn(await mock.api.lessonCalls.getCall(LIVE)));
     artem.connection.disconnect();
     const page = await mock.api.lessonCalls.getCall(LIVE);
-    assert.ok(!names(page.people).includes("Артём Кузнецов"));
+    assert.ok(!isIn(page));
     assert.equal(page.myDevice, null);
     await settle();
     assert.equal(mock.clock.pendingTimers(), timers);

@@ -3,18 +3,17 @@ import { View, type ScrollViewInstance } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { failedActionText, isNetworkError } from '@/api';
+import { failedActionText } from '@/api';
 import type { LessonBoardItem, LessonBoardModel, LessonBoardParticipant } from '@/api/types';
 import { ActionSheet, MoreButton, type SheetAction } from '@/components/action-sheet';
 import { FileViewerModal, type ViewerFile } from '@/components/files';
 import { HandoutToast, useHandout, useResultNames } from '@/components/lessons';
 import { LostMarksToast } from '@/components/lost-marks';
 import { ProgressHistorySheet } from '@/components/progress-history';
-import { RetryWaitLine, useWaitText } from '@/components/retry-wait';
+import { RetryWaitLine } from '@/components/retry-wait';
 import { UndoToast } from '@/components/undo-toast';
 import { formatClockTime, shortDateTime } from '@/domain/dates';
 import { keepEnd, keepNames, keepTogether } from '@/domain/keep-together';
-import { formatLessonWhen } from '@/domain/lesson-when';
 import { capitalized } from '@/domain/text';
 import { topicOfSet } from '@/domain/topic-of-set';
 import { format, useI18n } from '@/i18n';
@@ -63,7 +62,6 @@ import {
   boardChoice,
   canAddToParticipant,
   canAiPick,
-  canMove,
   classTopic,
   homeworkTooEarly,
   isSolvedBefore,
@@ -95,7 +93,6 @@ import { LessonClock } from './lesson-clock';
 import { LessonHomeworkRows } from './lesson-homework-rows';
 import { LostMarksNotice } from './lost-marks-notice';
 import { ManualAddSheet } from './manual-add-sheet';
-import { MoveSheet } from './move-sheet';
 import { ParticipantDetail } from './participant-detail';
 import { ParticipantRow } from './participant-row';
 import { nobodyLine } from './nobody-line';
@@ -163,12 +160,10 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
   const namesOf = useResultNames();
   const closedAnswers = useClosedPlanAnswers(lesson.id);
   const whenOf = useLessonWhen(now);
-  const waitText = useWaitText();
   const mic = useCallMic(lesson.id, 'lesson-call-mic');
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [finishing, setFinishing] = useState(false);
-  const [moveOpen, setMoveOpen] = useState(false);
   const [schedulePick, setSchedulePick] = useState(NO_SCHEDULE_PICK);
   /** The student whose numbers are shown, in the sheet of a phone and in the panel of a tablet alike. */
   const [openStudent, setOpenStudent] = useState(NOBODY);
@@ -228,10 +223,18 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
 
   const { refreshing, refresh } = usePullRefresh([board]);
 
-  // The rows every list has for a lesson (99 §6.3); here the answer also leads away from a board that is gone.
+  // The rows every list has for a lesson (99 §6.3); here the answer also leads away from a board that is gone. What has become of «Перенести» the
+  // header says by itself: it has the new day.
   const menu = useLessonMenu({
     now,
     handout,
+    listed: () => lesson,
+    onItsPage: true,
+    move: {
+      run: (_lesson, startsAt, done) => controller.schedule.mutate(startsAt, { onSuccess: () => done(), onError: (error) => done(error) }),
+      pending: controller.schedule.isPending,
+      wait: controller.waits.lesson,
+    },
     leave: {
       run: (_lesson, done) =>
         controller.leave.mutate(undefined, { onSuccess: () => done(), onError: (error) => done(refusalText(error, t.manage.leaveFailed) ?? undefined) }),
@@ -265,7 +268,7 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
   const ids = participants.map((participant) => participant.id);
   // It comes by itself where the window has become narrow, or a second student was let in while the teacher worked in the card of the
   // first one on the page — after a window of the page that is open now, if there is one.
-  const windowGone = useWindowGone(menuOpen || moveOpen || finishing || leadersOpen || menu.asking);
+  const windowGone = useWindowGone(menuOpen || finishing || leadersOpen || menu.asking);
   const sheetId = sheetMode ? studentInSheet(openStudent, ids) : null;
   const openId = windowGone ? sheetId : null;
   const { ask: askReveal } = cardReveal;
@@ -684,31 +687,20 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
   });
 
   // «⋯» is the one lesson menu with the board's own rows in it. What the lesson's own button already does is not repeated.
-  const openMove = () => {
-    controller.schedule.reset();
-    setMoveOpen(true);
-  };
-  const lessonWait = controller.waits.lesson.waiting ? { disabled: true, reason: waitText.retryIn(controller.waits.lesson.seconds) } : {};
-  const ownRows: SheetAction[] = [
+  const ownRows: { homework: SheetAction | null; leaders: SheetAction | null } = {
     // Of a lesson that is over and had nobody it can never be given: no row, not a grey one.
-    ...(stateAction === 'homework' || (nobody && lesson.status === 'FINISHED')
-      ? []
-      : [
-          {
+    homework:
+      stateAction === 'homework' || (nobody && lesson.status === 'FINISHED')
+        ? null
+        : {
             key: 'homework',
             label: t.issueHomework,
-            icon: 'send' as const,
+            icon: 'send',
             ...(homeworkTooEarly(lesson, now) ? { disabled: true, disabledLabel: m.planner.lessonBoard.homeworkLater } : {}),
             onPress: () => navigation.open({ screen: 'planner.draftNew', lessonId: lesson.id }),
           },
-        ]),
-    ...(canMove(lesson)
-      ? [{ key: 'move', label: t.move, icon: 'calendar' as const, ...lessonWait, onPress: openMove }]
-      : []),
-    ...(lesson.leaderControl
-      ? [{ key: 'leaders', label: dict.schedule.board.leaderLabel, icon: 'users' as const, onPress: () => setLeadersOpen(true) }]
-      : []),
-  ];
+    leaders: lesson.leaderControl ? { key: 'leaders', label: dict.schedule.board.leaderLabel, icon: 'users', onPress: () => setLeadersOpen(true) } : null,
+  };
   const menuActions = withBoardRows<SheetAction>(menu.actionsOf(menuLesson), ownRows, stateAction === 'handout');
 
   const sheetResults = sheetMode && sheetParticipant ? resultBarOf(sheetParticipant) : undefined;
@@ -731,14 +723,6 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
   ]
     .filter(Boolean)
     .join(' · ');
-  // A lost connection: the lesson stands where it stood, and the time that was picked is still in the field.
-  const moveError = isNetworkError(controller.schedule.error)
-    ? format(m.planner.lessonBoard.notMoved, {
-        when: lesson.startsAt ? keepTogether(formatLessonWhen(lesson.startsAt, now, locale, dict.planner.common.days, zone)) : dict.planner.common.noTimeShort,
-      })
-    : refusalText(controller.schedule.error, t.scheduleFailed);
-  // Only the answer was lost: the board that has been read again shows what was asked for.
-  if (moveOpen && moveError !== null && lesson.startsAt !== null && Date.parse(lesson.startsAt) === Date.parse(controller.schedule.variables ?? '')) setMoveOpen(false);
   if (finishing && lesson.status === 'FINISHED' && !controller.finish.isPending) setFinishing(false);
 
   // The sheet covers the board: the answer to an action taken in it (a set that was not saved, a plan
@@ -1012,20 +996,6 @@ export function LessonBoardView({ lesson, controller, backTitle, openStudentId, 
       {sheetMode && attendanceInSheet ? null : attendanceSheet}
 
       <ActionSheet visible={menuOpen} title={t.manage.more} actions={menuActions} onClose={() => setMenuOpen(false)} testID="lesson-board-actions" />
-
-      <MoveSheet
-        visible={moveOpen}
-        lessonId={lesson.id}
-        durationMinutes={lesson.durationMinutes}
-        currentStartsAt={lesson.startsAt}
-        told={told}
-        student={single && participants[0] ? { id: participants[0].studentId, name: participants[0].studentName } : null}
-        pending={controller.schedule.isPending}
-        error={moveError}
-        waitSeconds={controller.waits.lesson.seconds}
-        onClose={() => setMoveOpen(false)}
-        onSubmit={(iso) => controller.schedule.mutate(iso, closesQuestion(() => setMoveOpen(false)))}
-      />
 
       <ManualAddSheet
         visible={addParticipant !== null}

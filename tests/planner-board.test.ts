@@ -20,7 +20,6 @@ import {
   boardSignal,
   canAddToParticipant,
   canAiPick,
-  canMove,
   classOverviewOf,
   classTopic,
   finishDialogLines,
@@ -794,13 +793,7 @@ test("leaders: added at the end once; removing the primary makes the next one pr
   assert.deepEqual(withoutLeader([], "a"), []);
 });
 
-test("canMove / moveReady: a timed lesson that has not begun; a new future time with its hour", () => {
-  assert.equal(canMove({ startsAt: iso(START), status: "PLANNED" }), true);
-  assert.equal(canMove({ startsAt: iso(START), status: "ACTIVE" }), false);
-  assert.equal(canMove({ startsAt: iso(START), status: "FINISHED" }), false);
-  // An untimed lesson gets its time from the banner, not from «Перенести».
-  assert.equal(canMove({ startsAt: null, status: "PLANNED" }), false);
-
+test("moveReady: a new future time with its hour (whether a lesson moves at all — tests/planner-lesson-menu.test.ts)", () => {
   const zone = fixedOffsetZone(180);
   // Device-local «now» (the picker's own clock): 16 Nov 2026, 12:00.
   const now = new Date(2026, 10, 16, 12, 0);

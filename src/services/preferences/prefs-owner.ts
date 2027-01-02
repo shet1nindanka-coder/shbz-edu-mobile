@@ -6,14 +6,15 @@
  * user. Settings saved before this rule (no owner) stay with whoever signs in first.
  *
  * The language is not reset (as on the site), and neither are the app-only device switches
- * (`shbz-app-device`: biometric lock, reminders) — they belong to the phone. The app has no legacy
+ * (`shbz-app-device`: biometric lock, reminders) — they belong to the phone. Neither is the list of those who have put the hints
+ * away here (`shbz-hints-refused`, 102 · 1.4): it is what remembers it when the value itself is erased. The app has no legacy
  * `tutorflow-*` keys to clear.
  *
  * Pure: the storage is injected (the same one as the other preferences — a user id is not a secret).
  */
 import { PREFERENCE_KEYS, type KeyValueStorage } from "./preferences-store";
 
-export const PREFS_OWNER_STORAGE_KEY = "shbz-prefs-owner";
+export const PREFS_OWNER_STORAGE_KEY = PREFERENCE_KEYS.owner;
 
 /** Keys a change of owner clears: the theme and the hints. */
 export const PREFS_OWNER_RESET_KEYS = [PREFERENCE_KEYS.themeMode, PREFERENCE_KEYS.hints] as const;

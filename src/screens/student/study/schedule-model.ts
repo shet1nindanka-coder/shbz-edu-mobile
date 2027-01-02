@@ -3,18 +3,21 @@
 // §3.7, 97-sync-student-shell §2.6): which lessons stand in the one list and under which title, what a lesson row says and
 // offers, and the month grid with the marks of lessons and homework deadlines. Days are DEVICE-zone days (91 §2.12). No React.
 import type { ScheduleLessonDto, ScheduleResponse } from "@/api/types";
+import { calendarWeeks, foldsWeeks, isOutsideMonth, type CalendarMonth, type CalendarWeeks } from "@/domain/calendar-weeks";
 import { formatInZone } from "@/domain/dates";
 import { factsOf, keepNames, keepTimes } from "@/domain/keep-together";
 import { LESSON_CALL_MAX_STUDENTS } from "@/domain/lesson-call";
 import { LESSON_OPEN_AFTER_MS, lessonOpensAt } from "@/domain/lesson-status";
 import { resolveSignupState, scheduleListParts, type ScheduleListParts, type SignupState } from "@/domain/open-lesson";
-import { todayOrder, withDayFolded, type DayFoldedRow } from "@/domain/schedule-days";
-import { buildMonthWeeks, countdownParts, dayKeyOf, dayOffset, lessonPhase, pickNextLesson } from "@/domain/schedule-view";
+import { todayOrder } from "@/domain/schedule-days";
+import { countdownParts, dayOffset, lessonPhase } from "@/domain/schedule-view";
 import { rowTopicFact, type TopicFactTexts } from "@/domain/student-lesson-name";
 import { capitalized } from "@/domain/text";
 import { nextZonedMidnight, zonedDayKey, zonedParts, type DisplayZone } from "@/domain/time-zone";
 import { WHITEBOARD_KEEP_AFTER_MS, whiteboardPdfExpiresAt, whiteboardPhase, whiteboardWindow } from "@/domain/whiteboard";
 import { format, plural, type Locale } from "@/lib/i18n";
+
+import type { DeadlineItem } from "./deadline-model";
 
 // What a lesson is called: shared with the bell.
 export { studentLessonName } from "@/domain/student-lesson-name";
@@ -113,8 +116,17 @@ function isWaitedFor(lesson: Pick<ScheduleLessonDto, "enrolled" | "signup" | "st
   return !lesson.enrolled && lesson.signup === "requested" && lesson.status !== "FINISHED";
 }
 
-/** A row of the list: a lesson, or the day that is left out because it is open beside the list. */
-export type ScheduleListRow = DayFoldedRow<ScheduleLessonDto>;
+/** A row of his own part of the list (102 · 4.11): a lesson, or a homework that is still his to do. `at` — when it begins, when it is due. */
+export type OwnScheduleRow = { kind: "lesson"; at: string; lesson: ScheduleLessonDto } | { kind: "homework"; at: string; homework: DeadlineItem };
+
+/** «Неделя подряд» (Илья): the lessons and the homeworks of his in one order, by the instant; at one minute the lesson goes first. */
+function ownScheduleRows(lessons: readonly ScheduleLessonDto[], homeworks: readonly DeadlineItem[]): OwnScheduleRow[] {
+  const minuteOf = (row: OwnScheduleRow) => Math.floor(Date.parse(row.at) / 60_000);
+  return [
+    ...lessons.map((lesson): OwnScheduleRow => ({ kind: "lesson", at: lesson.startsAt, lesson })),
+    ...homeworks.map((homework): OwnScheduleRow => ({ kind: "homework", at: homework.deadlineAt, homework })),
+  ].sort((left, right) => minuteOf(left) - minuteOf(right));
+}
 
 export type StudentScheduleLayout = {
   /**
@@ -122,53 +134,68 @@ export type StudentScheduleLayout = {
    * saw them only two screens down and thought there were none (owner, 09.12.2026).
    */
   openFirst: boolean;
-  /** The titles of the two parts of the list: «Мои занятия» only when there are others too. */
+  /** The titles of the two parts of the list: that of his own only when there are others too. */
   parts: ScheduleListParts;
-  /** The one list, its two parts by time; null — nothing to draw. */
-  list: { own: ScheduleListRow[]; other: ScheduleListRow[] } | null;
-  /** The rows behind «Прошедшие занятия (4)», the last lesson first. They stand under the month in every case. */
-  past: ScheduleListRow[];
+  /** The one list, its two parts; null — nothing to draw. */
+  list: { own: OwnScheduleRow[]; other: ScheduleLessonDto[] } | null;
+  /** What the list is called aloud: what no title inside says. */
+  name: string;
+  /**
+   * His homeworks in a card of their own under the month, when the list stands above it: they are not what he has to sign up for. Empty — they
+   * are rows of the list, or there are none.
+   */
+  homeworks: OwnScheduleRow[];
   /** Nothing ahead and no card on top that says so: the page says it itself, once. */
   empty: boolean;
   /** Only lessons to sign up for are ahead, and no card on top says that none of them is his: the list says it first (Тимур). */
   noneOwn: boolean;
 };
 
+/** `dict.schedule.sections` with the two names of the mobile app. `canSignUpHint` — under the title of what can be signed up for, with the hints on. */
+export type ScheduleListTexts = {
+  upcoming: string;
+  mine: string;
+  /** «Мои занятия и ДЗ», «Сроки ДЗ»: over homeworks «Мои занятия» was untrue (102 · 4.11). */
+  mineAndHomework: string;
+  homeworkOnly: string;
+  open: string;
+  canSignUp: string;
+  canLead: string;
+  canSignUpHint?: string;
+};
+
 /**
- * The page's one list (site `app/(dashboard)/student/deadlines/page.tsx`, `DeadlinesCalendar`; 97-sync-student-shell §2.6). Under
- * the month it leaves out the chosen day: that one is inline there already (owner 09.12.2026: not twice). [MOBILE] The gap is
- * named, «Вт, 29 дек. — под календарём»: left out without a word, the lessons were taken for cancelled. The titles are
- * counted on everything ahead, not on what is left, or a part would change its name with the picked day. No day is open under the
- * month (`selectedKey` null: another month is shown) — nothing is left out.
+ * The page's one list (site `app/(dashboard)/student/deadlines/page.tsx`, `DeadlinesCalendar`; 97-sync-student-shell §2.6), with his homeworks
+ * among his own lessons (`homeworks` — `homeworksToDo`). [MOBILE] Nothing is left out of it, whatever day is picked (102 · 1.9): the lessons of that
+ * day stood for one row «Сегодня — под календарём · 2», and were taken for cancelled ones. The titles are counted on everything ahead.
  */
 export function studentScheduleLayout(
-  sections: StudentScheduleSections,
-  selectedKey: string | null,
-  zone: DisplayZone,
+  sections: Pick<StudentScheduleSections, "mine" | "open">,
+  homeworks: readonly DeadlineItem[],
   options: {
     /** A card on top is shown: with nothing ahead it already says «Занятий впереди нет». */
     nextUpShown: boolean;
     /** Where the list stood when the student came: it does not change its place under his finger. Default — by what is ahead. */
     openFirst?: boolean;
-    /** The day stands in sight beside the list (a tablet): it is left out of the list wherever that begins. */
-    beside?: boolean;
-    /** `dict.schedule.sections`. `canSignUpHint` — under the title of what can be signed up for, with the hints on. */
-    texts: { mine: string; open: string; canSignUp: string; canLead: string; canSignUpHint?: string };
+    /** The list has a panel of its own beside the month: both parts stand in it in every case. */
+    tablet?: boolean;
+    texts: ScheduleListTexts;
   },
 ): StudentScheduleLayout {
-  const ahead = [...sections.mine, ...sections.open];
-  const parts = scheduleListParts(ahead, "STUDENT", options.texts);
+  const { texts } = options;
   const openFirst = options.openFirst ?? opensFirst(sections);
-  // Above the month of a phone the list is whole: the day under it is still out of sight. On a tablet both are before the eyes, and the
-  // lessons of today stood there twice (Саша, round 7).
-  const folded = openFirst && !options.beside ? null : selectedKey;
-  const list = { own: withDayFolded(sections.mine, folded, zone), other: withDayFolded(sections.open, folded, zone) };
+  const apart = openFirst && !options.tablet;
+  const own = ownScheduleRows(sections.mine, apart ? [] : homeworks);
+  const other = [...sections.open];
+  const hasHomework = own.some((row) => row.kind === "homework");
+  const ownName = !hasHomework ? texts.mine : sections.mine.length > 0 ? texts.mineAndHomework : texts.homeworkOnly;
   return {
     openFirst,
-    parts,
-    list: ahead.length > 0 ? list : null,
-    past: withDayFolded(sections.past, selectedKey, zone),
-    empty: ahead.length === 0 && !options.nextUpShown,
+    parts: { ...scheduleListParts([...sections.mine, ...sections.open], "STUDENT", texts), own: own.length > 0 && other.length > 0 ? ownName : null },
+    list: own.length + other.length > 0 ? { own, other } : null,
+    name: hasHomework && other.length === 0 ? ownName : texts.upcoming,
+    homeworks: apart ? ownScheduleRows([], homeworks) : [],
+    empty: own.length + other.length + homeworks.length === 0 && !options.nextUpShown,
     noneOwn: opensFirst(sections) && !options.nextUpShown,
   };
 }
@@ -177,21 +204,21 @@ export function studentScheduleLayout(
 const SIGN_UP_ROWS = 4;
 
 /**
- * The first rows of «Можно записаться», and how many lessons are behind «Показать ещё {n}»: the line of the left-out day stands for several of
- * them. One row alone is not hidden behind another one. `whole` — he has asked for them all, or they begin the page.
+ * The first rows of «Можно записаться», and how many lessons are behind «Показать ещё {n}». One row alone is not hidden behind another one.
+ * `whole` — he has asked for them all, or they begin the page.
  */
-export function signUpRows(rows: readonly ScheduleListRow[], whole: boolean): { rows: readonly ScheduleListRow[]; hidden: number } {
+export function signUpRows<T>(rows: readonly T[], whole: boolean): { rows: readonly T[]; hidden: number } {
   if (whole || rows.length <= SIGN_UP_ROWS + 1) return { rows, hidden: 0 };
-  return { rows: rows.slice(0, SIGN_UP_ROWS), hidden: rows.slice(SIGN_UP_ROWS).reduce((sum, row) => sum + (row.kind === "day" ? row.count : 1), 0) };
+  return { rows: rows.slice(0, SIGN_UP_ROWS), hidden: rows.length - SIGN_UP_ROWS };
 }
 
 /** A row of a lesson in a panel of a tablet, with its two or three lines. */
 const PANEL_ROW = 78;
-/** All that a panel leaves for its rows: the header and the dock, its own edges, the next lesson and the homework over «Мои занятия». */
+/** All that a panel leaves for its rows: the header and the dock, its own edges, the next lesson and the homework over his own part of the list. */
 const PANEL_REST = 510;
 
 /**
- * Beside the month of a tablet «Можно записаться» is seen by itself, under so many lessons of his own: the button that leads there moved
+ * Beside the month of a tablet «Можно записаться» is seen by itself, under so many rows of his own: the button that leads there moved
  * the panel by five points, and Марк thought it was broken (round 8). `windowHeight` — an iPad on its side has half as much room.
  */
 export function signUpInSight(own: number, windowHeight: number): boolean {
@@ -253,47 +280,6 @@ export function alsoFollowing(
   );
   const clashing = new Set(clashingLessons(lesson, later));
   return { count: later.length, atOnce: later.every((other) => clashing.has(other)) };
-}
-
-/**
- * Which of two lessons at one hour the page «Занятие» will open, the one that begins first — a key of `m.student.schedule.opens`: «откроется
- * то, что началось раньше» left the student to compare 15:50 with 16:05 himself (Кирилл). This one before his own takes two answers:
- * `thenYours` — his own takes the tab over when this one ends —, and `notYours`: it is over by then and never opens there, which nobody was
- * told (Даша, round 8). «Это» was read as his own both times it was written, so the lessons are called by their hours: `startsAt`, `endsAt` —
- * of the earlier of the two, `ownStartsAt` — of his own. `clashing` — `clashingLessons` of this lesson, not empty. His own ones decide while
- * there are any; one he waits to be let into only when there are none. Of two that begin together nothing is promised.
- * `overYours` — his own is open already: over its numbers «твоё не откроется» was untrue, and nobody could tell what becomes of what has
- * been handed in there (Даша).
- */
-export function opensInsteadOf(
-  lesson: Pick<ScheduleLessonDto, "startsAt" | "durationMinutes">,
-  clashing: readonly Pick<ScheduleLessonDto, "startsAt" | "durationMinutes" | "enrolled">[],
-  now: number,
-): { key: "thenYours" | "notYours" | "overYours" | "yours" | "theirs" | "either"; startsAt: string; endsAt: string; ownStartsAt: string } {
-  const own = clashing.filter((other) => other.enrolled);
-  const isOwn = own.length > 0;
-  const other = (isOwn ? own : [...clashing]).reduce((first, next) => (Date.parse(next.startsAt) < Date.parse(first.startsAt) ? next : first));
-  const lead = Date.parse(other.startsAt) - Date.parse(lesson.startsAt);
-  const earlier = lead < 0 ? other : lesson;
-  const times = { startsAt: earlier.startsAt, endsAt: lessonEnd(earlier).toISOString(), ownStartsAt: other.startsAt };
-  if (lead === 0) return { key: "either", ...times };
-  if (!isOwn) return { key: "theirs", ...times };
-  if (lead < 0) return { key: "yours", ...times };
-  if (now >= lessonOpensAt(other.startsAt).getTime()) return { key: "overYours", ...times };
-  return { key: lessonEnd(other).getTime() > lessonEnd(lesson).getTime() ? "thenYours" : "notYours", ...times };
-}
-
-/**
- * Another lesson of his own that goes on from before this one until after it: «Занятие» shows that one all the time and this one never, and
- * its window promised «Вход — во вкладке «Занятие», с 16:35». Null — this one has its minute there. `clashing` — `clashingLessons` of it.
- */
-export function hidesFromTab<T extends Pick<ScheduleLessonDto, "startsAt" | "durationMinutes" | "enrolled">>(
-  lesson: Pick<ScheduleLessonDto, "startsAt" | "durationMinutes" | "enrolled">,
-  clashing: readonly T[],
-): T | null {
-  if (!lesson.enrolled) return null;
-  const covers = (other: T) => other.enrolled && Date.parse(other.startsAt) < Date.parse(lesson.startsAt) && lessonEnd(other).getTime() >= lessonEnd(lesson).getTime();
-  return clashing.find(covers) ?? null;
 }
 
 /**
@@ -425,31 +411,6 @@ export function isActionDone(action: ScheduleMutation, lesson: Pick<ScheduleLess
 }
 
 /**
- * An own lesson that is open by its own clock while «Занятие» shows another one: at 17:36 the window of 17:40 said «Перейти к
- * занятию», and the press led to the lesson that had just ended (Софья). Null — it is the shown one, or nothing is open yet. `opensAt`
- * — when it takes the place of the other: it has begun, and the other one is out of its time; null — not any more.
- */
-export function behindOther(lesson: ScheduleLessonDto, lessons: readonly ScheduleLessonDto[], now: number): { opensAt: Date | null } | null {
-  if (!lessonActions(lesson, now).goToLesson) return null;
-  const shown = pickNextLesson(
-    lessons.filter((other) => other.enrolled),
-    now,
-  )?.lesson;
-  if (!shown || shown.id === lesson.id) return null;
-  const opensAt = Math.max(Date.parse(lesson.startsAt), lessonEnd(shown).getTime());
-  return { opensAt: opensAt < lessonEnd(lesson).getTime() && opensAt > now ? new Date(opensAt) : null };
-}
-
-/**
- * When «Занятие» will show an own lesson that is ahead: five minutes before its start, or — another one of his is still being finished
- * there — at the start. The window of 17:40 promised 17:35 until that very minute, and then said 17:40 (Софья).
- */
-export function opensInTab(lesson: ScheduleLessonDto, lessons: readonly ScheduleLessonDto[]): Date {
-  const opensAt = lessonOpensAt(lesson.startsAt);
-  return behindOther(lesson, lessons, opensAt.getTime())?.opensAt ?? opensAt;
-}
-
-/**
  * What the window of a lesson he is not in says of where it takes place — a key of `m.student.schedule`. Before a sign-up nothing did, and
  * a newcomer asked where he has to come (Марк, round 8); one that is on opens for him only when he is let in, before the request as after it.
  * Null — it is his, it is over, or he can do nothing about it any more.
@@ -488,15 +449,11 @@ export function boardOpenUntil(lesson: Pick<ScheduleLessonDto, "enrolled" | "sta
 }
 
 /**
- * Why «Отменить запись» of an own lesson that is not over is grey (99 §7.3) — a key of `dict.schedule.card`: an open lesson
- * has begun, or the teacher set the lesson up himself. Null: it can be cancelled, or there is nothing to cancel (not his
- * lesson, or it is over).
+ * Why «Отменить запись» of a lesson he has signed up for is grey (99 §7.3) — a key of `dict.schedule.card`: it has begun. Null: it can be cancelled, or
+ * there is no such button: not his lesson, over, or set by the teacher — of that one it was a dead button (102 · 1.12).
  */
-export function cancelBlockedReason(
-  lesson: Pick<ScheduleLessonDto, "signup" | "enrolled" | "status" | "isOpen">,
-): "cancelStarted" | "cancelAssigned" | null {
-  if (!lesson.enrolled || lesson.status === "FINISHED" || lesson.signup === "enrolled") return null;
-  return lesson.isOpen ? "cancelStarted" : "cancelAssigned";
+export function cancelBlockedReason(lesson: Pick<ScheduleLessonDto, "signup" | "enrolled" | "status" | "isOpen">): "cancelStarted" | null {
+  return lesson.enrolled && lesson.isOpen && lesson.status !== "FINISHED" && lesson.signup !== "enrolled" ? "cancelStarted" : null;
 }
 
 /** Keys of `dict.schedule.card` a row can carry as its one label. */
@@ -743,8 +700,8 @@ export function entryWhen(
   locale: Locale,
   zone: DisplayZone,
   texts: { today: string; tomorrow: string; date: string },
-  opensAt: Date = lessonOpensAt(startsAt),
 ): string {
+  const opensAt = lessonOpensAt(startsAt);
   const time = formatInZone(opensAt, "time", locale, zone) ?? "";
   const offset = dayOffset(opensAt, new Date(now), zone);
   if (offset <= 0) return format(texts.today, { time });
@@ -755,14 +712,6 @@ export function entryWhen(
 /** End of a lesson by the schedule. */
 export function lessonEnd(lesson: Pick<ScheduleLessonDto, "startsAt" | "durationMinutes">): Date {
   return new Date(new Date(lesson.startsAt).getTime() + Math.max(0, lesson.durationMinutes) * 60_000);
-}
-
-/**
- * The teacher has finished the lesson, and its end by the schedule is still ahead: «Сегодня, 16:05–17:35», «прошло» at 16:42 was untrue
- * (Кирилл, round 10). Only until that end: the server does not say when a lesson was finished, and after it nothing tells it from another one.
- */
-export function endedEarly(lesson: Pick<ScheduleLessonDto, "status" | "startsAt" | "durationMinutes">, now: number): boolean {
-  return lesson.status === "FINISHED" && now < lessonEnd(lesson).getTime();
 }
 
 // ───────────────────────────── days ─────────────────────────────
@@ -795,19 +744,13 @@ export function calendarRoom({ tallest, height, under, inSight }: { tallest: num
   return Math.max(0, Math.min(tallest, inSight - under) - height);
 }
 
-/** A displayed month; `monthIndex` is 0–11, as in `buildMonthWeeks`. */
-export type ScheduleMonth = { year: number; monthIndex: number };
+/** A displayed month; `monthIndex` is 0–11. */
+export type ScheduleMonth = CalendarMonth;
 
 /** The device-zone month an instant falls in. */
 export function monthOf(now: number, zone: DisplayZone): ScheduleMonth {
   const parts = zonedParts(now, zone);
   return { year: parts.year, monthIndex: parts.month - 1 };
-}
-
-/** The month of a day key. */
-export function monthOfDayKey(dayKey: string): ScheduleMonth {
-  const [year = 0, month = 1] = dayKey.split("-").map(Number);
-  return { year, monthIndex: month - 1 };
 }
 
 /** `delta` months later (negative = earlier); unbounded both ways, as on the site. */
@@ -816,14 +759,43 @@ export function shiftScheduleMonth(month: ScheduleMonth, delta: number): Schedul
   return { year: Math.floor(index / 12), monthIndex: ((index % 12) + 12) % 12 };
 }
 
+/** So many weeks the month of today has on a phone at least: the next ones follow, so its card keeps nearly one height all month. */
+const WEEKS_AHEAD = 4;
+
+/**
+ * [MOBILE] The weeks the student's page draws (102 · 4.10). On a phone the month of today begins with the week of today — the cards over it had put
+ * that week under the dock — and the weeks before it are `folded` away, until he asks for them (`unfolds`: ‹ of the month, or a picked day that lies
+ * there). Every other month, and a tablet, where the grid stands at the top of its panel, is whole.
+ */
+export function studentMonth(month: ScheduleMonth, todayKey: string, { unfolds }: { unfolds: boolean }): { weeks: CalendarWeeks; folded: boolean } {
+  if (unfolds || isOutsideMonth(todayKey, month)) return { weeks: calendarWeeks(month), folded: false };
+  return { weeks: calendarWeeks(month, { fromKey: todayKey, atLeast: WEEKS_AHEAD }), folded: foldsWeeks(month, todayKey) };
+}
+
+/** Which of the three marks the loaded schedule has at all — not the shown month alone, or the line that explains them would come and go (102 · 1.13). */
+export function marksIn(
+  lessons: readonly Pick<ScheduleLessonDto, "enrolled" | "status">[],
+  homeworks: readonly unknown[],
+): { own: boolean; other: boolean; deadline: boolean } {
+  return {
+    own: lessons.some((lesson) => lesson.enrolled),
+    other: lessons.some((lesson) => !lesson.enrolled && lesson.status !== "FINISHED"),
+    deadline: homeworks.length > 0,
+  };
+}
+
 export type ScheduleDayCell = {
   key: string;
   day: number;
   isToday: boolean;
+  /** A day of a neighbour month (102 · 4.9). */
+  outside: boolean;
   /** Of a day that is over — his own alone: a ring of others stood at nearly every one of them, and there is nothing to sign up for. */
   lessons: number;
-  /** An own lesson that day (solid mark); other lessons draw a ring. */
-  ownLesson: boolean;
+  /** How many of them are his own (the solid mark); with none of his a ring is drawn. */
+  own: number;
+  /** The number beside the mark: his own alone (102 · 9.7) — those of others are not his load, and two figures and a diamond have no room. */
+  figure: number;
   deadlines: number;
   /** A homework due that day is the student's to do (red diamond; all done → the calm one). */
   incomplete: boolean;
@@ -838,33 +810,32 @@ export type ScheduleDayCell = {
   past: boolean;
 };
 
-/**
- * The weeks of a month, Monday first, with `null` where the site draws no neighbour-month day. Lessons
- * and deadlines are already bucketed by device-zone day.
- */
+/** The drawn weeks (`studentMonth`) with what every day has. Lessons and deadlines are already bucketed by device-zone day. */
 export function buildScheduleWeeks<T extends { status: string }>(
+  weeks: CalendarWeeks,
   month: ScheduleMonth,
   lessonsByDay: ReadonlyMap<string, readonly Pick<ScheduleLessonDto, "enrolled">[]>,
   deadlinesByDay: ReadonlyMap<string, readonly T[]>,
   todayKey: string,
   /** What the row of a homework says: nothing of it is his to do, and, of such a one, whether it waits for the teacher (`HomeworkRowWords`). */
   stateOf: (homework: T) => { settled: boolean; waits: boolean } = () => ({ settled: false, waits: false }),
-): (ScheduleDayCell | null)[][] {
-  return buildMonthWeeks(month.year, month.monthIndex).map((week) =>
-    week.map((day) => {
-      if (day === null) return null;
-      const key = dayKeyOf(month.year, month.monthIndex, day);
+): ScheduleDayCell[][] {
+  return weeks.map((week) =>
+    week.map((key) => {
       const past = key < todayKey;
       const lessons = (lessonsByDay.get(key) ?? []).filter((lesson) => lesson.enrolled || !past);
+      const own = lessons.filter((lesson) => lesson.enrolled).length;
       const deadlines = deadlinesByDay.get(key) ?? [];
       const open = deadlines.filter((item) => item.status !== "DONE").map(stateOf);
       const incomplete = open.some((state) => !state.settled);
       return {
         key,
-        day,
+        day: Number(key.slice(-2)),
         isToday: key === todayKey,
+        outside: isOutsideMonth(key, month),
         lessons: lessons.length,
-        ownLesson: lessons.some((lesson) => lesson.enrolled),
+        own,
+        figure: own,
         deadlines: deadlines.length,
         incomplete,
         withTeacher: !incomplete && open.some((state) => state.waits),

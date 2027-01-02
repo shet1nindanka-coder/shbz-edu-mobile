@@ -1,6 +1,5 @@
 // Shared pieces after the seventh walk of the test people (docs/qa/round-07.md): what is known of a number for one student, the counted
-// numbers of the picker, the sheet «Все номера» with a remark and a group of its own, «засчитаны» over a yellow tile, the figure of the
-// day that is left out.
+// numbers of the picker, the sheet «Все номера» with a remark and a group of its own, «засчитаны» over a yellow tile.
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, renderHook } from '@testing-library/react-native';
@@ -12,7 +11,6 @@ import { ApiProvider } from '@/api';
 import { LessonRowBase } from '@/components/lesson-row';
 import { LessonNumberPicker, togglePickedId, type PickerNumber } from '@/components/lesson-number-picker';
 import { AllNumbersSheet, NumbersOverview } from '@/components/numbers';
-import { DayElsewhereRow } from '@/components/schedule-day-elsewhere';
 import { ScheduleDayJump } from '@/components/schedule-day-jump';
 import { useStudentNumberFacts } from '@/components/student-number-facts';
 import { fixedOffsetZone } from '@/domain/time-zone';
@@ -86,29 +84,6 @@ describe('the pieces by themselves', () => {
     expect(await line({ '301': 'GREEN', '302': 'GREEN' })).toBe('Все номера решены');
     expect(await line({ '301': 'YELLOW', '302': null })).toBe('Осталось 1 из 2');
     expect(await line({ '301': 'YELLOW' }, 'en')).toBe('All problems are done');
-  });
-
-  describe('the day that is open beside the list (Полина, Вера, Софья)', () => {
-
-    it('says how many lessons it stands for, to the eye and to the ear', async () => {
-      const onPress = jest.fn();
-      const view = await render(wrap(<DayElsewhereRow text={'Вт, 29\u00a0дек. — под календарём'} count={2} onPress={onPress} divider={false} testID="day" />));
-      const row = node(view.getByTestId('day'));
-      expect(textOf(row)).toBe('Вт, 29\u00a0дек. — под календарём2');
-      expect([row.props.accessibilityRole, row.props.accessibilityLabel]).toEqual(['button', 'Вт, 29 дек. — под календарём, занятий: 2']);
-      await fireEvent.press(view.getByTestId('day'));
-      expect(onPress).toHaveBeenCalledTimes(1);
-      // A tablet: the day is in sight, the row is one phrase and no button.
-      await view.rerender(wrap(<DayElsewhereRow text="Сегодня — слева" count={1} divider={false} testID="day" />));
-      const beside = node(view.getByTestId('day'));
-      expect([beside.props.accessible, beside.props.accessibilityRole, beside.props.accessibilityLabel]).toEqual([true, undefined, 'Сегодня — слева, занятий: 1']);
-    });
-
-    it('a remark in the same row has no figure', async () => {
-      const view = await render(wrap(<DayElsewhereRow text="Твоих занятий впереди нет" divider testID="none" />));
-      const row = node(view.getByTestId('none'));
-      expect([textOf(row), row.props.accessible]).toEqual(['Твоих занятий впереди нет', undefined]);
-    });
   });
 
   it('a number that counts as done can be picked from the fold of the picker, and stays under the finger (Игорь)', async () => {

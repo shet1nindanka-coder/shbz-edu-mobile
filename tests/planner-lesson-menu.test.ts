@@ -28,36 +28,58 @@ const KEPT = "2026-12-17T15:00:00.000Z";
 const STATUSES: readonly DerivedLessonStatus[] = ["PLANNED", "ACTIVE", "FINISHED"];
 
 const PRIMARY: LessonManageAccess = { canDelete: true, leave: null, primaryName: "Анна Петрова", hasNumbers: true };
+/** The lesson of these tests begins at 18:00 Moscow time, and it is the morning of that day. */
+const START = "2026-12-18T15:00:00.000Z";
+const NOW = Date.parse("2026-12-18T07:00:00.000Z");
 
-function rowsOf(patch: { status?: DerivedLessonStatus; boardPdfUntil?: string | null; manage?: Partial<LessonManageAccess> } = {}, waits?: Parameters<typeof lessonMenuRows>[3]): LessonMenuRow[] {
-  return lessonMenuRows({ status: patch.status ?? "PLANNED", boardPdfUntil: patch.boardPdfUntil ?? null, manage: { ...PRIMARY, ...patch.manage } }, ru, own, waits);
+type Patch = { status?: DerivedLessonStatus; startsAt?: string | null; boardPdfUntil?: string | null; manage?: Partial<LessonManageAccess> };
+function rowsOf(patch: Patch = {}, waits?: Parameters<typeof lessonMenuRows>[4], now = NOW, [texts, mobile]: readonly [typeof ru, typeof own] = [ru, own]): LessonMenuRow[] {
+  const { status = "PLANNED", startsAt = START, boardPdfUntil = null } = patch;
+  return lessonMenuRows({ status, startsAt, boardPdfUntil, manage: { ...PRIMARY, ...patch.manage } }, texts, mobile, now, waits);
 }
 /** What the eye reads in a row: the label, or the cause in its place; a cause under the label after « / ». */
 const read = (rows: readonly LessonMenuRow[]): string[] =>
   rows.map((row) => (row.disabled ? `[${row.disabledLabel ?? row.label}${row.reason ? ` / ${row.reason}` : ""}]` : row.label));
 
 describe("lessonMenuRows", () => {
-  it("an individual lesson of the primary leader: documents, then the deletion — nothing to step down from", () => {
-    assert.deepEqual(rowsOf().map((row) => row.key), ["handout", "answers", "board-pdf", "delete"]);
-    assert.deepEqual(read(rowsOf()), ["Задания (PDF)", "Ответы (PDF)", "[PDF доски появится после занятия]", "Удалить занятие"]);
-    assert.deepEqual(rowsOf().map((row) => row.icon), ["fileDown", "fileDown", "fileDown", "trash"]);
+  it("an individual lesson of the primary leader: documents, «Перенести», then the deletion — nothing to step down from", () => {
+    assert.deepEqual(rowsOf().map((row) => row.key), ["handout", "answers", "board-pdf", "move", "delete"]);
+    assert.deepEqual(read(rowsOf()), ["Задания (PDF)", "Ответы (PDF)", "[PDF доски появится после занятия]", "Перенести", "Удалить занятие"]);
+    assert.deepEqual(rowsOf().map((row) => row.icon), ["fileDown", "fileDown", "fileDown", "calendar", "trash"]);
     // The hairline of the sheet is drawn before the first red row.
     assert.deepEqual(rowsOf().filter((row) => row.tone === "danger").map((row) => row.key), ["delete"]);
   });
 
   it("an open lesson: «Отказаться вести» stands before the deletion, for the primary leader too", () => {
     const rows = rowsOf({ manage: { leave: "can" } });
-    assert.deepEqual(rows.map((row) => row.key), ["handout", "answers", "board-pdf", "leave", "delete"]);
-    assert.equal(rows[3]?.label, "Отказаться вести");
-    assert.equal(rows[3]?.disabled, undefined);
-    assert.equal(rows[3]?.tone, undefined);
+    assert.deepEqual(rows.map((row) => row.key), ["handout", "answers", "board-pdf", "move", "leave", "delete"]);
+    assert.equal(rows[4]?.label, "Отказаться вести");
+    assert.equal(rows[4]?.disabled, undefined);
+    assert.equal(rows[4]?.tone, undefined);
+  });
+
+  it("«Перенести» goes by the clock, as the server does: until the minute the lesson begins, its open door of five minutes included", () => {
+    const moveAt = (now: number, patch: Patch = {}) => read(rowsOf(patch, undefined, now))[3];
+    const begins = Date.parse(START);
+    // Five minutes before the start the lesson is open for its students, and the server still moves it.
+    assert.equal(moveAt(begins - 60_000, { status: "ACTIVE" }), "Перенести");
+    // The answer may be old: its status says «ahead», the clock says it is on.
+    assert.equal(moveAt(begins, { status: "PLANNED" }), "[Перенести можно до начала]");
+    assert.equal(moveAt(begins + 60_000, { status: "ACTIVE" }), "[Перенести можно до начала]");
+    assert.equal(moveAt(begins - 60_000, { status: "FINISHED" }), "[Перенести можно до начала]");
+    // Without a time there is nothing to move: the button beside «⋯» sets one.
+    assert.equal(moveAt(NOW, { startsAt: null }), "[Перенести / Время не назначено]");
+    assert.equal(moveAt(NOW, { startsAt: null, status: "FINISHED" }), "[Перенести можно до начала]");
+    // Whoever leads it moves it, and who may not delete it too.
+    assert.equal(moveAt(NOW, { manage: { canDelete: false, leave: "can" } }), "Перенести");
   });
 
   it("every grey row names its cause, in place of the label when the cause names the action", () => {
-    assert.deepEqual(read(rowsOf({ status: "ACTIVE", manage: { canDelete: false, leave: "late", hasNumbers: false } })), [
+    assert.deepEqual(read(rowsOf({ status: "ACTIVE", manage: { canDelete: false, leave: "late", hasNumbers: false } }, undefined, Date.parse(START))), [
       "[Задания (PDF) / Пока в наборе нет номеров]",
       "[Ответы (PDF) / Пока в наборе нет номеров]",
       "[PDF доски появится после занятия]",
+      "[Перенести можно до начала]",
       "[Отказаться можно до начала]",
       "[Удалить может только Анна Петрова]",
     ]);
@@ -70,31 +92,35 @@ describe("lessonMenuRows", () => {
     for (const leave of [null, "can", "late"] as const) {
       for (const canDelete of [true, false]) {
         for (const hasNumbers of [true, false]) {
-          const keys = STATUSES.flatMap((status) => [null, KEPT].map((boardPdfUntil) => rowsOf({ status, boardPdfUntil, manage: { leave, canDelete, hasNumbers } }).map((row) => row.key).join()));
+          const keys = STATUSES.flatMap((status) =>
+            [null, START].flatMap((startsAt) => [null, KEPT].map((boardPdfUntil) => rowsOf({ status, startsAt, boardPdfUntil, manage: { leave, canDelete, hasNumbers } }).map((row) => row.key).join())),
+          );
           assert.equal(new Set(keys).size, 1);
-          assert.equal(keys[0]?.split(",").length, leave === null ? 4 : 5);
+          assert.equal(keys[0]?.split(",").length, leave === null ? 5 : 6);
         }
       }
     }
   });
 
   it("a cool-down greys only its own rows and says when; a lasting cause comes first", () => {
-    const waits = { handout: "через 12 с", leave: "через 30 с", remove: "через 40 с" };
-    assert.deepEqual(read(rowsOf({ status: "FINISHED", boardPdfUntil: KEPT, manage: { leave: "can" } }, waits)), [
+    const waits = { handout: "через 12 с", move: "через 20 с", leave: "через 30 с", remove: "через 40 с" };
+    assert.deepEqual(read(rowsOf({ boardPdfUntil: KEPT, manage: { leave: "can" } }, waits)), [
       "[Задания (PDF) / через 12 с]",
       "[Ответы (PDF) / через 12 с]",
       "PDF доски",
+      "[Перенести / через 20 с]",
       "[Отказаться вести / через 30 с]",
       "[Удалить занятие / через 40 с]",
     ]);
     assert.deepEqual(read(rowsOf({ manage: { leave: "late", canDelete: false, hasNumbers: false } }, waits)).slice(0, 1), ["[Задания (PDF) / Пока в наборе нет номеров]"]);
-    assert.deepEqual(read(rowsOf({ manage: { leave: "late", canDelete: false } }, waits)).slice(3), ["[Отказаться можно до начала]", "[Удалить может только Анна Петрова]"]);
+    assert.deepEqual(read(rowsOf({ status: "FINISHED", manage: { leave: "late", canDelete: false } }, waits)).slice(3), ["[Перенести можно до начала]", "[Отказаться можно до начала]", "[Удалить может только Анна Петрова]"]);
+    assert.equal(read(rowsOf({ startsAt: null }, waits))[3], "[Перенести / Время не назначено]");
   });
 
   it("the causes are short in both languages: one line of a sheet", () => {
     for (const [dict, mobile] of [[ru, own], [en, getMobileDictionary("en").planner]] as const) {
       const { board, card } = { board: dict.planner.lessonBoard, card: dict.schedule.card };
-      for (const text of [board.pdfNoNumbers, card.boardPdfNone, card.boardPdfLater, mobile.lessonMenu.stopLeadingLate, mobile.lessonBoard.homeworkLater, board.manage.deleteOnlyPrimaryNoName]) {
+      for (const text of [board.pdfNoNumbers, card.boardPdfNone, card.boardPdfLater, mobile.lessonMenu.moveLate, mobile.lessonMenu.stopLeadingLate, mobile.lessonBoard.homeworkLater, board.manage.deleteOnlyPrimaryNoName]) {
         assert.ok(text.length <= 42, `${text} (${text.length})`);
       }
     }
@@ -128,10 +154,19 @@ describe("the same lesson out of the list, the schedule and the board", () => {
   it("shows the same rows and asks the same question", () => {
     const [fromList, fromSchedule, fromBoard] = [menuLessonOfListItem(list, "usr_igor"), menuLessonOfSchedule(schedule)!, menuLessonOfBoard(board, "usr_igor")];
     for (const other of [fromSchedule, fromBoard]) {
-      assert.deepEqual(lessonMenuRows(other, ru, own), lessonMenuRows(fromList, ru, own));
+      assert.deepEqual(lessonMenuRows(other, ru, own, NOW), lessonMenuRows(fromList, ru, own, NOW));
+      assert.equal(other.durationMinutes, 60);
       assert.equal(leaveQuestion(other, "завтра, 18:30", ru.schedule.card), leaveQuestion(fromList, "завтра, 18:30", ru.schedule.card));
       assert.deepEqual([other.id, other.title, other.date], [fromList.id, fromList.title, fromList.date]);
     }
+  });
+
+  it("the page of a lesson knows who its only student is, the lists know nothing of it: they ask when the time is picked", () => {
+    assert.equal(menuLessonOfListItem({ ...list, isOpen: false, soloStudentName: "Илья Смирнов", participantsCount: 1 }, "usr_igor").student, undefined);
+    assert.equal(menuLessonOfSchedule(schedule)?.student, undefined);
+    assert.equal(menuLessonOfBoard(board, "usr_igor").student, null);
+    const alone = { ...board, participants: [{ ...board.participants[0], studentId: "usr_ilya" }] } as unknown as LessonBoardModel;
+    assert.deepEqual(menuLessonOfBoard(alone, "usr_igor").student, { id: "usr_ilya", name: "Илья" });
   });
 
   it("a lesson without a time is dated by the day it was made", () => {
@@ -151,23 +186,24 @@ describe("the same lesson out of the list, the schedule and the board", () => {
 
   it("a number added on the board opens the documents before the board is read again", () => {
     const empty = { ...board, manage: { ...manage, hasNumbers: false } };
-    assert.equal(lessonMenuRows(menuLessonOfBoard(empty, "usr_igor"), ru, own)[0]?.disabled, undefined);
+    assert.equal(lessonMenuRows(menuLessonOfBoard(empty, "usr_igor"), ru, own, NOW)[0]?.disabled, undefined);
     const cleared = { ...board, participants: board.participants.map((row) => ({ ...row, items: [] })) };
-    assert.equal(lessonMenuRows(menuLessonOfBoard(cleared, "usr_igor"), ru, own)[0]?.reason, "Пока в наборе нет номеров");
+    assert.equal(lessonMenuRows(menuLessonOfBoard(cleared, "usr_igor"), ru, own, NOW)[0]?.reason, "Пока в наборе нет номеров");
   });
 });
 
 describe("withBoardRows", () => {
-  const boardRows = [{ key: "homework" }, { key: "move" }, { key: "leaders" }];
+  const boardRows = { homework: { key: "homework" }, leaders: { key: "leaders" } };
   const keys = (rows: readonly { key: string }[]) => rows.map((row) => row.key);
 
-  it("puts the board's own rows between the documents and what ends the lesson for the teacher", () => {
+  it("puts the board's own rows on both sides of «Перенести»: the homework before it, the leaders after it", () => {
     assert.deepEqual(keys(withBoardRows<{ key: string }>(rowsOf({ manage: { leave: "can" } }), boardRows, false)), ["handout", "answers", "board-pdf", "homework", "move", "leaders", "leave", "delete"]);
     assert.deepEqual(keys(withBoardRows<{ key: string }>(rowsOf(), boardRows, false)), ["handout", "answers", "board-pdf", "homework", "move", "leaders", "delete"]);
+    assert.deepEqual(keys(withBoardRows<{ key: string }>(rowsOf(), { ...boardRows, homework: null }, false)), ["handout", "answers", "board-pdf", "move", "leaders", "delete"]);
   });
 
   it("does not repeat the handout while it is the button of the page", () => {
-    assert.deepEqual(keys(withBoardRows<{ key: string }>(rowsOf(), [], true)), ["answers", "board-pdf", "delete"]);
+    assert.deepEqual(keys(withBoardRows<{ key: string }>(rowsOf(), { homework: null, leaders: null }, true)), ["answers", "board-pdf", "move", "delete"]);
   });
 });
 

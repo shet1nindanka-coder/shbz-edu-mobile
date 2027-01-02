@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { homeworkWait, isOverdueForStudent, type HomeworkWaitInput, type HomeworkWaitKnown } from "@/domain/homework-wait";
+import { homeworkWait, isOverdueForStudent, isPartSent, isPartWithTeacher, NUMBERS_ON_A_SHEET, type HomeworkWaitInput, type HomeworkWaitKnown } from "@/domain/homework-wait";
 
 const NOW = Date.parse("2026-12-28T12:00:00.000Z");
 const HOUR = 60 * 60_000;
@@ -108,4 +108,60 @@ test("it is overdue for the pupil only without the word: what the teacher has to
   assert.equal(overdue(homework({ ...past, completed: true }), known()), false);
   assert.equal(overdue(homework(), known()), false);
   assert.equal(overdue(homework({ deadlineAt: null }), known()), false);
+});
+
+// 102 · 9.13 (owner 02.01.2027): one sheet of forty numbers read «сдано, ждёт проверки», and nothing called to the other thirty.
+test("a sheet holds ten numbers: more open ones than that, and only a part is sent", () => {
+  const part = (photosCount: number, totalNumbers: number, solvedCount = 0) => isPartSent({ photosCount, totalNumbers, solvedCount });
+
+  assert.equal(NUMBERS_ON_A_SHEET, 10);
+  assert.equal(part(1, 10), false);
+  assert.equal(part(1, 11), true);
+  assert.equal(part(2, 20), false);
+  assert.equal(part(2, 21), true);
+  assert.equal(part(3, 40), true);
+  assert.equal(part(4, 40), false);
+  // What is counted already needs no sheet.
+  assert.equal(part(1, 40, 31), false);
+  assert.equal(part(1, 40, 29), true);
+  assert.equal(part(0, 40), false, "nothing is sent, no part either");
+  assert.equal(isPartSent({ photosCount: 1 }), false, "the numbers are not known: nothing is said of a part");
+});
+
+test("a part is no «сдано»: null in every state that said the word, and his debt after the deadline", () => {
+  const forty = { totalNumbers: 40, solvedCount: 0, photosCount: 1 };
+  const overdue = (input: HomeworkWaitInput, state: HomeworkWaitKnown) => isOverdueForStudent(input, homeworkWait(input, state, NOW), NOW);
+
+  assert.equal(wait(sent(forty), teacher), null, "ahead, without the AI");
+  assert.equal(wait(sent({ ...forty, deadlineAt: null }), teacher), null);
+  assert.equal(wait(sent({ ...forty, sentWithoutAi: true }), known()), null, "the AI was allowed again");
+  for (const state of [known(), teacher]) {
+    assert.equal(wait(sent({ ...forty, deadlineAt: at(-1) }), state), null, "sent in time, the deadline has passed");
+    assert.equal(overdue(sent({ ...forty, deadlineAt: at(-1) }), state), true);
+    assert.equal(overdue(sent(forty), state), false, "the deadline is ahead");
+  }
+  assert.equal(wait(homework({ ...forty, deadlineAt: at(-30) }), teacher), null, "sent late");
+  assert.equal(overdue(homework({ ...forty, deadlineAt: at(-30) }), teacher), true);
+
+  // What the AI has left to the teacher is known by its numbers: no sheet is counted there.
+  assert.equal(wait(sent(forty), known({ allLeftToTeacher: true })), "none");
+  // Enough sheets, or few numbers left: «сдано», as ever.
+  assert.equal(wait(sent({ ...forty, photosCount: 4 }), teacher), "muted");
+  assert.equal(wait(sent({ ...forty, solvedCount: 31 }), teacher), "muted");
+  assert.equal(wait(homework({ ...forty, photosCount: 4, deadlineAt: at(-30) }), teacher), "late");
+});
+
+test("«1 фото у учителя»: a part the teacher has, and has not looked at", () => {
+  const forty = sent({ totalNumbers: 40, solvedCount: 0, photosCount: 1 });
+
+  assert.equal(isPartWithTeacher(forty, teacher), true);
+  assert.equal(isPartWithTeacher({ ...forty, deadlineAt: at(-30), handedIn: false }, teacher), true, "late, too");
+  assert.equal(isPartWithTeacher({ ...forty, sentWithoutAi: true }, known()), true, "sent while the AI was not allowed");
+  assert.equal(isPartWithTeacher(forty, known()), false, "with the AI it is «фото не сдано»");
+  assert.equal(isPartWithTeacher({ ...forty, photosReviewed: true }, teacher), false, "he has looked: «перерешать», «можно досдать»");
+  assert.equal(isPartWithTeacher({ ...forty, completed: true }, teacher), false);
+  assert.equal(isPartWithTeacher({ ...forty, photosCount: 4 }, teacher), false, "all of it is sent: «сдано, ждёт проверки»");
+  for (const state of [{ onPhone: true }, { running: true }, { allLeftToTeacher: true }]) {
+    assert.equal(isPartWithTeacher(forty, { ...teacher, ...state }), false, Object.keys(state)[0]);
+  }
 });

@@ -85,6 +85,7 @@ describe("planner.listHomeworkPlans", () => {
       createdAt: mock.store.lessons.get("hp_ready")!.createdAt,
       topicTitle: "Логарифмические уравнения",
       participantsCount: 2,
+      studentNames: ["Илья Смирнов", "Мария Волкова"],
       readyCount: 2,
       failedCount: 0,
       issuedCount: 0,
@@ -93,6 +94,14 @@ describe("planner.listHomeworkPlans", () => {
       soloItemsCount: null,
     });
     assert.deepEqual([by("hp_generating").pendingCount, by("hp_errors").pendingCount], [3, 0]);
+    // Who a draft is for, in the order of names: two drafts of «3 ученика» on one topic are told apart (102 · 2.1).
+    for (const plan of plans) {
+      const people = mock.ctx.q.participants(plan.id).map((row) => mock.store.users.get(row.studentId)!.name);
+      assert.deepEqual(plan.studentNames, people, plan.id);
+      assert.deepEqual(plan.studentNames, [...plan.studentNames].sort((left, right) => left.localeCompare(right, "ru")), plan.id);
+      assert.equal(plan.studentNames.length, plan.participantsCount, plan.id);
+    }
+    assert.deepEqual(by("hp_solo").studentNames, ["Илья Смирнов"]);
     // One student: his name and the size of his set.
     assert.deepEqual([by("hp_solo").soloStudentName, by("hp_solo").soloItemsCount], ["Илья Смирнов", 4]);
     assert.deepEqual([by("hp_stale").soloStudentName, by("hp_stale").soloItemsCount, by("hp_stale").pendingCount], ["Даша Белова", 0, 1]);
@@ -440,6 +449,37 @@ describe("planner.createHomeworkPlan: a set picked by hand (98 §4.1)", () => {
     assert.deepEqual([board.title, board.topicId, board.topicIds], ["ДЗ · Логарифмические уравнения", "top_log", ["top_log", "top_linear"]]);
     const item = (await p.listHomeworkPlans()).drafts[0]!;
     assert.deepEqual([item.id, item.readyCount, item.pendingCount, item.topicTitle], [planId, 2, 0, "Логарифмические уравнения"]);
+  });
+
+  // 102 · 2.1: a set for several holds a number that one of them has counted; the app takes it out of his set before the page opens, by the calls
+  // there are. Without it «Выдать всем» refused him altogether.
+  it("for several: a counted number leaves the set of the one who has it, and everybody gets his homework", async () => {
+    const mock = await signedIn(ANNA);
+    const p = mock.api.planner;
+    const studentIds = ["usr_timur", "usr_dasha"];
+    for (const label of ["112", "118"]) await mock.api.teacherStudents.setNumberStatus("usr_dasha", num(label), label === "112" ? "GREEN" : null);
+    const { planId } = await p.createHomeworkPlan(manual(["112", "118"].map(num), { studentIds }));
+    for (const participant of (await p.getHomeworkPlanBoard(planId)).participants) {
+      const known = participant.items.map((item) => item.homeworkNumberId);
+      const rest = known.filter((id) => participant.statuses[id] !== "GREEN" && participant.statuses[id] !== "YELLOW");
+      if (rest.length < known.length) await p.saveLessonItems(planId, participant.id, rest, [], known);
+    }
+    assert.deepEqual((await p.getHomeworkPlanBoard(planId)).participants.map((participant) => [participant.studentId, participant.items.map((item) => item.number)]), [
+      ["usr_dasha", ["118"]],
+      ["usr_timur", ["112", "118"]],
+    ]);
+    const { issued, failed } = await p.issueHomeworkPlan(planId);
+    assert.deepEqual([issued.length, failed], [2, []]);
+    assert.deepEqual((await p.listHomeworkPlans({ issued: 30 })).issued.find((plan) => plan.id === planId)?.studentNames, ["Даша Белова", "Тимур Новиков"]);
+  });
+
+  // 102 · 10.6: the form sends them with a set made by hand, too, so that «Подобрать ИИ» of this draft later does not count by 60.
+  it("keeps the minutes a day for the AI that may pick it anew", async () => {
+    const mock = await signedIn(ANNA);
+    const { planId } = await mock.api.planner.createHomeworkPlan(manual([num("112")], { dailyMinutes: 30 }));
+    const minutesOf = (id: string) => (mock.store.lessons.get(id)?.planParams as { dailyMinutes?: number } | null)?.dailyMinutes;
+    assert.equal(minutesOf(planId), 30);
+    assert.equal(minutesOf((await mock.api.planner.createHomeworkPlan(manual([num("113")]))).planId), 60, "nothing sent: the server's own default");
   });
 
   it("works with the AI off, and keeps a title the teacher typed", async () => {

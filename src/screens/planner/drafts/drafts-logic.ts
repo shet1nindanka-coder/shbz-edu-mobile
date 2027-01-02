@@ -2,6 +2,7 @@
 // list, the create form and its request body, the number picker's topics, set editing and what an issue answer means.
 // No React, no RN imports — unit-tested in tests/planner-drafts.test.ts.
 import type {
+  ComposeBoardTopic,
   CreateHomeworkPlanInput,
   HomeworkNumberStatus,
   HomeworkPlanBoardModel,
@@ -22,7 +23,7 @@ import { pickerTimeMissing, pickerValueInPast } from '@/domain/datetime-picker-v
 import { formatDayMonth, issuedDeadline } from '@/domain/dates';
 import { deadlineCaption, type DeadlineCaption, type DeadlineCaptionCopy } from '@/domain/deadline-caption';
 import { FOLDED_LIST_STEP } from '@/domain/folded-list';
-import { daysUntil } from '@/domain/homework-plan';
+import { OFFERED_DAILY_MINUTES, daysUntil } from '@/domain/homework-plan';
 import { isCountedAsSolved } from '@/domain/homework-solved';
 import { keepNames, keepTogether, keepWhen } from '@/domain/keep-together';
 import { toEpochMs } from '@/domain/moscow-time';
@@ -64,17 +65,39 @@ function isAutoTitle(title: string): boolean {
   return AUTO_TITLES.some(({ draftAutoTitle, draftAutoTitleNoTopic }) => title === draftAutoTitleNoTopic || title.startsWith(format(draftAutoTitle, { topic: '' })));
 }
 
+/** So many students are named in one line; of more the first ones, and how many others. */
+const NAMED = 3;
+
+/** Names that are short enough already: «Вера, Кирилл, Саша и ещё 2». A full one is not torn between two lines. */
+function enumerated(names: readonly string[], andMore: string): string {
+  const shown = names.slice(0, NAMED);
+  const line = keepNames(shown.join(', '), shown);
+  const more = names.length - NAMED;
+  return more > 0 ? `${line} ${keepTogether(format(andMore, { n: more }))}` : line;
+}
+
 /**
- * What a row of the list shows (98 §3.5). The draft of one student is named by him, and what it is takes the first place of the caption:
- * the title of its own it has («Добор по теме», as its page is called), else its topic — «ДЗ · …» gives way to the name. Several students —
- * the draft's title, and how many they are.
+ * Several students in one line, by their first names — the full name where two share it —, from the fourth on «… и ещё 2»: the answer to «Выдать всем», the
+ * row of a draft, «Продолжить: …». `andMore` — `m.planner.lessonBoard.finish.andMore`.
+ */
+export function namesInLine(names: readonly string[], andMore: string): string {
+  return enumerated(shortStudentNames(names), andMore);
+}
+
+/**
+ * What a row of the list shows (98 §3.5). A draft is named by its students — «Вера, Кирилл, Саша»: two of them for «3 ученика» on one topic could not be
+ * told apart (102 · 2.1) —, and what it is takes the first place of the caption: the title of its own it has («Добор по теме», as its page is called), else
+ * its topic — «ДЗ · …» gives way to the names.
  */
 export function draftRowName(
-  plan: Pick<HomeworkPlanListItem, 'title' | 'topicTitle' | 'soloStudentName' | 'participantsCount'>,
-  students: (count: number) => string,
+  // The names are not in an answer an older build has left on the disk, nor in the site's own yet: the title stands alone then.
+  plan: Pick<HomeworkPlanListItem, 'title' | 'topicTitle' | 'soloStudentName'> & { studentNames?: readonly string[] },
+  andMore: string,
 ): { title: string; fact: string | null } {
-  if (plan.soloStudentName !== null) return { title: plan.soloStudentName, fact: isAutoTitle(plan.title) ? (plan.topicTitle ?? plan.title) : plan.title };
-  return { title: plan.title, fact: plan.participantsCount > 0 ? students(plan.participantsCount) : null };
+  const about = isAutoTitle(plan.title) ? (plan.topicTitle ?? plan.title) : plan.title;
+  if (plan.soloStudentName !== null) return { title: plan.soloStudentName, fact: about };
+  const names = plan.studentNames ?? [];
+  return names.length > 0 ? { title: namesInLine(names, andMore), fact: about } : { title: plan.title, fact: null };
 }
 
 /** From so many days on a row says when its draft was made: of a fresh one it is no news. */
@@ -187,7 +210,7 @@ export type DraftFormStart = Pick<DraftFormState, 'deadlineAt' | 'dailyMinutes' 
  * The beginning handed over by another screen («Такое же ещё ученику», «Подобрать с ИИ» at the student), as the fields of the
  * form. It is about the student it names, or about anybody. A deadline that has passed is not offered; of the numbers only those
  * this student can still be given are left, and with them the form opens on «Выбрать вручную». `lastMinutes` — of the homework before
- * (`useLastMinutes`), where the seed has none of its own.
+ * (`useLastMinutes`), where the seed has none of its own; without either the app offers half an hour, not the hour of the server (102 · 10.6).
  */
 export function draftFormStart(
   seed: HomeworkDraftSeed | null,
@@ -203,7 +226,7 @@ export function draftFormStart(
   const numberIds = (start.numberIds ?? []).filter((id) => free.has(id)).slice(0, LIMITS.maxItemsPerPart);
   return {
     deadlineAt: deadlineReady(deadlineAt, now) ? deadlineAt : '',
-    dailyMinutes: clampDailyMinutes(start.minutes ?? lastMinutes ?? DAILY.default),
+    dailyMinutes: clampDailyMinutes(start.minutes ?? lastMinutes ?? OFFERED_DAILY_MINUTES),
     teacherNote: (start.note ?? '').slice(0, META_LIMITS.maxTeacherNoteLength),
     numberIds,
     mode: numberIds.length > 0 ? 'manual' : null,
@@ -223,13 +246,14 @@ export function sameDraftSeed(plan: Pick<HomeworkPlanBoardModel, 'deadlineAt'>, 
 }
 
 export function clampDailyMinutes(value: number): number {
-  if (!Number.isFinite(value)) return DAILY.default;
+  if (!Number.isFinite(value)) return OFFERED_DAILY_MINUTES;
   return Math.min(DAILY.max, Math.max(DAILY.min, Math.round(value)));
 }
 
 /**
  * Body of `POST /teacher/homework-plans`. No title and no topic: the server names the draft «ДЗ · Тема» by its numbers. The
- * wish and the minutes belong to the AI pick; a set picked by hand sends its numbers instead.
+ * wish belongs to the AI pick; a set picked by hand sends its numbers instead. The minutes go along with either (102 · 10.6): the draft keeps them, and the
+ * AI may be asked to pick it anew later — with none it would count by the server's hour.
  */
 export function buildDraftInput(state: DraftFormState, form: Pick<HomeworkPlanNewModel, 'sourceLessonId'>, zone: DisplayZone = DEVICE_ZONE): CreateHomeworkPlanInput {
   const instant = parseLocalDateTimeInput(state.deadlineAt, zone);
@@ -238,9 +262,8 @@ export function buildDraftInput(state: DraftFormState, form: Pick<HomeworkPlanNe
     deadlineAt: instant ? instant.toISOString() : state.deadlineAt,
     ...(form.sourceLessonId ? { sourceLessonId: form.sourceLessonId } : {}),
     studentIds: [...state.studentIds],
-    ...(state.mode === 'ai'
-      ? { teacherNote: state.teacherNote.trim(), dailyMinutes: clampDailyMinutes(state.dailyMinutes) }
-      : { numberIds: [...state.numberIds] }),
+    dailyMinutes: clampDailyMinutes(state.dailyMinutes),
+    ...(state.mode === 'ai' ? { teacherNote: state.teacherNote.trim() } : { numberIds: [...state.numberIds] }),
   };
 }
 
@@ -259,11 +282,11 @@ export function draftTotalTime(dailyMinutes: number, deadlineAt: string, now: nu
 // ───────────────────────────── the number picker ─────────────────────────────
 
 /**
- * The topics of the form's picker. One student: the grid with his marks, a counted number locked with its reason (a homework
- * takes no such number, 98 O4). Several: the bank without marks — «не отмечено» would be said about nobody.
+ * The topics of the form's picker for ONE student, from his own form: the grid with his marks, a counted number locked with its reason (a homework
+ * takes no such number, 98 O4). Of several — `groupPickerTopics`.
  */
 export function formPickerTopics(
-  form: Pick<HomeworkPlanNewModel, 'topics' | 'members'>,
+  topics: readonly ComposeBoardTopic[],
   solvedBlocked: string,
   facts: {
     noteOf: (homeworkNumberId: string) => string | null;
@@ -272,11 +295,9 @@ export function formPickerTopics(
     isGiven?: (homeworkNumberId: string) => boolean;
   } | null = null,
 ): PickerTopic[] {
-  const solo = form.members.length === 1;
-  return form.topics.map((topic) => ({
+  return topics.map((topic) => ({
     ...topic,
     numbers: topic.numbers.map((number) => {
-      if (!solo) return { ...number, status: undefined, lessonMark: null, inHomeworkUntil: null };
       // «Уже был на занятии · на занятии сегодня, ещё без отметки» says one lesson twice, and so does «Есть в запланированном занятии · на
       // занятии завтра, 19:00». A note about a homework takes nothing away.
       const isNoted = number.lessonMark === 'past' ? facts?.isOnLesson(number.id) : facts?.isOnLessonAhead?.(number.id);
@@ -289,6 +310,61 @@ export function formPickerTopics(
       };
     }),
   }));
+}
+
+/** One of several students the same numbers are picked for. `topics` — of his own form; null — it has not been read, and nothing is said about him. */
+export type MemberMarks = { name: string; topics: readonly ComposeBoardTopic[] | null };
+
+/** `m.planner.draftNew` with `lessonBoard.finish.andMore`. */
+export type GroupNoteTexts = { countedAll: string; skipsOne: string; skipsMany: string; inHomeworkOf: string; andMore: string };
+
+/**
+ * The picker for several students (102 · 2.1): the bank without marks — «не отмечено» would be said about nobody — where a card says by name whom its
+ * number does not fit. The first that applies: counted for all — locked, in the fold «Уже засчитаны»; counted for some — it can be picked, and they do not get
+ * it (`countedToLeave`): locked for all of them, three students at different places had nothing left to pick; in a homework ahead of some, of all — in the
+ * fold «Уже заданы». Nobody ticked, or nothing read — the bare bank.
+ */
+export function groupPickerTopics(topics: readonly ComposeBoardTopic[], members: readonly MemberMarks[], texts: GroupNoteTexts): PickerTopic[] {
+  // Short among all of them: «Вера не получит» of two with this name would leave the teacher guessing.
+  const names = shortStudentNames(members.map((member) => member.name));
+  const known = members.flatMap((member, index) =>
+    member.topics === null ? [] : [{ name: names[index] ?? member.name, numbers: new Map(member.topics.flatMap((topic) => topic.numbers.map((number) => [number.id, number] as const))) }],
+  );
+  const ofWhom = (is: (number: ComposeBoardTopic['numbers'][number]) => boolean, id: string) =>
+    known.flatMap((member) => {
+      const number = member.numbers.get(id);
+      return number !== undefined && is(number) ? [member.name] : [];
+    });
+  const isAll = (who: readonly string[]) => who.length === members.length;
+  return topics.map((topic) => ({
+    ...topic,
+    numbers: topic.numbers.map((number) => {
+      const bare = { ...number, status: undefined, lessonMark: null, inHomeworkUntil: null };
+      const counted = ofWhom(({ status }) => isCountedAsSolved(status), number.id);
+      if (counted.length > 0) {
+        if (isAll(counted)) return { ...bare, blockedReason: texts.countedAll };
+        const [name = ''] = counted;
+        return { ...bare, note: counted.length === 1 ? format(texts.skipsOne, { name }) : format(texts.skipsMany, { names: enumerated(counted, texts.andMore) }) };
+      }
+      const inHomework = ofWhom(({ inHomeworkUntil }) => inHomeworkUntil !== null, number.id);
+      return inHomework.length > 0 ? { ...bare, note: format(texts.inHomeworkOf, { names: enumerated(inHomework, texts.andMore) }), given: isAll(inHomework) } : bare;
+    }),
+  }));
+}
+
+/** What `saveLessonItems` is asked for one student: the numbers that stay, and all he has. */
+export type SetWithoutCounted = { participantId: string; rest: string[]; known: string[] };
+
+/**
+ * A set made by hand for several is one for all of them, and «Выдать всем» refuses a student altogether for one number he has counted: whoever has such is to
+ * lose it before the page of the draft opens (102 · 2.1). Nothing may be left of his set — the page then says so at his name.
+ */
+export function countedToLeave(participants: readonly Pick<HomeworkPlanParticipant, 'id' | 'items' | 'statuses'>[]): SetWithoutCounted[] {
+  return participants.flatMap(({ id, items, statuses }) => {
+    const known = setNumberIds(items);
+    const rest = known.filter((numberId) => !isCountedAsSolved(statuses[numberId] ?? null));
+    return rest.length < known.length ? [{ participantId: id, rest, known }] : [];
+  });
 }
 
 /**
@@ -590,9 +666,6 @@ export function noticeIsAbout(notice: { participantIds?: readonly string[] }, pa
   return notice.participantIds === undefined || notice.participantIds.includes(participantId);
 }
 
-/** So many students are named in the answer; of more the first ones, and how many others. */
-const ISSUED_NAMED = 3;
-
 /** `m.planner.drafts.issuedOne` / `issuedMany`, and `lessonBoard.finish.andMore`. */
 export type IssuedTexts = { one: readonly string[]; many: string; andMore: string };
 
@@ -615,8 +688,5 @@ export function issuedText(
     const count = board.participants.find((participant) => participant.id === first.participantId)?.items.length ?? 0;
     return keepNames(format(plural(locale, count, texts.one.map((form) => form.replace('{n} ', '{n}\u00a0'))), { name: first.name, when }), [first.name]);
   }
-  const names = shortStudentNames(issued.map((entry) => entry.name));
-  const more = names.length - ISSUED_NAMED;
-  const shown = names.slice(0, ISSUED_NAMED).join(', ');
-  return format(texts.many, { names: more > 0 ? `${shown} ${keepTogether(format(texts.andMore, { n: more }))}` : shown, when });
+  return format(texts.many, { names: namesInLine(issued.map((entry) => entry.name), texts.andMore), when });
 }

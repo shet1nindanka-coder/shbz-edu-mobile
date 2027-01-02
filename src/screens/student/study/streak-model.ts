@@ -32,17 +32,18 @@ export { streakForDay } from "@/domain/student-streak";
 export type FlameTexts = Pick<WeeklyCopy, "keepAlive" | "igniteToday">;
 
 /**
- * With the AI — handing in a homework or a number at a lesson; the lesson alone (`atLesson`) while nothing is left to hand in: «Сдай ДЗ на
- * проверку» asked for what is not there (Мария). Without the AI (site `byTeacher`) a solution alone neither lights the flame nor keeps it: the mark
- * of the teacher does, at a lesson as well.
+ * With the AI — a NEW number (`ofNew`; [MOBILE], 102 · 5.6): the check of a homework writes nothing when the mark stays what it was, so a number that is
+ * counted already, handed in once more, left the flame out under the site's «Сдай ДЗ на проверку … — огонёк загорится». While nothing is left to hand
+ * in — a number at a lesson (`atLesson`): there a mark is written anew, also of an old one. Without the AI (site `byTeacher`) a solution alone neither
+ * lights the flame nor keeps it: the mark of the teacher does, at a lesson as well.
  */
 export function flameTexts(
-  weekly: FlameTexts & { keepAliveTeacher: string; igniteTeacher: string },
-  atLesson: FlameTexts,
+  weekly: { keepAliveTeacher: string; igniteTeacher: string },
+  { ofNew, atLesson }: { ofNew: FlameTexts; atLesson: FlameTexts },
   { hasHomework, byTeacher }: { hasHomework: boolean; byTeacher: boolean },
 ): FlameTexts {
   if (byTeacher) return { keepAlive: weekly.keepAliveTeacher, igniteToday: weekly.igniteTeacher };
-  return hasHomework ? { keepAlive: weekly.keepAlive, igniteToday: weekly.igniteToday } : atLesson;
+  return hasHomework ? ofNew : atLesson;
 }
 
 export type StreakTexts = {

@@ -59,7 +59,7 @@ describe('the page of a number (Полина, Даша, Саша, Софья)', 
 
   it('a red one of an open homework has its deadline and its verdict', async () => {
     const app = await visit({ as: 'dasha@example.com', url: '/student/numbers/113' });
-    expect(textIn(app, 'number-homework')).toMatch(/^Задан в ДЗ 1 · Линейные уравнения\s*(до|завтра|сегодня)/);
+    expect(textIn(app, 'number-homework')).toMatch(/^Задан в ДЗ «Линейные уравнения»\s*(до|завтра|сегодня)/);
     expect(textIn(app, 'check-result-113')).toMatch(/^Автопроверка: перерешай/);
     // What only the teacher is told stays with him.
     expect(textIn(app, 'check-result-113')).not.toMatch(/единица перенесена|правильный ответ/);
@@ -113,6 +113,10 @@ describe('the page of a number (Полина, Даша, Саша, Софья)', 
     await openQuestion(app, '310');
     expect(prop(app, 'number-note-input', 'placeholder')).toBe('Вопрос учителю: что непонятно?');
     await app.rntl.fireEvent.changeText(byTestId(app, 'number-note-input') as never, 'откуда корень?');
+    await wait(app, 3_000, 'written');
+    // Not before it is finished (102 · 5.7).
+    expect(textIn(app, 'number-note-status-owner')).toBe('Учитель увидит, когда допишешь');
+    await app.rntl.fireEvent(byTestId(app, 'number-note-input') as never, 'blur', { nativeEvent: {} });
     await wait(app, 3_000, 'saved');
     expect(textIn(app, 'number-note-status-owner')).toBe('Учитель видит этот вопрос');
   });

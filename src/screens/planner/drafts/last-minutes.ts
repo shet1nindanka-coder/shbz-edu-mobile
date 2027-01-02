@@ -5,9 +5,8 @@ import { useCallback } from 'react';
 const MINUTES_KEY = ['planner', { homeworkForm: 'minutes' }] as const;
 
 /**
- * The minutes a day of the last homework the AI was asked for: the next form begins with them. The default of the site, an hour a day, came to
- * thirty-four, forty and thirty-nine numbers a week, and what the teacher had set instead was forgotten with every form (Анна, round 10).
- * Null — none since the sign-in.
+ * The minutes a day of the last homework the AI was asked for: the next form begins with them. What the teacher had set was forgotten with every
+ * form (Анна, round 10). Null — none since the sign-in: the form offers half an hour then (`OFFERED_DAILY_MINUTES`).
  */
 export function useLastMinutes(): number | null {
   return useQuery<number>({ queryKey: MINUTES_KEY, queryFn: skipToken, staleTime: Infinity, gcTime: Infinity }).data ?? null;

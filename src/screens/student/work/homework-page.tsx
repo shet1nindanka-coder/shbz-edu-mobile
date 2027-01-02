@@ -33,7 +33,7 @@ export function HomeworkPage({ assignmentId, parts: store, backTitle, onBack, sc
       header={
         <DetailAppBar
           title={title}
-          // «ДЗ 3 · Квадратные функции, Производная и исследование функций», «ДЗ 1 · Логарифмические уравнения»: a step
+          // «ДЗ 3 · Квадратные функции, Производная и исследование функций», «ДЗ 2 · Логарифмические уравнения»: a step
           // smaller (24 · 20 of the scale) and whole. The header's own three lines cut the second topic, and took the room of
           // the statement on a small phone.
           titleNode={

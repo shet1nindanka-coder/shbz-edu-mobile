@@ -154,7 +154,8 @@ describe('a password', () => {
     await open();
     expect(textAt(app, 'reset-password-sheet')).toContain('Новый пароль: Кирилл Зайцев');
     const first = valueOf(app, 'reset-password-input');
-    expect(first).toMatch(/^Zaytsev-[a-z]{4}\d{4}$/);
+    // Two syllables and four digits, without his surname (102 · 8.1).
+    expect(first).toMatch(/^[a-z]{4}[2-9]{4}$/);
     expect(byTestId(app, 'reset-password-input')?.props.selectTextOnFocus).toBe(true);
     await tap(app, '#reset-password-another');
     const second = valueOf(app, 'reset-password-input');
@@ -184,7 +185,7 @@ describe('a password', () => {
       'ШБЗ Школа, приложение и сайт. Вход: Глеб Орлов',
       'Сайт: shbz-edu.ru',
       expect.stringMatching(/^Логин: orlov\.gleb/),
-      expect.stringMatching(/^Пароль: Orlov-/),
+      expect.stringMatching(/^Пароль: [a-z]{4}[2-9]{4}$/),
     ]);
   });
 });
@@ -249,7 +250,7 @@ describe('a pupil who has just come', () => {
     await slide(app);
     expect(hasTestId(app, 'about-facts')).toBe(false);
     const [homework] = idsOf(app, /^about-first-homework-/);
-    expect(textAt(app, homework!)).toMatch(/^ДЗ 1 · .+до 18 нояб\.фото нет$/);
+    expect(textAt(app, homework!)).toMatch(/^ДЗ · .+до 18 нояб\.фото нет$/);
     // The lesson is what is missing.
     expect(textAt(app, 'about-empty')).toMatch(/Составить занятиеЕщё ДЗ$/);
     await tap(app, `#${homework}`);

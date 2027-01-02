@@ -44,6 +44,7 @@ const OPEN_LESSON = [
   'handout: [Задания (PDF)Пока в наборе нет номеров]',
   'answers: [Ответы (PDF)Пока в наборе нет номеров]',
   'board-pdf: [PDF доски появится после занятия]',
+  'move: Перенести',
   'leave: Отказаться вести',
 ];
 
@@ -52,19 +53,20 @@ describe('the one lesson menu (99 §6.3)', () => {
     const expected = [...OPEN_LESSON, 'delete: [Удалить может только Анна Петрова]'];
     const app = await visit({ as: IGOR, url: '/teacher/schedule' });
     expect(await tap(app, '#staff-schedule-lesson-les_open_few')).toBe(true);
-    expect(rowsOf(app, 'schedule-lesson-actions')).toEqual(['openBoard: Открыть доску', ...expected]);
+    expect(rowsOf(app, 'schedule-lesson-actions')).toEqual(['openBoard: Перейти к занятию', ...expected]);
     await tap(app, '#schedule-lesson-actions-openBoard');
     await slide(app);
     expect(app.path()).toBe('/teacher/lessons/les_open_few');
     await tap(app, '#lesson-board-menu');
     await slide(app);
     // «Задания (PDF)» is the button of the page before the start; the board's own rows stand between the documents and the end.
-    expect(rowsOf(app, 'lesson-board-actions')).toEqual([expected[1], expected[2], 'homework: [ДЗ по итогам — после занятия]', 'move: Перенести', expected[3], expected[4]]);
+    expect(rowsOf(app, 'lesson-board-actions')).toEqual([expected[1], expected[2], 'homework: [ДЗ по итогам — после занятия]', ...expected.slice(3)]);
 
     const tablet = await visit({ as: IGOR, url: '/teacher/lessons', arrange: onTablet });
     await tap(tablet, '#lesson-open-les_open_few');
     await tablet.settle();
-    expect(textAt(tablet, 'lesson-detail-open')).toBe('Открыть доску');
+    // The page of the lesson; «Доска» is the whiteboard alone (102 · 1.11).
+    expect(textAt(tablet, 'lesson-detail-open')).toBe('Перейти к занятию');
     await tap(tablet, '#lesson-detail-menu');
     await slide(tablet);
     expect(rowsOf(tablet, 'lesson-detail-actions')).toEqual(expected);
@@ -77,8 +79,9 @@ describe('the one lesson menu (99 §6.3)', () => {
     expect(textAt(app, 'lesson-detail-open')).toBe('Назначить время');
     await tap(app, '#lesson-detail-menu');
     await slide(app);
-    // An individual lesson is deleted, not given up: there is no such row.
-    expect(rowsOf(app, 'lesson-detail-actions').map((row) => row.split(':')[0])).toEqual(['handout', 'answers', 'board-pdf', 'delete']);
+    // An individual lesson is deleted, not given up: there is no such row. Nor can it be moved before it has a time.
+    expect(rowsOf(app, 'lesson-detail-actions').map((row) => row.split(':')[0])).toEqual(['handout', 'answers', 'board-pdf', 'move', 'delete']);
+    expect(rowsOf(app, 'lesson-detail-actions')[3]).toBe('move: [ПеренестиВремя не назначено]');
     expect(byTestId(app, 'lesson-detail-actions-board-pdf')?.props.accessibilityLabel).toBe('PDF доски. PDF доски появится после занятия');
   });
 
@@ -86,17 +89,18 @@ describe('the one lesson menu (99 §6.3)', () => {
     const app = await visit({ as: ANNA, url: '/teacher/schedule' });
     await tap(app, '#staff-schedule-lesson-les_live');
     expect(rowsOf(app, 'schedule-lesson-actions')).toEqual([
-      'openBoard: Открыть доску',
+      'openBoard: Перейти к занятию',
       'handout: Задания (PDF)',
       'answers: Ответы (PDF)',
       'board-pdf: [PDF доски появится после занятия]',
+      'move: [Перенести можно до начала]',
       'leave: [Отказаться можно до начала]',
       'delete: Удалить занятие',
     ]);
 
     const dev = await visit({ as: DEV, url: '/developer/schedule' });
     await tap(dev, '#staff-schedule-lesson-les_open_free');
-    expect(rowsOf(dev, 'schedule-lesson-actions').map((row) => row.split(':')[0])).toEqual(['openBoard', 'handout', 'answers', 'board-pdf', 'delete']);
+    expect(rowsOf(dev, 'schedule-lesson-actions').map((row) => row.split(':')[0])).toEqual(['openBoard', 'handout', 'answers', 'board-pdf', 'move', 'delete']);
   });
 
   it('deletes a lesson right from the schedule: the row leaves, the page stays', async () => {
@@ -241,7 +245,7 @@ describe("somebody else's lesson in the schedule (99 §6.4)", () => {
   it('a refusal is told in the sheet, the button waits with it', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/schedule' });
     await tap(app, '#staff-schedule-lesson-les_open_free');
-    expect(labelOf(app, 'schedule-lead-when')).toMatch(/^[А-Я].*, \d{2}:\d{2} · \d+ мин$/);
+    expect(labelOf(app, 'schedule-lead-when')).toMatch(/^[А-Я].*, \d{2}:\d{2}–\d{2}:\d{2}$/);
     app.mock.controls.set('forceNextError', { method: 'planner.takeLessonLead', error: 'serviceUnavailable', times: 1 });
     await tap(app, '#schedule-lead-submit');
     await app.advance(1000);

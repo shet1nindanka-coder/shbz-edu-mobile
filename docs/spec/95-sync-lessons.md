@@ -281,7 +281,7 @@ and **one** signal — only what needs the teacher.
   `lessonClockElapsed(clock, live)`. **CORRECTION**: the app says «Осталось 94 мин» in the entry window of a 90-minute
   lesson and «Осталось 0 мин» for the 20 minutes after the end.
 - Right side, one figure: a running or finished class (≥ 2 students) — `overview.awaitingTotal {n}` when `awaiting > 0`,
-  else `overview.marked {count}` (live) / `overview.solvedTotal {count}` (finished); an open lesson before the start — its
+  else `overview.marked {count}` (live) / `overview.solvedTotal {count}` (finished) — CORRECTION (102 · 3.2): both «засчитано 12 из 27», green and yellow —; an open lesson before the start — its
   seats (`m.planner.schedule.seatsShort`). The phrase that is not drawn is spoken. [DECISION] here (design §1a: one fact).
 - `useNowTick(15_000)` on the board (the site's `TICK_MS`; now 30 s). The clock is already the server's
   (`serverClockOffset`); no change is needed for the site's `clockOffset`.
@@ -305,7 +305,7 @@ participant's data, so the row, the sheet and the tablet panel say the same word
 3. **Caption** — the student's topic: `formatLessonTopics(row.topics, lessonBoard.topicMore)`; the topic is cut, «и ещё
    N» is not (two `Text`s, the second `flexShrink: 0`). Every student has his own; there is no common topic anywhere
    (owner 22.12.2026). Finished and not present: `overview.notOpenedFinished` in front of the topic.
-4. **Right** — one figure: live `{marked}/{total}`; finished `{solved}/{total}`; before the start the number of
+4. **Right** — one figure: live `{marked}/{total}` (CORRECTION (102 · 3.2): `{solved}/{total}`, as after the end); finished `{solved}/{total}`; before the start the number of
    problems; the spinner while the plan is built (existing).
 5. **The scale** — `SegmentScale` (new, `lessons/segment-scale.tsx`), 8 high, under the caption, only when `total > 0`
    and the lesson is not PLANNED: one equal segment per number, a wider gap (`space.xxs`) before the extra part. Colours:
@@ -665,7 +665,7 @@ export type ScheduleLessonDto = {
   listLessons(query?: LessonListQuery): Promise<LessonListResponse>;
 
   /**
-   * ★ `GET /developer/schedule?day=&month=&show=` · D (T → `403 developerRightsRequired`) · counts per day of the month,
+   * ★ `GET /developer/schedule?day=&month=&show=` · D (T → `403 developerRightsRequired`) · counts per day of the month (CORRECTION (102 · 4.9): of its whole drawn grid),
    * every lesson of the day, the nearest lessons in portions. Rubbish in the query means today. Errors: —
    */
   getPlatformSchedule(query: PlatformScheduleQuery, opts?: Abortable): Promise<PlatformScheduleResponse>;
@@ -824,7 +824,7 @@ Removed: §1.6.
 `src/i18n/mobile/planner.ts` (ru and en): ✗ `lessonBoard.{timeLeft, actions, finishTitle, finishDescription, notJoined,
 solvedAria}`, ✗ `lessonsList.results` (unused today); `finishConfirm` — §2.4.7; `lessonBoard.print` **stays** (the button of
 `HandoutNotice`). No new own string: the row's figure is spoken with the site's words — `overview.marked` /
-`overview.solved` around `overview.count` («отмечено 3 из 7»).
+`overview.solved` around `overview.count` («отмечено 3 из 7»; CORRECTION (102 · 3.2): `m.planner.lessonBoard.countedTotal`, «засчитано 3 из 7»).
 
 ### 3.9 Shared needs and conflicts (for the reconciler)
 

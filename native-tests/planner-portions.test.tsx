@@ -42,12 +42,14 @@ describe('«Занятия»: a portion that does not come', () => {
 
   it('a failure of the past ones leaves the list, says why under the toggle, and asks again', async () => {
     const app = await openList();
-    const rows = app.screen.queryAllByTestId(/^lesson-open-/).length;
+    // What is over today came with the list: it stands there at once, and the reason under it (102 · 4.5).
+    const rows = app.screen.queryAllByTestId(/^lesson-open-/).length + 3;
     failRead(app, 'planner.listLessons');
     await tap(app, '#lessons-past-toggle');
     await app.settle();
     expect(hasTestId(app, 'lessons-list')).toBe(true);
     expect(app.screen.queryAllByTestId(/^lesson-open-/)).toHaveLength(rows);
+    expect(byTestId(app, 'lessons-past')).toBeTruthy();
     expect(hasTestId(app, 'lessons-past-error')).toBe(true);
     // Said once: not at the head of the page too.
     expect(hasTestId(app, 'lessons-refresh-error')).toBe(false);
@@ -75,11 +77,12 @@ describe('«Занятия»: a portion that does not come', () => {
     await app.advance(8000);
     expect(hasTestId(app, 'lessons-list')).toBe(true);
     expect(says(app, 'lessons-past-error')).toContain(OFFLINE);
+    const today = app.screen.queryAllByTestId(/^lesson-open-/).length;
     await setOffline(app, false);
     await app.advance(8000);
     await app.settle();
     expect(hasTestId(app, 'lessons-past-error')).toBe(false);
-    expect(hasTestId(app, 'lessons-past')).toBe(true);
+    expect(app.screen.queryAllByTestId(/^lesson-open-/).length).toBeGreaterThan(today);
   });
 });
 

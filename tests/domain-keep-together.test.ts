@@ -21,7 +21,7 @@ test("breakAtDot: a long title breaks where its dot was, and the dot goes", () =
   assert.equal(breakAtDot(keepTimes("Открытое занятие · Логарифмические уравнения"), 30), "Открытое занятие\nЛогарифмические уравнения");
   assert.equal(breakAtDot("Индивидуальное · Пробник", 30), "Индивидуальное · Пробник");
   // Of several dots the last one up to which the text fits; a first part that is too long itself still breaks at its dot.
-  assert.equal(breakAtDot("Софья · ДЗ 1 · Логарифмические уравнения", 20), "Софья · ДЗ 1\nЛогарифмические уравнения");
+  assert.equal(breakAtDot("Софья · ДЗ 2 · Логарифмические уравнения", 20), "Софья · ДЗ 2\nЛогарифмические уравнения");
   assert.equal(breakAtDot("Тригонометрические уравнения · Пробник", 20), "Тригонометрические уравнения\nПробник");
   assert.equal(breakAtDot("Тригонометрические уравнения", 20), "Тригонометрические уравнения");
 });
@@ -60,14 +60,17 @@ test("titleLines: a title breaks at its dot, and the dot goes", () => {
 });
 
 test("titleLines: a short lead takes the topic along, unless its word would be torn", () => {
-  assert.equal(titleLines("ДЗ 1 · Логарифмические уравнения", PHONE(402), 24), "ДЗ\u00a01\u00a0·\u00a0Логарифмические уравнения");
+  assert.equal(titleLines("ДЗ 2 · Логарифмические уравнения", PHONE(402), 24), "ДЗ\u00a02\u00a0·\u00a0Логарифмические уравнения");
+  // The first homework of a topic has no number (102 · 1.10); «ДЗ» and “Homework” alone on a line say as little.
+  assert.equal(titleLines("ДЗ · Логарифмические уравнения", PHONE(402), 24), "ДЗ\u00a0·\u00a0Логарифмические уравнения");
+  assert.equal(titleLines("Homework · Logarithmic equations", PHONE(402), 24), "Homework\u00a0·\u00a0Logarithmic equations");
   assert.equal(titleLines("№ 204 · Софья Орлова", 200, 24), "№\u00a0204\u00a0·\u00a0Софья Орлова");
-  // 360 pt: «ДЗ 1 · Логарифмические» is wider than the line and has no place to break.
-  assert.equal(spaces(titleLines("ДЗ 1 · Логарифмические уравнения", PHONE(360), 24)), "ДЗ 1\nЛогарифмические уравнения");
+  // 360 pt: «ДЗ 2 · Логарифмические» is wider than the line and has no place to break.
+  assert.equal(spaces(titleLines("ДЗ 2 · Логарифмические уравнения", PHONE(360), 24)), "ДЗ 2\nЛогарифмические уравнения");
 });
 
 test("titleLines: several dots, no dot, a quoted name, a text broken already", () => {
-  assert.equal(titleLines("Софья Орлова · ДЗ 1 · Логарифмические уравнения", PHONE(402), 24), "Софья Орлова\u00a0· ДЗ 1\nЛогарифмические уравнения");
+  assert.equal(titleLines("Софья Орлова · ДЗ 2 · Логарифмические уравнения", PHONE(402), 24), "Софья Орлова\u00a0· ДЗ 2\nЛогарифмические уравнения");
   assert.equal(titleLines("№ 204 · Константин Константинопольский · Пробник", PHONE(402), 24), "№\u00a0204\u00a0·\u00a0Константин Константинопольский\nПробник");
   assert.equal(titleLines("Математика, вторник 18:00", 100, 24), "Математика, вторник\u00a018:00");
   assert.equal(spaces(titleLines("Удалить занятие «Открытое занятие · Производная»?", 200, 17)), "Удалить занятие «Открытое занятие · Производная»?");
@@ -88,7 +91,7 @@ test("titleLines: a run that cannot break is not trusted to the last point", () 
 test("titleFacts: a title of a row breaks between its parts, a short lead goes with the part after it", () => {
   assert.deepEqual(titleFacts("Парабола: вершина и нули · Квадратные функции"), ["Парабола: вершина и нули", "Квадратные функции"]);
   assert.deepEqual(titleFacts("Производная и исследование функций\u00a0· 2\u00a0номера"), ["Производная и исследование функций", "2\u00a0номера"]);
-  assert.deepEqual(titleFacts("ДЗ 1 · Логарифмы · выбрано 2"), ["ДЗ\u00a01\u00a0·\u00a0Логарифмы", "выбрано 2"]);
+  assert.deepEqual(titleFacts("ДЗ · Логарифмы · выбрано 2"), ["ДЗ\u00a0·\u00a0Логарифмы", "выбрано 2"]);
   // “Homework 3” alone on a line says as little as «ДЗ 3».
   assert.deepEqual(titleFacts("Homework 3 · Quadratic functions"), ["Homework\u00a03\u00a0·\u00a0Quadratic functions"]);
   // Nothing to break at, broken already, or the dot is of a name in quotes.

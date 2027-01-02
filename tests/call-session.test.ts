@@ -47,8 +47,11 @@ function setUp(stored?: Record<string, unknown>) {
   const disk = new Map<string, string>(stored ? [[RESUMABLE_CALL_KEY, JSON.stringify(stored)]] : []);
   const engines: FakeEngine[] = [];
   const left: string[] = [];
+  /** Whose devices each engine is made for. */
+  const owners: (string | null)[] = [];
   const session = createCallSession({
-    createEngine: ({ lessonId }) => {
+    createEngine: ({ lessonId, role, userId }) => {
+      owners.push(userId && `${userId} ${role}`);
       const engine = fakeEngine(lessonId);
       engines.push(engine);
       return engine;
@@ -61,7 +64,7 @@ function setUp(stored?: Record<string, unknown>) {
     onLeft: (lessonId, userId) => void left.push(`${userId} left ${lessonId}`),
   });
   const record = () => JSON.parse(disk.get(RESUMABLE_CALL_KEY) ?? "null") as { at: number; userId: string } | null;
-  return { session, engines, left, record };
+  return { session, engines, left, owners, record };
 }
 
 const settle = async () => {
@@ -82,6 +85,18 @@ describe("opening a call", () => {
     assert.deepEqual(engines[0]?.log, ["prepare", "dispose"]);
     assert.deepEqual(engines[1]?.log, ["join takeover"]);
     assert.equal(session.getState().call?.lessonId, OTHER.lessonId);
+  });
+
+  // 102 · 3.8: what was on the last time is his own, so the engine has to know whose call it is.
+  it("the engine is told whose call it is; nobody is known — nobody", () => {
+    const { session, owners } = setUp();
+    session.open(MATH);
+    session.close();
+    session.setUser("usr_artem");
+    session.open(MATH);
+    session.setUser("usr_anna");
+    session.open(OTHER);
+    assert.deepEqual(owners, [null, "usr_artem student", "usr_anna leader"]);
   });
 
   it("the call of the same lesson goes on, and an ended one starts anew", () => {

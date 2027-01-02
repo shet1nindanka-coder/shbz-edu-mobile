@@ -3,9 +3,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
-import { qk, useApi } from '@/api';
+import { useApi } from '@/api';
 import type { AiMode } from '@/api/types';
 import type { WhiteboardItem } from '@/domain/whiteboard';
+import { liveLessonQuery } from '@/services/live-lesson';
 
 import { framedNumbers, handInQuestion, type HandInQuestion, type LessonNumber } from './board-hand-in';
 import type { BoardSubmitArea } from './use-board-submit';
@@ -39,11 +40,7 @@ export function useBoardHandIn(input: {
 }): BoardHandIn {
   const { lessonId, enabled, chosen, items, area, readAt } = input;
   const api = useApi();
-  const { data, dataUpdatedAt, refetch } = useQuery({
-    queryKey: qk('studentWork', 'getLiveLesson'),
-    queryFn: ({ signal }) => api.studentWork.getLiveLesson({ signal }),
-    enabled,
-  });
+  const { data, dataUpdatedAt, refetch } = useQuery({ ...liveLessonQuery(api), enabled });
   // A check may have ended since: «уже принят» of a minute ago would keep a number from being handed in.
   useEffect(() => {
     if (enabled && chosen) void refetch({ cancelRefetch: false });

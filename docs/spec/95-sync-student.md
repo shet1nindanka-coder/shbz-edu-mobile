@@ -52,7 +52,7 @@ share, reference answers, photo inscriptions, cancelled sign-up with work) · `a
 | D1 | The daily AI limit ran out in the middle of a lesson → the solution is **accepted without a check** and waits for the teacher. The number itself gets no result, not even at the end of the lesson | owner, 22.12.2026 | §2.3, M5–M9 |
 | D2 | A new hand-in after «не решил» that the site could not judge itself (no AI, «не распознано», a failed check) takes «не решил» off: the number waits for the teacher again | the site, 22.12.2026 | M7 |
 | D3 | A personal daily share of the AI: 30 homework checks and 80 lesson checks per student (at the default limits) | the site (security review), 23.12.2026 | §2.4, M5 |
-| D4 | On the home and in «Мои ДЗ» first what is to be handed in next, the overdue ones after it. The teacher's order stays | the site, 22.12.2026 | §2.1 |
+| D4 | On the home and in «Мои ДЗ» first what is to be handed in next, the overdue ones after it. The teacher's order stays. CANCELLED by 102 · 1.8 (owner 02.01.2027): overdue first | the site, 22.12.2026 | §2.1 |
 | D5 | One bad photo does not cancel the others of a homework batch; unsent photos stay on the page with «Повторить». At a lesson it is all or nothing | the site, 22.12.2026 | §2.2 |
 | D6 | The board's PDF can be downloaded for 7 days by the students of the lesson: from the past lesson in «Расписание» and from the notification | owner, 18.12.2026 | §2.6, §3.6 |
 | D7 | «Сдать решение» from the whiteboard, the same hand-in as a photo | owner, 19.12.2026 | M17 (the board area owns the tool) |
@@ -86,6 +86,9 @@ the app already does so (`splitStudentSchedule`). The teacher-students and lesso
 ## 2. Changed
 
 ### 2.1 Homework order: what to hand in next, first **[CODE]** `lib/homework-attention.ts` (`sortHomeworksForStudent`), `components/upcoming-deadlines-card.tsx`, `components/student-homework-submissions.tsx` @ `2284e8a`
+
+> CORRECTION (102 · 1.8), owner 02.01.2027 [MOBILE]: in «дз» all overdue ones that are his to do stand first, the freshest on top, then the order below; «Обзор» shows at most two of them while something else of his is ahead. The ported
+> `sortHomeworksForStudent` is unchanged, the new order is in `splitHomeworks`.
 
 The rule: (1) homeworks whose deadline is still ahead, nearest first (a deadline exactly now is still ahead);
 (2) homeworks without a deadline; (3) overdue ones, the freshest first. Ties keep the input order. It is applied
@@ -275,7 +278,7 @@ App:
 - The site now saves the note when the page is hidden or closed, and repeats after 10 seconds without a connection.
 - The app already keeps the draft in the persisted queue, sends it on blur and when the screen goes away, and says
   when it waits. One gap: the 650 ms typing pause is lost when the app goes to the background right after typing.
-- New: `use-note-editor.ts` listens to `AppState` and calls `flush()` when the state leaves `active`.
+- New: `use-note-editor.ts` listens to `AppState` and calls `flush()` when the state leaves `active`. CORRECTION (102 · 5.7): a question is finished, and sent, by `background` alone; at iOS `inactive` it is only kept on the phone.
 - `dict.student.numberCard.noteOffline` is **not** used: it asks not to close the page, which is not true for the app
   (`m.student.note.*` stays).
 
@@ -418,7 +421,7 @@ No method is added or removed by this area.
 ✎ startHomeworkCheck(assignmentId: string): Promise<StartHomeworkCheckResult>;    // + 429 dailyLimit
 ✎ getHomework(assignmentId: string, opts?: Abortable): Promise<GetHomeworkResponse>;                  // check texts, M12
 ✎ getLatestHomeworkCheck(assignmentId: string, opts?: Abortable): Promise<LatestHomeworkCheckResponse>; // check texts, M12
-✎ getLiveLesson(opts?: Abortable): Promise<GetLessonResponse>;                    // items + passed, submission + checkSkipped
+✎ getLiveLesson(opts?: Abortable): Promise<GetLessonResponse>;                    // items + passed, submission + checkSkipped; CORRECTION (102 · 4.14): opts also { lessonId? }
 ✎ getLiveLessonState(lessonId: string, opts?: Abortable): Promise<LessonStateResponse>;                // same
 ✎ joinLesson(lessonId: string): Promise<JoinLessonResult>;                        // same shape; repeated by the screen (§2.5)
 ✎ submitLessonItem(lessonId: string, itemId: string, files: PhotoUpload[], opts?: UploadCallOptions): Promise<SubmitLessonItemResult>;
@@ -553,7 +556,7 @@ reload, serverFailed}`, `common.moreActionsFor`.
 
 | # | Row(s) | Persona | Shows |
 |---|---|---|---|
-| F1 | none: Ilya already has one overdue homework and more than four active ones | ilya | the home starts with today's deadline, the last row is «Все ДЗ · Просрочено: 1»; «ДЗ» ends with the overdue one |
+| F1 | none: Ilya already has one overdue homework and more than four active ones | ilya | the home starts with today's deadline, the last row is «Все ДЗ · Просрочено: 1»; «ДЗ» ends with the overdue one (CORRECTION (102 · 1.8): both begin with it) |
 | F2 | `les_live`, Polina, `010209`: a submission `{status: "DONE", verdict: "UNCERTAIN", error: CHECK_SKIPPED, at: 15}` | polina | «Проверит учитель», the comment «Решение отправлено…», «Пересдать»; the teacher's «без проверки ИИ» |
 | F3 | `les_live`, Artem, `010206`: the verdict becomes UNCERTAIN (`injectionSuspected` stays), result `SOLVED` set by the teacher (a `lesson_teacher` event after the hand-in). CORRECT with an inscription cannot arise any more (M11). `coverage.ts` `lesson.submission.injection` follows | artem | staff: the teacher accepted it by hand |
 | F4 | `hw_ilya_overdue`, `118`: `recognizedAnswer: "$x = \\dfrac{12}{5}$"`, a comment with a formula | ilya | §2.8 item 3 |

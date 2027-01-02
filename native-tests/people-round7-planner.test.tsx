@@ -245,6 +245,5 @@ describe('«Расписание»', () => {
     expect(labelOf(app, 'staff-schedule-lesson-les_dasha_soon')).toContain('Даша Белова · ведёт Анна Петрова');
     expect(textAt(app, 'staff-schedule-lesson-les_open_free')).toContain('Без ведущего');
     expect(textAt(app, 'staff-schedule-lesson-les_dev_lead')).toContain('Ведёт разработчик');
-    expect(textAt(app, 'staff-schedule-day-elsewhere-all')).toMatch(/под календарём\d+$/);
   });
 });

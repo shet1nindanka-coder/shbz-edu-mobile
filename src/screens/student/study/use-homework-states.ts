@@ -39,14 +39,15 @@ export function useHomeworkStates(now: number, deadlines: HomeworkDeadlinesRespo
         })
       : (deadlines?.items ?? []).flatMap((homework) => {
           const wait = homeworkWait(
-            // Of photos the deadlines say only that they were in time; one that came late has its word when the list has come.
+            // Of photos the deadlines say only that they were in time; one that came late has its word when the list has come, and so has a large
+            // homework of which only a part is sent (102 · 9.13): how many photos there are is not known here.
             { ...homework, completed: isHomeworkCompleted(homework), photosCount: 0, photosReviewed: false },
             { aiChecks: deadlines?.aiMode !== 'off', allLeftToTeacher: false, onPhone: onPhone.has(homework.id), running: false },
             now,
           );
           if (!wait) return [];
           const alone = wait.deadline === 'none';
-          return [[homework.id, { text: uncapitalized(dict.student.deadlineList.handedInBadge), running: alone, waits: alone ? 'alone' : 'beside', settled: true, unsent: false }] as const];
+          return [[homework.id, { text: uncapitalized(dict.student.deadlineList.handedInBadge), calm: true, running: alone, waits: alone ? 'alone' : 'beside', settled: true, unsent: false }] as const];
         }),
   );
   return { query, states };

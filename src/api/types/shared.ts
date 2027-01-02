@@ -535,7 +535,7 @@ export type NotificationParamsByType = {
   "homework-submitted": {
     assignmentId: string;
     name: string;
-    /** The teacher's own title; null = «ДЗ N · Тема» from `order` and `topics`. */
+    /** The teacher's own title; null = «ДЗ N · Тема» from `order` and `topics`; of the first one (`order` 1) «ДЗ · Тема». */
     title: string | null;
     order: number;
     topics: string;

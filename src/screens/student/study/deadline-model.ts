@@ -1,5 +1,5 @@
 // Pure rules of the homework deadlines of the schedule (docs/spec/02-student-study.md S4, §4.5): the homeworks as items with a
-// deadline and the state of a homework row of a calendar day. The month of the schedule lives in `schedule-model.ts` (device-zone
+// deadline, which of them are still his to do, and the state of a homework row. The month of the schedule lives in `schedule-model.ts` (device-zone
 // days, 91-sync-student §2.12), the rows of the overview in `home-model.ts`. No React.
 import type { HomeworkDeadlineSummary } from "@/api/types";
 import { homeworkAssignmentLabel, homeworkLabelTopics } from "@/domain/homework-label";
@@ -59,6 +59,19 @@ export function alsoPending(items: readonly DeadlineItem[], shown: DeadlineItem,
   }).length;
 }
 
+/**
+ * [MOBILE] The homeworks that stand among his lessons ahead (102 · 4.11): due yet, not done, and not «сдано, ждёт проверки» as a whole (`settled`) — one
+ * of which only a part is sent is still his (102 · 9.13). Overdue ones do not: the list is what is ahead, «дз» begins with them. A check that runs
+ * leaves its homework there. In the order of `items`; `states` — what the rows say (`useHomeworkStates`).
+ */
+export function homeworksToDo<T extends Pick<DeadlineItem, "status" | "deadlineAt" | "assignmentId">>(
+  items: readonly T[],
+  states: ReadonlyMap<string, { settled: boolean }>,
+  now: number,
+): T[] {
+  return items.filter((item) => markToneOf(item, now) === "due" && states.get(item.assignmentId)?.settled !== true);
+}
+
 // ───────────────────────────── a day of the calendar ─────────────────────────────
 
 /**
@@ -68,7 +81,7 @@ export function alsoPending(items: readonly DeadlineItem[], shown: DeadlineItem,
 export type DayMarkTone = "late" | "due" | "done";
 
 /** The instant decides, like the caption of a homework row: due today at 20:00 is overdue at 20:01. */
-export function markToneOf(item: DeadlineItem, now: number): DayMarkTone {
+export function markToneOf(item: Pick<DeadlineItem, "status" | "deadlineAt">, now: number): DayMarkTone {
   if (item.status === "DONE") return "done";
   return isHomeworkOverdue(item.deadlineAt, false, now) ? "late" : "due";
 }

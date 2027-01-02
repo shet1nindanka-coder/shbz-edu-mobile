@@ -17,12 +17,14 @@ export type DraftSummaryProps = {
 
 /**
  * The head of the panel next to the list (tablet): the same name and caption as the row of the draft, and «Открыть» right under them. Under
- * the head — the draft itself (`DraftPreview`).
+ * the head — the draft itself (`DraftPreview`). Of several the rows right there are their names, so the head is called as the page of the draft is:
+ * «ДЗ · Логарифмы», and the deadline.
  */
 export function DraftSummary({ plan, now, onOpen }: DraftSummaryProps) {
   const styles = useStyles();
   const { dict } = useI18n();
-  const facts = useDraftFacts(plan, now);
+  const row = useDraftFacts(plan, now);
+  const facts = plan.participantsCount > 1 ? { ...row, title: plan.title, fact: null } : row;
 
   return (
     <View style={styles.block} testID={`draft-summary-${plan.id}`}>

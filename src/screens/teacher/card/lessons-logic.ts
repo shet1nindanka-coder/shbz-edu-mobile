@@ -8,10 +8,10 @@ import type { StudentNumberFacts } from '@/components/student-number-facts/use-s
 import { FOLDED_LIST_STEP, nextFoldedShow } from '@/domain/folded-list';
 import { isCountedAsSolved } from '@/domain/homework-solved';
 import { deriveScheduledLessonStatus } from '@/domain/lesson-status';
-import { formatLessonWhen } from '@/domain/lesson-when';
+import { formatLessonWhen, lessonUntilText } from '@/domain/lesson-when';
 import { capitalized } from '@/domain/text';
 import type { DisplayZone } from '@/domain/time-zone';
-import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
+import { plural, type Dictionary, type Locale } from '@/lib/i18n';
 
 import type { LessonOutcome } from './lesson-outcome';
 
@@ -131,16 +131,17 @@ export function isOtherTeachersLesson(
 export type LessonCardTexts = {
   title: string;
   /**
-   * One fact, the first that applies: «Идёт» · «Завершено» (not under the fold) · the time · «время не назначено» · «60 мин». The
-   * last three of a lesson with several students also say how many: «60 мин · 5 учеников». Under the fold it is how the lesson ended:
-   * «не был», «засчитано 5 из 7», after the time of one with a title of its own.
+   * One fact, the first that applies: «Идёт» · «Завершено» (not under the fold) · the time · «время не назначено» · «до 19:30», the end of one
+   * whose title is its start. The last three of a lesson with several students also say how many: «до 19:30 · 5 учеников». Under the fold it is
+   * how the lesson ended: «не был», «засчитано 5 из 7», after the time of one with a title of its own. Empty — of one that was finished before
+   * its time, while that end is ahead and nothing is known of how it went.
    */
   caption: string;
   /** `live` — the lesson runs. */
   tone: 'live' | 'muted';
   /** The one fact of the caption that is red: «время не назначено», as in the «занятия» list, «посещаемость не отмечена». The date is not. */
   alert: string | null;
-  /** For a screen reader, after the full title: when, how long, the state. */
+  /** For a screen reader, after the full title: when, until when, the state. */
   spoken: string;
 };
 
@@ -149,8 +150,9 @@ export type LessonCardTexts = {
  * title of its own is named by its day and time («Пт, 18 декабря, 18:30»), one the teacher has named says when it is
  * under its name. «Идёт» and «Завершено» go by the timetable, as in the schedule: the server opens a lesson to the student five
  * minutes before its start and takes solutions twenty minutes after its end (`status`), and at 16:36 the card of 16:40 said «Идёт».
- * `students` — how many the lesson has, once the schedule is read: a class and an hour with him alone looked the same. `outcome` — how
- * one that is over has ended for him, once it is known (`lessonOutcome`): under the fold six rows of «60 мин» told nothing (Анна).
+ * `until` — `m.common.schedule.until`: the end stands in the place of the length (102 · 3.3). `students` — how many the lesson has, once the
+ * schedule is read: a class and an hour with him alone looked the same. `outcome` — how one that is over has ended for him, once it is known
+ * (`lessonOutcome`): under the fold six rows of one length told nothing (Анна).
  */
 export function lessonCardTexts(
   lesson: Pick<TeacherStudentLesson, 'autoTitle' | 'nameNearTime' | 'startsAt' | 'status' | 'durationMinutes'>,
@@ -158,6 +160,7 @@ export function lessonCardTexts(
   now: number,
   locale: Locale,
   dict: Dictionary,
+  until: string,
   zone: DisplayZone,
   students: number | null = null,
   outcome: LessonOutcome | null = null,
@@ -165,7 +168,7 @@ export function lessonCardTexts(
   const t = dict.students.lessons;
   const { days, noTimeShort } = dict.planner.common;
   const when = lesson.startsAt ? formatLessonWhen(lesson.startsAt, now, locale, days, zone) : null;
-  const minutes = format(t.minutes, { n: lesson.durationMinutes });
+  const end = lessonUntilText(lesson, now, locale, until, zone);
   const byTime = lesson.autoTitle && when !== null;
   const untimed = when === null && lesson.status === 'PLANNED';
   const running = lessonRunning(lesson, now);
@@ -174,13 +177,13 @@ export function lessonCardTexts(
   const many = state === null && students !== null && students > 1 ? plural(locale, students, dict.planner.common.studentForms) : null;
   const facts = (...parts: (string | null)[]) => parts.filter(Boolean).join(' · ');
   const ended = over && folded ? outcome : null;
-  const caption = state !== null && !(over && folded) ? state : ended ? facts(byTime ? null : (when ?? noTimeShort), ended.text) : facts(byTime ? minutes : (when ?? noTimeShort), many);
+  const caption = state !== null && !(over && folded) ? state : ended ? facts(byTime ? null : (when ?? noTimeShort), ended.text) : facts(byTime ? end : (when ?? noTimeShort), many);
   return {
     title: byTime ? capitalized(when) : lesson.nameNearTime,
     caption,
     tone: running ? 'live' : 'muted',
     alert: ended?.toMark ? ended.text : untimed ? noTimeShort : null,
-    spoken: facts(when ?? noTimeShort, minutes, many, state, ended?.text ?? null),
+    spoken: facts(when ?? noTimeShort, end, many, state, ended?.text ?? null),
   };
 }
 

@@ -14,7 +14,7 @@ import { MathText } from './math-text';
 import { MathView } from './math-view';
 import { MATH_WHOLE_VAR } from './whole-formulas';
 
-/** The text of `.wb-card`: the board's black ink. The sheet is white in both themes, so it never follows the theme. */
+/** The text of `.wb-card`: the board's black ink. The sheet is white in both themes (the dark one lays a shade over paper and ink alike, 102 · 6.3), so it never follows the theme. */
 const CARD_TEXT = WHITEBOARD_PEN_COLORS[0];
 
 export type BoardCardMathProps = {

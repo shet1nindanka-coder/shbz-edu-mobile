@@ -1,4 +1,4 @@
-import { useEffect, useRef, type Ref } from 'react';
+import { useEffect, useRef } from 'react';
 import { View, type ViewInstance } from 'react-native';
 
 import type { ScheduleLessonDto } from '@/api/types';
@@ -34,8 +34,6 @@ export type ScheduleDayPanelProps = {
   onJump: (dayKey: string) => void;
   onOpenLesson: (lesson: ScheduleLessonDto) => void;
   onOpenHomework: (item: DeadlineItem) => void;
-  /** Where his own lessons that are over begin today; null — he had none yet, or it is another day. */
-  overRef?: Ref<ViewInstance>;
   /** The fold of the day, the lessons of others that are over: «Другие прошедшие занятия» of today, «Другие занятия» of a past day. */
   overOpen: boolean;
   onToggleOver: () => void;
@@ -46,8 +44,8 @@ export type ScheduleDayPanelProps = {
 /**
  * The picked day under the month (site: the second part of the calendar card): «Сегодня» or the weekday
  * over the date («21 декабря, понедельник» under «Сегодня» / «Завтра», the order from the dictionary), then
- * the day's lessons and its homework deadlines as rows, without captions: a lesson starts with its time, a homework says «до
- * 23:59» and «0/3». An own lesson says so in its row — here nothing else does.
+ * the day's lessons and its homework deadlines as rows, without captions: a lesson starts with its time, a homework with «до
+ * 23:59», in one column. An own lesson says so in its row — here nothing else does. The lists beside the panel have the same lessons (102 · 1.9).
  *
  * In what order, and what of it stands behind one row: `studentDay`. His own lessons that are over are in sight also today. An empty
  * day says so and leads to the nearest one that has something — of his own, when there is any: «Ближайшее — сегодня» led a newcomer to
@@ -66,7 +64,6 @@ export function ScheduleDayPanel({
   onJump,
   onOpenLesson,
   onOpenHomework,
-  overRef,
   overOpen,
   onToggleOver,
   onUnfoldOver,
@@ -79,9 +76,20 @@ export function ScheduleDayPanel({
   const day = studentDay(lessons, isToday ? 'today' : dayKey < todayKey ? 'past' : 'ahead');
   const isFollowed = { first: deadlines.length + day.over.length + day.others.length > 0, homeworks: day.over.length + day.others.length > 0, over: day.others.length > 0 };
 
+  // In every row of the day, or the names under each other would not stand on one edge.
+  const withDue = deadlines.length > 0;
+
   const rows = (part: readonly ScheduleLessonDto[], followed: boolean) =>
     part.map((lesson, index) => (
-      <ScheduleLessonRow key={lesson.id} lesson={lesson} moved={moveOf(lesson) !== null} onPress={onOpenLesson} divider={followed || index < part.length - 1} />
+      <ScheduleLessonRow
+        key={lesson.id}
+        lesson={lesson}
+        now={now}
+        withDue={withDue}
+        moved={moveOf(lesson) !== null}
+        onPress={onOpenLesson}
+        divider={followed || index < part.length - 1}
+      />
     ));
 
   return (
@@ -108,14 +116,11 @@ export function ScheduleDayPanel({
           <>
             {rows(day.first, isFollowed.first)}
             <DayHomeworks items={deadlines} states={homeworkStates} now={now} onOpenHomework={onOpenHomework} divided={isFollowed.homeworks} />
-            {day.over.length > 0 ? (
-              // «Сегодня — под календарём · 2» of his past lessons leads here.
-              <View ref={overRef} collapsable={false}>
-                {rows(day.over, isFollowed.over)}
-              </View>
-            ) : null}
+            {rows(day.over, isFollowed.over)}
             {day.folds ? (
               <DayFold
+                now={now}
+                withDue={withDue}
                 lessons={day.others}
                 open={overOpen}
                 onToggle={onToggleOver}

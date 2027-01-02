@@ -10,7 +10,8 @@
 //   useLessonRecord(homeworkNumberId)   what the last lesson has said of a hand-in, after it is over
 //   useUnsentPhotos(place), useUnsentHomeworks(), unsentPhotos   the shots of a student the server has not got yet
 //   saveStudentProfile(), usePendingStudentProfile()   the teacher's note about a student, by the same queue
-//   saveStudentNote(), usePendingStudentNote(), getPendingWrites(), usePendingWrite(), usePendingWriteSending()
+//   saveStudentNote(), keepStudentNote() / releaseStudentNote() (one that is still being written), usePendingStudentNote(), getPendingWrites(),
+//   usePendingWrite(), usePendingWriteSending()
 export { IS_MOCK_BUILD } from './app-config';
 export { AppProviders, type AppProvidersProps } from './app-providers';
 export { LessonCallProvider, useLessonCall, type CallLesson, type LessonCallValue } from './call-provider';
@@ -23,6 +24,8 @@ export {
   getPendingStudentNote,
   getPendingStudentProfile,
   getPendingWrites,
+  keepStudentNote,
+  releaseStudentNote,
   saveStudentNote,
   saveStudentProfile,
   usePendingStudentNote,

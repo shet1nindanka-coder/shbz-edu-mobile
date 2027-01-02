@@ -35,6 +35,9 @@ describe("a deleted lesson leaves the lists", () => {
     assert.deepEqual(figures("today"), [3, 5, 14]);
     assert.deepEqual(figures("untimed"), [3, 5, 14]);
     assert.equal(listWithoutLesson(list, "nobody", MSK), list);
+    // Over, and of today: its row is counted by the page, not by the server. One that never had a time is in the server's figure, whenever it was made.
+    const evening = { ...list, lessons: [item("noon", "2026-12-26T09:00:00.000Z", "FINISHED"), { ...item("old", null, "FINISHED"), createdAt: NOW }] };
+    assert.deepEqual(["noon", "old"].map((id) => listWithoutLesson(evening, id, MSK).pastTotal), [14, 13]);
   });
 
   it("the developer's calendar: the day, the coming ones, and the dot of an emptied day", () => {

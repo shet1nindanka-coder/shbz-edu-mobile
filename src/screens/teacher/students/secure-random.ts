@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 
 /**
- * Cryptographically random index in `[0, maxExclusive)` for `generatePasswordFromName`: a suggested
+ * Cryptographically random index in `[0, maxExclusive)` for `shortPassword`: a suggested
  * password becomes a real one, so the domain helper's `Math.random` fallback must not be used on a device.
  * The modulo bias on alphabets of at most 14 symbols is negligible (same note as on the site).
  */

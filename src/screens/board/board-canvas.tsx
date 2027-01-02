@@ -1,6 +1,6 @@
 // The drawing surface of the lesson whiteboard (101-sync-contract §3.2, 93-sync-whiteboard §3.8.4): one A4 sheet on the desk — paper, grid, the name of
 // whose it is, pictures and texts as views in the world layer, strokes as memoised SVG paths, the others' strokes being written and the own one, the
-// laser — all of it cut by the edge of the paper, and over it, not cut: the frames (the selection rectangle with what it takes, «Сдать», what is
+// shade of the dark theme, the laser — all of it cut by the edge of the paper, and over it, not cut: the frames (the selection rectangle with what it takes, «Сдать», what is
 // selected) and the cursors. Each layer listens to the store that moves it — the view (pan / zoom, one render per
 // frame), the engine's live version, the presence overlay — so a moving pen never re-renders the strokes.
 // [DEVIATION] The view moves through React state coalesced to one frame (not a Reanimated delta transform):
@@ -52,7 +52,7 @@ import {
   BOARD_SUBMIT,
   BOARD_SUBMIT_FILL,
 } from './board-palette';
-import { SheetClip, SheetGrid, SheetPaper } from './board-paper';
+import { SheetClip, SheetGrid, SheetPaper, SheetShade } from './board-paper';
 import { CURSOR_IDLE_MS, type BoardPresence } from './board-presence';
 import type { BoardViewStore, BoardViewState } from './board-view';
 import type { useBoardGestures } from './use-board-gestures';
@@ -464,6 +464,8 @@ export function BoardCanvas({ engine, presence, viewStore, lessonId, page, name,
           <WorldViews store={viewStore} lessonId={lessonId} name={name} items={items} localUris={engine.localImageUris} onMeasure={onMeasureText} />
           <StrokesLayer store={viewStore} strokes={items.strokes} />
           <LiveLayer store={viewStore} engine={engine} page={page} />
+          {/* The laser is light, not ink: it stays as bright as the cursors. */}
+          <SheetShade />
           <LaserLayer store={viewStore} presence={presence} page={page} />
         </ClipLayer>
         <FrameLayer store={viewStore} engine={engine} page={page} selection={selection} boundsOf={boundsOf} />

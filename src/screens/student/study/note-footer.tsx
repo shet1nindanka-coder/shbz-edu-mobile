@@ -26,7 +26,8 @@ export type NoteFooterProps = {
 /**
  * The line under a question of the student, on the number screen and in a homework card (97-sync-student-shell §2.7). An empty
  * field says by its placeholder what it is and who reads it; once the text is saved, «Учитель видит этот вопрос» says it here — a
- * consequence, not a hint, and true only then: it stood there while one typed, without a connection and over three spaces. A question
+ * consequence, not a hint, and true only then: it stood there while one typed, without a connection and over three spaces. While he writes,
+ * «Учитель увидит, когда допишешь» stands in its place and nothing on the right (102 · 5.7): a «Сохранено» there would be read as «отправлено». A question
  * that was wiped out is deleted: «Вопрос удалён · Вернуть» in the place of «Сохранено». On the right the counter (from 80 % of the limit)
  * and the save state, which a later visit finds too: «Сохранено» that was gone after a return left the student guessing whether the
  * question had arrived. The line is there always, so nothing jumps when the note is saved; the page of a number that no homework holds
@@ -38,9 +39,9 @@ export function NoteFooter({ text, maxLength, status, owner, own = false, undo, 
   const t = dict.student.numberCard;
   // Not saved yet: a longer phrase that matters more, it takes the row.
   const waiting = status === 'queued' || status === 'retrying';
-  const state = !status ? null : status === 'saving' ? t.saving : status === 'saved' ? t.saved : status === 'queued' ? m.student.note.queued : m.student.note.retrying;
-  const seen = own ? !waiting : status === 'saved';
-  const said = seen && !isBlankNote(text) ? (owner === undefined ? m.student.note.seen : owner) : null;
+  const state = !status || status === 'draft' ? null : status === 'saving' ? t.saving : status === 'saved' ? t.saved : status === 'queued' ? m.student.note.queued : m.student.note.retrying;
+  const seen = own ? !waiting && status !== 'draft' : status === 'saved';
+  const said = isBlankNote(text) ? null : status === 'draft' && !own ? m.student.note.draft : seen ? (owner === undefined ? m.student.note.seen : owner) : null;
   const undone = undo && undo.cleared !== null && isBlankNote(text) && status !== 'saving' ? undo : null;
   const deleted = undone ? (own ? m.student.note.ownCleared : m.student.note.cleared) : null;
   // iOS has no live regions, and there is something to do about it.

@@ -2,11 +2,15 @@
 
 Public API of the shared layers, as reported by the agents that built them. Area screens and mock members build on these; read the section you need before writing code. The code is the final authority — if a signature here disagrees with the source, trust the source and fix this file.
 
-The section **«After the first walk of the test people»** right below lists the small shared pieces of the rounds (`docs/qa/`), among them
+The newest section is **«The owner's list of 02.01.2027 (102)»** (`docs/spec/102-owner-list.md`): the weeks of every calendar, the day said once, the one read of the live lesson, a question that is held until it is finished,
+one homework for several pupils.
+
+The section **«After the first walk of the test people»** right below lists the small shared pieces of the rounds (`docs/qa/`), among them **«The tenth walk»**,
 **«The ninth walk»** — long lists, a school that is a year old —, **«The eighth walk»** — the one look of an empty place, the teacher's contact —, **«The seventh walk»** — what is known of a number for one student —, **«The sixth walk»** — a tablet that is turned or split — and **«The
 fifth walk»** — what survives a lost connection and a closed app;
-**«Sync of 27.12.2026 (100)»** — what the latest sync (`docs/spec/100-sync-contract.md`) added to the shared layers: consent to the AI, the
-legal documents, the rules of the platform, work without the AI; **«Sync of 24.12.2026 (99)»** — the sync before it; **«Sync of 23.12.2026, evening (98)»** after it, the sync before it; **«Sync of 23.12.2026 (96)»**, the video call's engine, provider and
+**«Sync of 01.01.2027 (101)»** — what the latest sync with the site (`docs/spec/101-sync-contract.md`) added to the shared layers: the whiteboard of A4 sheets with names, the question about the AI at the entry, the last press of a mark;
+**«Sync of 27.12.2026 (100)»** — the sync before it: consent to the AI, the
+legal documents, the rules of the platform, work without the AI; then, each older than the one over it, **«Sync of 24.12.2026 (99)»**, **«Sync of 23.12.2026, evening (98)»** and **«Sync of 23.12.2026 (96)»**, the video call's engine, provider and
 host, `ctx.submissions`, `ctx.lessonCalls`, the personal AI shares; **«December sync (94)»**, what the sync of 21.12.2026 did.
 Where an older line further down disagrees with one of them, the newer section wins.
 
@@ -84,7 +88,8 @@ Where an older line further down disagrees with one of them, the newer section w
   The teacher's side is `checkedNumbers` / `useCheckedNumbers` (`src/screens/teacher/card`): the numbers a homework had when its last check ended.
 - `NumberCheckLines` (`src/screens/student/work`) — what the checks have said about one number, on its card and on its page: «на фото не нашли» and
   the last verdict, called «Прошлая проверка» when it is of an earlier check (`isEarlierVerdict`).
-- `student.lesson` takes `number?` (`/student/lesson?number=312`): the card of that number is open, once; then the param leaves the address.
+- `student.lesson` takes `number?` (`/student/lesson?number=312`): the card of that number is open, once; and `lesson?` (`?lesson=les_1`, 102): which of his lessons he comes for when two are on at once — open now, it opens, else the
+  link is the plain one. Then the params leave the address.
 - `tilePrefixLength(numbers)` (`@/domain/number-focus`) — what the tiles of a homework may cut off: nothing up to twelve numbers («204» in place
   of 010204 is another number of the bank). `commonPrefixLength` stays for the topics of the bank. `NumbersOverview captionTone="strong"`.
 - `LessonNumberPicker` — (between the two parts since round 9: «Уже заданы (7)») the numbers with a `blockedReason` stand after the others, folded under «Уже засчитаны (5)» (`pickerRows`); a picked one
@@ -102,14 +107,14 @@ Where an older line further down disagrees with one of them, the newer section w
 - `BottomSheet scrollKey?` — what the sheet is about now: another key begins at the top («Дальше: № 305»); with a `footer` the window of a wide
   screen has one height for every key.
 - `breakAtDot(text, fits)` (`@/domain/keep-together`) — «Открытое занятие» / «Логарифмические уравнения»: a title too long for a line breaks where
-  its dot was, without the dot. Not for «ДЗ 1 · Тема». `nameLines(name, { fits?, lines? })` — the name of a lesson in any row, card or header (rows
+  its dot was, without the dot. Not for «ДЗ 2 · Тема». `nameLines(name, { fits?, lines? })` — the name of a lesson in any row, card or header (rows
   beside `ScheduleRowTime`: `SCHEDULE_NAME_LINE`); `keepLead(text)` — «ДЗ · Логарифмы» inside a sentence.
 
 ### The third walk (26.12.2026)
 
 - **A dot never hangs at the end of a line.** `titleLines(text, width, fontSize)` (`@/domain/keep-together`): `ScreenHeader` (so `ShellAppBar`,
   `DetailAppBar`) and `BottomSheet` draw a string title through it — «Открытое занятие» / «Производная»; a title that fits one line keeps its
-  dot, a short lead («ДЗ 1 · Тема», «№ 204 · Софья») takes the first word along, a name inside «…» is not cut. Pass the name as it is;
+  dot, a short lead («ДЗ 2 · Тема», «№ 204 · Софья») takes the first word along, a name inside «…» is not cut. Pass the name as it is;
   a `titleNode` of your own is yours. `<FactLine facts variant? color? tabular? factLines? accessibilityLabel? testID? />` (`@/ui`) — facts, strings
   or nested `<Text>`s, that wrap between them; the mark before a fact is a view, so neither a reader nor the visual check sees it.
   Without an `accessibilityLabel` the parent speaks. `factsOf(line)` splits «a · b». The subtitle of a header, `ListRow subtitle` with
@@ -147,10 +152,10 @@ Where an older line further down disagrees with one of them, the newer section w
   (`@/components/list-page`); a page that has something else to go back to (a calendar — to today) `useTabAgain(callback)` (`@/ui`, `@/navigation`).
 - `@/domain/schedule-days` — the rules of both schedules: `jumpDay(dayKeys, pickedKey, todayKey)` (the way out of an empty day: the next
   one after it, else the last one before it, never before today), `todayOrder(lessons, isOwn?)` → `{ ahead, over, folds }` (THE order of every
-  list of today: what is on → what is ahead → what is over) and `withDayFolded`. Their pieces: `<ScheduleDayJump>` (`@/components/schedule-day-jump`),
-  `<DayElsewhereRow>` (`@/components/schedule-day-elsewhere`), the words `m.common.schedule`.
+  list of today: what is on → what is ahead → what is over) and `dayOnce` (102: which rows of a list say their day). Their piece: `<ScheduleDayJump>` (`@/components/schedule-day-jump`; `quiet` — words
+  alone beside another button), the words `m.common.schedule`. Since 102 no list leaves the picked day out: `withDayFolded` and `DayElsewhereRow` are gone.
 - `CalendarDayCell.past` — the day steps back (no fill, muted figure and marks; the red of a homework stays). The student's month sets
-  it; the staff's does not. The diamond of a done homework is muted: yellow is of number statuses only.
+  it; the staff's does not. The other fields of a cell — «The owner's list (102)». The diamond of a done homework is muted: yellow is of number statuses only.
 - `@/domain/lesson-move` — the phone remembers from what time a lesson was moved: the notice has only the new time and names no lesson.
   `useKeepLessonMoves()` runs in `ShellEffects`; a page asks `useLessonMove()` (`@/providers`): `(lesson) => { from } | null`, `from: null` —
   it was moved, and neither this phone nor an earlier row of the bell knows from where (`startBefore`: the bell and the window of the lesson
@@ -182,7 +187,7 @@ Which memory for what:
 
 | What | Where | Lives |
 |---|---|---|
-| a typed **note** — the question to a number, the note about a student | the pending-writes queue: goes **by itself** when the connection is back | on the disk, until it is sent |
+| a typed **note** — the question to a number, the note about a student | the pending-writes queue: goes **by itself** when the connection is back; a question only once it is finished (`keep` / `release`, 102) | on the disk, until it is sent |
 | a **shot** of a solution | `unsentPhotos`: waits for the next press | on the disk (picture and index), until the server has it |
 | a begun **form** | `useKeptForm` | in the query cache, 7 days |
 | what is drawn on a **whiteboard** | its outbox goes on **by itself** (94 R6): `boardParking` while the app runs, `boardDisk` after it was closed | on the disk, until it is sent, a day at most |
@@ -270,7 +275,7 @@ A tablet: held upright, on its side, sharing its screen. The rule of a window th
 - **`MathContent size="large"`** — 20 / 36, text and formulas (`MATH_SIZES`; `estimateMathHeight` takes the font size as its fourth argument).
 - **`pastMomentInWords(at, now, locale, days, zone)`** (`@/domain/lesson-when`) — «сегодня, 16:30», «вчера, 16:30», «22 дек., 13:01»: a past moment that stands alone. In a feed
   of today `formatPastMoment` leaves the day out.
-- **`useDayPanelReveal({ inPanel })`** — on a tablet pass `inPanel: theme.tablet` and give `scrollRef` to the `Panel` of the month: the band is what the panel shows, less the haze.
+- **`useDayPanelReveal({ inPanel })`** — on a tablet pass `inPanel: theme.tablet` and give `scrollRef` to the `Panel` of the month: the band is what the panel shows, less the haze. `hold()` (102) — the other way round: the panel stays where it is.
 - **`planner.lessonBoard`** takes `homeworkNumberId?` beside `studentId?`: on which of his numbers to open him; without the student it is dropped, also from a link.
 - **`correctedNow`** is never earlier than the answer it is corrected by: a page draws with the last tick of its clock, and for up to twenty seconds a card
   was behind the rows. A device clock that was set back stays set back.
@@ -300,8 +305,7 @@ A tablet: held upright, on its side, sharing its screen. The rule of a window th
 - **The search over the page it has opened** — `nav.isUnderSheet(link)` (the page under the bell or the search is the one `link` opens) and `nav.openInPlace(link)`
   (closes the sheet and puts the page in the place of that one, so «Назад» leads past it). `<NumberSearchButton />` (`@/screens/shell`) — the search in the
   header of a pushed page.
-- **`DayElsewhereRow count`** — how many lessons the left-out day has in this list, from the `day` row of `withDayFolded` (`row.count`). Without it the row is
-  a remark («Твоих занятий впереди нет»). `ScheduleDayJump label?` — a template with {date} in place of «Ближайшее — {date}».
+- **`ScheduleDayJump label?`** — a template with {date} in place of «Ближайшее — {date}».
 - **`AllNumbersSheet`** — `note?` (one muted line first), `apart?: { title, ids }` (unmarked numbers of these ids in a group of their own at the end; one with a mark
   stays with its mark). **`NumbersOverview`** — «Все номера засчитаны» over a yellow one, «решены» when all are green. `m.common.numbers.oldMark(s)` — the one
   wording of «Отметка — с прошлой работы», on the homework and on the page of the number.
@@ -330,8 +334,8 @@ A tablet: held upright, on its side, sharing its screen. The rule of a window th
 - **`BottomSheet`** with `scroll` lays a hairline over the upper edge of its body while something is hidden above it (test id `sheet-line-title`); another `scrollKey` begins without
   it. `useHiddenEdges()` is exported from `@/ui` for a scroller of one's own.
 - **`TeacherContact`** (its props are in the list of the first walk) stands under the form of the sign-in, in a student's profile and on an empty «дз».
-- **`useFirstHandIn()`** (`student/work/use-first-hand-in`) — no homework of his has ever had a check, nor photos that went to the teacher without the AI: «Реши в тетради и сфотографируй» is then said plainly on the card of an unsolved number, later
-  it is a hint. False while the homeworks have not been read.
+- **`useFirstHandIn()`** (`student/work/use-first-hand-in`) — no homework of his has ever had a check, nor photos that went to the teacher without the AI, also while it was off: «Реши в тетради и сфотографируй» is then said plainly on the card of an unsolved number, later
+  it is a hint; and who sets the marks is said to him alone (102). Its rule is `hasHandedInNothing` (`@/domain/first-hand-in`). False while the homeworks have not been read.
 - **`useStudentNumberFacts`** also knows the lessons ahead: `noteOf` says «На занятии завтра, 19:00» of a prepared one — one that has begun within 7 days wins, else the nearest —, `isOnLesson(id)` is true
   of a begun lesson alone and `isOnLessonAhead(id)` of one ahead; each takes the bank's own mark away (`lessonMark` `past` / `planned`), or a card says one lesson twice.
 - **`AllNumbersSheet`** with `apart` heads the unmarked numbers left in the list «Заданы · 2» (`m.common.statuses.none.set`).
@@ -343,7 +347,8 @@ A tablet: held upright, on its side, sharing its screen. The rule of a window th
 - **`NumbersOverview` / `AllNumbersSheet` `waitingIds?`** — the numbers whose last solution waits for the teacher: outlined, and said so (`useNumberTile`). `waitingSaid?: 'aside' | 'caption'` puts
   the small outlined tile (`WaitingGlyph`, `@/components/numbers`; never without an outlined tile) before the words that count them; the line of a lesson has the same one.
 - **`useWaitingHomeworks(homeworks, aiMode, now)`** (`student/work/use-homework-row-state`; `useLeftToTeacher` until the sync of 27.12) — the ids of the homeworks that wait for the teacher and in which nothing is
-  red. Whatever counts or colours overdue ones asks it: the line «Просрочено: 1», «Все ДЗ» of «Обзор»; the month and the top of «Расписание» have it as `HomeworkRowWords.settled`.
+  red. Whatever counts or colours overdue ones asks it: the order of «дз», «Просрочено: 3» and «Все ДЗ» of «Обзор»; the month, the list and the top of «Расписание» have it as `HomeworkRowWords.settled`. `HomeworkRowWords.calm` — muted words, while the deadline
+  beside them may still have its colour: «1 фото у учителя» (102).
 - **`ScheduleRequests`** (`student/study`) — the one look of «Ждём ответа учителя»; **`AskTeacherRow`** — the question of a number before it is opened, in a homework and on the page of the number: the page
   keeps which one is open, a tablet that is split draws the field anew.
 - **`Select status?`** — what has become of the last choice («Сохранено»), in the box before the arrow, so that nothing moves.
@@ -370,7 +375,7 @@ The rule of long lists is the design doc §7. Its pieces:
 - **`unsentPhotos.add / settle(…, { hold: true })`** — the shot waits for `send`, nothing leaves: for a homework without the AI, where attached is handed in. `UnsentPhoto.tried === false` of a waiting one — held, not broken off.
 - **`FileViewer footer? onIndexChange?(fileId)`** — the buttons of the page under the picture; never with `note`, never from a URL. The first row of a footer leaves `useViewerArrowRoom()` at each end: in a browser the arrows stand there.
 - **`scheduleReach(lessons, now, zone)`** (`@/domain/schedule-days`) → the first day whose lessons are all known, a day key; the words are `m.common.schedule.reach`. `<ScheduleDayHead onPrev onNext />` — ‹ › of a picked day, `-prev`, `-next`.
-  `useDayPanelReveal` moves a phone only for `DAY_HEAD_SHOWN`.
+  `useDayPanelReveal` moves a phone only for `DAY_HEAD_SHOWN`; ‹ › call its `hold()` first (102).
 - `BottomSheet`: `back={{ label, onPress, testID }}` — «‹ Назад» in the fixed head, Android's back button too; `scrollStart` / `onScrolled` — where the content begins and where it is (keep it in a ref; a new scroller says where it begins, so the
   ref is never that of the one before); `onMeasured({ viewport, content })`; `titleLinesMax`.
 - `NumbersOverview headline?` in place of «Осталось …»; `<FittedGrid least>` — as many equal tiles to a row as fit. `NumberTile solvedBefore?`. `Segmented onPressSelected?`. A `SheetAction` may have no `icon` (a list of places).
@@ -382,7 +387,7 @@ The rule of long lists is the design doc §7. Its pieces:
 ### The tenth walk (02.01.2027)
 
 - **`useMissingNumbers(lessons, now)`** (`@/components/lesson-row`) → `countOf(id)`: how many students of a lesson with several have no numbers while the others do. It asks the pages of the eight nearest lessons of the coming week, as
-  `useLostPicks` does; 0 until they are read. `<LessonRow missing>`, `lessonRowView({ missing, texts: m.common.lesson })`; without `texts` a failed pick has the site's words. `waitsForNumbers` looks seven days ahead.
+  `useLostPicks` does; 0 until they are read. `<LessonRow missing>`, `lessonRowView({ missing, texts: m.common.lesson, until: m.common.schedule.until })` (`until` — the spoken end, asked for since 102); without `texts` a failed pick has the site's words. `waitsForNumbers` looks seven days ahead.
 - **`useOwnNumbers(role, lessons, now)`** (`planner/schedule`) → what a row of «Расписание» says of the numbers of a teacher's own lesson (`ownNumbers`): the schedule does not know of a pick, so the nearest lessons of «Занятия» are
   read beside it, in the answer the overview has read already. The two pages must say one thing.
 - **`<DeletedLessonToast>`** (`planner/shared/deleted-lesson`) — «Занятие удалено: …», a sibling of `<Screen>` on every page a lesson is opened from: a new such page needs it, or the answer is lost (it waits three seconds for the page
@@ -401,6 +406,63 @@ The rule of long lists is the design doc §7. Its pieces:
   alike); the period of the statistics lives while the app is open (`useStatsPeriod`).
 - `@/domain/lesson-move`: of two rows of the bell written in one moment the one about the move, or the cancellation, is the later.
 - The scripted participant of a whiteboard (`rules/board-script.ts`) is, for a leader, a student who has come, never one marked as absent.
+
+## The owner's list of 02.01.2027 (102)
+
+What the owner answered to the ten rounds (`docs/qa/itog.md`): question 6 and every small item of «Хватит твоего „да“». What each item is stands in `docs/spec/102-owner-list.md`, §4 there is the list for the site. Every rule
+and text of it is [MOBILE], beside the port and the dictionary of the site, so a re-port does not bring the old one back. One stands inside a port and has to be kept in it: the name of a homework without «ДЗ 1» (`withoutNumber` in `@/domain/auto-title`). Below
+are its shared pieces.
+
+### API and mock: still 13 members, 147 methods, 44 screens
+
+- ✎ `studentWork.getLiveLesson({ lessonId? })` — of two lessons that are on at once the asked one, while he takes part in it and it is open for work; else the server's own pick, no error.
+- ★ `HomeworkNumberMark { status, markedBefore? }` at every number of a pupil's homework, in the list and on the page: the «не решено» is older than the homework. Sent only when true; absent (the site's server), nothing is hidden. The mock's rule is
+  `ctx.q.isMarkedBefore(assignmentId, numberId)`: by the day of the mark **and** the history — «неверно» over a red moves no day —, until a teacher has seen photos of this homework.
+- ★ `HomeworkPlanListItem.studentNames` — full names, in the order of names; an answer without them (older, of the disk) falls back to the title of the draft.
+- ✎ `getPlatformSchedule().counts` — of the whole drawn grid of `month`, not of the month alone.
+- ✎ Names for a pupil in a call: ★ `ctx.q.shortNameIn(lessonId, user)` — «Артём К.», the one short form of the school —, for the whiteboard and, with a pupil as viewer, for both exits of `ctx.lessonCalls`. Leaders stay whole, the staff read whole names.
+- `FIXTURES_REVISION` is 13, once for the list. The demo school takes 30 homework checks an hour from a pupil (`aiPerStudentHourlyLimit`); the site's default stays 10.
+
+### Schedules
+
+- ★ **`@/domain/calendar-weeks`** — the weeks of every calendar: `calendarWeeks(month, { fromKey?, atLeast? })` gives day keys, every week whole, no row added; each area maps them to its cells. `isOutsideMonth`, `foldsWeeks`, `drawnSpan` (of which days the marks have to be known);
+  **`isDrawn(weeks, dayKey)`** — the one rule of the day panel; **`monthShowing(month, weeks, dayKey)`** — the one rule of ‹ › of the day, «Ближайшее — …» and links: a day that is drawn turns no month. `buildMonthWeeks` of the port has no caller but its tests.
+- `MonthCalendar`: a cell has `outside` (pale, its marks in full ink), `own` (how many are his: from one on the solid dot, from two on spoken, `ownLessonsLabel`) and `figure` (written beside the mark from two on, at most 99). `legend?: { own?, other?, deadline? }` — the words of the line under the
+  grid, each only where everything **loaded** has such a thing, so it keeps its height while months are turned; a `<Hint>`. `prevLabel?` — what ‹ says while weeks are folded.
+- `useDayPanelReveal().hold()` — in the press of ‹ or › of the day, before the state change: the panel stays at its place on the screen in the very commit that changes the rows over it. The day and the month have to be state of the component that calls the hook.
+- ★ `dayOnce(rows, dayKeyOf): boolean[]` (`@/domain/schedule-days`) — which rows of a list say their day; called once per part. The spoken name of a row begins with its day always.
+- ★ `lessonUntil(lesson, now): Date | null`, `lessonUntilText(lesson, now, locale, until, zone)` and `endedEarly` (`@/domain/lesson-when`) — the end in the place of a length; null for a lesson without a time and for one that was finished before its time, as long as that end is ahead. «60 мин» of ONE
+  lesson is written nowhere any more (`useLessonWhen` says «завтра, 16:00–17:00»); the pupil's window alone goes on speaking the length as well.
+- The student's page (`student/study`): `studentMonth` (the fold of a phone), `homeworksToDo` → `ownScheduleRows` (his lessons and homeworks by time), `ScheduleHomeworkRow` — one row for the list and the day. The staff's: `staffLegend`, `saysOwn`, `withAnsweredDay`.
+
+### The live lesson
+
+- ★ **`liveLessonQuery(api)`** (`@/services/live-lesson`) — the one read of `getLiveLesson`, for every `useQuery` of it: it knows which of two lessons he has chosen. The key names no lesson. `tests/live-lesson.test.ts` forbids another `queryFn`.
+- `useChosenLesson()` → `{ chosen, switchingTo, failed, choose(lessonId, { keep? }), closeFailure }`; outside React `readChosenLesson(queryClient)` and `chooseLesson(api, queryClient, lessonId, { keep? })`, which never rejects: `opened` · `closed` · `failed` · `superseded`. The choice lies with the kept
+  forms and lives until the server calls that lesson closed; a switch that has no answer yet is in memory only, and the former lesson **and the former choice** stand when none comes.
+- `student/work/lesson-choice.ts` (pure, with its table of cases): `openOwnLessons`, `tabLesson`, `lessonUnderTab`, `asksWhichLesson`, `keepsOpenPage`, `isKeptChoice` (a press on the lesson the server opens anyway, with nothing beside it, is no choice: the next lesson has to take the tab), `tabTurnsAt`, `linkedLesson`.
+  `useLessonChoice` is the state of the tab: the page of a lesson is drawn only while `shows` is `page`, because it marks him present.
+- An unsent shot of a lesson is dropped only when **that** lesson is closed (`isOpenInSchedule`): of two that are on the answer brings one.
+
+### Homework of a pupil
+
+- ★ `@/domain/first-hand-in` — `hasHandedInNothing(response)`, for `useFirstHandIn` and the hints of a new pupil. ✎ `homework-wait` — «Sync of 27.12.2026» below.
+- `student/work`: `shownMarks(numbers, foundWrong)` — the marks a homework SHOWS; the type `ShownMark` refuses a raw number where a shown one is asked for. The records of checks, «Проверит учитель» and the verdicts take the raw ones. `foundWrong(records)` — a red this homework's own check has found stays,
+  whatever the server says. `statementPlace(number)` → `text` · `pdf` · `none`, for a homework, the page of a number and a lesson (`useLessonStatement` reads the page of the number there, to know whether the topic has the file).
+- **A question that is being written** — `queue.keep(kind, id, payload, { overRefusal? })` puts it on the disk as `held`: no flush, no retry and no sign-in takes it, it counts in the question before a sign-out, and the next start of the app reads it as an ordinary waiting one. `queue.release(kind, id)` sends it.
+  `unsure` — an earlier text of it may have reached the server, so the old one put back is sent, not dropped. The editor is `student/study/note-loop.ts`, without React; its table is `nextNoteMove` (`note-model`). A note to oneself (`question: false`) is saved at every pause, as before.
+
+### Everything else
+
+- ★ `<NewcomerHints />` (`ShellEffects`, a student): asks the phone once a session whether anybody has chosen, then the two reads of «Обзор» whether he is new, and turns the hints on. A press on the switch wins over it, and who has put them away is remembered by his id. A native test has the hints on; `launch({ hints: 'unset' })` — nobody has chosen.
+- The call: a pupil begins with both devices off. The engine keeps what the person **wished** (`savePrefs`) apart from the state of this call: a mute by the leader is not remembered. `isUnheard` (`screens/lesson-call/logic`) — «Тебя не слышно · Включить»; `CallMessageLine press` — a message that is pressed as a whole.
+- `SheetShade` / `BOARD_SHADE` (`screens/board`) — the last thing inside `SheetClip` that is of the sheet; the laser is over it.
+- `STATUS_ICONS` has a file of its own, `src/ui/status-icons.ts`; yellow is `checkLine`. `calendarCount` — a type of its own, 11 / 600 on a line of 12.
+- **«Новое ДЗ» for several** (`planner/drafts`): the address keeps the first student, `HomeworkDraft.others` of the kept form the rest; `draft-students.ts` (pure: who stands in the form, what a press changes), `DraftStudentsSheet`, `useFormNumbers` → `useGroupNumbers` (every student by his own `getHomeworkPlanNewForm`, under the key of his own
+  form), `groupPickerTopics` (whom a number does not fit, by name), `leaveCountedOut` (after creating, before the page opens, counted numbers leave the sets of those who have them). `namesInLine(names, andMore)` — «Вера, Кирилл, Саша и ещё 2», wherever several are named.
+- **«Новое занятие» from a day**: `planner.lessonNew { day }` (`composeDayParam` drops a day that is over). `emptyFor(EMPTY_SOLO, day)` and `reopened(draft, { day, now, isBegun })` of `planner/shared/begun-forms`: the day alone is no begun form; `askedDay` in the draft tells it from one the teacher has picked.
+- «Занятия»: `todayPlace(lesson, now)` → `ahead` · `recent` · `past`, and `isCountedAsPast` (what the server's `pastTotal` holds already). `useLessonMenu` / `useLessonListMenu` take `listed(lessonId)` — the lesson as it was read last; null, he does not lead it any more; undefined, not known —, `onItsPage` where the page is this very lesson;
+  `moves` of the list menu belongs into the reset key of `useStableGroups`, or a moved row stays where it stood.
 
 ## Sync of 01.01.2027 (101)
 
@@ -435,12 +497,12 @@ the pupil is asked about the AI as he comes in, a mark is not switched off while
 
 ### Mock
 
-- `MockBoard.sheetOwners` holds the FULL names (alike ones are told apart by them); everything that leaves `rules/board.ts` is short: the sheets through `publicState`, the list of those who are there (`WhiteboardMember.name`) in `join`. ★ `ctx.board.giveSheets(lessonId)`: whoever makes a participant
+- `MockBoard.sheetOwners` holds the FULL names (alike ones are told apart by them); everything that leaves `rules/board.ts` is short: the sheets through `publicState`, the list of those who are there (`WhiteboardMember.name`) in `join` — by `ctx.q.shortNameIn(lessonId, user)`, which the video call uses for a pupil too (102). ★ `ctx.board.giveSheets(lessonId)`: whoever makes a participant
   calls it (sign-up, let in; `recheck` and `getBoard` do too); he gets his sheet once, nobody's is taken away.
 - `ctx.board.isForeignSheet(user, lessonId, page)` for a hand-in. `RATE_LIMITS["whiteboard:student-pages"]` is over by a code of its own, not by a `429`.
 - **The scripted participant** works on one sheet. A teacher turns the sheets after each round of scenes by the real op and in a group calls everybody twice a visit (`BOARD_SCRIPT_CALLS`: after the second round to their own sheets, after the
   fourth to his); a pupil is on his own sheet and goes when he is called. Up to three more who have come are in the list and only move a pointer. «Участник на доске» in Demo data turns all of them off.
-- Fixtures: `FIXTURES_REVISION = 12` for the whole sync (do not bump again within it). `les_live` has six sheets (`fixtures/boards.ts`): shared, Артём, Кирилл, Полина, Полина · 2, shared · 2. **Кирилл alone is asked about the AI at
+- Fixtures: `FIXTURES_REVISION` was 12 for the whole sync (13 since 102). `les_live` has six sheets (`fixtures/boards.ts`): shared, Артём, Кирилл, Полина, Полина · 2, shared · 2. **Кирилл alone is asked about the AI at
   the entry**; Тимур and Вера have allowed it. ★ `board-pdf.pdf` (`node scripts/build-mock-files.mjs --only board-pdf.pdf`: the other samples keep their bytes).
 
 ### Kit and services
@@ -494,7 +556,8 @@ a teacher and the developer accept the rules of the platform once.
 - ★ `consent` (who is above whom: `aiMode`, `aiRefusal`, `canStudentAllowAi`, `parentState`, `sortByParentState`, `isEraseDue`, `studentAiConsentOf`,
   `syncPageAiMode`), ★ `consent-text` (`consentActions`, `parentMessage`, the lines of the staff), ★ `legal-acceptance`.
 - ★ `homework-wait` — **`homeworkWait(homework, known, now)`**: does a homework wait for the teacher as a whole, and may the deadline stand beside the
-  word: `none` · `muted` · `late` (round 9; it was `red`): sent after the deadline, not looked at yet, overdue nowhere; `isOverdueForStudent` is false for every wait. A new caller passes `sentWithoutAi` too. The staff ask `handedIn` alone. Rows and pages read it through
+  word: `none` · `muted` · `late` (round 9; it was `red`): sent after the deadline, not looked at yet, overdue nowhere; `isOverdueForStudent` is false for every wait. Null also when only a part is sent (102: `isPartSent`, more open numbers than `NUMBERS_ON_A_SHEET` = 10 to a photo); «1 фото у учителя» is then `isPartWithTeacher(homework, known)`. A new caller passes `sentWithoutAi`, `totalNumbers` and
+  `solvedCount` too: without the last two nothing is a part. The staff ask `handedIn` alone. Rows and pages read it through
   `useHomeworkRowWords(homeworks, aiMode)` / `useWaitingHomeworks(…)` (`student/work/use-homework-row-state`); the second has those as well with nothing left but a broken statement («ошибка в условии»).
 - `unfinishedHomeworkNumbers` (`@/components/student-number-facts`) gives `{ until, sent }`: of a homework that was sent in time a card of the bank says «Уже в ДЗ до 25 дек., ждёт проверки», never «просрочено».
 - `dashboard-refresh`, one difference from the site: `/students/consents` is a page of its own, not a student of that name — `students-changed` and `student-deadlines-changed` (a changed answer about the AI)
@@ -537,11 +600,11 @@ a teacher and the developer accept the rules of the platform once.
 - `<AiByNoteOnly names?>` over the wish of an AI pick · `<ConsentCounterRow consents all>` over a list of pupils; it has the side padding of a row: in a panel it stands outside the padded header, a hairline under it.
 - The screens: `src/screens/legal` (`legal.index`, `legal.document`) · `TermsScreen` and `<LanguageSwitch>` (RU / EN, the sign-in and the rules) in `src/screens/shell` · `useAiSetting()` (`shell/settings`) → `{ card, windows }`
   of the profile · `CreatedCredentials.parent?: { studentId, link }` — the second message of the window of a new pupil, kept in memory alone · `src/screens/teacher/consents` (`ConsentLine`, `ConsentDialogs`, `useSendConsent`).
-- The pupil's homework without the AI (`student/work`): `HomeworkByTeacher` — the first lines of its photo card —, the step `add` of `handInStep`, `isSentInTime` (what the server cannot have said yet), `hasResultLine` and
+- The pupil's homework without the AI (`student/work`): `HomeworkByTeacher` — the first lines of its photo card, before the hand-in alone (102) —, the step `add` of `handInStep`, `isSentInTime` (what the server cannot have said yet), `hasResultLine` and
   `isWithoutConsent` (what of a check is still told), `splitBatch` with the files the check has taken: with more photos than a check takes the oldest go first and the rest waits for the next one. `handedInSince`, `isReviewSaid`, `checkComesFirst`
-  (round 10) — whose word stands at the top. `askForOverdue()` (`student/work/overdue-ask`) right before «дз» is opened: it stands at the overdue rows. `board-answer` — what the lesson has said to a frame of the whiteboard after he had left it.
+  (round 10) — whose word stands at the top. `askForOverdue()` (`student/work/overdue-ask`) right before «дз» is opened: its first rows, the overdue ones, are lit for a moment. `board-answer` — what the lesson has said to a frame of the whiteboard after he had left it.
 - `shareText(message)` / `canShareText()` (`@/services/share`) · `PhotoSourceSheet.note` · `Button.labelLines` (null — never cut) · `ListRow.titleRight` (a chip in
-  the line of the name) · `MonthCalendar`: `calSentMark` and «сдано, ждёт проверки» in the legend · `/dev-ui?open=ai-consent`.
+  the line of the name) · `MonthCalendar`: `calSentMark`, spoken «сдано, ждёт проверки» · `/dev-ui?open=ai-consent`.
 
 ## Sync of 24.12.2026 (99)
 
@@ -601,8 +664,8 @@ lesson in every list.
 
 - **The one lesson menu** — `screens/planner/shared/lesson-menu.ts` (pure: the rows, their order, the reason of a grey one, the question of
   «Отказаться»; `menuLessonOfListItem` / `OfSchedule` / `OfBoard` turn the three DTOs into one) and `use-lesson-menu.tsx` (what the rows do,
-  their two dialogs). `use-lesson-list-menu.tsx` adds the requests, refusals and cool-downs for «Занятия» and «Расписание»; the
-  board puts its own rows in with `withBoardRows`. A new action of a lesson goes there, not into one screen. Somebody else's lesson has
+  their two dialogs and, since 102, the sheet of «Перенести»). `use-lesson-list-menu.tsx` adds the requests, refusals and cool-downs for «Занятия» and «Расписание»; the
+  board puts its own rows on both sides of «Перенести» with `withBoardRows(rows, { homework, leaders }, handoutIsButton)`. A new action of a lesson goes there, not into one screen. Somebody else's lesson has
   no menu: `schedule/schedule-lead-sheet.tsx`.
 - **The first star** — `withFirstStar(state, favorites)` of `teacher/students/list-state` and of `developer/accounts/accounts-logic`: while
   there are no favorites the list shows everybody, and the tab is named «все» at the press, or the first star would hide the rest.
@@ -692,22 +755,22 @@ homework have come, a draft is edited like an issued homework.
 
 - **Titles are inside the card** (98 §3.2). `SectionCard` draws its title as the first line of the card (no `bare` any more);
   a list has `<ListCardTitle first? inset? right?>` as the first child of `ListCard` (or as the header row of a virtualised list,
-  then with `first`). `SectionCaption` stays only for a part subordinate to a title above it in the same surface. No counts in titles.
+  then with `first`). `SectionCaption` stays only for a part subordinate to a title above it in the same surface. No counts in titles, but for «засчитано 10» of a student's «Мой прогресс» (102 · 7.16).
   A list without a visible title gives `ListCard` / `Panel` an `accessibilityLabel`.
 - `Dialog` has no `kicker`.
 - `<HeadingSwitch pages active onSelect testID />` (`@/screens/shell`) — the page title that switches pages; `titleNode` of
   `ShellAppBar` or ★ of `DetailAppBar`. When its pages have different subtitles, or one has none, the header also gets `subtitleRoom` (the
   longest of them): the line keeps that height on every page, so nothing moves under the finger (`student.info`). `SectionTitleSwitch` is made of it; `<SectionTitleSwitch active="planner.lessons" | "planner.drafts" />` is
   «Занятия · Черновики ДЗ» (`PlannerSegments` is gone).
-- `<ScheduleRowTime day? time duration />` (`@/components/schedule-row-time`) — the left column of every schedule row, the student's
-  and the staff's; the day stands in it instead of a heading over the rows of a day.
+- `<ScheduleRowTime inList? day? withDue? time until />` (`@/components/schedule-row-time`) — the left column of every schedule row, the student's
+  and the staff's; the day stands in it instead of a heading over the rows of a day, at the first of them alone (102).
 - `lesson-number-picker`: `PickerNumber.blockedReason` («уже засчитан») dims a card and stands instead of its footnote.
 - `@/services/number-drafts` — `useNumberDrafts(topicId)`, `readNumberDraft`, `writeNumberDraft`, `keepNumberDrafts`,
   `clearNumberDrafts`: typed, unsaved statements and answers of a topic's numbers, in memory only; cleared by a sign-out and by a
   reset of the demo data.
 - ★ `@/components/lesson-row` — `<LessonRow lesson now past? selected? inset? divider onPress />`: a lesson of `planner.listLessons` in a
   list of the staff («Занятия»), and `<LessonRowBase title caption attention? mark meta? … />`, the
-  same look over another DTO (a student's summary). What a row says is `lessonRowView(lesson, { now, past, locale, t, zone })`
+  same look over another DTO (a student's summary). What a row says is `lessonRowView(lesson, { now, past, locale, t, until, zone })`
   (`lesson-row/logic`, pure; the card of the next lesson reads it too): the rule of 98 §3.5 is written once. Failed picks are `errors`, not a `mark`.
 - `ScheduleRowTime` comes with `useTightScheduleRow()`: on a phone with a large OS font the seats of a row go from its right edge into
   the caption, in words («Занято 3 из 10»). `ShellAppBar` puts its title under the round buttons when its longest word has no room
@@ -779,7 +842,7 @@ Changed rules every caller meets: `progress-policy` returns a cleared lesson res
 (`statusBeforeLesson`, R16); `stable-list` keeps a seen row that the answer no longer holds (`keepSeenRows`);
 `parent-call-state` has no `shouldCreateParentCallNotification` any more — `summarizeDueParentCalls`, `pickParentCallPage`,
 `compareParentCallUrgency` instead; `password-policy` takes an `owner { name, login }` (a password made from the name is refused);
-`homework-attention` adds `sortHomeworksForStudent`; `student-list` adds `namesakeIds`; `lesson-live` adds `needsTeacherVerdict`,
+`homework-attention` adds `sortHomeworksForStudent` (the port; «дз» and «Обзор» put the overdue ones first since 102: `splitHomeworks` of `student/work/logic`); `student-list` adds `namesakeIds`; `lesson-live` adds `needsTeacherVerdict`,
 `CHECK_SKIPPED`, `lastLessonMark`, `isLessonItemPassed`.
 
 ### Mock context additions
@@ -822,14 +885,14 @@ Changed rules every caller meets: `progress-policy` returns a cleared lesson res
 ### The video call: engine, provider, host
 
 - **The seam** — `src/services/call/types.ts`: `CallEngine` (what the screens call) and `CallSnapshot` (what they draw). Which engine
-  stands behind it is one line of the composition root, `AppRuntime.createCallEngine({ lessonId, role })` in
+  stands behind it is one line of the composition root, `AppRuntime.createCallEngine({ lessonId, role, userId })` in
   `src/providers/services.ts`: the demo engine now (the own camera is real, the others are scripted by the mock), LiveKit together
   with the server (it needs native WebRTC, so not in Expo Go). Screens never import an engine.
 - **What an engine is made of** — `base-engine.ts` (`BaseCallEngine`: the pass, joining, the rejoin loop, taking the call over, notices,
   the end; ported from the site, no React Native) over a `CallRoom` that only moves pictures; `demo/` is such a room:
   `DemoCallEngine` over the mock's script (`src/mock/rules/lesson-call-script.ts`), `OwnCamera` (`expo-camera`), `PosterSource` (the
   others are photos of `assets/mock-files/call-*.jpg`; `node scripts/build-mock-files.mjs --only call`). LiveKit replaces `demo/`, not the
-  base. `createCallDeviceStore(storage)` keeps the switches and the tag of this device between calls.
+  base. `createCallDeviceStore(storage)` keeps the tag of this device between calls and the switches of each person on it (102): who has touched none begins by his role, a pupil with both off, the staff with both on (`defaultCallPrefs(role)`).
 - **`<LessonCallProvider>`** (`src/providers/call-provider.tsx`, mounted in `src/app/_layout.tsx` around the navigator, R4) and
   `useLessonCall()` → `{ call, live, resumable, left, open(lesson, options?), close, hangUp(inWindow), forget, setStage(lessonId | null), stageLessonId }`. One
   call at a time; its rules are pure (`src/services/call/call-session.ts`): `open` of the same lesson goes on with its call, a
@@ -889,7 +952,7 @@ Changed rules every caller meets: `progress-policy` returns a cleared lesson res
 - **`<DisclosureRow label expanded onToggle busy? meta? trailing? />`** (`@/components/disclosure-row`) — every fold.
 - **`useSeenRows(freshRows, keyOf, resetKey)`** → `{ rows, put(row), drop(key) }` (`@/components/stable-list`) — a portioned list whose rows
   stay while they are looked at; `put` the row a write returned, `drop` one that is gone. `useStableGroups` stays; `useStableOrder` is gone.
-- **`useDayPanelReveal()`** → `{ scrollRef, dayPanelRef, onDayPanelLayout, reveal }` (`@/components/day-panel-reveal`) with
+- **`useDayPanelReveal()`** → `{ scrollRef, dayPanelRef, onDayPanelLayout, reveal, hold }` (`@/components/day-panel-reveal`) with
   `MonthCalendar`'s `dayPanelRef` / `onDayPanelLayout`: a tap on a day scrolls its panel into view — in the page of a phone, in the panel of a tablet (`inPanel`).
 - **`<ScheduleDayHead dayKey relative testID />`**, `useScheduleDayNames` (`@/components/schedule-day-head`) — «Сегодня» / «16 декабря, среда» over
   the lessons of the picked day, the same for every role.
@@ -1058,7 +1121,7 @@ the `501` are kept for the next sync). What waits for the server: LiveKit in pla
   (false); the board passes 1600 / 0.85 / true.
 - **Preferences owner** (shell §3.8) — `applyPrefsOwner(storage, userId)` / `resolvePrefsOwnerAction` in
   `@/services/preferences/prefs-owner` (key `shbz-prefs-owner`): when another user signs in on the device, the
-  theme and hints go back to their defaults (the language and the device switches stay). Called by the session
+  theme and hints go back to their defaults (the language and the device switches stay; who has put the hints away on this phone stays in `shbz-hints-refused`, 102). Called by the session
   provider before the first authenticated screen; `usePreferences().resetOwnedPreferences()` applies the
   defaults in memory.
 - **Page entrance** — `Screen` cascades its top-level blocks in when real content first mounts (`enter`, default
@@ -1074,11 +1137,11 @@ the `501` are kept for the next sync). What waits for the server: LiveKit in pla
 ### Navigation additions
 
 - `board.main` (`/board/[lessonId]`, `SHARED_ROUTES`, placement `overlay`; `OVERLAY_SEGMENTS` has `board`;
-  no dock). Back: student → `student.lesson`, staff → `planner.lessonBoard { lessonId }`.
+  no dock). Back: student → `student.lesson` (of the call with its own `lesson`, 102), staff → `planner.lessonBoard { lessonId }`.
 - The developer's student card: `/developer/students/[studentId]{,/review,/assign,/lessons}` (developer
   stack; `teacher.student.*` are T · D). The «аккаунты» dock item stays lit there.
 - New params: `student.homeworks { gone?: true }` (`?gone=1`), `student.theory { topicId? }` (`?topic=`),
-  `planner.lessonNew { studentId?; kind?: "open" }`, `stats.main { period?; sort? }` (96),
+  `planner.lessonNew { studentId?; kind?: "open"; day? }` (`day` since 102), `stats.main { period?; sort? }` (96),
   `developer.journal { outcome?; days?; section?; actor? }` (`section` = «a,b»), `developer.accounts { activity?:
   "inactive" }`. Parsers in `routes.ts`: `statsPeriodParams`, `teacherSortParam`, `journalSectionParam`,
   `journalActorParam`, `lessonKindParam`, `goneParam`, `accountsActivityParam` (`statsViewParam` is gone).
@@ -1119,7 +1182,7 @@ Shared pieces the areas added while porting their screens (each small and additi
   and `src/mock/rules/board-script.ts` (the scripted board participant, client id `fake_<userId>`, switched by
   the `boardScript` control). `lesson-finalize.ts`: the lazy finalisation also emits one `lesson-activity` per
   participant (93-sync-student R-RT2). The teacher's and the student's homework PDFs are both named by
-  `homeworkPdfFileNames` («ДЗ 1 · Тема — до 12 декабря.pdf», «Ответы — …»).
+  `homeworkPdfFileNames` («ДЗ 2 · Тема — до 12 декабря.pdf», of the first one of a topic «ДЗ · Тема — …»; «Ответы — …»).
 - **Services** — `@/services/photos` exports `encodeOnWhite(image, quality)` (the picker's flatten-over-white
   step, for a picture that was not picked: the board's condition picture). The handout print page is titled
   «Раздатка занятия». Realtime (`src/services/realtime/invalidation.ts`, 93-sync-student R-RT3):
@@ -1201,7 +1264,7 @@ Shared pieces the areas added while porting their screens (each small and additi
   - `controls`: `get`, `set(key, value)`, `resetDemoData`, `clearLimiters`, `exhaust(scope, id, rule?)`, `rearmSoonLesson`, `listLimiters`, `datasetInfo`, `setAutoReseed`
   - `backend: MockContext`
 - Clocks: `createSystemClock`, `createManualClock(start)` with `advance` / `set`.
-- Fixtures: `buildFixtures(t0)`, `USER`, `TOPIC`, `numberId(label)`, `DEMO_PASSWORDS`, `DEMO_PERSONAS` (20 rows for the demo screen), `MOCK_COVERAGE`, `FIXTURES_REVISION` (12).
+- Fixtures: `buildFixtures(t0)`, `USER`, `TOPIC`, `numberId(label)`, `DEMO_PASSWORDS`, `DEMO_PERSONAS` (20 rows for the demo screen), `MOCK_COVERAGE`, `FIXTURES_REVISION` (13).
 - Store: `MockStore`, `MockPersistence`, `createMemoryStorage`, `MockStorageAdapter`, row types (`MockUser`, `MockStoredFile`, `MockJob`, `MockRowScript`, `MockPlanScript`, `ScriptedResult`).
 - Controls and samples: `MockControls`, `MockControlActions`, `LimiterPin`, `ForcedError`; `MockFileSample`, `MOCK_DOCUMENT_SAMPLES`, `mockSampleUrl`, `parseMockSampleUrl`.
 - Rule V: `scriptVerdict`, `selectFoundNumbers`, `scriptHomeworkCheck`, `scriptLessonSubmission`, `scriptedResult`, `failedCheckError`, `failureRefundsBudget`, `MOCK_MODEL_NAME`.
@@ -1255,10 +1318,10 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `AppProviders` — composition root, already mounted in `src/app/_layout.tsx`.
 - `useSession()` → `{ status, user, restored, passwordWeak, notice, tokenNotRemoved, dismissNotice, dismissTokenNotice, signIn, signOut, applyUser, applyRotatedToken, refreshUser, retryRestore }`. `signOut()` keeps the unsent writes for the same user (as an expiry does: delivered at that user's next sign-in, dropped when another account signs in); only `signOut({ discardUnsentWrites: true })` deletes them — pass it only after the user confirmed (Settings). `tokenNotRemoved`: the last sign-out could not remove the stored token (every fallback failed); the login screen says so, `dismissTokenNotice` hides it (`dismissNotice` hides only the session-expired `notice`; the two are independent). Session-level side effects follow the session GENERATION (`getAppRuntime().sessionGeneration()`, bumped whenever the installed token changes): a `sessionExpired` / role refusal / `GET /me` answer / file 401 that belongs to an older generation is ignored by the provider (its caller still gets the rejection), so a stale request of the previous user never signs out or re-reads the next one.
 - `useCurrentUser()` — the signed-in user; use on role-tree screens. `useRole()` — role or null.
-- `usePreferences()` → `{ preferences, loaded, localePending, setThemeMode, setHints, setLocale, setBiometricLock, setReminder }`.
+- `usePreferences()` → `{ preferences, loaded, localePending, setThemeMode, setHints, setLocale, setBiometricLock, setReminder }`; `mayOfferHints`, `giveHints` are for `<NewcomerHints />` alone (102).
 - `useHintsEnabled()`, `<Hint>…</Hint>` — wrap every explanatory line; renders only when hints are on.
 - `IS_MOCK_BUILD`, `getQueryClient()`, `getAppRuntime()` (`api`, `files`, `preferences`, `storage`, `mock`).
-- Pending writes: `saveStudentNote(homeworkNumberId, note)` → `{status:'sent',result}|{status:'queued'}|{status:'rejected',error}`; `usePendingStudentNote(id)` (the entry may carry `refusal` — the server refused it in the background; show it with a retry) / `getPendingStudentNote(id)` (the same entry read now, outside render); `discardStudentNote(id)`; `flushPendingWrites()`; `getPendingWrites().register(kind, handler, isPayload?)` (the guard drops stored entries of the wrong shape) / `.submit(kind, id, payload)` / `.dropOtherUsers(userId)`; `usePendingWrite(kind, id)`; `usePendingWriteSending(kind, id)`; `usePendingWritesCount()` (all unsent, refused included — the sign-out confirmation) / `usePendingWritesSummary()` → `{ waiting, refused }` (settings names them apart: a refused write is never re-sent by the queue); a `503 serviceUnavailable` is retried with backoff like no answer (`isPendingWriteRetryable` / `keepPendingWriteRefusal` in `@/services/query`); `STUDENT_NOTE_WRITE`; `setPendingWritesUser(id)` / `holdPendingWritesForExpiredSession()` (session provider only).
+- Pending writes: `saveStudentNote(homeworkNumberId, note)` → `{status:'sent',result}|{status:'queued'}|{status:'rejected',error}`; `usePendingStudentNote(id)` (the entry may carry `refusal` — the server refused it in the background; show it with a retry) / `getPendingStudentNote(id)` (the same entry read now, outside render); `discardStudentNote(id)`; `keepStudentNote(id, note, { overRefusal? })` / `releaseStudentNote(id)` (102: one that is still being written — the entry is `held`, on the disk and sent to nobody); `flushPendingWrites()`; `getPendingWrites().register(kind, handler, isPayload?)` (the guard drops stored entries of the wrong shape) / `.submit(kind, id, payload)` / `.dropOtherUsers(userId)`; `usePendingWrite(kind, id)`; `usePendingWriteSending(kind, id)`; `usePendingWritesCount()` (all unsent, refused included — the sign-out confirmation) / `usePendingWritesSummary()` → `{ waiting, refused }` (settings names them apart: a refused write is never re-sent by the queue); a `503 serviceUnavailable` is retried with backoff like no answer (`isPendingWriteRetryable` / `keepPendingWriteRefusal` in `@/services/query`); `STUDENT_NOTE_WRITE`; `setPendingWritesUser(id)` / `holdPendingWritesForExpiredSession()` (session provider only).
 - Demo (mock builds): `getDemoBackend()`, `getDemoPersonas()`, `setLoginPrefill()`.
 
 **`@/navigation`** (React) and `@/navigation/routes`, `@/navigation/tabs` (pure)
@@ -1290,9 +1353,9 @@ Shared pieces the areas added while porting their screens (each small and additi
 **Page header rule.** The screen title is the header title (`ShellAppBar title={screenTitle(…)}` for a section root, `DetailAppBar title=… backTitle=…` for a pushed screen); the body never repeats it and there is no kicker. Screen-level controls (segments, the main «add» button) go into the header `aside`. `PageHeader` remains only for the two developer galleries (`/dev-ui`, `/dev-math`).
 
 **Screens** (export name and props are fixed by the route file that renders them)
-- `src/screens/student/`: `StudentHomeScreen`, `StudentLessonScreen`, `StudentHomeworksScreen({gone?})`, `StudentHomeworkScreen({assignmentId})`, `StudentDeadlinesScreen`, `StudentTheoryScreen({topicId?})`, `StudentInfoScreen`, `StudentNumberScreen({number})`.
+- `src/screens/student/`: `StudentHomeScreen`, `StudentLessonScreen({number?,lesson?})`, `StudentHomeworksScreen({gone?})`, `StudentHomeworkScreen({assignmentId})`, `StudentDeadlinesScreen`, `StudentTheoryScreen({topicId?})`, `StudentInfoScreen`, `StudentNumberScreen({number})`.
 - `src/screens/teacher/`: `TeacherHomeScreen`, `TeacherStudentsScreen`, `TeacherStudentAboutScreen({studentId})`, `TeacherStudentScreen({studentId, segment:'review'|'assign'|'lessons', assignmentId?})`.
-- `src/screens/planner/`: `PlannerScheduleScreen`, `PlannerLessonsScreen`, `PlannerDraftsScreen`, `PlannerLessonNewScreen({studentId?,kind?})`, `PlannerLessonBoardScreen({lessonId})`, `PlannerDraftNewScreen({lessonId?,studentId?})`, `PlannerDraftBoardScreen({planId})`.
+- `src/screens/planner/`: `PlannerScheduleScreen`, `PlannerLessonsScreen`, `PlannerDraftsScreen`, `PlannerLessonNewScreen({studentId?,kind?,day?})`, `PlannerLessonBoardScreen({lessonId})`, `PlannerDraftNewScreen({lessonId?,studentId?})`, `PlannerDraftBoardScreen({planId})`.
 - `src/screens/calls/`: `CallsListScreen({studentId?,scope?})`.
 - `src/screens/stats/`: `StatsMainScreen({period?,from?,to?,sort?})`, `StatsStudentsScreen({topic?,q?,onBack})`.
 - `src/screens/content/`: `ContentTopicsScreen`, `ContentTopicScreen({topicId})`, `ContentTopicEditScreen({topicId})`, `ContentNumberScreen({topicId,number})`.
@@ -1327,7 +1390,7 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `@/components/math`, `@/components/files` — see "Math, files and photos".
 
 **Reusable area modules.** Two area barrels are public on purpose and may be imported from other areas; everything else inside an area folder is private to it.
-- `@/screens/teacher/students`: the student-account sheets written against a `{ id, name }` target — `CreateStudentSheet`, `CredentialsSheet` (ends only through `onDone`, its «Готово»: leaving the screen just hides it, so the owner keeps the one-time password in its state until then), `ResetPasswordSheet`, `DeleteStudentDialog`, `StudentActionsSheet`, `StudentRow`; form helpers `PasswordSuggestion`, `PasswordFeedback`, `canSubmitPassword`, `canSubmitStudentForm`, `passwordFeedback`, `shouldSuggestPassword`, `secureRandomInt`; `PasswordResetSheet` (the one reset-password sheet: `{ target, audience, reset, saveFailedText, isGone, … }`; `ResetPasswordSheet` and the developer's `ResetTeacherPasswordSheet` only bind it); `useLatched(value)` (keeps the last non-null value while a sheet closes), `useNoticeScroll`, `invalidateStudents`, `postStudentsListNotice` / `useStudentsListNotice`, `isStudentGone(error)`, `SITE_HOST`. The developer's accounts screen is built from them.
+- `@/screens/teacher/students`: the student-account sheets written against a `{ id, name }` target — `CreateStudentSheet`, `CredentialsSheet` (ends only through `onDone`, its «Готово»: leaving the screen just hides it, so the owner keeps the one-time password in its state until then), `ResetPasswordSheet`, `DeleteStudentDialog`, `StudentActionsSheet`, `StudentRow`; form helpers `PasswordSuggestion`, `PasswordFeedback`, `canSubmitPassword`, `canSubmitStudentForm`, `passwordFeedback`, `shouldSuggestPassword`, `suggestedPassword` (the suggestion of a form while the name is typed), `secureRandomInt`; `PasswordResetSheet` (the one reset-password sheet: `{ target, audience, reset, saveFailedText, isGone, … }`; `ResetPasswordSheet` and the developer's `ResetTeacherPasswordSheet` only bind it); `useLatched(value)` (keeps the last non-null value while a sheet closes), `useNoticeScroll`, `invalidateStudents`, `postStudentsListNotice` / `useStudentsListNotice`, `isStudentGone(error)`, `SITE_HOST`. The developer's accounts screen is built from them.
 - `@/screens/shell`: the chrome listed above.
 
 ### Decisions and deviations from the spec
@@ -1344,8 +1407,8 @@ Shared pieces the areas added while porting their screens (each small and additi
 - Offline, a read with nothing cached ends in its error state, not in a skeleton: TanStack Query parks the retry of a failed first load until the device is online, so `createAppQueryClient` ends such a query with its network error (`failQueriesWaitingWithoutData`); it is fetched again by itself on reconnect. A refetch over cached data, and a query whose screen still shows placeholder data, keep waiting silently. The spec is silent on this.
 - Pull-to-refresh: `usePullRefresh(queries)` (`@/services/query`) → `{ refreshing, refresh }` for `RefreshControl` / `Screen`. Never bind the spinner to the `refetch()` promise: offline that promise stays pending until reconnect (the refetch over cached data is parked), so the spinner would never stop. The hook ends the spinner as soon as a refetch is parked; falsy entries are skipped (`usePullRefresh([group, visited && statistics])`).
 - After the persisted cache is restored, `markRestoredQueriesStale` (wired as `onSuccess` of the persist provider) marks every restored query stale: events missed while the app was closed have no replay, and a `staleTime: Infinity` query would otherwise never refetch. A language switch (`setLocale`) invalidates the whole cache: server-written texts in cached responses are in the old language and query keys carry no locale.
-- Pending writes: one request per `kind + id` at a time (submit and flush alike); a payload superseded while it waited is not sent, its `submit` resolves with the answer of the request that carried the newer payload. Submit a draft when it is due — never hold it back in the caller ("newer" is the order of submits; two editors of one entry rely on it). A `flush()` during a run makes the run do one more pass. A failed read of the stored queue is retried and the stored copy is never overwritten before a read succeeded. `queue.isSending(kind, id)` / `usePendingWriteSending(kind, id)`: a request for the entry is in flight; `noteStatus({ …, sending })` reads "saving" only then, any other waiting entry online is "retrying". Another account's drafts are dropped even from a stored copy not read yet; entries merged by a late successful read are flushed at once.
-- The queue of unsent writes is loaded together with the stored token, before any role screen mounts, and the hooks show only the signed-in user's entries. Its states (waiting / refused / held) are written down in the header of `src/services/query/pending-writes.ts`: a write without an answer is re-sent with backoff (5/15/30/60 s) while online, a refused one stays with its `refusal` until the user re-sends or reverts it, and a forced session expiry keeps the drafts (also those flushed while the tree unmounts) for the same user's next sign-in — another account signing in drops them. Signing out always asks first and names the login (round 4 of the test people); with unsent writes it says how many are deleted with the session. «Освободить память» asks first while offline. Sign-out removes the persisted query cache from the device explicitly, one tick after the in-memory clear (the persister answers the first "query removed" event with an immediate write).
+- Pending writes: one request per `kind + id` at a time (submit and flush alike); a payload superseded while it waited is not sent, its `submit` resolves with the answer of the request that carried the newer payload. Submit a draft when it is due, and one that is not finished yet hand over as well, by `queue.keep()` (102) — never hold it back in the caller ("newer" is the order in which the queue got them; two editors of one entry rely on it); whoever keeps an entry releases it. A `flush()` during a run makes the run do one more pass. A failed read of the stored queue is retried and the stored copy is never overwritten before a read succeeded. `queue.isSending(kind, id)` / `usePendingWriteSending(kind, id)`: a request for the entry is in flight; `noteStatus({ …, sending })` reads "saving" only then, any other waiting entry online is "retrying". Another account's drafts are dropped even from a stored copy not read yet; entries merged by a late successful read are flushed at once.
+- The queue of unsent writes is loaded together with the stored token, before any role screen mounts, and the hooks show only the signed-in user's entries. Its states (waiting / refused / held) are written down in the header of `src/services/query/pending-writes.ts` (`held` — a text that is still being written; the session that may not send is the option `isHeld`, another thing): a write without an answer is re-sent with backoff (5/15/30/60 s) while online, a refused one stays with its `refusal` until the user re-sends or reverts it, and a forced session expiry keeps the drafts (also those flushed while the tree unmounts) for the same user's next sign-in — another account signing in drops them. Signing out always asks first and names the login (round 4 of the test people); with unsent writes it says how many are deleted with the session. «Освободить память» asks first while offline. Sign-out removes the persisted query cache from the device explicitly, one tick after the in-memory clear (the persister answers the first "query removed" event with an immediate write).
 - The file-viewer route carries file references only. A `localUri` and the header title are handed to the viewer in memory by `openFiles` (`@/navigation/viewer-handoff`): every route is a deep link (`shbz://file-viewer?…`), and a URI or a title taken from the URL would let another app show arbitrary content inside the app's own viewer. The same goes for the file name, type and size: `openFiles` hands the whole reference over, and `viewerRouteFiles` / `withHandedOverUris` return it. A link that did not come from `openFiles` keeps only each file's id (`viewerRouteFiles(files).linkOnlyIds`); `FileViewer` (prop `describeIds`, hook `useDescribedFiles`) reads its stored name, type and size from `FileService.describe(fileId)` (access checked, `404 fileNotFound` → the not-found page; any other failure → an error page whose retry asks `describe` again, as does the connection coming back — `useDescribedFiles` returns `failedIds` and `retry`) and never uses the name or type the link wrote — so a reload of a file the app opened shows its real name, and a link cannot make a PDF render as a picture.
 - The biometric lock cover is drawn by `LockGate` in the root window and published through `setOverlayCover` for every other native window, each of which renders an `<OverlayCoverSlot />`: every `BottomSheet` (so `Dialog`, `Select`, `DateTimeField` too), `FileViewerModal`, and the modal routes (`ModalRouteFrame`). A view of the root window cannot cover a `Modal` or an iOS modal route. Under the cover a sheet ignores "close" requests and the Android back button is consumed. Each window also removes its own content (never the slot) from the accessibility tree with `coveredAccessibilityProps(covered)` (`importantForAccessibility='no-hide-descendants'` for Android, `accessibilityElementsHidden` for iOS), and the Android date / time dialogs are dismissed. On iOS a privacy cover (no prompt) is drawn while the app is inactive / in the background for the app-switcher snapshot. Known limit: iOS system controllers the app presented itself (Quick Look, share sheet, pickers) stay above the cover — a hand-off that resolves after an await checks `isOverlayCovered()` before presenting. The in-app theme is passed to native UI with `Appearance.setColorScheme` (`SystemChrome`).
 - The login error line and the session-expired notice are rendered from the dictionary by their code (`login-error.ts`), not from the stored server message, so they follow the language switch of the login screen.
@@ -1494,13 +1557,13 @@ Shared pieces the areas added while porting their screens (each small and additi
 - `statuses`: `homeworkStatusMeta[status]` → `{ tone, isSolved, rank }` (no colours), `HOMEWORK_STATUS_ORDER`, `statusTone(status)`, `isSolvedStatus`, `homeworkStatusLabel(status, dict)`, `lessonResultMeta[result]` → `{ tone, status }`, `LESSON_RESULT_ORDER`, `getStatusCounts`, `completionPercent`, `isHomeworkOverdue`; type `StatusTone`.
 - `utils`: the site's `lib/utils` surface re-exported under one path.
 - `account-validation`: `validateLoginInput`, `normalizeUserName`, `validateNewAccountInput`, `validateDeveloperAccountInput`, `validatePasswordChangeInput`, `MIN_PASSWORD_LENGTH`.
-- `password-policy`: `validatePasswordStrength(password, owner?)`, `isPasswordFromName`, `passwordProblemText(problem, dict.passwordPolicy)`, `MAX_PASSWORD_LENGTH`. `password-generate`: `generateReadablePassword(randomInt?)`, `generatePasswordFromName(name, randomInt?)`, `transliterateRuToLatin`.
+- `password-policy`: `validatePasswordStrength(password, owner?)`, `isPasswordFromName`, `passwordProblemText(problem, dict.passwordPolicy)`, `MAX_PASSWORD_LENGTH`. `short-password` [MOBILE]: `shortPassword({ name, login }, randomInt)` → «beho6245», the only password the app proposes (102 · 8.1). `password-generate` — the port: `createPasswordSeed` and `transliterateRuToLatin` are used, its generators have no caller.
 - `progress-policy`: `decideProgressChange(current, intent)`, `progressStatusLabel`, `progressSourceLabels`, `progressDecisionLabels`; types `ProgressIntent`, `ProgressDecision`.
 - `solution-check-status`: `getStatusForAiVerdict`, `isStatusDowngrade`. `solution-check-student-view`: `toStudentFacingResult(s)`. `solution-check-parse`: `ERROR_KINDS`, `ERROR_KIND_GROUP`, `parseCheckResponse`, `extractJsonObject`, `normalizeCheckResultsByConfidence`, `CheckVerdict`. `solution-check-history`: `selectCompletedCheckIdsToPrune`.
 - `solution-check-error-text`: `humanizeSolutionCheckError(raw, dict.student.checkErrors)`, `classifySolutionCheckError(raw)` → code, `checkErrorText(code, dict.student.checkErrors)`.
-- `homework-attention`: `homeworkAttentionRank`, `sortHomeworksByAttention`, `isAttentionHomeworkCompleted`. `homework-label`: `homeworkAssignmentLabel({title, orderInTopic}, locale)`. `homework-deadline-mirror`: `computeMirroredDeadlines`, `groupNumbersByDeadline`. `student-deadline-groups`: `groupStudentDeadlinesAsAssignments`, `mapStudentHomeworksToDeadlineItems`.
+- `homework-attention`: `homeworkAttentionRank`, `sortHomeworksByAttention`, `isAttentionHomeworkCompleted`. `homework-label`: `homeworkAssignmentLabel({title, orderInTopic}, locale)` — the first one of a topic has no number, «ДЗ · Тема» (`auto-title`, 102 · 1.10). `homework-deadline-mirror`: `computeMirroredDeadlines`, `groupNumbersByDeadline`. `student-deadline-groups`: `groupStudentDeadlinesAsAssignments`, `mapStudentHomeworksToDeadlineItems`.
 - `lesson-status`: `deriveLessonStatus(lesson, now)`, `lessonStartRefreshDelay`, `shouldRefreshForLessonStart`. `lesson-live`: `isLessonItemClosed`, `isExtraPartUnlocked`, `canSubmitLessonItem`, `computeIdleLevel`, `computeSpentMinutes`, `decideAutoLessonResult`, `decideEndOfLessonResult`, `LESSON_SUBMISSION_MAX_PHOTOS`.
-- `lesson-plan`: limits (`MIN/MAX_DURATION_MINUTES`, `MIN/MAX_SPEED`, `MAX_GROUP_SIZE`, `MAX_PLAN_ITEMS`, `MAX_TITLE_LENGTH`, `MAX_TEACHER_NOTE_LENGTH`), `normalizePlanParams`, `normalizeSpeed`, `planLessonItemsUpdate`, `collectAvailableNumbers`, candidate builders and response parsers. `homework-plan`: `normalizeHomeworkParams`, `daysUntil`, `pickDominantTopicId` and limits. `plan-error`: `planErrorText(raw, dict.planner.planErrors)`, `planErrorValue(code)`.
+- `lesson-plan`: limits (`MIN/MAX_DURATION_MINUTES`, `MIN/MAX_SPEED`, `MAX_GROUP_SIZE`, `MAX_PLAN_ITEMS`, `MAX_TITLE_LENGTH`, `MAX_TEACHER_NOTE_LENGTH`), `normalizePlanParams`, `normalizeSpeed`, `planLessonItemsUpdate`, `collectAvailableNumbers`, candidate builders and response parsers. `homework-plan`: `normalizeHomeworkParams`, `daysUntil`, `pickDominantTopicId` and limits; ★ `OFFERED_DAILY_MINUTES` = 30 [MOBILE], what the form offers beside the server's 60 (102 · 10.6). `plan-error`: `planErrorText(raw, dict.planner.planErrors)`, `planErrorValue(code)`.
 - `attendance`: `nextAttendance`, `summarizeAttendance`, `decideEndOfLessonAttendance`, `formatAttendanceSummary(summary, dict.planner.attendance)`. `report-period`: `academicYearStart`, `reportPeriodStart`, `parseReportPeriod`. `week-buckets`: `mondayOf`, `buildWeekBuckets`, `countByWeek`, `getDayOfWeekIndex`. `group-statistics`: `buildGroupStatistics`, `compareByActivity`.
 - `server-clock`: `serverClockOffset(serverNow, receivedAt)` — how far the server clock is ahead of the device, from a response's `serverNow` and the moment it arrived (`query.dataUpdatedAt`); `correctedNow(serverNow, receivedAt, deviceNow)`. The one implementation for the student, planner and teacher screens (09 §6.2 rule 6).
 - `parent-call-state`: `resolveParentCallReminder`, `summarizeDueParentCalls`, `pickParentCallPage`, `compareParentCallUrgency`, `calendarDaysBetween`, `PARENT_CALL_DUE_DAYS`, `PARENT_CALL_OVERDUE_DAYS`, `PARENT_CALL_HISTORY_LIMIT`.

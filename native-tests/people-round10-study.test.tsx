@@ -47,7 +47,7 @@ const runningOf = (store: Store, studentId: string) => {
 
 describe('«Обзор» (Илья, Артём, Саша, Вера)', () => {
   const DAY = 24 * 60 * MINUTE;
-  /** Six homeworks ahead, a day apart, and two that are overdue. */
+  /** Six homeworks ahead, a day apart, and three that are overdue. */
   const many =
     (photoIn: string | null): Arrange =>
     ({ mock }) => {
@@ -58,7 +58,7 @@ describe('«Обзор» (Илья, Артём, Саша, Вера)', () => {
       if (!homework || !entry || !photo) throw new Error('a homework with a number and a photo is needed');
       const number = store.numbers.all().find((row) => !store.statuses.by('studentId', 'usr_ilya').some((mark) => mark.homeworkNumberId === row.id));
       for (const row of store.homeworks.by('studentId', 'usr_ilya')) store.homeworks.delete(row.id);
-      for (const [id, days] of [['a', 1], ['b', 2], ['c', 3], ['d', 4], ['e', 5], ['f', 6], ['late1', -2], ['late2', -3]] as const) {
+      for (const [id, days] of [['a', 1], ['b', 2], ['c', 3], ['d', 4], ['e', 5], ['f', 6], ['late1', -2], ['late2', -3], ['late3', -4]] as const) {
         store.homeworks.insert({ ...homework, id: `hw_${id}`, title: `Домашнее ${id}`, deadlineAt: new Date(Date.now() + days * DAY).toISOString(), createdAt: ago(10 * 24 * 60) });
         store.homeworkNumbers.insert({ ...entry, id: `hn_${id}`, assignmentId: `hw_${id}`, homeworkNumberId: number?.id ?? entry.homeworkNumberId } as never);
       }
@@ -66,10 +66,11 @@ describe('«Обзор» (Илья, Артём, Саша, Вера)', () => {
     };
   const rows = (app: AppHandle) => idsOf(app, 'home-upcoming', /^home-upcoming-(card-hw_[a-z\d]+|overdue|all)$/).map((id) => id.replace(/^home-upcoming-(card-hw_)?/, ''));
 
-  it('«Просрочено: 2» is a row of its own and leads to the overdue homeworks; «Все ДЗ» has no figure', async () => {
+  // 102 · 1.8: two of them stand first, so the row is there from the third on.
+  it('«Просрочено: 3» is a row of its own and leads to the overdue homeworks; «Все ДЗ» has no figure', async () => {
     const app = await visit({ as: 'ilya@example.com', url: '/student', arrange: many(null) });
-    expect(rows(app)).toEqual(['a', 'b', 'c', 'd', 'overdue', 'all']);
-    expect([textIn(app, 'home-upcoming-overdue'), textIn(app, 'home-upcoming-all')]).toEqual(['Просрочено: 2', 'Все ДЗ']);
+    expect(rows(app)).toEqual(['late1', 'late2', 'a', 'b', 'overdue', 'all']);
+    expect([textIn(app, 'home-upcoming-overdue'), textIn(app, 'home-upcoming-all')]).toEqual(['Просрочено: 3', 'Все ДЗ']);
     await tap(app, '#home-upcoming-overdue');
     await wait(app, 1_000, 'the list');
     expect(app.path().split('?')[0]).toBe('/student/homeworks');
@@ -81,7 +82,7 @@ describe('«Обзор» (Илья, Артём, Саша, Вера)', () => {
   it('a photo nobody has handed in is seen in the sixth homework too, on a phone and on a tablet', async () => {
     for (const device of [undefined, onTablet]) {
       const app = await visit({ as: 'ilya@example.com', url: '/student', arrange: many('f'), device });
-      expect(rows(app)).toEqual(['a', 'b', 'c', 'd', 'f', 'overdue', 'all']);
+      expect(rows(app)).toEqual(['late1', 'late2', 'a', 'b', 'f', 'overdue', 'all']);
       expect(textIn(app, 'home-upcoming-card-hw_f')).toContain('фото не сдано');
     }
   });

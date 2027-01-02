@@ -107,6 +107,8 @@ export function typographyFor(layout: LayoutClass, mono = 'monospace') {
     // dock, 11
     dock: { fontFamily: fonts.semibold, fontSize: 11, lineHeight: 14 },
     counter: { fontFamily: fonts.extrabold, fontSize: 11, lineHeight: 14 },
+    /** how many lessons a day of the month has: on the line of the marks, which is 12 high and holds no more (102 · 9.7) */
+    calendarCount: { fontFamily: fonts.semibold, fontSize: 11, lineHeight: 12 },
   } as const satisfies Record<string, TextStyleToken>;
 }
 

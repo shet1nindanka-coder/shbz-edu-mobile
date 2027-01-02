@@ -21,7 +21,7 @@ export function keepTimes(text: string): string {
  * «Открытое занятие · Логарифмические уравнения» in two lines of a card or a header: the line breaks where the dot was, and the
  * dot goes — at the end of a line it hangs in the air. `fits` — how many characters one line holds; a shorter text stays as it
  * is. Of several dots the last one up to which the text still fits; the first, when no part does. For the eye only: a label is
- * spoken with the text as it came. Not for «ДЗ 1 · Тема» — «ДЗ 1» alone on a line says nothing.
+ * spoken with the text as it came. Not for «ДЗ 2 · Тема» — «ДЗ 2» alone on a line says nothing.
  */
 export function breakAtDot(text: string, fits: number): string {
   if (text.length <= fits) return text;
@@ -78,14 +78,14 @@ function fitsLine(text: string, width: number, fontSize: number): boolean {
   return lineWidth(text, fontSize) <= width;
 }
 
-/** A first part shorter than this is no line of its own: «ДЗ 1», «№ 204»; nor is the longer “Homework 12”. */
+/** A first part shorter than this is no line of its own: «ДЗ 2», «№ 204»; nor is the longer “Homework 12”. */
 const LEAD_LENGTH = 10;
 const isLead = (part: string): boolean => part.length < LEAD_LENGTH || /^Homework[ \u00a0]\d+$/.test(part);
 
 /**
  * A title in a place `width` wide, in lines that say something: «Открытое занятие» / «Производная», and no dot is left at the end
  * of a line. What fits one line stays there with its dot; a part of ten letters and more gives its line up at the dot, which then
- * goes; a short lead («ДЗ 1 · Логарифмы», «№ 204 · Софья Орлова») takes the first word of the next part along. For the eye only: the
+ * goes; a short lead («ДЗ 2 · Логарифмы», «№ 204 · Софья Орлова») takes the first word of the next part along. For the eye only: the
  * title is spoken as it came. A text the caller has broken himself stays as it is.
  */
 export function titleLines(text: string, width: number, fontSize: number): string {
@@ -112,7 +112,7 @@ export function titleLines(text: string, width: number, fontSize: number): strin
 
 /**
  * A title in a row of a list, whose width nobody has measured: its parts for a `FactLine`, which breaks between them and lets the dot go
- * — «Парабола: вершина и нули» / «Квадратные функции». A short lead is one with the part after it («ДЗ 1 · Логарифмы»). One part: the
+ * — «Парабола: вершина и нули» / «Квадратные функции». A short lead is one with the part after it («ДЗ 2 · Логарифмы»). One part: the
  * title has nowhere to break, was broken by the caller, or its dot belongs to a name inside «…».
  */
 export function titleFacts(title: string): string[] {

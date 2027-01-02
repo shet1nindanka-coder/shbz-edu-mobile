@@ -16,6 +16,7 @@ export type DemoCallVideo = {
 
 export type DemoCallPerson = {
   id: string;
+  /** For a student the short form of every other student, «Артём К.»; the leaders' names are whole (102, call-names). */
   name: string;
   role: LessonCallRole;
   micOn: boolean;

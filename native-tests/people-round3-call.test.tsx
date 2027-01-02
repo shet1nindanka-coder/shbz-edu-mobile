@@ -18,9 +18,12 @@ const touch = async (app: AppHandle, testID: string, wait = 1_000) => {
 };
 const label = (app: AppHandle, testID: string) => String(byTestId(app, testID)?.props.accessibilityLabel ?? '');
 
+/** He has switched both on himself in an earlier call; without that a pupil begins with both off (102 · 3.8). */
+const SEEN_AND_HEARD = { 'shbz-call-prefs': JSON.stringify({ usr_artem: { camera: true, mic: true, facing: 'user' } }) };
+
 /** The lesson, the button, the check. */
 async function check(): Promise<AppHandle> {
-  const app = await launch({ as: 'artem@example.com', url: '/student/lesson', device: (state) => void (state.picker.cameraPermission = true) });
+  const app = await launch({ as: 'artem@example.com', url: '/student/lesson', storage: SEEN_AND_HEARD, device: (state) => void (state.picker.cameraPermission = true) });
   await app.advance(1_000);
   await touch(app, 'lesson-call');
   await app.advance(1_500);
@@ -132,13 +135,20 @@ describe('the call (Софья, Игорь, Артём)', () => {
   });
 
   it('the check says that nobody sees him yet, what is on, and what he comes in with', async () => {
-    const app = await check();
+    const app = await launch({ as: 'artem@example.com', url: '/student/lesson', device: (state) => void (state.picker.cameraPermission = true) });
+    await app.advance(1_000);
+    await touch(app, 'lesson-call', 2_500);
+    // The first time nothing is on (102 · 3.8).
     expect(visibleText(app)).toContain('Тебя пока не видно и не слышно');
+    expect(visibleText(app)).toContain('Войти без камеры и микрофона');
+    expect(visibleText(app)).toContain('Камера выключена');
+    await touch(app, 'call-mic');
+    expect(visibleText(app)).toContain('Войти без камеры');
+    expect(visibleText(app)).not.toContain('Войти без камеры и микрофона');
+    await touch(app, 'call-camera');
     expect(visibleText(app)).toContain('Войти в звонок');
     await touch(app, 'call-mic');
     expect(visibleText(app)).toContain('Войти без микрофона');
-    await touch(app, 'call-camera');
-    expect(visibleText(app)).toContain('Войти без камеры и микрофона');
-    expect(visibleText(app)).toContain('Камера выключена');
+    expect(visibleText(app)).toContain('Тебя пока не видно и не слышно');
   });
 });

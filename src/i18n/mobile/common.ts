@@ -199,6 +199,8 @@ const ru = {
     // As on the page of the lesson (`m.planner.planState.pickFailed`); with several students — how many.
     pickFailed: "ИИ не подобрал номера",
     pickFailedFor: ["ИИ не подобрал номера · {n} ученик", "ИИ не подобрал номера · {n} ученика", "ИИ не подобрал номера · {n} учеников"] as string[],
+    // Spoken after it. The site says «доску занятия» and means the page (102 · 1.11).
+    pickFailedHint: "Откройте занятие: там видно, что не получилось, и можно повторить",
     // For the developer, who sees everybody's. With the verb, or the name reads as one more student.
     ledBy: "ведёт {name}",
     ledByMore: "ведёт {name} и\u00a0ещё\u00a0{n}",
@@ -214,7 +216,11 @@ const ru = {
     brokenFormulaStudent: "Ошибка в условии, не у тебя. Спроси учителя",
     // Where there is nothing to ask about: the number is counted, or nobody has set it (`brokenNote="calm"`).
     brokenFormulaCalm: "Ошибка в условии, не у тебя",
-    noStatement: "Условия на платформе нет"
+    noStatement: "Условия на платформе нет",
+    // To the student, in the very place of the statement (102 · 1.7): while the number is his to solve and somebody hears him …
+    noStatementStudent: "Условия пока нет, спроси учителя",
+    // … and of one that is counted, or that nobody has set him.
+    noStatementCalm: "Условия пока нет"
   },
   // The one caption of a homework row (`deadlineCaption`). Weekdays are in the genitive («до пятницы»).
   deadline: {
@@ -233,11 +239,8 @@ const ru = {
     overdue: "просрочено {days}",
     dayForms: ["{n} день", "{n} дня", "{n} дней"] as string[]
   },
-  // «Расписание» of every role (`@/domain/schedule-days`, `@/components/schedule-day-elsewhere`).
+  // «Расписание» of every role (`@/domain/schedule-days`, `@/components/month-calendar`).
   schedule: {
-    // The day a list leaves out, because it is open beside it. At the right edge stands how many lessons it has there.
-    dayAbove: "{day} — под календарём",
-    dayBeside: "{day} — слева",
     // Over the open lessons of a student who has none of his own ahead.
     noneOwn: "Твоих занятий впереди нет",
     // Spoken with a day of the month: the diamond of a homework.
@@ -246,7 +249,21 @@ const ru = {
     prevDay: "Предыдущий день",
     nextDay: "Следующий день",
     // Where the past of a schedule begins (`scheduleReach`): under the last of the past lessons, and in an earlier day. {date} — «13 ноября».
-    reach: "Занятия здесь видны с\u00a0{date}"
+    reach: "Занятия здесь видны с\u00a0{date}",
+    // What the marks of the month mean (102 · 1.13), one word at each of them under the grid: of the student …
+    legendOwnStudent: "твоё занятие",
+    legendOpen: "открытое",
+    legendDeadline: "срок ДЗ",
+    // … and of the teacher.
+    legendOwnTeacher: "вы ведёте",
+    legendOthers: "другие",
+    // Spoken with a day that has several of his own (102 · 9.7); of one it is «Твоё занятие» / «Вы ведёте».
+    ownManyStudent: "твоих: {n}",
+    ownManyTeacher: "вы ведёте: {n}",
+    // The end of a lesson in the place of its length (102 · 3.3), under its hour and in a caption.
+    until: "до {time}",
+    // The hour of a homework among the lessons (102 · 4.11), where theirs begin.
+    dueBy: "до {time}"
   },
   // What the student is told about a lesson that was moved (`useLessonMove`).
   lessonMove: {
@@ -423,6 +440,7 @@ const en: typeof ru = {
     missing: "{n} without problems",
     pickFailed: "The AI selected no problems",
     pickFailedFor: ["The AI selected no problems · {n} student", "The AI selected no problems · {n} students"],
+    pickFailedHint: "Open the lesson to see what went wrong and try again",
     ledBy: "led by {name}",
     ledByMore: "led by {name} and\u00a0{n}\u00a0more",
     ledByAll: "led by {names}",
@@ -433,7 +451,9 @@ const en: typeof ru = {
     brokenFormula: "The formula is written with an error",
     brokenFormulaStudent: "The mistake is in the problem, not yours. Ask your teacher",
     brokenFormulaCalm: "The mistake is in the problem, not yours",
-    noStatement: "No statement on the platform"
+    noStatement: "No statement on the platform",
+    noStatementStudent: "No statement yet, ask your teacher",
+    noStatementCalm: "No statement yet"
   },
   deadline: {
     set: "Set the deadline",
@@ -451,13 +471,20 @@ const en: typeof ru = {
     dayForms: ["{n} day", "{n} days"]
   },
   schedule: {
-    dayAbove: "{day} — under the calendar",
-    dayBeside: "{day} — on the left",
     noneOwn: "You have no lessons ahead",
     homeworks: "homework: {n}",
     prevDay: "Previous day",
     nextDay: "Next day",
-    reach: "Lessons are shown here from\u00a0{date}"
+    reach: "Lessons are shown here from\u00a0{date}",
+    legendOwnStudent: "your lesson",
+    legendOpen: "open to all",
+    legendDeadline: "homework due",
+    legendOwnTeacher: "you lead",
+    legendOthers: "others",
+    ownManyStudent: "yours: {n}",
+    ownManyTeacher: "you lead: {n}",
+    until: "to {time}",
+    dueBy: "by {time}"
   },
   lessonMove: {
     was: "Moved: it was {when}",

@@ -166,7 +166,7 @@ describe('homework card note', () => {
     await showHomeworkNumber(app, '301');
     await openQuestion(app, '301');
     await fill(app, '#number-note-301', 'one');
-    await app.advance(700); // the debounce sends «one»
+    await app.advance(700); // leaving the field has sent «one»
     await openQuestion(app, '301');
     await fill(app, '#number-note-301', 'one two');
     await blur(app, 'number-note-301'); // sent while «one» is still on its way
@@ -502,12 +502,11 @@ describe('deadline card title wraps inside the card', () => {
     expect(byTestId(app, 'schedule-day-panel')).not.toBeNull();
     const card = all(root(app), (node) => /^schedule-deadline-/.test(String(node.props.testID)) && !isHidden(node))[0];
     expect(card).toBeDefined();
-    // The first text of the row is its title.
-    const title = all(card, (node) => node.type === 'Text')[0];
+    // Beside «до 23:59» stands the title, the one text of three lines — of five with the large text of this window: it wraps rather than being cut at one.
+    const title = all(card, (node) => node.type === 'Text' && node.props.numberOfLines === 5)[0];
+    const words = (text: string) => text.replaceAll('\u00a0', ' ').replaceAll('\n', ' · ');
     expect(textOf(title).length).toBeGreaterThan(0);
-    expect(String(card.props.accessibilityLabel ?? '')).toContain(textOf(title));
-    // It wraps (two lines) rather than being cut at one.
-    expect(title.props.numberOfLines).toBe(3);
+    expect(words(String(card.props.accessibilityLabel ?? ''))).toContain(words(textOf(title)));
     // A name of two parts stands in a `FactLine`: every part shrinks inside it, and the line itself inside the column of the row.
     const styles: ReturnType<typeof flattenStyle>[] = [];
     for (let node = title.parent; node; node = node.parent) styles.push(flattenStyle(node.props.style));

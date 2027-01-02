@@ -41,6 +41,8 @@ export function useBegunForm<T extends object>(name: 'lesson' | 'openLesson' | '
 export type BegunCardProps = {
   /** Whose form it is; null — of everybody: the open lesson. */
   studentName: string | null;
+  /** The name is of several students («Вера, Кирилл, Саша»): the circle of people stands in the place of a face. */
+  several?: boolean;
   /** «вт, 29 дек., 19:00», «Дроби с нуля». */
   facts: readonly string[];
   onContinue: () => void;
@@ -54,7 +56,7 @@ export type BegunCardProps = {
  * «Продолжить: Вера Гришина» over the students of the chooser: a form that was begun and not sent. One teacher typed the same lesson three
  * times: a look at the topics had emptied it. The whole card goes on with it, ✕ throws it away.
  */
-export function BegunCard({ studentName, facts, onContinue, onDiscard, discardLabel, testID }: BegunCardProps) {
+export function BegunCard({ studentName, several = false, facts, onContinue, onDiscard, discardLabel, testID }: BegunCardProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { m } = useI18n();
@@ -71,7 +73,7 @@ export function BegunCard({ studentName, facts, onContinue, onDiscard, discardLa
           pressedStyle={styles.pressed}
           testID={testID}
         >
-          {studentName === null ? (
+          {studentName === null || several ? (
             <View style={styles.everybody}>
               <Icon name="users" size={theme.sizes.icon.sm} color="label" />
             </View>

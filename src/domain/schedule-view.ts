@@ -19,6 +19,7 @@ export function dayKeyOf(year: number, monthIndex: number, day: number) {
 /**
  * Недели месяца, понедельник первым. Дней соседних месяцев в сетке нет (null): пустая клетка
  * честнее серой цифры, по которой нельзя нажать. Строк столько, сколько нужно месяцу — 4–6.
+ * [MOBILE] Kept as the port: the app draws whole weeks, and every day in them can be pressed (`calendarWeeks`, 102 · 4.9).
  */
 export function buildMonthWeeks(year: number, monthIndex: number): (number | null)[][] {
   // [MOBILE] UTC calendar arithmetic: the same days as the site's local `Date`, without the machine zone.

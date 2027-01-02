@@ -6,6 +6,7 @@ import { qk, useApi } from '@/api';
 import type { IsoDateTime, LessonListQuery, PlatformScheduleQuery, ScheduleLessonDto } from '@/api/types';
 import { useListPage } from '@/components/list-portions';
 import { loadFailureOf, refreshFailureOf } from '@/components/load-failure';
+import { calendarWeeks, drawnSpan, isDrawn, monthShowing } from '@/domain/calendar-weeks';
 import { LESSON_LIST_MAX, LESSON_LIST_STEP, nextLessonShow } from '@/domain/lesson-list';
 import { addDaysToDayKey } from '@/domain/moscow-time';
 import { jumpDay, scheduleReach } from '@/domain/schedule-days';
@@ -15,12 +16,10 @@ import { useI18n } from '@/i18n';
 import { useNowTick } from '@/services/clock';
 
 import {
-  besidesDay,
   lessonsAhead,
   lessonsByDay,
   monthKeyOf,
   monthOf,
-  monthOfDayKey,
   olderDayOf,
   olderLessons,
   ownClashes,
@@ -29,6 +28,7 @@ import {
   platformDayMarks,
   shiftMonth,
   staffDayMarks,
+  staffLegend,
   withAnsweredDay,
   withOlderMarks,
   type OlderDay,
@@ -55,7 +55,7 @@ const NO_MARKS: ReadonlyMap<string, StaffDayMark> = new Map();
 export type StaffSchedule = {
   /** The read behind the page: its first load, failure and refresh. */
   query: ReturnType<typeof useQuery<unknown>>;
-  /** The second read of a teacher, while he looks at a month before `scheduleReach`; null — it is not asked for. */
+  /** The second read of a teacher, while a day before `scheduleReach` is drawn; null — it is not asked for. */
   older: ReturnType<typeof useQuery<unknown>> | null;
   /** A refresh of what stands on the page failed; a part that did not come is `dayFailure` / `moreFailure`. */
   refreshFailure: { error: unknown } | null;
@@ -65,11 +65,13 @@ export type StaffSchedule = {
   now: number;
   month: ScheduleMonth;
   selectedKey: string;
-  /** The picked day belongs to the shown month; under another one its lessons would hang as if they were of that month. */
-  dayInMonth: boolean;
+  /** The picked day is among the drawn ones; under a month that does not show it its lessons would hang as if they were of that month. */
+  dayDrawn: boolean;
   todayKey: string;
   viewingToday: boolean;
   marks: ReadonlyMap<string, StaffDayMark>;
+  /** Which marks the calendar has at all (`staffLegend`); null — the developer. */
+  legend: { own: boolean; other: boolean } | null;
   dayLessons: readonly ScheduleLessonDto[];
   /** The chosen day is before the teacher's schedule begins: only his own lessons are known there, or nothing any more; null — it is not. */
   olderDay: OlderDay | null;
@@ -79,11 +81,8 @@ export type StaffSchedule = {
   dayFailure: { error: unknown } | null;
   /** Where the button of an empty day leads (`jumpDay`). */
   nearestKey: string | null;
-  /**
-   * Everything ahead by time; the lessons of `foldedKey`, the day that is open beside the list, are one row of it (`staffListParts`).
-   * `rest` — how many there are besides them.
-   */
-  upcoming: { lessons: readonly ScheduleLessonDto[]; foldedKey: string | null; rest: number };
+  /** Everything ahead by time, the lessons of the picked day too (102 · 1.9). */
+  upcoming: readonly ScheduleLessonDto[];
   /** The teacher's own lessons that go at the same time as another of his, with those others. */
   clashes: ReadonlyMap<string, readonly ScheduleLessonDto[]>;
   /** What the teacher leads on the chosen day, in its week and in its month; null — a developer. */
@@ -98,9 +97,9 @@ export type StaffSchedule = {
   /** Every lesson on the page: what the sheet reads, and whose starts and ends re-read the page. */
   all: readonly ScheduleLessonDto[] | undefined;
   selectDay: (dayKey: string) => void;
-  /** «Ближайшее — 4 декабря», a link that names a day: the day together with its month. */
+  /** «Ближайшее — 4 декабря», a link that names a day: the month turns to it when the day is not drawn (`monthShowing`). */
   jumpTo: (dayKey: string) => void;
-  /** The day before or after the chosen one, in its own month. */
+  /** The day before or after the chosen one, by the same rule. */
   stepDay: (delta: -1 | 1) => void;
   /** Asks again for what did not come. */
   retry: () => void;
@@ -133,6 +132,7 @@ export function useStaffSchedule(role: StaffRole): StaffSchedule {
   const month = chosenMonth ?? todayMonth;
   const selectedKey = pickedKey ?? todayKey;
   const monthKey = monthKeyOf(month);
+  const weeks = useMemo(() => calendarWeeks(month), [month]);
 
   // What the developer's calendar has asked for: the day at once, the month after a pause between two arrows.
   const [asked, setAsked] = useState({ day: selectedKey, month: monthKey });
@@ -168,7 +168,8 @@ export function useStaffSchedule(role: StaffRole): StaffSchedule {
 
   const byDay = useMemo(() => lessonsByDay(ownData?.lessons ?? NO_LESSONS, zone), [ownData, zone]);
   const reach = useMemo(() => (platform || !ownData ? null : scheduleReach(ownData.lessons, now, zone)), [platform, ownData, now, zone]);
-  const asksOlder = reach !== null && `${monthKey}-01` < reach;
+  // By the first DRAWN day: 30 November stands in the grid of December, and would have no dot though he taught.
+  const asksOlder = reach !== null && drawnSpan(weeks).from < reach;
   const olderRead = useQuery({ queryKey: qk('planner', 'listLessons', OLDER), queryFn: () => api.planner.listLessons(OLDER), enabled: asksOlder });
   const olderData = asksOlder ? olderRead.data : undefined;
   const older = useMemo(() => (olderData && reach !== null && ownData ? olderLessons(olderData, reach, ownData.lessons, zone) : null), [olderData, reach, ownData, zone]);
@@ -180,6 +181,8 @@ export function useStaffSchedule(role: StaffRole): StaffSchedule {
     return wholeData && wholeData.month === monthKey ? platformDayMarks(wholeData.counts) : NO_MARKS;
   }, [platform, byDay, role, older, wholeData, monthKey]);
 
+  const legend = useMemo(() => staffLegend(marks.values(), role), [marks, role]);
+
   const isOlderDay = reach !== null && selectedKey < reach;
   const dayLoading = platform ? wholeData !== undefined && wholeData.day !== selectedKey : isOlderDay && older === null;
   /** The day or the marks of the month are not here; otherwise what is asked for is the next portion of the list. */
@@ -188,18 +191,12 @@ export function useStaffSchedule(role: StaffRole): StaffSchedule {
   const failure = platform ? (asked.month === monthKey ? portion.growFailure : null) : olderFailure;
   const dayLessons = platform ? (wholeData && !dayLoading ? wholeData.lessons : NO_LESSONS) : (byDay.get(selectedKey) ?? NO_LESSONS);
 
-  const dayInMonth = monthKeyOf(monthOfDayKey(selectedKey)) === monthKey;
-  // The developer's list comes without the lessons of the day it was asked with: until the next answer that is still the previous day.
-  const answeredKey = platform ? wholeData?.day : selectedKey;
-  const foldedKey = dayInMonth ? (answeredKey ?? null) : null;
+  const dayDrawn = isDrawn(weeks, selectedKey);
   const upcoming = useMemo(() => {
-    const lessons = platform
-      ? wholeData
-        ? withAnsweredDay(wholeData.upcoming.lessons, wholeData.lessons, wholeData.upcoming.lessons.length < wholeData.upcoming.total)
-        : NO_LESSONS
-      : lessonsAhead(ownData?.lessons ?? NO_LESSONS);
-    return { lessons, foldedKey, rest: besidesDay(lessons, foldedKey, zone) };
-  }, [platform, ownData, wholeData, foldedKey, zone]);
+    if (!platform) return lessonsAhead(ownData?.lessons ?? NO_LESSONS);
+    // The server leaves the day it was asked with out of the list: until the next answer that is still the previous one.
+    return wholeData ? withAnsweredDay(wholeData.upcoming.lessons, wholeData.lessons, { more: wholeData.upcoming.lessons.length < wholeData.upcoming.total, show }) : NO_LESSONS;
+  }, [platform, ownData, wholeData, show]);
   const clashes = useMemo(() => ownClashes(platform ? NO_LESSONS : (ownData?.lessons ?? NO_LESSONS), role), [platform, ownData, role]);
 
   const ownTime = useMemo(() => {
@@ -211,21 +208,23 @@ export function useStaffSchedule(role: StaffRole): StaffSchedule {
     return ownTimeOf([...ownOlderLessons(older), ...lessons], role, selectedKey, knownFrom, zone);
   }, [reach, ownData, older, role, selectedKey, zone]);
 
-  // The developer's marks are of the shown month only: the days of his coming lessons count too.
+  // The developer's marks are of the drawn days only: the days of his coming lessons count too.
   const nearestKey = useMemo(
-    () => jumpDay([...marks.keys(), ...(platform ? upcoming.lessons.map((lesson) => zonedDayKey(lesson.startsAt, zone)) : [])], selectedKey, todayKey),
+    () => jumpDay([...marks.keys(), ...(platform ? upcoming.map((lesson) => zonedDayKey(lesson.startsAt, zone)) : [])], selectedKey, todayKey),
     [marks, platform, upcoming, selectedKey, todayKey, zone],
   );
-  const next = platform ? nextLessonShow(show, wholeData?.upcoming.total ?? 0) : null;
+  // With the lessons of the answered day, which the server does not count among the coming ones: the list holds them.
+  const next = platform && wholeData ? nextLessonShow(show, wholeData.upcoming.total + lessonsAhead(wholeData.lessons).length) : null;
   const all = useMemo(
     () => (platform ? (wholeData ? [...wholeData.lessons, ...wholeData.upcoming.lessons] : undefined) : ownData?.lessons),
     [platform, wholeData, ownData],
   );
 
   const jumpTo = (dayKey: string) => {
-    // Today by a link is the calendar as it opens: tomorrow it shows tomorrow.
+    const shown = monthShowing(month, weeks, dayKey);
+    // Today in its own month is the calendar as it opens: tomorrow it shows tomorrow.
     setPickedKey(dayKey === todayKey ? null : dayKey);
-    setChosenMonth(dayKey === todayKey ? null : monthOfDayKey(dayKey));
+    setChosenMonth(dayKey === todayKey && monthKeyOf(shown) === monthKeyOf(todayMonth) ? null : shown);
   };
 
   return {
@@ -237,10 +236,11 @@ export function useStaffSchedule(role: StaffRole): StaffSchedule {
     now,
     month,
     selectedKey,
-    dayInMonth,
+    dayDrawn,
     todayKey,
-    viewingToday: selectedKey === todayKey && month.year === todayMonth.year && month.monthIndex === todayMonth.monthIndex,
+    viewingToday: selectedKey === todayKey && monthKey === monthKeyOf(todayMonth),
     marks,
+    legend,
     dayLessons,
     olderDay: isOlderDay && older !== null ? olderDayOf(older, selectedKey) : null,
     dayLoading,

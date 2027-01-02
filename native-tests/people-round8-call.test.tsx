@@ -2,9 +2,9 @@
 // answered, buttons without a word, nine glyphs without names, a board they thought was their own.
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
-import { byTestId, hasTestId, root, tap, visibleText, visit, wait } from './support/drive';
+import { byTestId, hasTestId, tap, visibleText, visit, wait } from './support/drive';
 import { currentApp, launch, type AppHandle } from './support/launch';
-import { all, textOf, type HostNode } from './support/tree';
+import { textOf, type HostNode } from './support/tree';
 
 // A phone, not a simulator: that one has no camera at all.
 jest.mock('expo-device', () => ({ ...(jest.requireActual('expo-device') as object), isDevice: true }));
@@ -23,17 +23,11 @@ const placeOf = (app: AppHandle, testID: string) => {
   const { top, bottom } = Object.assign({}, ...styles) as { top?: number; bottom?: number };
   return { top, bottom };
 };
-/** The lesson, the button, the check without the devices, the call. */
+/** The lesson, the button, the check — a pupil begins without the devices (102 · 3.8) —, the call. */
 async function inCall(): Promise<AppHandle> {
   const app = await launch({ as: 'artem@example.com', url: '/student/lesson', device: (state) => void (state.picker.cameraPermission = true) });
   await app.advance(1_000);
   await touch(app, 'lesson-call', 2_500);
-  // The camera of the phone has started: only the host view of `expo-camera` has `facing`.
-  const [camera] = all(root(app), (node) => typeof node.type === 'string' && 'facing' in node.props);
-  await app.rntl.act(async () => (camera.props.onCameraReady as (event: object) => void)({ nativeEvent: {} }));
-  await app.advance(100);
-  await touch(app, 'call-mic');
-  await touch(app, 'call-camera');
   await touch(app, 'call-join', 0);
   for (let step = 0; step < 50 && !hasTestId(app, 'call-minimize'); step += 1) await app.advance(200);
   await app.advance(400);

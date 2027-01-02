@@ -19,7 +19,7 @@ import { SmallTile, SpeakingRing, TileAvatar, TileLabel, TileOverlay, useTileNam
 import { ZoomableVideo, type WindowDrag } from './call-video';
 import { CallCapsule, CallWindowChrome } from './call-window';
 import { callLayout, windowHasStrip, type Rect, type Size } from './layout';
-import { callMessage, callProblem, callShape, canModerate, fitsLine, mainTileOf, shortNames, windowTileOf, type CallShape } from './logic';
+import { callMessage, callProblem, callShape, canModerate, fitsLine, isUnheard, mainTileOf, shortNames, windowTileOf, type CallShape } from './logic';
 import { MorphBox, useMorph } from './morph-box';
 import { useCallActions } from './use-call-actions';
 import { useAppInFront, useCallSurroundings, useWindowPrefs } from './use-call-area';
@@ -192,7 +192,7 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
     mainWidth: mainBox.width,
     tileWidth: grid ? (layout.cells?.[0]?.width ?? 0) : (layout.strip?.tile.width ?? 0),
   });
-  const { said, say, onDevice } = useCallSaid(snapshot);
+  const { said, heard, say, onDevice } = useCallSaid(snapshot);
   // In the window the row of tiles shows it, and the picture there has no room for a button.
   const sharedKey = useSharedBehindPin(snapshot);
   const sharer = full ? tiles.find((tile) => tile.key === sharedKey) : undefined;
@@ -205,6 +205,7 @@ export function CallSurface({ call, full, field, insets }: CallSurfaceProps) {
     weak: quality.weak,
     sharing: sharer ? { key: sharer.key, name: shortNames(tiles).get(sharer.userId) ?? sharer.name } : null,
     said,
+    unheard: full && isUnheard(snapshot, role, heard),
   });
 
   // «✕» of the advice about the own link holds until the link is good again.

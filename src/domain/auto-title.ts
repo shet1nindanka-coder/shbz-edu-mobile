@@ -19,6 +19,8 @@ import { DEVICE_ZONE, type DisplayZone } from "./time-zone";
  * ДЗ: «ДЗ 2 · Логарифмы» — номер ДЗ ученика внутри основной темы и сама тема. Такое название в
  * базе не хранится (HomeworkAssignment.title = null) и собирается при показе: номер зависит от
  * порядка выдачи, тему могут переименовать, а читать подпись могут на другом языке.
+ *
+ * [MOBILE] 102 · 1.10 (owner 02.01.2027): the FIRST homework of a topic has no number — «ДЗ · Логарифмы», then «ДЗ 2 · Логарифмы» (`withoutNumber`).
  */
 
 export type LessonSubjectLabels = { MATH: string; INFORMATICS: string };
@@ -109,8 +111,18 @@ export function lessonRowName(
 }
 
 /**
+ * [MOBILE] The site's template without its number: «ДЗ {n} · {topic}» → «ДЗ · {topic}», «ДЗ {n}» → «ДЗ».
+ *
+ * 102 · 1.10: two «ДЗ 1» of two topics did not say which was given first (Кирилл, Илья, Артём). The first one never has a number, not «while it
+ * is alone»: then the second one would rename it, and «вы мне имена переставили» is what round 9 complained of.
+ */
+function withoutNumber(template: string): string {
+  return template.replace(/\s*\{n\}/, "");
+}
+
+/**
  * Подпись выданного ДЗ: своё название учителя, а без него — «ДЗ N · Тема» (N — порядок ДЗ
- * ученика внутри основной темы). Без темы — «ДЗ N».
+ * ученика внутри основной темы). Без темы — «ДЗ N». [MOBILE] The first of its topic — «ДЗ · Тема», «ДЗ» (102 · 1.10).
  */
 export function homeworkLabel(
   assignment: { title: string | null; orderInTopic: number; mainTopicTitle?: string | null },
@@ -123,10 +135,9 @@ export function homeworkLabel(
   }
 
   const topic = assignment.mainTopicTitle?.trim();
+  const template = topic ? texts.homeworkNTopic : texts.homeworkN;
 
-  return topic
-    ? format(texts.homeworkNTopic, { n: assignment.orderInTopic, topic })
-    : format(texts.homeworkN, { n: assignment.orderInTopic });
+  return format(assignment.orderInTopic <= 1 ? withoutNumber(template) : template, { n: assignment.orderInTopic, topic: topic ?? "" });
 }
 
 /**
@@ -154,7 +165,7 @@ export function homeworkLabelTopics(assignment: {
 
 /**
  * Подпись ДЗ вместе с темами одной строкой — для списков, где тем отдельно не видно:
- * «ДЗ 2 · Логарифмы», «ДЗ 2 · Логарифмы, Дроби», «Повторение · Логарифмы».
+ * «ДЗ 2 · Логарифмы», «ДЗ 2 · Логарифмы, Дроби», «Повторение · Логарифмы»; [MOBILE] the first one «ДЗ · Логарифмы, Дроби».
  */
 export function homeworkLabelWithTopics(
   assignment: { title: string | null; orderInTopic: number; mainTopicTitle?: string | null; topicTitle: string },

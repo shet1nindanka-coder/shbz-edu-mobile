@@ -272,10 +272,13 @@ describe('the list of homeworks (Кирилл, Илья, Даша)', () => {
     expect(hasTestId(app, 'homeworks-gone')).toBe(false);
   });
 
-  it('one overdue homework is opened by its line', async () => {
+  // 102 · 1.8: it stood at the end of the list, and a red line over the list counted it and led down to it.
+  it('the overdue homework is the first row, and nothing over the list counts it', async () => {
     const app = await visit({ as: ILYA, url: '/student/homeworks' });
-    expect(textIn(app, 'homeworks-overdue')).toBe('Просрочено: 1');
-    await tap(app, '#homeworks-overdue');
+    expect(hasTestId(app, 'homeworks-overdue')).toBe(false);
+    const rows = pressables(root(app)).filter((node) => /^homework-card-/.test(String(node.props.testID)) && !isHidden(node));
+    expect(rows.map((node) => textOf(node).includes('просрочено'))).toEqual(rows.map((_, index) => index === 0));
+    await tap(app, `#${String(rows[0]?.props.testID)}`);
     expect(app.path()).toMatch(/^\/student\/homeworks\/hw_ilya_/);
     expect(textIn(app, 'homework-numbers')).toContain('просрочено');
   });
@@ -309,10 +312,10 @@ describe('a tablet (Саша)', () => {
     const [first, second] = rows.map((node) => String(node.props.testID));
     expect(detail(app)).toContain('ДЗ 2');
     await tap(app, `#${second}`);
-    expect(detail(app)).toContain('ДЗ 1');
+    expect(detail(app)).toMatch(/^ДЗ · /);
     await go(app, '/student');
     await go(app, '/student/homeworks');
-    expect(detail(app)).toContain('ДЗ 1');
+    expect(detail(app)).toMatch(/^ДЗ · /);
     // A link counts for more, and what it opened is what the section shows next.
     await go(app, `/student/homeworks/${String(first).slice('homework-card-'.length)}`);
     expect(detail(app)).toContain('ДЗ 2');

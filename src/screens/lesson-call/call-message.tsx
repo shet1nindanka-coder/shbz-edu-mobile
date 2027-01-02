@@ -23,6 +23,8 @@ export function useMessageText(message: CallMessage | null, student: boolean): s
       return own.said[message.said === 'unseen' && student ? 'unseenStudent' : message.said];
     case 'sharing':
       return format(own.sharing.text, { name: message.name });
+    case 'unheard':
+      return own.unheard.text;
     case 'connecting':
       return t.status.connecting;
     case 'reconnecting':
@@ -34,6 +36,16 @@ export function useMessageText(message: CallMessage | null, student: boolean): s
   }
 }
 
+/** A message that asks for a press: the word of the press stands after it, and the whole capsule is the button. */
+export type CallMessagePress = {
+  /** «Открыть», «Включить». */
+  label: string;
+  /** What a screen reader says of the press; nothing — the word itself. */
+  spoken?: string;
+  onPress: () => void;
+  testID: string;
+};
+
 export type CallMessageLineProps = {
   message: CallMessage | null;
   /** «Тебя…» of a student. */
@@ -41,31 +53,29 @@ export type CallMessageLineProps = {
   /** How wide the capsule may be. */
   room: number;
   compact?: boolean;
-  /** «Открыть» of a shared screen: the whole capsule is pressed. */
-  onOpen?: () => void;
+  press?: CallMessagePress | null;
 };
 
 /** The one line over the picture (95 §3.9.2): a dark glass capsule, spoken once. */
-export function CallMessageLine({ message, student, room, compact = false, onOpen }: CallMessageLineProps) {
+export function CallMessageLine({ message, student, room, compact = false, press }: CallMessageLineProps) {
   const theme = useTheme();
   const styles = useStyles();
-  const { m } = useI18n();
   const text = useMessageText(message, student);
   useStatusAnnouncement(text);
   if (!text) return null;
   const busy = message?.kind === 'connecting' || message?.kind === 'reconnecting';
   const padding = compact ? theme.space.xs : theme.space.md;
   const maxWidth = balancedWidth(text, room - 2 * padding - (busy ? theme.sizes.icon.sm + theme.space.xs : 0), compact ? SMALL_LETTER : undefined);
-  if (message?.kind === 'sharing' && onOpen) {
+  if (press) {
     return (
       <View style={styles.place} pointerEvents="box-none" testID="call-message">
         <Glass variant="regular" interactive radius={theme.radii.lg}>
-          <PressableScale accessibilityRole="button" accessibilityLabel={`${text}. ${m.lessonCall.sharing.open}`} onPress={onOpen} style={styles.sharing} pressedStyle={styles.pressed} testID="call-shared-open">
+          <PressableScale accessibilityRole="button" accessibilityLabel={`${text}. ${press.spoken ?? press.label}`} onPress={press.onPress} style={styles.press} pressedStyle={styles.pressed} testID={press.testID}>
             <Text variant="smallStrong" color="textStrong" style={styles.text}>
               {text}
             </Text>
             <Text variant="smallBold" color="accentSolid">
-              {m.lessonCall.sharing.open}
+              {press.label}
             </Text>
           </PressableScale>
         </Glass>
@@ -89,6 +99,6 @@ const useStyles = makeStyles((t) => ({
   line: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, minHeight: t.sizes.control.sm, paddingHorizontal: t.space.md, paddingVertical: t.space.xs },
   compact: { minHeight: t.sizes.control.xs, paddingHorizontal: t.space.xs, paddingVertical: t.space.xxs, gap: t.space.xxs },
   text: { flexShrink: 1, minWidth: 0 },
-  sharing: { minHeight: t.sizes.minTouch, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', alignContent: 'center', justifyContent: 'center', columnGap: t.space.sm, paddingHorizontal: t.space.md, paddingVertical: t.space.xs, borderRadius: t.radii.lg },
+  press: { minHeight: t.sizes.minTouch, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', alignContent: 'center', justifyContent: 'center', columnGap: t.space.sm, paddingHorizontal: t.space.md, paddingVertical: t.space.xs, borderRadius: t.radii.lg },
   pressed: { backgroundColor: t.colors.glassPressed },
 }));

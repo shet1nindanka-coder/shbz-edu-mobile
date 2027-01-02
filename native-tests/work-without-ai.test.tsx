@@ -46,6 +46,7 @@ const shot = (index: number) => ({ uri: `file:///data/user/0/cache/ImagePicker/s
 
 const plain = (text: string) => text.replaceAll('\u00a0', ' ');
 const textIn = (app: AppHandle, testID: string) => plain(textOf(byTestId(app, testID) as HostNode));
+const labelOf = (app: AppHandle, testID: string) => plain(String(byTestId(app, testID)?.props.accessibilityLabel ?? ''));
 const seen = (app: AppHandle) => plain(visibleText(app));
 const asked = (app: AppHandle) => hasTestId(app, 'ai-consent-allow');
 const now = async <T,>(app: AppHandle, pending: Promise<T>): Promise<T> => {
@@ -122,14 +123,15 @@ describe('«Сдать на проверку» of one who has not been asked (10
     expect(app.mock.backend.store.consentAnswers.by('studentId', 'usr_kirill').map((row) => [row.givenBy, row.aiAllowed])).toEqual([['student', true]]);
   });
 
-  it('«Без нейросети»: no check, the page says who checks and why; turned on under his photos, it checks them at once', async () => {
+  it('«Без нейросети»: no check, the page says that it waits for the teacher; turned on under his photos, it checks them at once', async () => {
     const app = await kirill(OPEN);
     await attach(app);
     await tap(app, '#homework-check-start');
     await answer(app, 'decline');
     expect(checksOf(app, 'hw_kirill_overdue1')).toHaveLength(0);
-    // Who checks, and what the link does now: «Нейросеть находит ошибки за минуту…» stood under every homework (round 9).
-    expect(textIn(app, 'homework-by-teacher')).toBe('Решение проверит учитель');
+    // With the photo at the teacher the headline says it all: «Решение проверит учитель» under it went (102 · 10.8). Its words are heard.
+    expect(hasTestId(app, 'homework-by-teacher')).toBe(false);
+    expect(labelOf(app, 'homework-photos-with-teacher-at')).toMatch(/^Сдано сегодня, \d\d:\d\d\. Фото отправлены, учитель их видит\. Когда проверит, придёт уведомление\.$/);
     expect(textIn(app, 'homework-ai-turn-on')).toBe('Включить и проверить нейросетью');
     expect(textIn(app, 'homework-hand-in')).toBe('Добавить фото');
     // Sent after its deadline: the word, and that it was late — nothing of it is red, and «можно сдать» would call for it again.
@@ -209,7 +211,7 @@ describe('a homework without the AI (100 §5.6)', () => {
     expect([photosOf(app, 'hw_orphan_1'), checksOf(app, 'hw_orphan_1').length]).toEqual([1, 0]);
     expect(textIn(app, 'homework-hand-in')).toBe('Добавить фото');
     expect(textIn(app, 'homework-overview-left')).toBe('Сдано, ждёт проверки');
-    expect(textIn(app, 'homework-by-teacher')).toBe('Решение проверит учитель');
+    expect(hasTestId(app, 'homework-by-teacher')).toBe(false);
     expect(textIn(app, 'homework-photos-with-teacher-at')).toMatch(/^Сдано сегодня, \d\d:\d\d$/);
     await app.open('/student/homeworks');
     expect(textIn(app, 'homework-card-hw_orphan_1')).toContain('сдано, ждёт проверки');
@@ -363,7 +365,8 @@ describe('a homework without the AI (100 §5.6)', () => {
     await wait(app, 2_000, 'refused');
     expect(textIn(app, 'homework-check-refused')).toContain('решение проверит учитель');
     expect(hasTestId(app, 'homework-check-start-error')).toBe(false);
-    expect(hasTestId(app, 'homework-by-teacher')).toBe(true);
+    // His photos are with the teacher: who looks at them is said by the headline and by the refusal.
+    expect(hasTestId(app, 'homework-by-teacher')).toBe(false);
     expect(textIn(app, 'homework-hand-in')).toBe('Добавить фото');
   });
 });

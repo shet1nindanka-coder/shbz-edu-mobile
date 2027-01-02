@@ -818,6 +818,7 @@ describe("studentWork.startHomeworkCheck", () => {
     const mock = await ilya();
     const start = (id: string) => mock.api.studentWork.startHomeworkCheck(id);
     const hourly = () => mock.store.limiterBuckets.get("api:homework-checks|usr_ilya")?.hits ?? 0;
+    mock.store.patchSettings({ aiPerStudentHourlyLimit: 10 });
 
     // 1. The queue is checked first and consumes nothing.
     mock.api.controls.set("checkQueueFull", true);
@@ -857,7 +858,7 @@ describe("studentWork.startHomeworkCheck", () => {
     assert.equal(budgetHits(mock, "api:homework-checks:global"), 1);
     assert.equal(mock.store.homeworkChecks.count((check) => check.activeSlot === 1 && check.assignmentId.startsWith("hw_ilya")), 1);
 
-    // 2. The hourly limit (default 10) is consumed before any validation: one more attempt, then 429.
+    // 2. The hourly limit (of this test: ten, as the site's default) is consumed before any validation: one more attempt, then 429.
     await rejects(start("hw_missing"), "homeworkNotFound", 404);
     const limited = await rejects(start("hw_ilya_failed"), "rateLimited", 429);
     assert.deepEqual([limited.retryAfterSeconds, limited.message], [3599, "Слишком много запросов. Подождите немного и попробуйте снова."]);

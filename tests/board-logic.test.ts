@@ -276,7 +276,7 @@ describe("board layout and navigation", () => {
   });
 
   it("leads «К занятию» to the student's lesson tab or the staff's lesson card", () => {
-    assert.deepEqual(boardBackLink("STUDENT", "les_live"), { screen: "student.lesson" });
+    assert.deepEqual(boardBackLink("STUDENT", "les_live"), { screen: "student.lesson", lesson: "les_live" });
     assert.deepEqual(boardBackLink("TEACHER", "les_live"), { screen: "planner.lessonBoard", lessonId: "les_live" });
     assert.deepEqual(boardBackLink("DEVELOPER", "les_live"), { screen: "planner.lessonBoard", lessonId: "les_live" });
   });

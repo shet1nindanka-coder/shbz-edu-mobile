@@ -1,14 +1,15 @@
 import type { AiMode, HomeworkSummaryDto } from '@/api/types';
 import { isMarkOfOtherWork, type CheckRecord } from '@/domain/check-record';
-import { homeworkWait, type HomeworkWait } from '@/domain/homework-wait';
+import { homeworkWait, isPartWithTeacher, type HomeworkWait } from '@/domain/homework-wait';
 import { isHomeworkOverdue } from '@/domain/statuses';
 import { uncapitalized } from '@/domain/text';
-import { useI18n } from '@/i18n';
+import { plural, useI18n } from '@/i18n';
 import { useKeptCheckRecords, useLessonRecords, useUnsentHomeworks } from '@/providers';
 import type { HomeworkNews } from '@/screens/shell';
 
-import { isNothingHis, leftToTeacher } from './check-model';
+import { foundWrong, isNothingHis, leftToTeacher } from './check-model';
 import { homeworkRowState, isCheckRunning, isHomeworkCompleted } from './logic';
+import { shownMarks } from './sync-model';
 
 type RowHomework = Pick<
   HomeworkSummaryDto,
@@ -17,8 +18,13 @@ type RowHomework = Pick<
 
 /** What stands before the deadline of a homework. */
 export type HomeworkRowWords = {
-  /** In bold — it waits for the student; muted when `waits` is set: it waits for the teacher. */
+  /** In bold — it waits for the student; muted when it is `calm`. */
   text: string;
+  /**
+   * The words call to nobody: what is `settled`, and «1 фото у учителя» of a large homework (102 · 9.13) — there the deadline beside them keeps its own
+   * colour, for the rest is still his.
+   */
+  calm: boolean;
   /** The word stands in place of the deadline: a check runs, or «сдано, ждёт проверки» of one whose deadline has nothing to say any more. */
   running: boolean;
   /** «сдано, ждёт проверки»: alone, or beside the deadline (100 §3.2). */
@@ -36,17 +42,17 @@ function useHomeworkWaits(homeworks: readonly Pick<RowHomework, 'id'>[], aiMode:
   const onPhone = useUnsentHomeworks();
   const records = useKeptCheckRecords(homeworks.map((homework) => homework.id));
   const aiChecks = aiMode !== 'off';
+  const askedOf = (homework: RowHomework, allLeftToTeacher: boolean) =>
+    [
+      { ...homework, completed: isHomeworkCompleted(homework) },
+      { aiChecks, allLeftToTeacher, onPhone: onPhone.has(homework.id), running: isCheckRunning(homework.latestCheckStatus) },
+    ] as const;
   return {
     aiChecks,
     onPhone,
     records,
-    waitOf(homework: RowHomework, allLeftToTeacher: boolean, now: number): HomeworkWait | null {
-      return homeworkWait(
-        { ...homework, completed: isHomeworkCompleted(homework) },
-        { aiChecks, allLeftToTeacher, onPhone: onPhone.has(homework.id), running: isCheckRunning(homework.latestCheckStatus) },
-        now,
-      );
-    },
+    waitOf: (homework: RowHomework, allLeftToTeacher: boolean, now: number): HomeworkWait | null => homeworkWait(...askedOf(homework, allLeftToTeacher), now),
+    isPartOf: (homework: RowHomework, allLeftToTeacher: boolean): boolean => isPartWithTeacher(...askedOf(homework, allLeftToTeacher)),
   };
 }
 
@@ -84,16 +90,16 @@ export function useWaitingHomeworks(homeworks: readonly RowHomework[], aiMode: A
 
 /**
  * The state of a homework in words, the same in «дз», on «Обзор» and in «Расписание»; null — the deadline alone. `homeworks` — the ones it is
- * asked about: what the phone remembers of their checks tells whether a red number is to be done again (`isMarkOfOtherWork`) and what waits
- * for the teacher (`leftToTeacher`), as the page of the homework says it. `aiMode` — of the answer the homeworks came with; `now` — the clock the
+ * asked about: what the phone remembers of their checks tells whether a red number is to be done again (`isMarkOfOtherWork`; of one that is older than
+ * the homework the server says so itself, `markedBefore`) and what waits for the teacher (`leftToTeacher`), as the page of the homework says it. `aiMode` — of the answer the homeworks came with; `now` — the clock the
  * row stands by: an overdue one may say that it is still taken.
  */
 export function useHomeworkRowWords(
   homeworks: readonly Pick<RowHomework, 'id'>[],
   aiMode: AiMode,
 ): (homework: RowHomework, news: HomeworkNews | undefined, now: number) => HomeworkRowWords | null {
-  const { dict, m } = useI18n();
-  const { aiChecks, onPhone, records, waitOf } = useHomeworkWaits(homeworks, aiMode);
+  const { dict, m, locale } = useI18n();
+  const { aiChecks, onPhone, records, waitOf, isPartOf } = useHomeworkWaits(homeworks, aiMode);
   const ofLesson = useLessonRecords();
   const t = m.studentWork.list;
   const words = {
@@ -113,10 +119,11 @@ export function useHomeworkRowWords(
     const known = records.get(homework.id) ?? [];
     const left = leftToTeacher(homework.numbers, known);
     const broken = brokenOf(known);
-    const state = homeworkRowState(homework, news, {
+    const state = homeworkRowState({ ...homework, numbers: shownMarks(homework.numbers, foundWrong(known)) }, news, {
       onPhone: onPhone.has(homework.id),
       aiChecks,
       isSent: waitOf(homework, false, now) !== null,
+      isPart: isPartOf(homework, left.all),
       allLeftToTeacher: left.all,
       nothingHis: isLeftBroken(homework, known, left.ids),
       notRedo: (id) => left.ids.has(id) || (ofLesson(id) === null && isMarkOfOtherWork(known, id, 'RED')),
@@ -127,6 +134,15 @@ export function useHomeworkRowWords(
     const wait = state === 'waits' ? waitOf(homework, left.all, now) : null;
     const waits = wait === null ? null : wait.deadline === 'none' ? 'alone' : 'beside';
     const late = wait?.deadline === 'late' ? { deadline: dict.student.photos.gallery.late } : null;
-    return { text: words[state], running: state === 'running' || waits === 'alone', waits, settled: wait !== null || state === 'broken', unsent: state === 'unsent' || state === 'unsentMore', ...late };
+    const settled = wait !== null || state === 'broken';
+    return {
+      text: state === 'part' ? plural(locale, homework.photosCount, t.partSentForms) : words[state],
+      calm: settled || state === 'part',
+      running: state === 'running' || waits === 'alone',
+      waits,
+      settled,
+      unsent: state === 'unsent' || state === 'unsentMore',
+      ...late,
+    };
   };
 }

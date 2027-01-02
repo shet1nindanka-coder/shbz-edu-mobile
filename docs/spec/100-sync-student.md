@@ -95,7 +95,7 @@ Order of the page does not change. With `aiMode === "on"` nothing changes but th
 
 | Element | `on` / `ask` | `off` |
 |---|---|---|
-| line under the numbers (`homeworkHints`) | `student.homework.statusHint` | `student.homework.statusHintTeacher` «Отметки ставит учитель.» |
+| line under the numbers (`homeworkHints`) | `student.homework.statusHint`. CORRECTION (102 · 9.12): only until his first hand-in, while something here is his to hand in | `student.homework.statusHintTeacher` «Отметки ставит учитель.» CORRECTION (102 · 9.12): nothing, the card below says who checks |
 | marks of earlier work, nothing handed in | `m…oldMarks` | ★ `m…oldMarksTeacher` «Отметки — с прошлых работ. Новые поставит учитель.» |
 | photos attached, not reviewed | `m…oldMarksUnsent` | the same |
 | `photosReviewed` | — | `marksOrigin` → null: `statusHintTeacher` |
@@ -111,7 +111,7 @@ muted, **no hints** (they say what happens to his work):
 | State | Title | Text |
 |---|---|---|
 | nothing attached | `student.check.byTeacher` | `byTeacherHint` — inside `<Hint>`: the button says «Сдать фото» |
-| attached | `byTeacher` | `byTeacherSent` |
+| attached — CORRECTION (102 · 10.8): no lines at all, `byTeacherSent` is spoken with the line over the photos | `byTeacher` | `byTeacherSent` |
 | `photosReviewed` | `byTeacherDone` | CORRECTION (round 9): what is left, «Перерешать: 211», «Ещё сдать: 161002» — 100 §5.6; it was ★ `m…byTeacherDoneHint` «Исправишь ошибки — сдай новые фото». The site's «Отметки — у номеров ниже»: in the app they stand above |
 
 Under it, `small` muted, why there is no quick check — only when the switch is on and it is this pupil's answer that makes the mode `off`:
@@ -222,7 +222,7 @@ Tablet: same rows in the left panel, same month on the right.
 
 ### 2.8 One number — `StudentNumberScreen.tsx`, `study/number-card.tsx`
 
-`t.statusHint` → `aiMode === "off" ? numberCard.statusHintTeacher : numberCard.statusHint` (l.126). The rows of its
+`t.statusHint` → `aiMode === "off" ? numberCard.statusHintTeacher : numberCard.statusHint` (l.126). CORRECTION (102 · 9.12): either only before his first hand-in, at a number that is still to be handed in. The rows of its
 homework carry the word of §2.0 as caption where they carried «у учителя»; `use-number-verdict.ts` treats a verdict as
 earlier with `off`. `m.student.number.waitsAfterLesson` and `unclear` stay.
 
@@ -250,7 +250,7 @@ change. Notification-centre filters and icons: the icon of `homework-checked`.
 
 `leftToTeacher` and its memory on the phone; the pinned button; «Сданное не убрать» for what a check has taken; the
 question about the number of the frame; the words of the lock; the crop and `unsentPhotos` (nothing goes by itself);
-`IgniteCard`; red overdue rows stand last.
+`IgniteCard`; red overdue rows stand last — cancelled by 102 · 1.8: they stand first.
 
 ---
 

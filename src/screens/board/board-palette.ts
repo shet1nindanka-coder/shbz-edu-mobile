@@ -1,11 +1,17 @@
-// Colours of the whiteboard SHEET (board data, not theme tokens): the sheet is white in both themes
-// (101-sync-contract R3), so what is drawn on it keeps the site's `.wb-*` values (`app/globals.css`)
-// next to the pen palettes of `src/domain/whiteboard.ts`. The islands above the sheet use the theme.
+// Colours of the whiteboard SHEET (board data, not theme tokens): the sheet is white paper in both themes
+// (101-sync-contract R3; in the dark one under `BOARD_SHADE`), so what is drawn on it keeps the site's `.wb-*` values
+// (`app/globals.css`) next to the pen palettes of `src/domain/whiteboard.ts`. The islands above the sheet use the theme.
 import { darkColors, lightColors } from '@/theme';
 
 /** The desk the sheet lies on: the app's own greys, not the site's blue ones — on those the dark islands had the colour of the desk (101 R2). */
 export const BOARD_DESK = { light: lightColors.soft2, dark: darkColors.pageBg } as const;
 export const BOARD_SHEET = '#ffffff';
+/**
+ * [MOBILE] (102 · 6.3) What lies over the sheet and everything on it in the dark theme: in the evening it was the one white screen of the app. One shade
+ * over all, not a grey paper: on that the yellow and the green ink would be lost, and the cards and the photos would shine as white patches. Less is hardly
+ * seen, with more the paper looks dirty.
+ */
+export const BOARD_SHADE = 'rgba(0, 0, 0, 0.12)';
 /** The ring round the sheet in the light theme. */
 export const BOARD_SHEET_EDGE = 'rgba(15, 23, 42, 0.1)';
 /** The name in the corner of a sheet (`.wb-sheet-name`). */

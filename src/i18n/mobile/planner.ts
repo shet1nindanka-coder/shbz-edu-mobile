@@ -75,8 +75,8 @@ const ru = {
     selfSignUp: "Записываются и отписываются сами, у себя в «Расписании»",
     // a lesson that is over, had no sign-up and had nobody: its student was taken out of the school
     nobodyWas: "На занятии не было учеников",
-    // of a lesson that is over, in place of the site's «решили {count}» and «решено {count}»: the figure is green and yellow together,
-    // and «решено» is the word of the green mark alone
+    // of a lesson that runs or is over, in place of the site's «отмечено {count}», «решили {count}» and «решено {count}»: the figure is green and
+    // yellow together, and «решено» is the word of the green mark alone
     countedTotal: "засчитано {count}",
     // over the tiles of the extra part: apart by a gap alone, they were taken for a mistake of the app
     extraNumbers: "дополнительные",
@@ -207,7 +207,11 @@ const ru = {
     // the row right above «Удалить занятие»: the site's bare «Отказаться» (`schedule.card.release`) did not say from what
     stopLeading: "Отказаться вести",
     // in its place once the lesson has begun: the site's own words (`schedule.card.releaseStarted`); its English was a riddle
-    stopLeadingLate: "Отказаться можно до начала"
+    stopLeadingLate: "Отказаться можно до начала",
+    // in the place of «Перенести» once the lesson has begun (102 · 3.1)
+    moveLate: "Перенести можно до начала",
+    // the answer over the dock of a list: its row may have left the day that is on the screen. Who — the only student, else the lesson
+    moved: "Занятие перенесено: {who}, {when}"
   },
   handout: {
     title: "Задания",
@@ -228,7 +232,19 @@ const ru = {
     lessonByNote: "Сведения об этом ученике нейросеть не получает. О самом ученике не пишите.",
     lessonByNoteFor: "Без сведений об ученике нейросеть подберёт для: {names}. О самих учениках не пишите.",
     // ✕ of «Продолжить: …» over the students (`lessonNew.continueOf`)
-    discard: "Убрать начатое ДЗ"
+    discard: "Убрать начатое ДЗ",
+    // several students for one homework (102 · 2.1): the button under the name, the title and the field of the sheet it opens
+    oneMore: "Ещё ученику",
+    who: "Кому ДЗ",
+    nameOrLogin: "Имя или логин",
+    // nobody is ticked: the main button; after a lesson there is no sheet, and the press says what to do
+    pickStudent: "Выбрать ученика",
+    tickStudents: "Отметьте учеников галочкой",
+    // on the card of a number: whom it does not fit
+    skipsOne: "{name} не получит: уже засчитан",
+    skipsMany: "{names} не получат: уже засчитан",
+    countedAll: "Уже засчитан всем",
+    inHomeworkOf: "Уже в ДЗ: {names}"
   },
   drafts: {
     openDraft: "Открыть черновик «{title}»",
@@ -257,8 +273,6 @@ const ru = {
     capacityIncrease: "Больше мест",
     // places taken of the capacity, «3/10», on the clock line of an open lesson that is being entered
     seatsShort: "{taken}/{capacity}",
-    // the second panel of a tablet when every lesson ahead is in the picked day beside it (98 R29)
-    nothingElse: "Других занятий впереди нет.",
     // a lesson led by a developer: the server tells that it has a leader and keeps his name (`schedule.card.noTeacher` is the opposite)
     leaderAssigned: "Ведущий уже назначен",
     // the state of a lesson nobody leads, in «Можно вести»; the site's «Ведущий пока не назначен» is spoken
@@ -268,8 +282,12 @@ const ru = {
     leadForGood: "Занятие уже идёт: отказаться будет нельзя",
     // the answer to «Вести занятие», with «Открыть» beside it
     leadTaken: "Теперь вы ведёте: {title}, {when}",
-    // two of the teacher's own lessons at one time: at both rows, on its own line or behind «Вы ведёте»
-    clash: "накладка по времени",
+    // behind «Идёт сейчас» of a lesson of his own, where the row says whose it is (102 · 4.4); alone it is the site's «Вы ведёте»
+    ownShort: "вы ведёте",
+    // «Составить» under an empty day, as it is spoken: of which day (102 · 4.3)
+    composeOn: "Составить занятие: {date}",
+    // two of the teacher's own lessons at one time: at both rows, on its own line or behind «Вы ведёте»; where it breaks, it breaks before «по»
+    clash: "накладка по\u00a0времени",
     // beside «Вы ведёте»: the longer one took a line of its own there and read as a scrap
     clashShort: "накладка",
     // under the date of the picked day, one line of three facts, all about that day: itself (from two own lessons on), its week, its month
@@ -420,7 +438,9 @@ const en: typeof ru = {
   },
   lessonMenu: {
     stopLeading: "Stop teaching",
-    stopLeadingLate: "You can't step down once it starts"
+    stopLeadingLate: "You can't step down once it starts",
+    moveLate: "Can be moved only before it starts",
+    moved: "Lesson moved: {who}, {when}"
   },
   handout: {
     title: "Problems",
@@ -434,7 +454,16 @@ const en: typeof ru = {
     lessonNote: "E.g. 6 problems. Empty\u00a0— the topics of this lesson",
     lessonByNote: "AI gets no information about this student. Do not write about them.",
     lessonByNoteFor: "AI gets no information about: {names}. Do not write about the students.",
-    discard: "Discard the started homework"
+    discard: "Discard the started homework",
+    oneMore: "One more student",
+    who: "Who gets it",
+    nameOrLogin: "Name or login",
+    pickStudent: "Pick a student",
+    tickStudents: "Tick the students in the list",
+    skipsOne: "{name} won't get it: already counted",
+    skipsMany: "{names} won't get it: already counted",
+    countedAll: "Already counted for everyone",
+    inHomeworkOf: "Already in homework: {names}"
   },
   drafts: {
     openDraft: "Open draft “{title}”",
@@ -454,12 +483,13 @@ const en: typeof ru = {
     capacityDecrease: "Fewer places",
     capacityIncrease: "More places",
     seatsShort: "{taken}/{capacity}",
-    nothingElse: "No other lessons ahead.",
     leaderAssigned: "A teacher is already assigned",
     needsLeader: "needs a teacher",
     leadMeans: "The lesson will be among yours. You can step down before it starts",
     leadForGood: "The lesson is already on: you will not be able to step down",
     leadTaken: "You now teach: {title}, {when}",
+    ownShort: "you teach this",
+    composeOn: "Compose a lesson: {date}",
     clash: "time clash",
     clashShort: "clash",
     ownDay: "You teach {lessons}, {time}",

@@ -8,7 +8,7 @@ import type { HomeworkNumberStatus, LessonItemDto, StudentNumberDetailResponse }
 import { LoadFailure, isLoadFailed } from '@/components/load-failure';
 import { findBrokenFormulas } from '@/components/math';
 import { deadlineCaption } from '@/domain/deadline-caption';
-import { homeworkAssignmentLabel, homeworkAssignmentLabelWithTopics } from '@/domain/homework-label';
+import { homeworkAssignmentLabelWithTopics } from '@/domain/homework-label';
 import { keepLead } from '@/domain/keep-together';
 import { serverClockOffset } from '@/domain/server-clock';
 import { format, useI18n } from '@/i18n';
@@ -16,17 +16,19 @@ import { useAppNavigation, useRefetchOnFocus, useScreenLive } from '@/navigation
 import type { ScreenParams } from '@/navigation';
 import { DetailAppBar, NotFoundScreen, NumberSearchButton, useHomeworkNews } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
+import { liveLessonQuery } from '@/services/live-lesson';
 import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { Card, Panel, Panels, Screen, useWideTablet } from '@/ui';
 
 import { NumberBody, NumberPlaceRows, numberName, type NumberPlaceRow } from './study/number-card';
-import { numberInHomeworks, numberPlace, outcomeSaysMark } from './study/number-model';
+import { numberInHomeworks, numberPlace, outcomeSaysMark, quotedHomeworkName } from './study/number-model';
 import { NumberSkeleton } from './study/number-skeleton';
 import { RefreshError, staleDataFailure } from './study/refresh-error';
 import { useNumberVerdict } from './study/use-number-verdict';
 import { isCheckRunning } from './work/logic';
 import { marksOrigin } from './work/sync-model';
+import { useFirstHandIn } from './work/use-first-hand-in';
 import { useHomeworkRowWords } from './work/use-homework-row-state';
 import { useLessonChecks } from './work/use-lesson-checks';
 import { useHasLessonSpoken, useHearLessonWord, useLessonWord } from './work/use-lesson-word';
@@ -73,7 +75,7 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
     queryFn: ({ signal }) => api.studentWork.listHomeworks({ signal }),
   });
   // The lesson that is on: read here too, for the student may have come before he opened «Занятие», or the lesson has begun since.
-  const lesson = useQuery({ queryKey: qk('studentWork', 'getLiveLesson'), queryFn: ({ signal }) => api.studentWork.getLiveLesson({ signal }) });
+  const lesson = useQuery(liveLessonQuery(api));
   const nowMs = useServerNow(homeworks.data ? serverClockOffset(homeworks.data.serverNow, homeworks.dataUpdatedAt) : 0);
   // One list for the whole app, in the phone as a rule: whether its topic has theory.
   const library = useQuery({ queryKey: qk('studentStudy', 'getTheoryLibrary'), queryFn: () => api.studentStudy.getTheoryLibrary() });
@@ -95,6 +97,7 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   const spoken = useHasLessonSpoken(known?.id ?? '', lessonItem);
   const news = useHomeworkNews();
   const wordsOf = useHomeworkRowWords(homeworks.data?.assignments ?? [], homeworks.data?.aiMode ?? 'on');
+  const firstHandIn = useFirstHandIn();
   const { check, at: checkedAt, reading } = useNumberVerdict(place?.homework?.assignment ?? null, shown, spoken);
   // A solution of this number handed in on the lesson: its check is followed here as well, or the page said nothing of it until «Занятие»
   // was opened.
@@ -122,23 +125,25 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   const homeworkRow = ((): NumberPlaceRow | undefined => {
     if (!place?.homework || !data) return undefined;
     const { assignment, done } = place.homework;
-    const named = Boolean(assignment.title?.trim());
-    const words = done ? (named ? t.wasInNamedHomework : t.wasInHomework) : named ? t.inNamedHomework : t.inHomework;
+    const name = quotedHomeworkName(assignment);
+    const words = done ? (name ? t.wasInNamedHomework : t.wasInHomework) : name ? t.inNamedHomework : t.inHomework;
     const deadline = done ? null : deadlineCaption(assignment.deadlineAt, false, nowMs, locale, m.common.deadline, zone, { withTime: true });
     // The one word for it (100 §3.1): what was sent in time stood here as «просрочено 1 день», in red.
     const state = done ? null : wordsOf(assignment, news.get(assignment.id), nowMs);
     const isCalm = state?.settled === true;
     return {
       // As its row in «дз» is called: with all its topics, or with the name the teacher gave it.
-      text: format(words, { homework: keepLead((named ? homeworkAssignmentLabel : homeworkAssignmentLabelWithTopics)(assignment, locale)) }),
-      waits: state?.waits ? state.text : undefined,
+      text: format(words, { homework: keepLead(name ?? homeworkAssignmentLabelWithTopics(assignment, locale)) }),
+      // «сдано, ждёт проверки», and «1 фото у учителя» of a large homework, whose rest is still his (102 · 9.13).
+      waits: state && (state.waits || (state.calm && !state.settled)) ? state.text : undefined,
       caption: state?.waits === 'alone' ? undefined : (state?.deadline ?? deadline?.text),
       tone: isCalm ? 'muted' : deadline?.attention ? 'attention' : deadline?.urgent ? 'warning' : 'muted',
       onOpen: () => navigation.open({ screen: 'student.homework', assignmentId: assignment.id, number: data.number.number }),
     };
   })();
   const lessonRow: NumberPlaceRow | undefined = place?.lessonItem
-    ? { text: t.atLesson, onOpen: () => navigation.open({ screen: 'student.lesson', number: data?.number.number }) }
+    ? // That very lesson: of two that are on at once the tab would ask first which one to open (102 · 4.14).
+      { text: t.atLesson, onOpen: () => navigation.open({ screen: 'student.lesson', lesson: lesson.data?.active?.lessonId, number: data?.number.number }) }
     : undefined;
   const topicTheory = data && library.data?.topics.find((topic) => topic.id === data.topic.id);
   const theoryRow: NumberPlaceRow | undefined = topicTheory && {
@@ -163,6 +168,9 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
   const isAwaited = !isRead && !check && !word && (!place?.homework || shown?.status === null || shown?.status === 'RED');
   const homeworkOpen = place?.homework && !place.homework.done ? place.homework.assignment : null;
   const isOfOtherWork = homeworkOpen !== null && !check && !word && !spoken && isRead;
+  // Who sets the marks: to one who has never handed in anything, at a number a photo of which is still to come.
+  const isToHandIn = homeworkOpen !== null || lessonItem?.canSubmit === true;
+  const explains = firstHandIn && isRead && isToHandIn && !check && !reading && !word && (shown?.status === null || shown?.status === 'RED');
 
   const bodyOf = (number: StudentNumberDetailResponse, rows: ReactNode) => (
     <NumberBody
@@ -171,6 +179,7 @@ export function StudentNumberScreen({ number }: StudentNumberScreenProps) {
       markIsSaid={markIsSaid}
       // With all its photos before him the teacher has marked it: the mark is of this work.
       markOrigin={isOfOtherWork && !homeworkOpen.photosReviewed ? marksOrigin({ ...homeworkOpen, numbers: [{ status: statusOf(number) }] }) : null}
+      explains={explains}
       check={check}
       checkReading={reading || isAwaited}
       lessonWord={word}

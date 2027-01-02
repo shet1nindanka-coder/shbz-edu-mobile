@@ -183,6 +183,7 @@ on the whole `ahead`, not on what is left after the chosen day.
 |---|---|
 | own ahead, others ahead | under the month (phone) / in the right panel (tablet): ONE card, `ListCardTitle` «Мои занятия», its rows, `ListCardTitle` «Можно записаться», its rows |
 | only own ahead | one card without titles |
+| CORRECTION (102 · 1.9, 4.11), every row of this table | the list leaves nothing out, whatever day is chosen; his homeworks still to do stand among his lessons, «Мои занятия и ДЗ» / «Сроки ДЗ», on a phone with `openFirst` in a card of their own under the month |
 | no own ahead, others are (`openFirst`) | phone: above the month, whole (the chosen day included), titled «Можно записаться»; nothing under the month. Tablet: the same list in the right panel |
 | others ahead, but every one is full or declined | the second title is «Открытые занятия» (`sections.open`) |
 | everything left is on the chosen day | no list at all (the day panel has it) |
@@ -195,7 +196,7 @@ on the whole `ahead`, not on what is left after the chosen day.
 `{ openFirst: boolean; parts: ScheduleListParts; list: ScheduleLessonDto[] | null; empty: boolean }` (`list: null` = draw no list). ✗
 `ScheduleListEmpty`, `ScheduleListBelow`.
 
-**2. A row** (`study/schedule-lessons.tsx` `ScheduleLessonRow`). The left column, top to bottom: **day**, time, duration.
+**2. A row** (`study/schedule-lessons.tsx` `ScheduleLessonRow`). The left column, top to bottom: **day**, time, duration. CORRECTION (102 · 6.1, 3.3): the day at its first row in the part alone, the end «до 18:25» in the place of the duration, also spoken.
    - Day: «Сегодня» / «Завтра» / «Пт, 18 дек.» — ★ `lessonRowDay(startsAt, now, locale, labels, zone)` (§2.13), first letter
      capital, `captionStrong`, `textStrong`, one line. ★ prop `day?: string`; the day panel does not pass it.
    - Width of the column: 88 with a day (`sizes.control.lg + space.xl + space.md`), 64 without, both through `widthForText`.

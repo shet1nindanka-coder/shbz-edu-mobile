@@ -177,7 +177,7 @@ const ru = {
     // … or photos of today lie in one.
     photosInside: "· фото сегодня",
     questionAndPhotosInside: "· вопрос, фото сегодня",
-    // Titles of the PDF viewer: «ДЗ 1 · Тема · Задания» (the menu's own «Задания (PDF)» would say PDF twice).
+    // Titles of the PDF viewer: «ДЗ 2 · Тема · Задания» (the menu's own «Задания (PDF)» would say PDF twice).
     tasks: "Задания",
     answers: "Ответы",
     // The first row of «ДЗ» while solutions of a lesson wait, with their number on the right: it opens that lesson.
@@ -203,6 +203,9 @@ const ru = {
     // «ДЗ N» is counted when it is shown: the later homeworks of the topic move up by one.
     renumberOne: "ДЗ\u00a0{from} станет ДЗ\u00a0{to}.",
     renumberMany: "ДЗ\u00a0{from} этой темы станут ДЗ\u00a0{to}.",
+    // The first one of a topic has no number (102 · 1.10): «ДЗ 2» alone follows, or «ДЗ 2–6» do.
+    renumberFirst: "ДЗ\u00a02 этой темы станет первым, без номера.",
+    renumberFromFirst: "ДЗ\u00a0{from} этой темы станут на номер меньше, ДЗ\u00a02\u00a0— без номера.",
     // Spoken: the homework goes from the page together with the question.
     done: "ДЗ отменено"
   },
@@ -510,6 +513,8 @@ const en: typeof ru = {
     kept: "Problem marks stay. This cannot be undone.",
     renumberOne: "HW\u00a0{from} becomes HW\u00a0{to}.",
     renumberMany: "HW\u00a0{from} of this topic become HW\u00a0{to}.",
+    renumberFirst: "Homework\u00a02 of this topic becomes the first one, without a number.",
+    renumberFromFirst: "Homework\u00a0{from} of this topic move down by one; Homework\u00a02 loses its number.",
     done: "Homework cancelled"
   },
   aiEdit: {

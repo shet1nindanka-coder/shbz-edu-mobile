@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 
-import { DAY_HEAD_SHOWN, dayPanelScrollDelta, panelBand } from "@/components/day-panel-reveal/logic";
+import { DAY_HEAD_SHOWN, dayPanelScrollDelta, heldScrollOffset, panelBand } from "@/components/day-panel-reveal/logic";
 
 /** 390 × 844: under the status bar, above the dock. */
 const band = { top: 47, bottom: 750 };
@@ -50,4 +50,21 @@ it("in a panel of a tablet the band is the panel's own: from its top edge to the
   assert.equal(dayPanelScrollDelta({ top: 440, height: 380 }, panel), 144);
   // A long day: at most until its head stands at the top of the panel.
   assert.equal(dayPanelScrollDelta({ top: 440, height: 900 }, panel, 8), 320);
+});
+
+// 102 · 4.10: ‹ of the day leads into a folded week, and the arrow went from under the finger.
+it("‹ and › of the day keep the panel where it is: the page moves by what came or went over it", () => {
+  // Scrolled by 120: the content begins 120 over the scroller's top (62), the panel stood at 380.
+  const before = { scroller: 62, content: 62 - 120, panel: 380 };
+  assert.equal(heldScrollOffset(before, 380), null);
+  // Two weeks are unfolded over it, or a month of six rows follows one of five.
+  assert.equal(heldScrollOffset({ ...before, panel: 380 + 96 }, 380), 216);
+  // A month of four rows after one of five; but not past the top of the page.
+  assert.equal(heldScrollOffset({ ...before, panel: 380 - 48 }, 380), 72);
+  assert.equal(heldScrollOffset({ ...before, panel: 380 - 144 }, 380), 0);
+  assert.equal(heldScrollOffset({ scroller: 62, content: 62, panel: 300 }, 380), null);
+  // The page was pulled down by its own end meanwhile: it comes back.
+  assert.equal(heldScrollOffset({ scroller: 62, content: 62 - 40, panel: 460 }, 380), 120);
+  // Half a point of rounding moves nothing.
+  assert.equal(heldScrollOffset({ ...before, panel: 380.4 }, 380), null);
 });

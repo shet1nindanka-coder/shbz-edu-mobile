@@ -120,7 +120,7 @@ export function LessonRow({ lesson, now, past, lost, missing, selected, inset, d
   const { dict, m, locale, zone } = useI18n();
   const developer = useRole() === 'DEVELOPER';
   const texts = m.common.lesson;
-  const view = lessonRowView(lesson, { now, past, lost, missing, locale, t: dict.planner, noNumbers: texts.noNumbers, texts, leaders: developer ? texts : undefined, zone });
+  const view = lessonRowView(lesson, { now, past, lost, missing, locale, t: dict.planner, noNumbers: texts.noNumbers, until: m.common.schedule.until, texts, leaders: developer ? texts : undefined, zone });
   return (
     <LessonRowBase
       title={view.title}

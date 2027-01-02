@@ -30,7 +30,8 @@
 //   lesson-list, lesson-starts-at, lesson-pending-marks, lesson-pdf-name, schedule-address, plan-items-limit,
 //   number-suggest, teacher-home (`schedule-view` has another `pickNextLesson`), teacher-marks (99 §4),
 //   ai-personal-limits, reference-answer-leak, topic-conditions, dashboard-refresh, retry-until-done, session-lifetime,
-//   site-host, stats-period, consent, consent-text, legal-acceptance, homework-wait, homework-photo-limit, availability-errors (100 §11).
+//   site-host, stats-period, consent, consent-text, legal-acceptance, homework-wait, homework-photo-limit, availability-errors (100 §11),
+//   first-hand-in, short-password (102).
 export * from "./account-validation";
 export * from "./ai-output-language";
 export * from "./ai-pricing";

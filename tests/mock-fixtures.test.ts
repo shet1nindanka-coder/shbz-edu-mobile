@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { PLAN_ERROR_PREFIX } from "../src/api/types";
+import { studentHomeworkDailyLimit } from "../src/domain/ai-personal-limits";
 import { auditSummaryFor, resolveAuditText } from "../src/domain/audit-text";
 import { homeworkAttentionRank, sortHomeworksByAttention } from "../src/domain/homework-attention";
 import { computeMirroredDeadlines } from "../src/domain/homework-deadline-mirror";
@@ -133,13 +134,24 @@ describe("mock fixtures: integrity", () => {
     assert.equal(store.homeworks.by("studentId", "usr_ilya").length, 10);
     assert.equal(store.parentCalls.by("studentId", "usr_polina").length, 23);
     assert.equal(store.auditLogs.size, 90);
-    assert.equal(store.meta.fixtures, 12);
+    assert.equal(store.meta.fixtures, 13);
   });
 
-  it("seeds the calls switched on, while the site's own defaults keep them off", () => {
+  it("seeds the calls switched on and thirty checks of homework an hour, while the site's own defaults stay", () => {
     const { store } = seeded();
-    assert.equal(defaultSiteSettings().lessonCallsMode, "off");
-    assert.deepEqual(store.settings, { ...defaultSiteSettings(), lessonCallsMode: "all" });
+    assert.deepEqual([defaultSiteSettings().lessonCallsMode, defaultSiteSettings().aiPerStudentHourlyLimit], ["off", 10]);
+    assert.deepEqual(store.settings, { ...defaultSiteSettings(), lessonCallsMode: "all", aiPerStudentHourlyLimit: 30 });
+    // Thirty is the largest number that changes nothing else: a pupil's share of the day stays what it was (102 · 10.3).
+    assert.equal(studentHomeworkDailyLimit(store.settings), studentHomeworkDailyLimit(defaultSiteSettings()));
+  });
+
+  it("names the first homework of a topic without a number in every stored text of the bell (102 · 1.10)", () => {
+    const { store } = seeded();
+    const texts = store.notifications.all().flatMap((row) => [row.title, row.body]);
+    assert.deepEqual(texts.filter((text) => /ДЗ 1(?!\d)/.test(text ?? "")), []);
+    const named = store.notifications.filter((row) => row.type === "homework-submitted" && row.params?.order === 1 && !row.params.title);
+    assert.ok(named.length > 0);
+    for (const row of named) assert.match(row.body ?? "", /^ДЗ · /, row.id);
   });
 
   it("resolves every reference (soft references are the documented exceptions)", () => {
@@ -356,7 +368,7 @@ describe("mock fixtures: personas", () => {
     assert.equal(q.focusStudentIds(store.users.get("usr_igor")!).size, 9);
   });
 
-  it("orders Илья's ten homeworks by attention and labels the untitled ones «ДЗ N»", () => {
+  it("orders Илья's ten homeworks by attention and labels the untitled ones «ДЗ», from the second of a topic on «ДЗ N»", () => {
     const { store, q } = seeded();
     const statuses = q.statusMap("usr_ilya");
     const views = q.homeworksOfStudent("usr_ilya").map((assignment) => {
@@ -400,9 +412,9 @@ describe("mock fixtures: personas", () => {
     assert.equal(label.hw_ilya_overdue, "ДЗ 2");
     assert.equal(label.hw_ilya_soon, "ДЗ 3");
     assert.equal(label.hw_ilya_later, "ДЗ 2");
-    assert.equal(label.hw_ilya_open, "ДЗ 1");
+    assert.equal(label.hw_ilya_open, "ДЗ", "the first of its topic has no number (102 · 1.10)");
     assert.equal(label.hw_ilya_today, "ДЗ 2");
-    assert.equal(label.hw_ilya_far, "ДЗ 1");
+    assert.equal(label.hw_ilya_far, "ДЗ");
     assert.equal(label.hw_ilya_done, "Повторение перед контрольной");
     assert.equal(store.homeworkNumbers.by("assignmentId", "hw_ilya_far").length, 12);
   });

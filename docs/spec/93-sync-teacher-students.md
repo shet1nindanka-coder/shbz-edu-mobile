@@ -235,7 +235,7 @@ progress history was switched on (the migration `20260905120000_add_progress_sta
    when the form opens; `passwordFromSeed(fullName, seed)` → «Smirnova-beku4725» (the transliterated
    surname is used only once the last name is typed; a Latin surname shorter than 3 letters →
    «Bekuma-4725»). «Другой пароль» (`createForm.anotherPassword`) draws a new seed. A password the teacher
-   typed himself is not overwritten.
+   typed himself is not overwritten. CORRECTION (102 · 8.1), owner 02.01.2027: `shortPassword`, «beho6245», without the surname; drawn at the first letter, it does not change while the name is typed.
 2. Placeholders «Имя» / «Фамилия»; first and last name (≤ 60 each) have counters (§2.14).
 
 ### 2.12 «Звонки родителям»

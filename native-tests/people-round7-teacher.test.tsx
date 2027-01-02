@@ -108,7 +108,7 @@ describe('«Занятия» of a student', () => {
     const app = await visit({ as: ANNA, url: `${KIRILL}/lessons`, arrange: upright });
     await tap(app, '#student-lessons-past');
     await app.settle();
-    expect(labelOf(app, 'student-lesson-toggle-les_g_unfinalized')).toMatch(new RegExp(`вчера, ${here('14:00')} · 60 мин · Завершено · не был$`));
+    expect(labelOf(app, 'student-lesson-toggle-les_g_unfinalized')).toMatch(new RegExp(`вчера, ${here('14:00')} · до ${here('15:00')} · Завершено · не был$`));
     expect(textAt(app, 'student-lesson-toggle-les_g4')).toMatch(new RegExp(`чт, 12 ноября, ${here('14:00')}былне успел 7 из 7$`));
     expect(textAt(app, 'student-lesson-toggle-les_g2')).toMatch(/засчитано 1 из 7$/);
   });

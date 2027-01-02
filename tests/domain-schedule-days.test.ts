@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { DerivedLessonStatus } from "@/domain/lesson-status";
-import { jumpDay, scheduleReach, todayOrder, withDayFolded } from "@/domain/schedule-days";
-import { SCHOOL_ZONE } from "@/domain/time-zone";
+import { dayOnce, jumpDay, scheduleReach, todayOrder } from "@/domain/schedule-days";
+import { SCHOOL_ZONE, zonedDayKey } from "@/domain/time-zone";
 
 const TODAY = "2026-12-25";
 
@@ -97,21 +97,28 @@ describe("todayOrder", () => {
   });
 });
 
-describe("withDayFolded", () => {
-  const lesson = (id: string, startsAt: string) => ({ id, startsAt });
-  const list = [lesson("a", "2026-12-26T09:00:00.000Z"), lesson("b", "2026-12-29T09:00:00.000Z"), lesson("c", "2026-12-29T12:00:00.000Z"), lesson("d", "2026-12-30T09:00:00.000Z")];
+// 102 · 6.1: «Сегодня» stood at every one of seven lessons of today (Игорь).
+describe("dayOnce", () => {
+  const says = (...keys: string[]) => dayOnce(keys, (key) => key);
 
-  it("puts one row in the place of the lessons of the chosen day, and says how many they are", () => {
-    assert.deepEqual(withDayFolded(list, "2026-12-29", SCHOOL_ZONE), [
-      { kind: "lesson", lesson: list[0] },
-      { kind: "day", dayKey: "2026-12-29", startsAt: "2026-12-29T09:00:00.000Z", count: 2 },
-      { kind: "lesson", lesson: list[3] },
-    ]);
+  it("the first row of a day says it, the next ones of that day do not", () => {
+    assert.deepEqual(says("18", "18", "18", "20", "21", "21"), [true, false, false, true, true, false]);
+    assert.deepEqual(says("18"), [true]);
+    assert.deepEqual(says(), []);
   });
 
-  it("leaves out nothing without a day, or for a day that has no lessons", () => {
-    const whole = list.map((entry) => ({ kind: "lesson", lesson: entry }));
-    assert.deepEqual(withDayFolded(list, null, SCHOOL_ZONE), whole);
-    assert.deepEqual(withDayFolded(list, "2026-12-28", SCHOOL_ZONE), whole);
+  it("asks only the row right above: a list that goes back to an earlier day writes it again", () => {
+    // «Можно вести»: the ones without a leader come first.
+    assert.deepEqual(says("18", "20", "18", "18"), [true, true, true, false]);
+  });
+
+  it("the day is the reader's, and a homework is a row of its day like a lesson", () => {
+    const rows = [
+      { at: "2026-12-18T15:00:00.000Z" },
+      { at: "2026-12-18T20:59:00.000Z" },
+      // After midnight in Moscow.
+      { at: "2026-12-18T21:00:00.000Z" },
+    ];
+    assert.deepEqual(dayOnce(rows, ({ at }) => zonedDayKey(at, SCHOOL_ZONE)), [true, false, true]);
   });
 });

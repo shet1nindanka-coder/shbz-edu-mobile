@@ -273,6 +273,53 @@ describe("studentWork.getLiveLesson", () => {
     assert.deepEqual(mock.ctx.q.items(participant.id).map((item) => item.result), ["SKIPPED", "SKIPPED", "SKIPPED", "SKIPPED"]);
   });
 
+  // 102 · 4.14: two lessons of his at one hour, and the server picked for him.
+  it("opens the lesson he asks for while two of his are on, and picks itself when it is not open for him", async () => {
+    const mock = await dashaInLesson();
+    const { api, store } = mock;
+    const soon = store.lessons.get(SOON)!;
+    const row = store.participants.by("lessonId", SOON).find((entry) => entry.studentId === "usr_dasha")!;
+    // Another lesson of hers, 5 minutes later and as long: both are on for 25 minutes.
+    store.lessons.insert({ ...soon, id: "les_beside", title: "Информатика", autoTitle: false, teacherId: "usr_igor", startsAt: iso(SOON_START + 5 * MINUTE_MS) });
+    store.participants.insert({ ...row, id: "lp_beside", lessonId: "les_beside", joinedAt: null });
+    const asked = async (lessonId?: string) => (await api.studentWork.getLiveLesson(lessonId === undefined ? undefined : { lessonId })).active?.lessonId ?? null;
+
+    mock.clock.advance(6 * MINUTE_MS);
+    // Without a wish it is the server's own pick: the one that began first.
+    assert.equal(await asked(), SOON);
+    assert.equal(await asked(SOON), SOON);
+    const beside = (await api.studentWork.getLiveLesson({ lessonId: "les_beside" })).active;
+    assert.deepEqual([beside?.lessonId, beside?.title, beside?.teacherNames, beside?.joinedAt], ["les_beside", "Информатика", ["Игорь Соколов"], null]);
+    // Reading it is no entry: he is in the class of neither, and a later read without the wish gives the first one again.
+    assert.equal(store.participants.get("lp_beside")?.joinedAt, null);
+    assert.equal(await asked(), SOON);
+
+    // An unknown lesson, one of somebody else, a homework draft, one that is not open yet: no error, the server's pick.
+    for (const id of ["les_missing", LIVE, "hp_stale", "", "les_dasha_past"]) assert.equal(await asked(id), SOON, id);
+
+    // The first one is over and may still be handed in to: the other one is the server's pick, and he may go back.
+    mock.clock.advance(25 * MINUTE_MS);
+    assert.equal(await asked(), "les_beside");
+    assert.equal(await asked(SOON), SOON);
+    // Its twenty minutes have passed: the choice has nothing to open.
+    mock.clock.advance(20 * MINUTE_MS);
+    assert.equal(await asked(SOON), "les_beside");
+    // The teacher has finished the other one: nothing is open.
+    store.lessons.update("les_beside", { finishedAt: mock.ctx.nowIso() });
+    assert.equal(await asked("les_beside"), null);
+  });
+
+  it("may be asked for before it begins, as soon as it is open", async () => {
+    const mock = await dashaInLesson();
+    const row = mock.store.participants.by("lessonId", SOON).find((entry) => entry.studentId === "usr_dasha")!;
+    mock.store.lessons.insert({ ...mock.store.lessons.get(SOON)!, id: "les_next", startsAt: iso(SOON_START + 10 * MINUTE_MS) });
+    mock.store.participants.insert({ ...row, id: "lp_next", lessonId: "les_next", joinedAt: null });
+    const asked = async () => (await mock.api.studentWork.getLiveLesson({ lessonId: "les_next" })).active?.lessonId;
+    assert.equal(await asked(), SOON, "ten minutes before");
+    mock.clock.advance(5 * MINUTE_MS);
+    assert.equal(await asked(), "les_next", "five minutes before");
+  });
+
   it("closes the results of a lesson that ended recently on this read (lazy finalisation)", async () => {
     const mock = await signedIn("polina@example.com");
     assert.equal(mock.store.lessons.get("les_g_unfinalized")?.status, "PLANNED");

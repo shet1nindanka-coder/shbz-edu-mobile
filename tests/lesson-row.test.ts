@@ -45,7 +45,8 @@ function lesson(extra: Partial<LessonListItem> = {}): LessonListItem {
 
 const texts = common.ru.lesson;
 const { noNumbers } = texts;
-const view = (extra: Partial<LessonListItem> = {}, past = false) => lessonRowView(lesson(extra), { now, past, locale: "ru", t: getDictionary("ru").planner, noNumbers, texts, zone });
+const { until } = common.ru.schedule;
+const view = (extra: Partial<LessonListItem> = {}, past = false) => lessonRowView(lesson(extra), { now, past, locale: "ru", t: getDictionary("ru").planner, noNumbers, until, texts, zone });
 /** What the eye reads, with ordinary spaces. */
 const shown = (extra: Partial<LessonListItem> = {}, past = false) => {
   const row = view(extra, past);
@@ -90,7 +91,7 @@ test("a lost pick is an error, not a spinner; what is still picked goes on", () 
   const facts = lesson({ readyCount: 0, pendingCount: 1, manage: { ...lesson().manage, hasNumbers: false } });
   assert.deepEqual(lessonChips(facts, 1), { errors: 1, selecting: null });
   assert.equal(lessonRowMark(facts, now, false, 1), null);
-  const row = lessonRowView(facts, { now, lost: 1, locale: "ru", t: getDictionary("ru").planner, noNumbers, texts, zone });
+  const row = lessonRowView(facts, { now, lost: 1, locale: "ru", t: getDictionary("ru").planner, noNumbers, until, texts, zone });
   assert.deepEqual([row.mark, row.errors], [null, "ИИ не подобрал номера"]);
   // Of three one was lost, one goes on; over a ready set of one student nothing is missing.
   const three = lesson({ participantsCount: 3, readyCount: 1, pendingCount: 2, soloStudentName: null });
@@ -117,7 +118,17 @@ test("an auto-titled lesson is called by its only student, who then is not named
   assert.deepEqual(shown(), ["Илья Смирнов", "завтра, 17:00", null, null]);
   // The time never stands alone on a line, the ear gets the plain text; the full title comes from the caller.
   assert.equal(view().caption, "завтра,\u00a017:00");
-  assert.deepEqual(view().spoken, ["завтра, 17:00", "60 мин", "Илья Смирнов"]);
+  // Until when, in place of how long (102 · 3.3).
+  assert.deepEqual(view().spoken, ["завтра, 17:00", "до 18:00", "Илья Смирнов"]);
+  assert.equal(view().caption.includes("до"), false);
+});
+
+// Кирилл, round 10: a lesson that was over at 16:42 still went «до 17:35».
+test("a lesson finished before its time speaks no end until that end has passed; one without a time has none", () => {
+  const ended = { status: "FINISHED" as const, startsAt: at(16, 11, 30) };
+  assert.deepEqual(view(ended).spoken, ["сегодня, 11:30", "Илья Смирнов", "Завершено"]);
+  assert.deepEqual(view({ ...ended, startsAt: at(16, 10, 30) }).spoken, ["сегодня, 10:30", "до 11:30", "Илья Смирнов", "Завершено"]);
+  assert.ok(!view({ startsAt: null }).spoken.some((part) => part.startsWith("до ") || part.includes("мин")));
 });
 
 test("the teacher's own title stays, the student goes to the right", () => {
@@ -163,8 +174,11 @@ test("failed picks have their own line: the student stays on the right", () => {
   const row = view({ title: "Пробник", nameNearTime: "Пробник", autoTitle: false, failedCount: 1, manage: { ...lesson().manage, hasNumbers: false } });
   assert.deepEqual([row.errors, row.mark, row.meta], ["ИИ не подобрал номера", null, "Илья Смирнов"]);
   assert.equal(view().errors, null);
+  // What to do about it is spoken alone, and leads to the lesson: «доска занятия» of the site is the whiteboard here (102 · 1.11).
+  assert.deepEqual(row.spoken.slice(-2), ["ИИ не подобрал номера", "Откройте занятие: там видно, что не получилось, и можно повторить"]);
+  assert.ok(!view().spoken.some((part) => part.includes("Откройте")));
   // Without the texts of the app — the words of the site.
-  const site = lessonRowView(lesson({ failedCount: 3, participantsCount: 3, soloStudentName: null }), { now, locale: "ru", t: getDictionary("ru").planner, noNumbers, zone });
+  const site = lessonRowView(lesson({ failedCount: 3, participantsCount: 3, soloStudentName: null }), { now, locale: "ru", t: getDictionary("ru").planner, noNumbers, until, zone });
   assert.equal(site.errors, "ошибка подбора: 3");
 });
 
@@ -185,7 +199,7 @@ test("a lesson of the coming week that has no numbers says so", () => {
   const empty = { readyCount: 0, manage: { ...lesson().manage, hasNumbers: false } };
   const tonight = { ...empty, startsAt: at(16, 18, 30) };
   assert.deepEqual(shown(tonight), ["Илья Смирнов", "сегодня, 18:30 · номеров пока нет", null, null]);
-  assert.deepEqual(view(tonight).spoken, ["сегодня, 18:30", "60 мин", "Илья Смирнов", "номеров пока нет"]);
+  assert.deepEqual(view(tonight).spoken, ["сегодня, 18:30", "до 19:30", "Илья Смирнов", "номеров пока нет"]);
   assert.deepEqual(shown({ ...tonight, isOpen: true, soloStudentName: null, participantsCount: 3 }), ["Математика", "сегодня, 18:30 · номеров пока нет", null, "3 ученика"]);
   assert.equal(shown({ ...empty, startsAt: at(17, 8) })[1], "завтра, 08:00 · номеров пока нет");
   assert.equal(shown({ ...empty, startsAt: at(17, 18), isOpen: true, soloStudentName: null, participantsCount: 0 })[1], "завтра, 18:00 · пока никто не записался");
@@ -202,12 +216,12 @@ test("a lesson of the coming week that has no numbers says so", () => {
   // A pick that runs, has failed or was lost is the news then.
   assert.equal(shown({ ...tonight, pendingCount: 1 })[1], "сегодня, 18:30");
   assert.equal(shown({ ...tonight, failedCount: 1 })[1], "сегодня, 18:30");
-  const lost = lessonRowView(lesson({ ...tonight, pendingCount: 1 }), { now, lost: 1, locale: "ru", t: getDictionary("ru").planner, noNumbers, zone });
+  const lost = lessonRowView(lesson({ ...tonight, pendingCount: 1 }), { now, lost: 1, locale: "ru", t: getDictionary("ru").planner, noNumbers, until, zone });
   assert.equal(lost.caption.includes("номеров"), false);
   // The days are those of the device: at 18:30 of the seventh day a zone six hours ahead is in the eighth already.
   const last = { ...empty, startsAt: at(23, 18, 30) };
   assert.ok(view(last).caption.includes("номеров"));
-  const east = lessonRowView(lesson(last), { now, locale: "ru", t: getDictionary("ru").planner, noNumbers, zone: fixedOffsetZone(540) });
+  const east = lessonRowView(lesson(last), { now, locale: "ru", t: getDictionary("ru").planner, noNumbers, until, zone: fixedOffsetZone(540) });
   assert.equal(east.caption.replace(/\u00a0/g, " "), "вт, 24 ноября, 00:30");
 });
 
@@ -215,7 +229,7 @@ test("a lesson of the coming week that has no numbers says so", () => {
 test("a lesson where only some have numbers says how many have not", () => {
   const group = { soloStudentName: null, isOpen: true, participantsCount: 4, startsAt: at(20, 16) };
   const row = (extra: Partial<LessonListItem> = {}, missing = 1, words: typeof texts | null = texts) =>
-    lessonRowView(lesson({ ...group, ...extra }), { now, missing, locale: "ru", t: getDictionary("ru").planner, noNumbers, texts: words ?? undefined, zone });
+    lessonRowView(lesson({ ...group, ...extra }), { now, missing, locale: "ru", t: getDictionary("ru").planner, noNumbers, until, texts: words ?? undefined, zone });
   assert.equal(row().caption.replace(/\u00a0/g, " "), "пт, 20 ноября, 16:00 · у 1 нет номеров");
   assert.ok(row().caption.endsWith("у\u00a01\u00a0нет\u00a0номеров"));
   assert.ok(row({}, 2).spoken.includes("у 2 нет номеров"));
@@ -253,7 +267,7 @@ test("who is without numbers: not one whose pick runs, has failed or was lost, a
 test("the developer reads who leads the lesson at the end of the caption", () => {
   const anna = { id: "a", name: "Анна Петрова" };
   const row = (leaders: LessonListItem["leaders"], extra: Partial<LessonListItem> = {}, past = false) =>
-    lessonRowView(lesson({ leaders, ...extra }), { now, past, locale: "ru", t: getDictionary("ru").planner, noNumbers, leaders: texts, zone });
+    lessonRowView(lesson({ leaders, ...extra }), { now, past, locale: "ru", t: getDictionary("ru").planner, noNumbers, until, leaders: texts, zone });
   const caption = (...args: Parameters<typeof row>) => row(...args).caption.replace(/\u00a0/g, " ");
   assert.equal(caption([anna]), "завтра, 17:00 · ведёт Анна Петрова");
   assert.equal(caption([anna, { id: "i", name: "Игорь Соколов" }]), "завтра, 17:00 · ведёт Анна Петрова и ещё 1");
@@ -264,7 +278,7 @@ test("the developer reads who leads the lesson at the end of the caption", () =>
   assert.equal(caption([anna], three), "сегодня, 11:30 · 3 ученика · ведёт Анна Петрова");
   assert.equal(caption([anna], { isOpen: true, soloStudentName: null, participantsCount: 0 }), "завтра, 17:00 · пока никто не записался · ведёт Анна Петрова");
   assert.equal(caption([anna], { startsAt: at(16, 18), manage: { ...lesson().manage, hasNumbers: false } }), "сегодня, 18:00 · номеров пока нет · ведёт Анна Петрова");
-  assert.deepEqual(row([anna]).spoken, ["завтра, 17:00", "60 мин", "Илья Смирнов", "ведёт Анна Петрова"]);
+  assert.deepEqual(row([anna]).spoken, ["завтра, 17:00", "до 18:00", "Илья Смирнов", "ведёт Анна Петрова"]);
   assert.ok(row([anna, anna]).caption.endsWith("ведёт Анна\u00a0Петрова и\u00a0ещё\u00a01"));
   // A teacher's rows are his own: nothing is said.
   assert.equal(shown({ leaders: [anna] })[1], "завтра, 17:00");

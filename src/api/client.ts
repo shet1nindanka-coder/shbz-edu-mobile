@@ -423,12 +423,14 @@ export interface StudentHomeworkLessonApi {
   getLatestHomeworkCheck(assignmentId: string, opts?: Abortable): Promise<LatestHomeworkCheckResponse>;
 
   /**
-   * `GET /student/lesson` · S · no lesson → both `active` and `upcoming` are null; runs lazy finalisation first.
+   * `GET /student/lesson[?lesson={id}]` · S · no lesson → both `active` and `upcoming` are null; runs lazy finalisation first.
+   * [MOBILE] `lessonId` — the lesson he has chosen of two that are on at once: it is `active` when he takes part in it and it is open for work, else
+   * the server picks as ever — an unknown, foreign or closed one is no error (102 · 4.14).
    * ✎ + `active.teacherNames`, `upcoming.teacherNames` / `topicTitles`, `pendingJoinRequest.startsAt`,
    * `openBoardLessonId` (computed on every read, 94 R10); `active.call` = the video call of the lesson; items + `passed`,
    * submissions + `checkSkipped`. Titles are display titles (94 R1). Errors: —
    */
-  getLiveLesson(opts?: Abortable): Promise<GetLessonResponse>;
+  getLiveLesson(opts?: Abortable & { lessonId?: string }): Promise<GetLessonResponse>;
 
   /**
    * `POST /student/lessons/{lessonId}/join` · S · once per entry; a failure never blocks the screen (marks attendance
@@ -456,7 +458,7 @@ export interface StudentHomeworkLessonApi {
 
   /**
    * `GET /student/homeworks/{assignmentId}/pdf?format=pdf|html` · S · own homework, tasks only (never answers) ·
-   * downloads into the app cache; the file is named by `homeworkPdfFileName` («ДЗ 1 · Тема — до 12 декабря.pdf»).
+   * downloads into the app cache; the file is named by `homeworkPdfFileName` («ДЗ 2 · Тема — до 12 декабря.pdf»).
    * Errors: `404 homeworkNotFound` · `503 pdfRendererUnavailable` (then `format: "html"`) · `503 pdfBusy`
    * (`retryAfterSeconds: 60`; the HTML version is NOT offered for it).
    */
@@ -822,7 +824,7 @@ export interface TeacherPlannerApi {
   /**
    * `POST /teacher/homework-plans/{planId}/issue` · T own · D any · body `{ participantIds? }` (empty = all).
    * Partial success is a 200: per-participant failures are in `failed[]`. A draft with an auto-title gives the homework
-   * `title: null` («ДЗ N · Тема» is built when shown).
+   * `title: null` («ДЗ · Тема», from the second on «ДЗ N · Тема», is built when shown).
    * Errors: `400 missingTopicOrDeadline` · `400 deadlinePassed` · `404 draftNotFound`.
    */
   issueHomeworkPlan(planId: string, participantIds?: string[]): Promise<Res<IssueResult>>;
@@ -838,7 +840,7 @@ export interface TeacherPlannerApi {
   getSchedule(opts?: Abortable): Promise<ScheduleResponse>;
 
   /**
-   * ★ `GET /developer/schedule?day=&month=&show=` · D (T → `403 developerRightsRequired`) · counts per day of the month,
+   * ★ `GET /developer/schedule?day=&month=&show=` · D (T → `403 developerRightsRequired`) · counts per day of the whole grid of the month,
    * every lesson of the day, the nearest lessons in portions. Rubbish in the query means today. Errors: —
    */
   getPlatformSchedule(query: PlatformScheduleQuery, opts?: Abortable): Promise<PlatformScheduleResponse>;

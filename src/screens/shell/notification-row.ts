@@ -126,7 +126,7 @@ export type StudentRowTexts = {
   leftOf: string;
 } & TopicFactTexts;
 
-/** A homework as the student knows it: «ДЗ 1 · Квадратные функции», or the teacher's own name of it. */
+/** A homework as the student knows it: «ДЗ 2 · Квадратные функции», or the teacher's own name of it. */
 export type HomeworkName = { label: string; named: boolean };
 
 /**
@@ -139,7 +139,7 @@ export type BellCheck = { at: string; summary: string | null; completed: boolean
 export type BellHomework = HomeworkName & { checks?: readonly BellCheck[]; left?: { left: number; total: number } };
 
 /**
- * A homework in a row of the bell: «ДЗ 1 · Квадратные функции», or the teacher's own name with a topic after it — alone it did not say which
+ * A homework in a row of the bell: «ДЗ 2 · Квадратные функции», or the teacher's own name with a topic after it — alone it did not say which
  * homework it was. One topic and how many more: the six of «Большое повторение: 40 номеров» took four lines (Артём, round 9). `topicMore` — «{topic}
  * и ещё {n}».
  */
@@ -463,7 +463,8 @@ function lessonStartOf(item: Pick<NotificationItem, 'params'>): number | null {
  * Where a student's row leads: the result of a check — to the homework with that result on top; «Назначен срок» of one number — to its page, where
  * its homework and the deadline it has now stand: it names no homework, and the bare list left him to look for it (Илья, round 10); a lesson set or moved by the teacher
  * — to the window of that very lesson on the day it stands on NOW (`lessonOfNotice`): by the hour of an old row alone Кирилл came to a
- * bare day with a stranger's «Математика» to sign up for; so does an open one he has given his place up at: it can be taken again there.
+ * bare day with a stranger's «Математика» to sign up for; so does an open one he has given his place up at: it can be taken again there. «Тебя пустили на
+ * занятие …» — to «Занятие» with that very lesson, when the phone knows which it is: his own may be on at the same hour (102 · 4.14).
  * It is not in the schedule any more — to the schedule, without a day; it is long over, or the schedule was read before the row had been
  * written — to its day. A cancelled open lesson and a declined request say «выбери другое
  * занятие», and lead to those one can sign up for; a cancelled lesson of the teacher's — to the day it was on.
@@ -473,6 +474,10 @@ export function studentRowTarget<R extends Pick<NotificationItem, 'type' | 'para
   const only = item.type === NOTIFICATION_TYPES.homeworkAssigned && item.params?.variant === 'deadline' && numbersIn(item.params.numbers) === 1 ? String(item.params.numbers).trim() : null;
   if (only !== null) return { screen: 'student.number', number: only };
   if (item.type === NOTIFICATION_TYPES.homeworkChecked && target?.screen === 'student.homework') return { ...target, checked: true };
+  if (target?.screen === 'student.lesson' && item.type === NOTIFICATION_TYPES.lessonJoinDecided) {
+    const letInto = lessonOf(item, rows, known);
+    return letInto ? { screen: 'student.lesson', lesson: letInto.id } : target;
+  }
   if (target?.screen !== 'student.deadlines') return target;
   if (item.type === NOTIFICATION_TYPES.lessonJoinDecided) return item.params?.decision === 'decline' ? { screen: 'student.deadlines', signUp: true } : target;
   const cancelled = item.type === NOTIFICATION_TYPES.lessonCancelled;

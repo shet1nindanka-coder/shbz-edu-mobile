@@ -9,7 +9,7 @@ export { homeworkLabelTopics } from "./auto-title";
 
 /**
  * Подпись выданного ДЗ: своё название учителя или «ДЗ N · Тема» — N по порядку ДЗ ученика внутри
- * основной темы (lib/auto-title.ts).
+ * основной темы (lib/auto-title.ts). [MOBILE] The first of a topic has no number: «ДЗ · Тема» (102 · 1.10).
  */
 export function homeworkAssignmentLabel(
   assignment: { title: string | null; orderInTopic: number; mainTopicTitle?: string | null },

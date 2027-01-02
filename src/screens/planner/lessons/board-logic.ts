@@ -574,8 +574,8 @@ const SCHEDULE_EDGE_GRACE_MS = 1000;
 
 /**
  * Milliseconds until the board should be re-read because the schedule changes what it offers: the lesson
- * opens (5 minutes before the start), **starts by schedule** (a co-leader can no longer step down, «Перенести»
- * goes, the results open; 93-sync-lessons §2.7.8) and closes (20 minutes after the end); `null` when no edge
+ * opens (5 minutes before the start), **starts by schedule** (a co-leader can no longer step down, the lesson
+ * can no longer be moved, the results open; 93-sync-lessons §2.7.8) and closes (20 minutes after the end); `null` when no edge
  * is ahead (no time, finished) or it is further than a timer can wait.
  */
 export function nextScheduleRefreshDelay(lesson: ScheduledLesson, now: number): number | null {
@@ -596,11 +596,6 @@ export function nextScheduleRefreshDelay(lesson: ScheduledLesson, now: number): 
 /** The "no time" banner: an unscheduled lesson that is not finished. */
 export function needsSchedule(lesson: Pick<LessonBoardModel, 'startsAt' | 'status'>): boolean {
   return lesson.startsAt === null && lesson.status !== 'FINISHED';
-}
-
-/** «Перенести»: a timed lesson that has not begun (93-sync-lessons §2.1; the server refuses it after the start, 96 §3). */
-export function canMove(lesson: Pick<LessonBoardModel, 'startsAt' | 'status'>): boolean {
-  return Boolean(lesson.startsAt) && lesson.status === 'PLANNED';
 }
 
 /**

@@ -4,7 +4,7 @@ The delta is small and touches the same few screens from several sides, so there
 truth of the whole sync** — decisions, API, domain, mock, screens, texts, fixtures, tests and who does what.
 
 Precedence: `99` > `98` > `97-*` > `96` > `95-*` > `94` > `93-*` > `92` > `91-*` > `90-*` > `00`–`09`. Where this file is silent, `98` with
-its `97` files rules.
+its `97` files rules. `102-owner-list.md` (the owner's list of 02.01.2027) goes before this file on the points it names; a row it cancels carries «CORRECTION (102 · item)».
 
 **Superseded.** Of `98`: R16 (`PERSIST_BUSTER`), R28 (two texts of «Отказаться»), R34 (`FIXTURES_REVISION`), §3.5 the row «following
 lessons of the overview», §3.7 `teacher.home` (the tablet's two panels, «Ближайшие занятия»), §4 the methods of `shell`. Of `97-sync-staff`: §2.5
@@ -22,7 +22,7 @@ Markers: ★ new · ✎ changed · ✗ removed · = unchanged · **[MOBILE]** th
 | O1 | 23.12 | **Number search is a window of its own** over the dimmed page: a large field without a frame or a mint ring, under it up to six numbers with topic and level while one types. The small framed field does not come back | §7.1 |
 | O2 | 23.12 | **The teacher's overview is one feed** of full width: the lesson → «Требует внимания» → «Ученики» (two columns inside its card). Two blocks of different length never stand side by side: the longer one outweighs the other | §7.2 |
 | O3 | 24.12 | Under the nearest lesson — the other lessons of today; «занятие завтра в 17:00» at a student is only the teacher's **own** lesson; the rest of the students unfold in place (testers) | §7.2 |
-| O4 | 24.12 | «Составить занятие» is **not in the schedule**: a lesson is made in «Занятия». Removed by the owner; it does not come back | §7.3 |
+| O4 | 24.12 | «Составить занятие» is **not in the schedule**: a lesson is made in «Занятия». Removed by the owner; it does not come back. CORRECTION (102 · 4.3), owner 02.01.2027: but for «Составить» under an empty day that is not over, with that day in the form | §7.3 |
 | O5 | 24.12 | «⋯» with a single action is not made: «нажать на троеточие, потом на пункт — лишнее действие». The action is a button | §6.4 |
 | O6 | 24.12 | In one list «⋯» stands at every row or at none («в одной карточке троеточие есть, в другой нет — раздражает»), and so does a second button. The **list** sets what a menu holds, not the state of a row | §6.2 |
 | O7 | 24.12 | An unavailable action is grey with a short reason (to ~35 characters) in **one line**; a second line is a mistake, what is longer is cut with «…» | §6.5 |
@@ -50,7 +50,7 @@ Markers: ★ new · ✎ changed · ✗ removed · = unchanged · **[MOBILE]** th
 | R8 | Lesson menu on the wire | One shape for the three DTOs: ✎ `LessonManageAccess` (§3.2). The server says what may be done; no screen derives it from `teacherId`, `status` or a name |
 | R9 | «Отказаться» on the board [MOBILE] | The same rule as in the lists, also for the primary leader (the server always allowed it). The site hides it there; two rules for one action would break O8 |
 | R10 | One question of «Отказаться» | `schedule.card.releaseConfirm*` everywhere: it names the lesson, who has signed up and whether anybody else leads. `lessonBoard.manage.leave{Title,Description}` and ★ `leaveFromListDescription` of the site are not used |
-| R11 | The sheet of a schedule row stays | Rows of the app have no buttons and no «⋯»; the sheet **is** «Открыть доску» + the lesson menu. In «Занятия» a tap opens the board (phone) or the panel (tablet), whose «⋯» is the same menu |
+| R11 | The sheet of a schedule row stays | Rows of the app have no buttons and no «⋯»; the sheet **is** «Открыть доску» + the lesson menu. In «Занятия» a tap opens the board (phone) or the panel (tablet), whose «⋯» is the same menu. CORRECTION (102 · 1.11): the row says «Перейти к занятию» |
 | R12 | A lesson of somebody else | One thing can be done with it, so its sheet is not a menu (O5): the facts and one button (§6.4) |
 | R13 | Disabled row of a sheet | ★ `SheetAction.disabledLabel` for a reason that names its action («Удалить может только Анна Петрова»): it stands **in place of** the label. `reason` stays for a cause that does not («Пока в наборе нет номеров», «Повторить через 12 с»): under the label. Each is one line |
 | R14 | A copied value is an action | «⋯» of a student's summary keeps two things (copy the login, change the password), so it stays |
@@ -210,7 +210,7 @@ A student's gallery (`StudentHomeworkGalleryDto`) gets neither field: he does no
 2. On a page, a card or a panel: the main action, at most one frequent one, the rest under «⋯» at the right edge — **from two actions on**. One rare action is a button: an icon with its name
    for the screen reader, or a worded `outline` button where the icon would be a riddle.
 3. What a menu holds is set by the **place**, not by the state: a row that cannot be used now is grey with its reason. `{canX ? <row/> : null}` is allowed only for what the viewer's role or the kind of
-   the thing excludes for good («Отказаться» for an individual lesson, «Удалить ученика» for a teacher). The extra rows of the lesson board («Перенести», «Ведущие») keep their conditions, as on the site.
+   the thing excludes for good («Отказаться» for an individual lesson, «Удалить ученика» for a teacher). The extra rows of the lesson board («Перенести», «Ведущие») keep their conditions, as on the site. CORRECTION (102 · 3.1): «Перенести» is a row of the common menu, grey when it cannot be done. (102 · 1.12): a lesson the teacher has set has no «Отменить запись».
 4. The same holds for a second button of a card and for what a tap does: in one list all rows answer it.
 
 ### 6.2 Every list
@@ -218,8 +218,8 @@ A student's gallery (`StudentHomeworkGalleryDto`) gets neither field: he does no
 | List | Tap on a row | Actions | Change |
 |---|---|---|---|
 | «Занятия», phone | the board | its «⋯» (§6.3) | = |
-| «Занятия», tablet | picks the lesson for the panel | «Открыть доску» + «⋯» (§6.3) | ✎ button and menu |
-| «Расписание» of the staff, own lesson; the developer — any | sheet | «Открыть доску» + §6.3 as rows | ✎ |
+| «Занятия», tablet | picks the lesson for the panel | «Открыть доску» (CORRECTION (102 · 1.11): «Перейти к занятию») + «⋯» (§6.3) | ✎ button and menu |
+| «Расписание» of the staff, own lesson; the developer — any | sheet | «Открыть доску» (CORRECTION (102 · 1.11): «Перейти к занятию») + §6.3 as rows | ✎ |
 | «Расписание» of a teacher, somebody else's | sheet with one button «Вести занятие» / «Вести тоже»; nothing to do any more — a plain row | | ✎ |
 | later lessons of the overview | the board | — | ★ |
 | lessons of a student's card | unfolds (phone) / panel (tablet) | «Открыть» · «Выдать ДЗ» · «+» · PDF | ✎ PDF is a button |
@@ -232,7 +232,7 @@ A student's gallery (`StudentHomeworkGalleryDto`) gets neither field: he does no
 | «Звонки», teacher | the record form with the history | — | = |
 | «Звонки», developer | the history | — | ✎ also at a student without calls |
 | «Темы», numbers of a topic, numbers in the editor | the page of the topic / number | its «⋯» | ✎ number |
-| «Расписание» of a student | sheet with the one thing he can do | | ✎ grey «Отменить запись» |
+| «Расписание» of a student | sheet with the one thing he can do | | ✎ grey «Отменить запись» — CORRECTION (102 · 1.12): of an open lesson that has begun, never of one the teacher has set |
 | «Мои ДЗ», bell, journal, statistics, monitor | page / target / sheet | — | = |
 
 ### 6.3 The one lesson menu — ★ `src/screens/planner/shared/lesson-menu.ts` (pure rows) and `use-lesson-menu.tsx` (handout, deletion, «Отказаться», their dialogs)
@@ -242,15 +242,16 @@ A student's gallery (`StudentHomeworkGalleryDto`) gets neither field: he does no
 | 1 | handout (`fileDown`) — CORRECTION (test people, round 3): «Задания (PDF)», beside «Ответы (PDF)» and «PDF доски» the site's «Скачать PDF» did not say which one | the words of the homework menu, `dict.students.review.pdfTasks` | no `hasNumbers` · cooling down | `lessonBoard.pdfNoNumbers` · `useWaitText` — under the label |
 | 2 | answers (`fileDown`) | `planner.lessonBoard.answersPdf` | the same | the same |
 | 3 | board PDF (`fileDown`) → `board.pdf` | `whiteboard.pdf` | no `boardPdfUntil` | `schedule.card.boardPdfNone` when `FINISHED`, else `boardPdfLater` — in place of the label |
+| | «Перенести» (`calendar`) — CORRECTION (102 · 3.1), owner 02.01.2027: in every menu, its sheet over the page it is pressed on | `planner.lessonBoard.move` | begun or over (by the clock) · no time · cooling down | `m.planner.lessonMenu.moveLate` «Перенести можно до начала» — in place · `common.noTimeShort` · `useWaitText` — under the label |
 | 4 | «Отказаться» (`logout`) — a TEACHER and an open lesson only (`leave !== null`) | `schedule.card.release`. CORRECTION (test people, round 4): «Отказаться вести», `m.planner.lessonMenu.stopLeading` — right above «Удалить занятие» the bare word did not say from what | `leave: "late"` | `schedule.card.releaseStarted` — in place |
 | | hairline | | | |
 | 5 | delete (`trash`, `danger`) | `planner.lessonDelete.label` | no `canDelete` | `lessonBoard.manage.deleteOnlyPrimary` / `deleteOnlyPrimaryNoName` — in place |
 
 | Place | What stands around it |
 |---|---|
-| panel of «Занятия» (tablet) | button: a lesson with a time `schedule.card.openBoard` (icon `forward`), without one `lessonsList.assignTime` (icon `calendar`), both to the board; «⋯» = rows 1–5 |
-| sheet of the schedule (phone, tablet) | first row `schedule.card.openBoard` (`presentation`), then 1–5 |
-| «⋯» of the lesson board | rows 1–5 in the same order; between 3 and 4 the board's own: homework from the results, «Перенести», «Ведущие». Row 1 is left out while «Задания (PDF)» is the button of the page |
+| panel of «Занятия» (tablet) | button: a lesson with a time `schedule.card.openBoard` (icon `forward`; CORRECTION (102 · 1.11): `schedule.card.goToLesson`, the arrow from 1000 pt on), without one `lessonsList.assignTime` (icon `calendar`), both to the board; «⋯» = rows 1–5 |
+| sheet of the schedule (phone, tablet) | first row `schedule.card.openBoard` (`presentation`; CORRECTION (102 · 1.11): `goToLesson`), then 1–5 |
+| «⋯» of the lesson board | rows 1–5 in the same order; between 3 and 4 the board's own: homework from the results, «Перенести», «Ведущие» (CORRECTION (102 · 3.1): the first before the common «Перенести», the last after it). Row 1 is left out while «Задания (PDF)» is the button of the page |
 
 Questions: deletion — `planner.lessonDelete.{title, description}` in the two lists, the board keeps its own fuller text, both as now (CORRECTION (test people, round 4): **one question for the lists, the schedule and the board**, `deleteQuestion` of `lesson-menu.ts` — which lesson and when, who gets the notice, what goes with it; each sentence only when it is true of this lesson); «Отказаться» — R10, neutral, names the full title. After a deletion or a refusal the
 list is read again in place (`invalidateAroundLesson`); the board goes back to «Занятия», as now. Errors stand above the list, not in the sheet.
@@ -260,7 +261,7 @@ list is read again in place (`invalidateAroundLesson`); the board goes back to �
 | Where | Was | Becomes |
 |---|---|---|
 | `teacher/card/lesson-detail.tsx` | «⋯» with «Скачать PDF» | `IconButton icon="fileDown"` at the right edge, name «Скачать PDF: {title}» (`students.lessons.downloadPdf`), `loading`-free, disabled while the bucket cools down (the wait line under the set says it). CORRECTION (test people, round 4): the row «Открыть · Выдать ДЗ · + · PDF» stands first, under the head; «Выдать ДЗ» is grey until the lesson begins (`homeworkTooEarly`, «ДЗ по итогам — после занятия»), the PDF while the set is empty |
-| `PlannerScheduleScreen`, somebody else's lesson | a sheet of one row | ★ `schedule/schedule-lead-sheet.tsx`: title, «когда · 60 мин», leaders and seats (`staffLessonMeta`), one `Button` `fullWidth` in the footer — `schedule.card.lead` (`userCheck`) or `join` (`userPlus`); spinner while it runs, a refusal is said in the sheet, success closes it |
+| `PlannerScheduleScreen`, somebody else's lesson | a sheet of one row | ★ `schedule/schedule-lead-sheet.tsx`: title, «когда · 60 мин» (CORRECTION (102 · 3.3): «когда, 16:00–17:00»), leaders and seats (`staffLessonMeta`), one `Button` `fullWidth` in the footer — `schedule.card.lead` (`userCheck`) or `join` (`userPlus`); spinner while it runs, a refusal is said in the sheet, success closes it |
 | `PlannerLessonsScreen`, a co-leader | «⋯» with «Скачать PDF» | the whole menu §6.3 |
 | `ContentNumberScreen` (developer) | 0–3 rows by what is saved, no «⋯» with none | always «⋯»: «Редактирование темы» (left out only when the editor is the screen below) · «Удалить условие» · «Удалить ответ»; the last two grey with `topics.answerManager.deleteConditionNone` / `deleteAnswerNone` in place of the label |
 
@@ -326,10 +327,10 @@ Now: phone — three cards; tablet — the lesson card over two panels, «Бли
 
 | Screen | Now → target |
 |---|---|
-| `PlannerScheduleScreen` | ✗ the button «Новое занятие» in the header (O4), phone and tablet; no other way to a new lesson here. Empty: `schedule.empty.staff` — its new text says where a lesson is made. Sheets by §6.3, §6.4; `staffActions` keeps only `lead` / `join` / own |
+| `PlannerScheduleScreen` | ✗ the button «Новое занятие» in the header (O4), phone and tablet; no other way to a new lesson here (CORRECTION (102 · 4.3): «Составить» under an empty day). Empty: `schedule.empty.staff` — its new text says where a lesson is made. Sheets by §6.3, §6.4; `staffActions` keeps only `lead` / `join` / own |
 | `PlannerLessonsScreen` | tablet: button and «⋯» by §6.3 |
 | `lessons/lesson-board-view.tsx` | «⋯» by §6.3; «Отказаться» by R9, R10 |
-| student `study/schedule-lesson-sheet.tsx` | an own lesson that is not over always has «Отменить запись»: enabled for `signup === "enrolled"`, else grey with the reason as a caption under it — `card.cancelStarted` (open lesson) / `card.cancelAssigned` (set by the teacher). The rest = |
+| student `study/schedule-lesson-sheet.tsx` | an own lesson that is not over always has «Отменить запись»: enabled for `signup === "enrolled"`, else grey with the reason as a caption under it — `card.cancelStarted` (open lesson) / `card.cancelAssigned` (set by the teacher). CORRECTION (102 · 1.12): a lesson set by the teacher has no such button, `cancelAssigned` has no reader. The rest = |
 
 ### 7.4 Review of a homework — `teacher/card/{use-review.ts, review-tab.tsx, review-photo-gallery.tsx, review-logic.ts, homework-head.tsx}`
 

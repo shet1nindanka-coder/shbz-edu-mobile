@@ -1535,7 +1535,7 @@ export function createTeacherStudents(ctx: MockContext): TeacherStudentsApi {
       // A homework without numbers has nothing to print: the site answers 404 as for a missing one.
       if (store.homeworkNumbers.by("assignmentId", assignment.id).length === 0) throw errors.notFound("homeworkNotFound");
       const answers = part === "answers";
-      // The name the site sends in `filename*`: «ДЗ 1 · Тема — до 12 декабря.pdf», «Ответы — …» for the answers
+      // The name the site sends in `filename*`: «ДЗ 2 · Тема — до 12 декабря.pdf», «Ответы — …» for the answers
       // (`buildHomeworkPrintData` → `homeworkPdfFileNames`, the same as the student's, 93-sync-student §2.10).
       // The label is the document's own — always Russian; the deadline day is that of the downloader's zone.
       const { mainTopicTitle, topicTitle } = q.homeworkTopics(assignment);

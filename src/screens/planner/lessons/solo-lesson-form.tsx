@@ -21,12 +21,12 @@ import { useKeptForm } from '@/services/kept-forms';
 import { makeStyles, useTheme } from '@/theme';
 import { Avatar, Button, Card, ListRow, Panel, Panels, Screen, Segmented, Select, Text, TextArea, useWideTablet, type SelectOption } from '@/ui';
 
-import { EMPTY_SOLO, hasPassed, isSoloDraft, sameForm, type SoloLessonDraft } from '../shared/begun-forms';
+import { EMPTY_SOLO, emptyFor, isBegunLesson, isSoloDraft, reopened, sameForm, type SoloLessonDraft } from '../shared/begun-forms';
 import { FormNotice, type FormNoticeValue } from '../shared/form-notice';
 import { composePickerTopics } from '../shared/lesson-picker-topics';
 import { PickedSummary } from '../shared/picked-summary';
 import { useSectionReveal } from '../shared/use-section-reveal';
-import { LessonWhenFields } from './lesson-when-fields';
+import { LessonWhenFields, type LessonDayProps } from './lesson-when-fields';
 import {
   buildAiLessonInput,
   buildManualLessonInput,
@@ -39,7 +39,7 @@ import {
 import { useCreateLesson } from './use-create-lesson';
 import { useNoticeReveal } from './use-notice-reveal';
 
-export type SoloLessonFormProps = {
+export type SoloLessonFormProps = LessonDayProps & {
   form: LessonNewFormModel;
   header: ReactNode;
   /** Banners above the form (a failed refresh, «ИИ-подбор недоступен»). */
@@ -63,9 +63,10 @@ const NO_SPEED = 0;
  * without a word in it the main button is «Написать просьбу».
  *
  * What has been typed waits for this student (`useKeptForm`): a look at the topics, or a closed app, used to empty the form. Only what is
- * not true any more is left out — a time that has passed, numbers that are gone from the bank.
+ * not true any more is left out — a time that has passed, numbers that are gone from the bank. Opened from a day of the schedule (`day`), the form
+ * has that day and no hour; one that was begun for another day moves to it (`reopened`).
  */
-export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
+export function SoloLessonForm({ form, header, top, day, onPickStart }: SoloLessonFormProps) {
   const styles = useStyles();
   const theme = useTheme();
   // Narrower, two fifths of the window do not hold a field with the name the lesson gets by itself («Математика, понедельник 18:00»).
@@ -84,21 +85,23 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
     () => composePickerTopics(form.composeTopics, settled ? { statusOf, noteOf, isOnLesson, isOnLessonAhead, isGiven } : undefined),
     [form.composeTopics, settled, statusOf, noteOf, isOnLesson, isOnLessonAhead, isGiven],
   );
-  const kept = useKeptForm<SoloLessonDraft>(
-    { member: 'planner', name: 'lesson', id: member.id },
-    { empty: EMPTY_SOLO, isForm: isSoloDraft, isEmpty: (value) => sameForm(value, EMPTY_SOLO) },
-  );
+  const empty = emptyFor(EMPTY_SOLO, day);
+  const kept = useKeptForm<SoloLessonDraft>({ member: 'planner', name: 'lesson', id: member.id }, { empty, isForm: isSoloDraft, isEmpty: (value) => sameForm(value, empty) });
   /** The form as it was sent: it stands under the spinner, and until the page of the lesson is there, though nothing is kept any more. */
   const [sent, setSent] = useState<SoloLessonDraft | null>(null);
   const draft = sent ?? kept.value;
   const { when, mode: chosenMode, note: teacherNote } = draft;
   const change = (patch: Partial<SoloLessonDraft>) => kept.change({ ...patch, studentName: member.name });
-  const changeWhen = (patch: Partial<LessonWhen>) => kept.change((current) => ({ ...current, studentName: member.name, when: { ...current.when, ...patch } }));
+  const changeWhen = (patch: Partial<LessonWhen>) => {
+    kept.change((current) => ({ ...current, studentName: member.name, when: { ...current.when, ...patch } }));
+    if (patch.startsAt !== undefined) onPickStart(patch.startsAt);
+  };
   // Only of a form that was left: a time that passes while it stands open stays in the field, and the button says what to do.
-  const dropPassed = useRef(() => {
-    if (hasPassed(kept.value.when.startsAt, new Date())) changeWhen({ startsAt: '' });
+  const reopen = useRef(() => {
+    const form = reopened(kept.value, { day, now: new Date(), isBegun: isBegunLesson });
+    if (form !== kept.value) kept.change(() => ({ ...form, studentName: member.name }));
   });
-  useEffect(() => dropPassed.current(), []);
+  useEffect(() => reopen.current(), []);
   const inBank = useMemo(() => new Set(topics.flatMap((topic) => topic.numbers.map((number) => number.id))), [topics]);
   const selectedIds = useMemo(() => draft.numberIds.filter((id) => inBank.has(id)), [draft.numberIds, inBank]);
   const [dateOpen, setDateOpen] = useState(false);
@@ -173,7 +176,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
       inset={0}
       style={styles.member}
       // The site's read-only field with «Сменить»: the whole row goes back to the chooser.
-      onPress={() => navigation.replace({ screen: 'planner.lessonNew' })}
+      onPress={() => navigation.replace({ screen: 'planner.lessonNew', day })}
       accessibilityLabel={`${t.studentLabel}: ${member.name}, ${about}. ${t.changeStudent}`}
       disabled={busy}
       testID="lesson-new-student"
@@ -186,6 +189,7 @@ export function SoloLessonForm({ form, header, top }: SoloLessonFormProps) {
       onChange={changeWhen}
       dateOpen={dateOpen}
       onDateOpenChange={setDateOpen}
+      askedDay={day}
       student={member}
       reveal={reveal}
       disabled={busy}

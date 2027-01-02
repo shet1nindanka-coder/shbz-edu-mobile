@@ -67,12 +67,21 @@ test("автоназвание занятия собирается на язык
   assert.equal(lessonDisplayTitle({ ...auto, startsAt: "garbage" }, ru.lessonTitle, "ru", MSK), "Математика");
 });
 
-test("ДЗ: своё название важнее, без него — «ДЗ N · Тема»", () => {
+test("ДЗ: своё название важнее, без него — «ДЗ N · Тема», у первого по теме — без номера (102 · 1.10)", () => {
   assert.equal(homeworkLabel({ title: "Повторение", orderInTopic: 3, mainTopicTitle: "Логарифмы" }, ru.common), "Повторение");
   assert.equal(homeworkLabel({ title: null, orderInTopic: 2, mainTopicTitle: "Логарифмы" }, ru.common), "ДЗ 2 · Логарифмы");
-  assert.equal(homeworkLabel({ title: "  ", orderInTopic: 1, mainTopicTitle: "Дроби" }, ru.common), "ДЗ 1 · Дроби");
   assert.equal(homeworkLabel({ title: null, orderInTopic: 4 }, ru.common), "ДЗ 4");
-  assert.equal(homeworkLabel({ title: null, orderInTopic: 1, mainTopicTitle: "Fractions" }, en.common), "Homework 1 · Fractions");
+  assert.equal(homeworkLabel({ title: null, orderInTopic: 2, mainTopicTitle: "Fractions" }, en.common), "Homework 2 · Fractions");
+
+  // [MOBILE] The first one of a topic has no number, whatever is given after it; its own title stays.
+  assert.equal(homeworkLabel({ title: "  ", orderInTopic: 1, mainTopicTitle: "Дроби" }, ru.common), "ДЗ · Дроби");
+  assert.equal(homeworkLabel({ title: null, orderInTopic: 1, mainTopicTitle: "Fractions" }, en.common), "Homework · Fractions");
+  assert.equal(homeworkLabel({ title: "Контрольная", orderInTopic: 1, mainTopicTitle: "Дроби" }, ru.common), "Контрольная");
+  // … without a topic (removed, not known) the word alone, with nothing hanging after it.
+  assert.equal(homeworkLabel({ title: null, orderInTopic: 1 }, ru.common), "ДЗ");
+  assert.equal(homeworkLabel({ title: null, orderInTopic: 1, mainTopicTitle: " " }, en.common), "Homework");
+  // A name of a topic is text of a person: nothing of it is taken for a template.
+  assert.equal(homeworkLabel({ title: null, orderInTopic: 1, mainTopicTitle: "Ряд {n}" }, ru.common), "ДЗ · Ряд {n}");
 });
 
 test("ДЗ: тема рядом с подписью не повторяется", () => {
@@ -84,6 +93,13 @@ test("ДЗ: тема рядом с подписью не повторяется"
   const many = { ...auto, topicTitle: "Логарифмы, Дроби" };
   assert.equal(homeworkLabelTopics(many), "Логарифмы, Дроби");
   assert.equal(homeworkLabelWithTopics(many, ru.common), "ДЗ 2 · Логарифмы, Дроби");
+
+  // [MOBILE] The first one of its topic: every topic, and no number (102 · 1.10).
+  assert.equal(homeworkLabelWithTopics({ ...auto, orderInTopic: 1 }, ru.common), "ДЗ · Логарифмы");
+  assert.equal(homeworkLabelWithTopics({ ...many, orderInTopic: 1 }, ru.common), "ДЗ · Логарифмы, Дроби");
+  assert.equal(homeworkLabelWithTopics({ ...auto, orderInTopic: 1, mainTopicTitle: "", topicTitle: "" }, ru.common), "ДЗ");
+  // A given homework is then called as its draft was: one name from the draft to the pupil.
+  assert.equal(homeworkLabelWithTopics({ ...auto, orderInTopic: 1 }, ru.common), homeworkDraftAutoTitle("Логарифмы", ru.apiPlanner.homeworkPlans));
 
   // Своё название тем не содержит — тема нужна.
   const own = { ...auto, title: "Повторение" };

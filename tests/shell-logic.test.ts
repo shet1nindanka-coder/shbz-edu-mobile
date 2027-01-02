@@ -287,7 +287,7 @@ describe("rows of the bell (97-sync-student-shell §2.12)", () => {
   it("figures do not stay alone at the end or the start of a line", () => {
     const shown = heldText("ДЗ 2 · Логарифмы · автопроверка: верно — 5, вам на проверку — 2").replaceAll("\u00a0", "_");
     assert.equal(shown, "ДЗ_2_· Логарифмы_· автопроверка: верно_—_5, вам на проверку_—_2");
-    assert.equal(heldText("ДЗ 1 · Дроби · 3 фото ждут проверки").replaceAll("\u00a0", "_"), "ДЗ_1_· Дроби_· 3_фото ждут проверки");
+    assert.equal(heldText("ДЗ · Дроби · 3 фото ждут проверки").replaceAll("\u00a0", "_"), "ДЗ_· Дроби_· 3_фото ждут проверки");
     // Полина, round 3: «Доска занятия «Открытое занятие ·» and the topic on the next line.
     const title = (text: string, narrow = true) => heldTitle(text, narrow).replaceAll("\u00a0", "_");
     assert.equal(title("Доска занятия «Открытое занятие · Производная» сохранена", false), "Доска занятия «Открытое занятие_·_Производная» сохранена");
@@ -406,7 +406,7 @@ describe("who a person is, beside his name", () => {
 // Round 1 of the test people (26.12.2026): «верно — 1, перерешать — 0. Обновлено статусов: 1» named no homework.
 describe("rows of a student's bell", () => {
   const homeworks = new Map<string, BellHomework>([
-    ["hw_1", { label: "ДЗ 1 · Квадратные функции", named: false }],
+    ["hw_1", { label: "ДЗ · Квадратные функции", named: false }],
     ["hw_2", { label: "Логарифмы: повторить ошибки", named: true }],
   ]);
   const zone = fixedOffsetZone(180);
@@ -437,7 +437,7 @@ describe("rows of a student's bell", () => {
   it("a finished check names the homework and counts what came of it, without zeros", () => {
     // Round 2: «верно 1» was read as «№ 1» and as «only one is right». Софья, round 9: and it is «с ошибками» on the page.
     const mixed = row("homework-checked", { correct: 1, incorrect: 1, uncertain: 1, applied: 2 });
-    assert.deepEqual(said(mixed), ["ДЗ 1 · Квадратные функции", "Проверено: 1 номер засчитан, 1 перерешать, 1 проверит учитель"]);
+    assert.deepEqual(said(mixed), ["ДЗ · Квадратные функции", "Проверено: 1 номер засчитан, 1 перерешать, 1 проверит учитель"]);
     assert.equal(said(mixed, [mixed], "en")[1], "Checked: 1 problem done, 1 to redo, 1 for the teacher");
     assert.equal(said(row("homework-checked", { correct: 2, incorrect: 0, uncertain: 0, applied: 0 }))[1], "Проверено: 2 номера засчитано");
     assert.equal(said(row("homework-checked", { correct: 0, incorrect: 5, uncertain: 0, applied: 0 }))[1], "Проверено: 5 номеров перерешать");
@@ -451,7 +451,7 @@ describe("rows of a student's bell", () => {
     const last = row("homework-checked", result);
     const other = row("homework-checked", result, "hw_2", null, 5);
     const rows = [other, last, older];
-    const known = (...checks: { at: string; summary: string | null; completed: boolean }[]) => new Map(homeworks).set("hw_1", { label: "ДЗ 1 · Квадратные функции", named: false, checks });
+    const known = (...checks: { at: string; summary: string | null; completed: boolean }[]) => new Map(homeworks).set("hw_1", { label: "ДЗ · Квадратные функции", named: false, checks });
     const body = (item: Row, facts: Map<string, BellHomework>, locale: "ru" | "en" = "ru") => said(item, rows, locale, facts)[1];
     const both = known({ at: at(0), summary: "Верно: 121", completed: true }, { at: at(-20), summary: "Верно: 113 · На фото не нашли: 121", completed: false });
     assert.equal(body(last, both), "Верно: 121 · ДЗ выполнено");
@@ -470,7 +470,7 @@ describe("rows of a student's bell", () => {
     const last = row("homework-checked", result);
     const check = (minutes: number, unnamed: boolean, completed = false) => ({ at: at(minutes), summary: "Верно: 010208", completed, unnamed });
     const body = (item: Row, checks: BellHomework["checks"], rows: Row[] = [last, older], left = { left: 8, total: 10 }) =>
-      studentRowText(item, { rows, homeworks: new Map([["hw_1", { label: "ДЗ 1", named: false, checks, left }]]), homeworksAsOf: NOON + 60_000, ...nothing, texts: textsOf("ru"), locale: "ru", zone }).body;
+      studentRowText(item, { rows, homeworks: new Map([["hw_1", { label: "ДЗ", named: false, checks, left }]]), homeworksAsOf: NOON + 60_000, ...nothing, texts: textsOf("ru"), locale: "ru", zone }).body;
     assert.equal(body(last, [check(0, true), check(-20, true)]), "Верно: 010208 · осталось 8 из 10");
     assert.equal(body(older, [check(0, true), check(-20, true)]), "Верно: 010208");
     assert.equal(body(last, [check(0, false)]), "Верно: 010208");
@@ -491,7 +491,7 @@ describe("rows of a student's bell", () => {
   });
 
   it("a new homework is told by its name, the rest stay the server's words", () => {
-    assert.deepEqual(said(row("homework-assigned", { variant: "assigned" })), ["Новое: ДЗ 1 · Квадратные функции", "Текст сервера"]);
+    assert.deepEqual(said(row("homework-assigned", { variant: "assigned" })), ["Новое: ДЗ · Квадратные функции", "Текст сервера"]);
     assert.deepEqual(said(row("homework-assigned", { variant: "assigned" }, "hw_2")), ["Новое ДЗ: Логарифмы: повторить ошибки", "Текст сервера"]);
     for (const kept of [
       row("homework-assigned", { variant: "deadline" }),
@@ -513,8 +513,8 @@ describe("rows of a student's bell", () => {
     const set = row("homework-assigned", { variant: "assigned", numbers: "112, 113", deadlineAt: "2026-12-28T17:00:00.000Z" }, "hw_1", null, -600);
     const edit = (params: Row["params"], assignmentId = "hw_1") => row("homework-assigned", { variant: "edited", deadlineAt: "2026-12-28T17:00:00.000Z", ...params }, assignmentId);
     const added = edit({ addedNumbers: "121" });
-    assert.deepEqual(said(added, [added, set]), ["Изменено: ДЗ 1 · Квадратные функции", "Добавлен № 121"]);
-    assert.deepEqual(said(added, [added, set], "en"), ["Changed: ДЗ 1 · Квадратные функции", "Added No. 121"]);
+    assert.deepEqual(said(added, [added, set]), ["Изменено: ДЗ · Квадратные функции", "Добавлен № 121"]);
+    assert.deepEqual(said(added, [added, set], "en"), ["Changed: ДЗ · Квадратные функции", "Added No. 121"]);
     const both = edit({ addedNumbers: "121", removedNumbers: "010205", deadlineAt: "2026-12-30T17:00:00.000Z" });
     // Полина, round 4: «срок 30 декабря в 20:00» here, «до среды, 20:00» everywhere else.
     assert.equal(said(both, [both, set])[1], "Добавлен № 121 · убран № 010205 · новый срок — до ср, 30 декабря, 20:00");
@@ -529,7 +529,7 @@ describe("rows of a student's bell", () => {
   it("the deadline of a homework and of the PDF of a whiteboard are written as in the lists", () => {
     const params = { variant: "assigned", numbers: "204, 207", count: 2, deadlineAt: "2026-12-30T17:00:00.000Z" };
     const set = row("homework-assigned", params);
-    assert.deepEqual(said(set), ["Новое: ДЗ 1 · Квадратные функции", "Номера 204, 207 · до ср, 30 декабря, 20:00"]);
+    assert.deepEqual(said(set), ["Новое: ДЗ · Квадратные функции", "Номера 204, 207 · до ср, 30 декабря, 20:00"]);
     assert.equal(said(set, [set], "en")[1], "Problems 204, 207 · due Wed 30 December, 20:00");
     assert.equal(said(row("homework-assigned", { ...params, numbers: "204", count: 1, deadlineAt: null }))[1], "Номер 204");
     // Its deadline has been set later: the title is the server's.
@@ -743,6 +743,17 @@ describe("rows of a student's bell", () => {
       const letIn = { ...about("lesson-join-decided", { decision: "approve" }), target: { screen: "student.lesson" as const } };
       assert.deepEqual(leads(letIn, know([])), { screen: "student.lesson" });
     });
+
+    // Two of his lessons at one hour (102 · 4.14): the tab opened the one that had begun first, whatever the row was about.
+    it("«Тебя пустили» leads into that very lesson, when the phone knows which it is", () => {
+      const letIn = { ...about("lesson-join-decided", { decision: "approve", startsAt: FRIDAY }), target: { screen: "student.lesson" as const } };
+      const mine = lesson({ startsAt: FRIDAY });
+      const beside = lesson({ id: "les_2", startsAt: FRIDAY, title: "Информатика", autoTitle: false, nameNearTime: "Информатика" });
+      assert.deepEqual(leads(letIn, know([beside, mine]), [letIn]), { screen: "student.lesson", lesson: "les_1" });
+      // The schedule is not read, or has two of that name at that hour: the plain tab, which asks itself.
+      assert.deepEqual(leads(letIn, know(undefined), [letIn]), { screen: "student.lesson" });
+      assert.deepEqual(leads(letIn, know([mine, { ...mine, id: "les_3" }]), [letIn]), { screen: "student.lesson" });
+    });
   });
 
   // Саша, round 5: Игорь had taken the homework back, and the bell went on calling to «Номер 226 · до ср, 30 декабря, 20:00».
@@ -833,17 +844,17 @@ describe("rows of a student's bell", () => {
 
   // Софья, round 9: «с ошибками — 1», and nothing of the number that was not done.
   it("«Учитель проверил ДЗ» says what is left while something is", () => {
-    const told = (minutes: number): Row => ({ ...row("homework-reviewed", { solved: 0, mistakes: 1, unsolved: 0 }, "hw_1", null, minutes), body: "ДЗ 1 · Квадратные функции: с ошибками — 1" });
+    const told = (minutes: number): Row => ({ ...row("homework-reviewed", { solved: 0, mistakes: 1, unsolved: 0 }, "hw_1", null, minutes), body: "ДЗ · Квадратные функции: с ошибками — 1" });
     const last = told(0);
     const body = (item: Row, left: BellHomework["left"] | undefined, homeworksAsOf: number | undefined = NOON + 60_000, locale: "ru" | "en" = "ru") =>
-      studentRowText(item, { rows: [last, told(-60)], homeworks: new Map([["hw_1", { label: "ДЗ 1", named: false, left }]]), homeworksAsOf, ...nothing, texts: textsOf(locale), locale, zone }).body;
-    assert.equal(body(last, { left: 1, total: 2 }), "ДЗ 1 · Квадратные функции: с ошибками — 1 · осталось 1 из 2");
-    assert.equal(body(last, { left: 1, total: 2 }, undefined, "en"), "ДЗ 1 · Квадратные функции: с ошибками — 1 · 1 of 2 left");
+      studentRowText(item, { rows: [last, told(-60)], homeworks: new Map([["hw_1", { label: "ДЗ", named: false, left }]]), homeworksAsOf, ...nothing, texts: textsOf(locale), locale, zone }).body;
+    assert.equal(body(last, { left: 1, total: 2 }), "ДЗ · Квадратные функции: с ошибками — 1 · осталось 1 из 2");
+    assert.equal(body(last, { left: 1, total: 2 }, undefined, "en"), "ДЗ · Квадратные функции: с ошибками — 1 · 1 of 2 left");
     for (const silent of [body(last, { left: 0, total: 2 }), body(last, undefined), body(last, { left: 1, total: 2 }, NOON - 1), body(told(-60), { left: 1, total: 2 })])
-      assert.equal(silent, "ДЗ 1 · Квадратные функции: с ошибками — 1", "done, not read, read before the teacher had looked, an older row of it");
+      assert.equal(silent, "ДЗ · Квадратные функции: с ошибками — 1", "done, not read, read before the teacher had looked, an older row of it");
     // Саша, round 10: his own new result came after it, and the old row took the figure of now.
-    const since = studentRowText(last, { rows: [row("homework-checked", { correct: 1 }, "hw_1", null, 1), last], homeworks: new Map([["hw_1", { label: "ДЗ 1", named: false, left: { left: 1, total: 2 } }]]), homeworksAsOf: NOON + 3_600_000, ...nothing, texts: textsOf("ru"), locale: "ru", zone });
-    assert.equal(since.body, "ДЗ 1 · Квадратные функции: с ошибками — 1");
+    const since = studentRowText(last, { rows: [row("homework-checked", { correct: 1 }, "hw_1", null, 1), last], homeworks: new Map([["hw_1", { label: "ДЗ", named: false, left: { left: 1, total: 2 } }]]), homeworksAsOf: NOON + 3_600_000, ...nothing, texts: textsOf("ru"), locale: "ru", zone });
+    assert.equal(since.body, "ДЗ · Квадратные функции: с ошибками — 1");
   });
 
   // Анна, round 2: she marked the homework, and «Даша прислала решение» still called her to it.

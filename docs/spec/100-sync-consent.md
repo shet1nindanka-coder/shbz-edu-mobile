@@ -77,7 +77,7 @@ settings and the teacher's line do not depend on the switch: they show the answe
 | Homework all marked | as now | as now | only the past check, if it found something |
 | Lesson, hand-in | checked | asks first, then checked or not | accepted at once, «посмотрит учитель» (`student.notCheckedComment`); the line over the numbers is `summaryTeacher` |
 | Whiteboard, «Сдать решение» | as now | asks first | the tool is there; more than one number → he picks it himself, without `chooseHint`; toast `submit.doneUnchecked` |
-| Number, home, calendar, streak | as now | as now | `student.numberCard.statusHintTeacher`, `student.weekly.igniteTeacher`, `keepAliveTeacher`; `showsHandedIn(…, aiChecks = mode ≠ off)` |
+| Number, home, calendar, streak | as now | as now | `student.numberCard.statusHintTeacher` (CORRECTION (102 · 9.12): only before his first hand-in), `student.weekly.igniteTeacher`, `keepAliveTeacher`; `showsHandedIn(…, aiChecks = mode ≠ off)` |
 | Pupil's settings | sentence + `st.turnOff` | sentence + `st.turnOn` | sentence; `st.turnOn` only when the «no» is his own |
 | Teacher: AI picks and edits | with the pupil's file | **by the wish alone**: `byNoteOnly` stands at the field, no speed, an empty wish cannot be sent | same as `ask` |
 | Teacher: «Коротко от ИИ» | as now | an old summary stays readable, «Обновить» is off with `portrait.noConsent`; without one no card | same as `ask` |

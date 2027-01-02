@@ -13,7 +13,7 @@ const VLADIVOSTOK = fixedOffsetZone(600);
 
 test("homeworkPdfFileNames: подпись ДЗ и срок, а не дата выдачи (QA 09.12.2026)", () => {
   const info = {
-    title: "ДЗ 1 · Линейные уравнения",
+    title: "ДЗ · Линейные уравнения",
     deadlineAt: new Date("2026-12-12T23:59:00+03:00"),
     createdAt: new Date("2026-12-09T01:26:00+03:00"),
     timeZone: MSK
@@ -21,11 +21,11 @@ test("homeworkPdfFileNames: подпись ДЗ и срок, а не дата в
 
   assert.deepEqual(homeworkPdfFileNames(info, false), {
     ascii: "dz-do-2026-12-12.pdf",
-    utf8: "ДЗ 1 · Линейные уравнения — до 12 декабря.pdf"
+    utf8: "ДЗ · Линейные уравнения — до 12 декабря.pdf"
   });
   assert.deepEqual(homeworkPdfFileNames(info, true), {
     ascii: "otvety-dz-do-2026-12-12.pdf",
-    utf8: "Ответы — ДЗ 1 · Линейные уравнения — до 12 декабря.pdf"
+    utf8: "Ответы — ДЗ · Линейные уравнения — до 12 декабря.pdf"
   });
   // Срок — по часам скачивающего: 23:59 по Москве во Владивостоке уже 13-е.
   assert.equal(homeworkPdfFileNames({ ...info, timeZone: VLADIVOSTOK }, false).utf8.endsWith("до 13 декабря.pdf"), true);

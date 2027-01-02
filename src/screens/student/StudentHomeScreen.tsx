@@ -19,7 +19,7 @@ import { usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, EmptyState, ListCard, ListRow, LoadingState, Notice, Panel, Panels, Screen, TextButton } from '@/ui';
 
-import { HOME_TAB, shownTopics, upcomingHomeworks } from './study/home-model';
+import { HOME_TAB, countedTotal, shownTopics, upcomingHomeworks } from './study/home-model';
 import { IgniteCard } from './study/ignite-card';
 import { ProgressCard } from './study/progress-card';
 import { RefreshError, staleDataFailure } from './study/refresh-error';
@@ -45,8 +45,8 @@ const NO_TOPICS: readonly StudentProgressTopicDto[] = [];
  * From the top: the lessons he has asked to be let into, while the teacher has not answered; the next lesson (the one after it
  * within a week under a hairline) — a press on either opens the lesson's window over this page; then either «С чего
  * начать» for a newcomer — no homework, no marks, no streak — or the nearest homeworks, the very rows of «дз» (`HomeworkCard`:
- * «фото не сдано · до вторника», «Проверяется…», «1/3»; what is to be handed in next stands first, the overdue ones last), then
- * «Просрочено: 2», which leads to those, and «Все ДЗ» when not every homework fits, the week and «Мой прогресс» by topic, on a phone six of them first
+ * «фото не сдано · до вторника», «Проверяется…», «1/3»; the overdue ones first, two of them at most while another is ahead, 102 · 1.8), then
+ * «Просрочено: 3», while one of those is not among them, and «Все ДЗ» when not every homework fits, the week and «Мой прогресс» by topic, on a phone six of them first
  * (`shownTopics`; `IgniteCard` until there is a mark). Nothing stands
  * above a card (98 §3.7): the lesson and the homeworks explain themselves, the week and the progress have their titles inside.
  *
@@ -114,7 +114,10 @@ export function StudentHomeScreen() {
   const { upcoming, more, asks } = upcomingHomeworks(assignments, now, waiting, unsent);
   const flame = flameTexts(
     dict.student.weekly,
-    { keepAlive: m.student.home.keepAliveAtLesson, igniteToday: m.student.home.igniteAtLesson },
+    {
+      ofNew: { keepAlive: m.student.home.keepAliveNew, igniteToday: m.student.home.igniteNew },
+      atLesson: { keepAlive: m.student.home.keepAliveAtLesson, igniteToday: m.student.home.igniteAtLesson },
+    },
     { hasHomework: asks, byTeacher: aiMode === 'off' },
   );
   // As the clock has them: without a connection a lesson that is over went on being «Идёт сейчас».
@@ -140,7 +143,7 @@ export function StudentHomeScreen() {
   // What a page without a homework calls to is in the schedule: its first button would become another one under the finger.
   const settled = Boolean(homeworks.data) && !progress.isPending && !streak.isPending && !(assignments.length === 0 && schedule.isPending);
 
-  const openLesson = () => navigation.open({ screen: 'student.lesson' });
+  const openLesson = (lessonId: string) => navigation.open({ screen: 'student.lesson', lesson: lessonId });
   const openHomeworks = () => navigation.open({ screen: 'student.homeworks' });
   const openHomework = (homework: HomeworkSummaryDto) => navigation.open({ screen: 'student.homework', assignmentId: homework.id });
 
@@ -210,7 +213,7 @@ export function StudentHomeScreen() {
   const allHomeworks = (inset?: number) =>
     more ? (
       <>
-        {/* A row of its own: in one row with «Все ДЗ» the red words led to the top of the list, and the overdue ones are at its end (Илья, round 10). */}
+        {/* A row of its own: in one row with «Все ДЗ» the red words did not say which of the two it leads to (Илья, round 10). */}
         {more.overdue > 0 ? (
           <ListRow
             title={format(dict.student.upcoming.overdueCount, { n: more.overdue })}
@@ -241,7 +244,7 @@ export function StudentHomeScreen() {
   const topics = progress.data?.topics ?? NO_TOPICS;
   const few = theme.tablet || allTopics ? { shown: topics, hidden: 0 } : shownTopics(topics, assignments, now);
   const progressCard = progress.data ? (
-    <ProgressCard topics={few.shown} hidden={few.hidden} onShowAll={() => setAllTopics(true)} onOpenTopic={topicSheet.open} testID="home-progress" />
+    <ProgressCard topics={few.shown} total={countedTotal(topics)} hidden={few.hidden} onShowAll={() => setAllTopics(true)} onOpenTopic={topicSheet.open} testID="home-progress" />
   ) : isLoadFailed(progress) ? (
     <Notice
       tone="error"

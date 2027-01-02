@@ -22,7 +22,7 @@ export type LessonDetailProps = {
   /** The lesson with the in-flight results applied. */
   lesson: TeacherStudentLesson;
   studentName: string;
-  /** «пт, 18 декабря, 18:30 · 60 мин · Завершено»: part of the accessible name of «Открыть». */
+  /** «пт, 18 декабря, 18:30 · до 19:30 · Завершено»: part of the accessible name of «Открыть». */
   meta: string;
   /** The clock of the card. */
   now: number;

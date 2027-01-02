@@ -822,7 +822,7 @@ For every student owned by the teacher (`User.teacherId = teacher.id`):
 
 ### 4.9 Interface preference rules
 
-See §1.5.1. Additional: language is independent of the account and survives logout; theme and hints likewise. Defaults on a fresh install: `ru`, `system`, hints `off`.
+See §1.5.1. Additional: language is independent of the account and survives logout; theme and hints likewise. Defaults on a fresh install: `ru`, `system`, hints `off` (CORRECTION (102 · 1.4): a pupil who has done nothing yet gets them on).
 
 ### 4.10 Profile rules
 

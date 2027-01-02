@@ -780,7 +780,7 @@ describe("rules: limiter (90-addendum-3 §9, 90-addendum-6 §7.3)", () => {
     assert.equal(mock.store.limiterBuckets.get("api:homework-plan|usr_anna")!.hits, 12);
 
     // A limit that lives in the settings is read on every call.
-    assert.equal(limits.check("api:homework-checks", "usr_ilya").remaining, 9);
+    assert.equal(limits.check("api:homework-checks", "usr_ilya").remaining, 29, "thirty an hour in the demo school (102 · 10.3)");
     mock.store.patchSettings({ aiPerStudentHourlyLimit: 1 });
     assert.equal(limits.check("api:homework-checks", "usr_ilya").allowed, false);
     // An explicit identifier and a custom text.

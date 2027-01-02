@@ -6,7 +6,6 @@ import { failedActionText, hasErrorCode, isNetworkError, useApi } from '@/api';
 import type { StudentCreateInput } from '@/api/types';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { composeStudentName, suggestStudentLogin } from '@/domain/login-suggest';
-import { createPasswordSeed, passwordFromSeed, type PasswordSeed } from '@/domain/password-generate';
 import { MAX_PASSWORD_LENGTH } from '@/domain/password-policy';
 import { MAX_LOGIN_LENGTH, MAX_USER_NAME_LENGTH } from '@/domain/text';
 import { useI18n } from '@/i18n';
@@ -14,7 +13,7 @@ import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
 import { BottomSheet, Button, Notice, Text, TextButton, TextField } from '@/ui';
 
-import { canSubmitTeacherStudentForm } from './account-form';
+import { canSubmitTeacherStudentForm, suggestedPassword } from './account-form';
 import type { CreatedCredentials } from './credentials-sheet';
 import { invalidateStudents } from './invalidate-students';
 import { PasswordFeedback } from './password-feedback';
@@ -34,10 +33,10 @@ const NAME_PART_MAX = Math.floor(MAX_USER_NAME_LENGTH / 2);
 
 /**
  * "Add a student" (the site's `StudentCreateForm`, owner decisions 01.12 / 09.12.2026): the teacher types the
- * first and the last name; the login («фамилия.имя» in Latin letters) and a readable password fill themselves
- * in AS THE NAME IS TYPED and can be corrected. The password is built from one random `PasswordSeed` drawn when
- * the form is first used («Bekuma-4725», with the surname «Smirnova-beku4725»), so it does not jump on every
- * letter; «Другой пароль» draws a new seed. A password the teacher typed himself is not overwritten. A suggested
+ * first and the last name; the login («фамилия.имя» in Latin letters) and a short password fill themselves
+ * in AS THE NAME IS TYPED and can be corrected. The password («beho6245», `shortPassword`) is drawn at the first
+ * letter and stays as it is while the rest is typed: a teacher may be writing it down already. «Другой пароль»
+ * draws another. A password the teacher typed himself is not overwritten. A suggested
  * login that is taken is replaced by the server with a numbered one (`loginAuto`), so the credentials sheet
  * shows the FINAL login. The password stays plain text on purpose: the teacher dictates it. The name fields
  * show the «287 / 300» counter by themselves (`maxLength`).
@@ -57,8 +56,8 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
   // Until the teacher edits a field, it follows the name.
   const [loginEdited, setLoginEdited] = useState(false);
   const [passwordEdited, setPasswordEdited] = useState(false);
-  // The random part of the suggested password: drawn once, kept while the name is typed (`passwordFromSeed`).
-  const passwordSeed = useRef<PasswordSeed | null>(null);
+  // The suggestion he has been shown: kept while the name is typed, also when the whole name is wiped and typed again.
+  const suggestion = useRef<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   // `409 exists` is about one field: shown under the login until it is edited.
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -66,30 +65,44 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
   const lastNameRef = useRef<TextInputInstance>(null);
   const fullName = composeStudentName(firstName, lastName);
 
-  /**
-   * The site's `passwordFor`: empty without a name; the surname enters the password only once it is typed
-   * (else «Test-…» would turn into the surname later). The seed is drawn on first use.
-   */
-  const passwordFor = (nextFirst: string, nextLast: string): string => {
-    if (!nextFirst.trim() && !nextLast.trim()) return '';
-    passwordSeed.current ??= createPasswordSeed(secureRandomInt);
-    return passwordFromSeed(nextLast.trim() ? composeStudentName(nextFirst, nextLast) : '', passwordSeed.current);
+  /** Empty without a name; the same one until the name or the login becomes that very word (`suggestedPassword`). */
+  const passwordFor = (name: string, nextLogin: string): string => {
+    if (!name) return '';
+    suggestion.current = suggestedPassword(suggestion.current, { name, login: nextLogin }, secureRandomInt);
+    return suggestion.current;
   };
 
   const changeName = (nextFirst: string, nextLast: string) => {
     setFirstName(nextFirst);
     setLastName(nextLast);
+    const name = composeStudentName(nextFirst, nextLast);
+    const nextLogin = loginEdited ? login : name ? suggestStudentLogin(nextFirst, nextLast, secureRandomInt) : '';
     if (!loginEdited) {
-      setLogin(composeStudentName(nextFirst, nextLast) ? suggestStudentLogin(nextFirst, nextLast, secureRandomInt) : '');
+      setLogin(nextLogin);
       setLoginError(null);
     }
-    if (!passwordEdited) setPassword(passwordFor(nextFirst, nextLast));
+    if (!passwordEdited) setPassword(passwordFor(name, nextLogin));
   };
 
-  /** «Другой пароль»: a new random part for the same name; a typed password is replaced. */
+  const changeLogin = (value: string) => {
+    setLogin(value);
+    // Cleared completely: the login follows the name again.
+    setLoginEdited(value !== '');
+    setLoginError(null);
+    if (!passwordEdited && password) setPassword(passwordFor(fullName, value));
+  };
+
+  const changePassword = (value: string) => {
+    setPassword(value);
+    setPasswordEdited(value !== '');
+    // Emptied by hand: he did not want that one.
+    if (value === '') suggestion.current = null;
+  };
+
+  /** «Другой пароль»: a typed password is replaced, too. */
   const anotherPassword = () => {
-    passwordSeed.current = createPasswordSeed(secureRandomInt);
-    setPassword(passwordFor(firstName, lastName));
+    suggestion.current = null;
+    setPassword(passwordFor(fullName, login));
     setPasswordEdited(false);
   };
 
@@ -100,7 +113,7 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
     setPassword('');
     setLoginEdited(false);
     setPasswordEdited(false);
-    passwordSeed.current = null;
+    suggestion.current = null;
     setFormError(null);
     setLoginError(null);
   };
@@ -144,7 +157,7 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
   const submit = () => {
     if (!canSubmit || inFlight.current) return;
     // A password cleared by hand is suggested again on submit (the site's `password || passwordFor(…)`).
-    const finalPassword = password || passwordFor(firstName, lastName);
+    const finalPassword = password || passwordFor(fullName, login);
     if (!finalPassword) return;
     inFlight.current = true;
     setFormError(null);
@@ -218,12 +231,7 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
           label={t.login}
           value={login}
           placeholder={t.autoPlaceholder}
-          onChangeText={(value) => {
-            setLogin(value);
-            // Cleared completely: the login follows the name again.
-            setLoginEdited(value !== '');
-            setLoginError(null);
-          }}
+          onChangeText={changeLogin}
           error={loginError}
           keyboardType="email-address"
           autoCapitalize="none"
@@ -240,10 +248,7 @@ export function CreateStudentSheet({ visible, onClose, onCreated, onClosed }: Cr
             label={t.password}
             value={password}
             placeholder={t.autoPlaceholder}
-            onChangeText={(value) => {
-              setPassword(value);
-              setPasswordEdited(value !== '');
-            }}
+            onChangeText={changePassword}
             // Plain text on purpose (the teacher dictates it), and nothing may offer to save or fill it.
             autoCapitalize="none"
             autoCorrect={false}

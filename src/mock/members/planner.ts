@@ -47,6 +47,7 @@ import { AI_QUEUES, ATTENDANCE_STATUSES, LESSON_ITEM_RESULTS, LIMITS, aiBudgetLi
 import { teacherPlanDailyLimit } from "@/domain/ai-personal-limits";
 import { estimateModelCostRub } from "@/domain/ai-pricing";
 import { homeworkDraftAutoTitle, lessonAutoTitle } from "@/domain/auto-title";
+import { calendarWeeks, drawnSpan } from "@/domain/calendar-weeks";
 import { planHomeworkEdit } from "@/domain/homework-edit";
 import { daysUntil, normalizeHomeworkParams } from "@/domain/homework-plan";
 import { homeworkPlanList } from "@/domain/homework-plan-list";
@@ -81,7 +82,7 @@ import { planErrorValue, planSelectionCounts } from "@/domain/plan-error";
 import { planItemsOverLimit } from "@/domain/plan-items-limit";
 import { isPlanRunning } from "@/domain/plan-state";
 import { clippedText, isStorableDate } from "@/domain/storable";
-import { countByDay, daySpan, monthSpan, parseScheduleAddress, type TimeSpan } from "@/domain/schedule-address";
+import { countByDay, daySpan, parseScheduleAddress, type TimeSpan } from "@/domain/schedule-address";
 import { matchesUserSearch, nextStudentListShow, parseStudentListParams, resolveStudentListScope } from "@/domain/student-list";
 import { DEVICE_ZONE, nextZonedMidnight, zonedDayKey, zonedDayStart } from "@/domain/time-zone";
 import { getDictionary } from "@/i18n/get-dictionary";
@@ -1881,6 +1882,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
           createdAt: plan.createdAt,
           topicTitle: q.topic(plan.topicId)?.title ?? null,
           participantsCount: participants.length,
+          studentNames: q.participants(plan.id).map((participant) => studentName(participant.studentId)),
           ...planSelectionCounts(participants),
           issuedCount: participants.filter((participant) => participant.issuedAssignmentId !== null).length,
           // The size of the set stands in the row of one student only: the sets of several differ.
@@ -2266,6 +2268,9 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
       const day = daySpan(address.dayKey, DEVICE_ZONE);
       const inSpan = (span: TimeSpan) => (lesson: Lesson) => startOf(lesson) >= span.from.getTime() && startOf(lesson) < span.to.getTime();
       const inDay = inSpan(day);
+      // [MOBILE] The whole drawn grid, not the month alone: 2 January stands pale in the last week of December, and its lesson has a dot there (102 · 4.9).
+      const drawn = drawnSpan(calendarWeeks(address.month));
+      const inGrid = inSpan({ from: daySpan(drawn.from, DEVICE_ZONE).from, to: daySpan(drawn.to, DEVICE_ZONE).to });
       const lessons = store.lessons.filter((lesson) => lesson.kind === "LESSON" && lesson.startsAt !== null).sort(byStart);
       // Running and coming ones; the running stand first by themselves — they started earlier.
       const ahead = lessons.filter((lesson) => !inDay(lesson) && deriveScheduledLessonStatus(lesson, now) !== "FINISHED");
@@ -2274,7 +2279,7 @@ export function createPlanner(ctx: MockContext): TeacherPlannerApi {
         day: address.dayKey,
         month: `${address.month.year}-${String(address.month.monthIndex + 1).padStart(2, "0")}`,
         counts: countByDay(
-          lessons.filter(inSpan(monthSpan(address.month, DEVICE_ZONE))).map((lesson) => ({ startsAt: new Date(startOf(lesson)), count: 1 })),
+          lessons.filter(inGrid).map((lesson) => ({ startsAt: new Date(startOf(lesson)), count: 1 })),
           DEVICE_ZONE,
         ),
         lessons: lessons

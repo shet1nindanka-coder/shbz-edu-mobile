@@ -158,7 +158,7 @@ exists.
 | «Отказаться» (leave as co-leader) | schedule sheet only | also on the board, in «Управление занятием»: `!D && !primary && isOpen && startsAt && deriveScheduledLessonStatus === "PLANNED"` | `manage.canLeave` → `releaseLessonLead` |
 | Set an item result | any time | not before the start (`409`) | toggle hidden while `PLANNED` (unless set) |
 | Attendance chip | shown when not PLANNED | unchanged (hidden before start) | unchanged |
-| «Перенести» (move) | the board's «no time» block only | any leader / D while `startsAt && status === "PLANNED"` | board «⋯» → move sheet (§2.7.3) |
+| «Перенести» (move) | the board's «no time» block only | any leader / D while `startsAt && status === "PLANNED"` | board «⋯» → move sheet (§2.7.3). CORRECTION (102 · 3.1): in the one lesson menu of every list, until the minute of the start by the clock; later the row is grey |
 | «Доска» (whiteboard) | — | when `startsAt && whiteboardPhase(lesson, now) === "open"` (30 min before start … 1 h after end) | board header button (§2.7.1) |
 | Finish | ACTIVE | unchanged | unchanged |
 

@@ -8,12 +8,11 @@ import { textOf } from './support/tree';
 
 const ILYA = 'ilya@example.com';
 const MEANING = '«С ошибками» — решено, но не с первого раза или с недочётами.';
-const WHO_MARKS = 'Отметки ставит автопроверка по фото';
 
 const textAt = (app: AppHandle, testID: string) => textOf(byTestId(app, testID)!).replaceAll('\u00a0', ' ');
 
 describe('what «с ошибками» means', () => {
-  it('stands under the mark of a yellow number; who sets the marks is said with the hints off too, as on the site', async () => {
+  it('stands under the mark of a yellow number, and where that mark is from, with the hints off too', async () => {
     for (const hints of [false, true]) {
       const app = await visit({ as: ILYA, url: '/student/numbers/121', hints });
       expect(textAt(app, 'number-card-status')).toBe('с ошибками');
@@ -21,8 +20,10 @@ describe('what «с ошибками» means', () => {
       // It stands in a homework nothing has been handed in for: its mark is not of a photo of that one (Кирилл, round 7).
       expect(textAt(app, 'number-card-hint')).toBe('Отметка — с прошлой работы');
     }
+    // Who sets the marks is told to a newcomer alone (102 · 9.12): of a counted number of a homework that is done there is nothing to add.
     const app = await visit({ as: ILYA, url: '/student/numbers/112', hints: false });
-    expect(textAt(app, 'number-card-hint')).toContain(WHO_MARKS);
+    expect(hasTestId(app, 'number-card')).toBe(true);
+    expect(hasTestId(app, 'number-card-hint')).toBe(false);
   });
 
   it('is not said at a red, a green and an unmarked number', async () => {

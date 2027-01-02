@@ -11,6 +11,7 @@ import { pickFocusNumberId, type FocusNumber } from '@/domain/number-focus';
 import { zonedDayNumber, type DisplayZone } from '@/domain/time-zone';
 
 import { isCheckRunning } from './logic';
+import type { ShownMark } from './sync-model';
 
 // ───────────────────────────── the batch ─────────────────────────────
 
@@ -313,6 +314,11 @@ export function leftToTeacher(numbers: readonly { homeworkNumberId: string; stat
   return { ids: new Set(waiting.map((number) => number.homeworkNumberId)), all: open.length > 0 && waiting.length === open.length };
 }
 
+/** The numbers a check of this homework has found wrong, as far as the phone knows: a red at them is of this homework (`shownMarks`). */
+export function foundWrong(records: readonly Pick<CheckRecord, 'results'>[]): ReadonlySet<string> {
+  return new Set(records.flatMap(({ results }) => results.flatMap((result) => (result.verdict === 'INCORRECT' ? [result.homeworkNumberId] : []))));
+}
+
 /** Every number that is left waits for the teacher or has the mistake in its statement: the page calls him to nothing. Nothing left — no. */
 export function isNothingHis(
   numbers: readonly { homeworkNumberId: string; status: HomeworkNumberStatus | null }[],
@@ -325,10 +331,11 @@ export function isNothingHis(
 /**
  * What is left for him once the teacher has looked at the photos, in the words of a check: «Перерешать: 211», «Ещё сдать: 161002, 161003». It stood as
  * «Исправишь ошибки — сдай новые фото» also where nothing was red (Даша, round 9). `broken` — the statement itself has the mistake, and there is
- * nothing to solve again; `withTeacher` — he is still to look at it (`leftToTeacher`).
+ * nothing to solve again; `withTeacher` — he is still to look at it (`leftToTeacher`). The marks are those the page shows (`shownMarks`): of a red that is
+ * older than the homework nothing is to be done «again», it is «Ещё сдать» (102 · 2.9).
  */
 export function reviewLines(
-  numbers: readonly { homeworkNumberId: string; number: string; status: HomeworkNumberStatus | null }[],
+  numbers: readonly ({ homeworkNumberId: string; number: string } & ShownMark)[],
   texts: Required<Pick<CheckSummaryTexts, 'redo' | 'broken' | 'left' | 'more'>>,
   { broken, withTeacher }: { broken: ReadonlySet<string>; withTeacher: ReadonlySet<string> },
 ): CheckSummaryLine[] {

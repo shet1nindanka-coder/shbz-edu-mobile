@@ -4,7 +4,7 @@
 // - a session expiry keeps the draft for the same student (queued offline or being typed), never for another;
 // - two editors of the same number (homework card and number screen) agree on the queued draft;
 // - a draft refused in the background is shown with its error the next time its editor mounts.
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 
 import { byTestId, fill, hasTestId, pressTestId, typeTestId, visibleText, visit } from './support/drive';
 import { setAppState } from './support/fakes';
@@ -50,10 +50,14 @@ describe('the app goes to the background right after the last word', () => {
   it('the draft is saved at once, without the typing pause (95-sync-student §2.7)', async () => {
     const app = await visit({ as: ILYA, url: '/student/numbers/118' });
     await openQuestion(app, '118');
-    await fill(app, '#number-note-input', 'дописал и свернул');
+    // No blur: the field keeps the focus, and only the way to the background ends the question (102 · 5.7).
+    const saves = jest.spyOn(app.runtime.api.studentStudy, 'saveNumberNote');
+    await app.rntl.fireEvent.changeText(byTestId(app, 'number-note-input') as never, 'дописал и свернул');
     await app.rntl.act(async () => setAppState('background'));
     // Less than the pause of the field: only the way to the background could have sent it.
-    await app.advance(500);
+    await app.advance(100);
+    expect(saves).toHaveBeenCalledTimes(1);
+    await app.advance(1_000);
     expect(app.mock.backend.store.statuses.findUnique('studentNumber', 'usr_ilya|num_118')?.note).toBe('дописал и свернул');
     await app.rntl.act(async () => setAppState('active'));
     await app.settle();

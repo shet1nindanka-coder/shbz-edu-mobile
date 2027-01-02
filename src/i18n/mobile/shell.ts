@@ -200,7 +200,7 @@ const ru = {
     moreEndingStaff: "Есть и другие: добавьте цифры спереди"
   },
   // Rows of the student's bell in the app's own words (`studentRowText`): which homework it is and what to do with it. `homework`
-  // is its label — «ДЗ 1 · Квадратные функции» or the teacher's own name.
+  // is its label — «ДЗ 2 · Квадратные функции» or the teacher's own name.
   notifications: {
     newNumbered: "Новое: {homework}",
     newNamed: "Новое ДЗ: {homework}",

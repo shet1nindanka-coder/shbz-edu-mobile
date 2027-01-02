@@ -5,6 +5,8 @@ import type { LessonListResponse, PlatformScheduleResponse, ScheduleResponse, Te
 import { DEVICE_ZONE, zonedDayKey, type DisplayZone } from '@/domain/time-zone';
 import { mergeQueryData, refreshQueries } from '@/services/query';
 
+import { isCountedAsPast } from '../lessons/lessons-list-logic';
+
 const AROUND_LESSON_KEYS = [
   qk('planner', 'listLessons'),
   qk('planner', 'getSchedule'),
@@ -43,14 +45,15 @@ export function invalidateDraftLists(queryClient: QueryClient): void {
   }
 }
 
-/** «Занятия» without this lesson, and one less of its section in the figures of «Показать ещё» and «Прошедшие занятия (14)». */
+/**
+ * «Занятия» without this lesson, and one less of its section in the figures of the server: «Показать ещё» and the earlier ones of «Прошедшие
+ * занятия (14)». Today's over ones are in neither, the page counts their rows (102 · 4.5).
+ */
 export function listWithoutLesson(list: LessonListResponse, lessonId: string, zone: DisplayZone = DEVICE_ZONE): LessonListResponse {
   const gone = list.lessons.find((lesson) => lesson.id === lessonId);
   if (!gone) return list;
-  const today = zonedDayKey(list.serverNow, zone);
-  const day = zonedDayKey(gone.startsAt ?? gone.createdAt, zone);
-  const past = gone.status === 'FINISHED' && day < today;
-  const upcoming = gone.startsAt !== null && day > today;
+  const past = isCountedAsPast(gone, list.serverNow, zone);
+  const upcoming = gone.startsAt !== null && zonedDayKey(gone.startsAt, zone) > zonedDayKey(list.serverNow, zone);
   return {
     ...list,
     lessons: list.lessons.filter((lesson) => lesson.id !== lessonId),

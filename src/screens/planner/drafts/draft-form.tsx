@@ -10,7 +10,6 @@ import { AiByNoteOnly } from '@/components/ai-by-note-only';
 import { useDateTimeLabels, useDeadlineSuggestion } from '@/components/date-time';
 import { LessonNumberPicker, type PickerRow } from '@/components/lesson-number-picker';
 import { pickedNumbersOf } from '@/components/picked-numbers';
-import { useStudentNumberFacts } from '@/components/student-number-facts';
 import { RetryWaitLine, useRetryWait } from '@/components/retry-wait';
 import { attendanceLabelFor } from '@/domain/attendance';
 import { formatInZone } from '@/domain/dates';
@@ -28,23 +27,26 @@ import { Avatar, Button, Card, CheckRow, DateTimeField, ListRow, Panel, Panels, 
 
 import { DurationStepper } from '../lessons/duration-stepper';
 import { checkedMemberIds, composeModeOf, toggleId } from '../lessons/new-lesson-logic';
-import { hasPassed, isHomeworkDraft, sameForm, type HomeworkDraft } from '../shared/begun-forms';
+import { hasPassed, isHomeworkDraft, sameForm, type AddedStudent, type HomeworkDraft } from '../shared/begun-forms';
 import { FormNotice, type FormNoticeValue } from '../shared/form-notice';
 import { invalidateDraftLists } from '../shared/invalidate';
 import { PickedSummary } from '../shared/picked-summary';
 import { useSectionReveal } from '../shared/use-section-reveal';
+import { MAX_DRAFT_STUDENTS, sheetTicks, studentsOfForm, withSheetClosed, withTick, withoutStudents } from './draft-students';
+import { DraftStudentsSheet } from './draft-students-sheet';
 import {
   buildDraftInput,
   deadlineReady,
   draftFormReady,
   draftTotalTime,
-  formPickerTopics,
   homeworkGivenTo,
   memberFact,
   type DraftFormStart,
 } from './drafts-logic';
 import { useRememberMinutes } from './last-minutes';
+import { leaveCountedOut } from './leave-counted-out';
 import { noteLessonHomework, useLessonHomework } from './lesson-homework';
+import { useFormNumbers } from './use-form-numbers';
 
 export type DraftFormProps = {
   form: HomeworkPlanNewModel;
@@ -62,15 +64,20 @@ export type DraftFormProps = {
 /**
  * «Новое ДЗ» (97-sync-staff §2.6; owner 23.12.2026: «из частей занятия») — the form of «Новое занятие», for a homework: whom
  * it is for, until when, and the tasks: the AI selects them by a wish and the minutes a day, or the teacher ticks them in
- * the number grid, where a counted number is locked with its reason. The main button is pinned under the form: without a
- * deadline ahead it is «Поставить срок» and opens the date — a grey button did not say what it waited for — then it stays off
- * until there is a student; by hand without a number it is «Выбрать номера», as in a new lesson. After a lesson every name says
+ * the number grid, where a counted number is locked with its reason. The main button is pinned under the form and names the first step that is
+ * missing — a grey button did not say what it waited for: «Выбрать ученика» with nobody ticked, «Поставить срок», which opens the date, by hand without
+ * a number «Выбрать номера», as in a new lesson. After a lesson every name says
  * the one thing that decides whether he is given homework — he has it already, he was not there, how much of his counts as done — and
  * who has it already is not checked at first: two teachers gave the same homework twice. It creates a draft and opens it in place of
  * the form for EVERY `plan` outcome: the draft exists even when the AI pick was refused. The student sees nothing yet.
  *
  * Of the chosen students whom the AI may not read about it picks by the wish alone (100 §6.5): they are named over the field, and an empty wish
  * is asked for by the main button — but not after a lesson, whose topics are known: there the line over the field asks for nothing either.
+ *
+ * [MOBILE] One tap in the chooser is one student; others are added here (102 · 2.1, `DraftStudentsSheet`): «Ещё ученику» right under his name. From two on they
+ * stand as after a lesson, rows with a tick, and the deadline, the minutes and the wish are one for all. It is one draft: the AI picks a set for
+ * each of them, and a set picked by hand goes to all, where the card of a number says by name whom it does not fit (`groupPickerTopics`,
+ * `leaveCountedOut`). The address keeps the first student, the kept form the others.
  *
  * What has been typed waits for the same student, or the same lesson (`useKeptForm`), as in «Новое занятие»: without a deadline that has
  * passed, and without numbers he cannot be given any more.
@@ -95,8 +102,10 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
   // Only the teacher's own choices are state. The default — every member but the ones who have homework from this lesson already —
   // is derived from what has been read, and that may come after the form has opened.
   const { members } = form;
-  const only = members.length === 1 ? (members[0] ?? null) : null;
-  const studentName = only?.name ?? '';
+  /** Of a lesson its participants are the choice; to one student others can be added. */
+  const canAdd = form.sourceLessonId === null;
+  const first = members.length === 1 ? (members[0] ?? null) : null;
+  const studentName = first?.name ?? '';
   // As it opened: a form that is read again meanwhile does not change what stands in the fields.
   const [begins] = useState(start);
   const empty: HomeworkDraft = { ...begins, studentName, choices: {} };
@@ -120,17 +129,19 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
   const lessonId = form.sourceLessonId;
   const lesson = useQuery({ queryKey: qk('planner', 'getLessonBoard', lessonId ?? ''), queryFn: () => api.planner.getLessonBoard(lessonId ?? ''), enabled: lessonId !== null });
   const given = homeworkGivenTo(useLessonHomework(lessonId));
-  const uncheckedIds = only ? [] : members.filter((member) => !(choices[member.id] ?? !given.has(member.id))).map((member) => member.id);
-  const studentIds = checkedMemberIds(members, uncheckedIds);
+  const students = studentsOfForm(members, draft.others);
+  const only = students.length === 1 ? first : null;
+  const uncheckedIds = only ? [] : students.filter((student) => !(choices[student.id] ?? !given.has(student.id))).map((student) => student.id);
+  const studentIds = checkedMemberIds(students, uncheckedIds);
+  const ticked = students.filter((student) => studentIds.includes(student.id));
+  const nobody = ticked.length === 0;
   const mode = composeModeOf(chosenMode, form.aiAvailable, form.topics.length);
-  const solvedBlocked = dict.planner.homeworkPlans.board.solvedBlocked;
-  // What the server does not mark in the form: a lesson that still holds the number without a mark, a homework that is overdue.
-  // Asked as the form opens: chosen by hand, the numbers have it already, and no line comes under a card that is being read.
-  const { settled, noteOf, isOnLesson, isOnLessonAhead, isGiven, openingTopicId } = useStudentNumberFacts(only?.id ?? null, true);
-  const topics = useMemo(
-    () => formPickerTopics(form, solvedBlocked, settled ? { noteOf, isOnLesson, isOnLessonAhead, isGiven } : null),
-    [form, solvedBlocked, settled, noteOf, isOnLesson, isOnLessonAhead, isGiven],
-  );
+  const { topics, settled, openingTopicId, isByNoteOnly, goneIds } = useFormNumbers(form, first, students, studentIds, mode === 'manual');
+  const gone = canAdd ? goneIds.join('|') : '';
+  const { change: changeKept } = kept;
+  useEffect(() => {
+    if (gone !== '') changeKept((current) => withoutStudents(current, gone.split('|')));
+  }, [gone, changeKept]);
   const free = useMemo(() => new Set(topics.flatMap((topic) => topic.numbers.flatMap((number) => (number.blockedReason ? [] : [number.id])))), [topics]);
   const numberIds = useMemo(() => draft.numberIds.filter((id) => free.has(id)), [draft.numberIds, free]);
   // At most 40 numbers in a set: from there on the picker locks the unpicked cards and the footer says why.
@@ -138,7 +149,11 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
   const totalTime = draftTotalTime(dailyMinutes, deadlineAt, now, { totalTime: t.totalTime, duration: dict.planner.statistics.hours.duration }, zone);
 
   const create = useMutation({
-    mutationFn: (input: CreateHomeworkPlanInput) => api.planner.createHomeworkPlan(input),
+    mutationFn: async (input: CreateHomeworkPlanInput) => {
+      const created = await api.planner.createHomeworkPlan(input);
+      if (input.numberIds !== undefined && input.studentIds.length > 1) await leaveCountedOut(api.planner, created.planId);
+      return created;
+    },
     onSuccess: (created, input) => {
       kept.forget();
       // The next homework of the evening is offered this deadline, and the pick can be asked for again in the same words.
@@ -171,14 +186,37 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
   // The page, the panel of a tablet, or the list whose header the form is: with a press on «Выбрать вручную» the switch keeps its place.
   const scrollRef = useRef<ScrollViewInstance>(null);
   const listRef = useRef<FlashListRef<PickerRow>>(null);
-  const {
-    sectionRef: tasksRef,
-    carry: carryTasks,
-    show: showTasks,
-  } = useSectionReveal(() => scrollRef.current ?? (listRef.current?.getNativeScrollRef() as ScrollViewInstance | null | undefined) ?? null, mode);
+  const pageScroller = () => scrollRef.current ?? (listRef.current?.getNativeScrollRef() as ScrollViewInstance | null | undefined) ?? null;
+  const { sectionRef: tasksRef, carry: carryTasks, show: showTasks } = useSectionReveal(pageScroller, mode);
+  /** The left panel of a tablet, where the students stand. */
+  const studentsPanelRef = useRef<ScrollViewInstance>(null);
+  const { sectionRef: studentsRef, show: showStudents } = useSectionReveal(() => studentsPanelRef.current ?? pageScroller(), 'students');
+
+  /** «Кому ДЗ» is open. */
+  const [choosing, setChoosing] = useState(false);
+  const closeChoice = () => {
+    setChoosing(false);
+    if (withSheetClosed(kept.value) !== kept.value) kept.change(withSheetClosed);
+  };
+  const tickInForm = (studentId: string, checked: boolean) => {
+    if (checked && studentIds.length >= MAX_DRAFT_STUDENTS) {
+      setNotice({ tone: 'ask', text: format(dict.apiPlanner.homeworkPlans.tooManyStudents, { max: MAX_DRAFT_STUDENTS }) });
+      return;
+    }
+    setNotice(null);
+    kept.change((current) => ({ ...current, studentName, choices: { ...current.choices, [studentId]: checked } }));
+  };
+  const askForStudent = () => {
+    if (canAdd) {
+      setChoosing(true);
+      return;
+    }
+    setNotice({ tone: 'ask', text: m.planner.draftNew.tickStudents });
+    showStudents();
+  };
 
   const noNumbers = mode === 'manual' && numberIds.length === 0;
-  const byNoteOnly = mode === 'ai' ? members.filter((member) => member.aiByNoteOnly && studentIds.includes(member.id)) : [];
+  const byNoteOnly = mode === 'ai' ? ticked.filter(({ id }) => members.find((member) => member.id === id)?.aiByNoteOnly ?? isByNoteOnly(id)) : [];
   const asksWish = byNoteOnly.length > 0 && !form.sourceLessonId && teacherNote.trim() === '';
   const noteRef = useRef<TextInputInstance>(null);
   const submit = () => {
@@ -197,7 +235,7 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
     create.mutate(buildDraftInput(state, form, zone));
   };
 
-  const captionOf = (member: { id: string; name: string; login: string | null }): string | null => {
+  const captionOf = (member: AddedStudent): string | null => {
     const fact = memberFact(member.id, given, lesson.data?.participants ?? []);
     const overview = dict.planner.lessonBoard.overview;
     const homework = m.planner.lessonBoard.homework;
@@ -214,41 +252,58 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
     return [member.login, text].filter(Boolean).join(', ') || null;
   };
 
-  const student = only ? (
-    <ListRow
-      left={<Avatar name={only.name} tone="neutral" />}
-      title={only.name}
-      subtitle={captionOf(only) ?? undefined}
-      subtitleLines={2}
-      chevron={onChangeStudent !== undefined}
-      divider={false}
-      inset={0}
-      style={styles.member}
-      // The site's read-only field with «Сменить»: the whole row goes back to the chooser.
-      onPress={onChangeStudent}
-      accessibilityLabel={`${lessonForm.studentLabel}: ${[only.name, captionOf(only)].filter(Boolean).join(', ')}${onChangeStudent ? `. ${lessonForm.changeStudent}` : ''}`}
+  const oneMore = canAdd ? (
+    <Button
+      label={m.planner.draftNew.oneMore}
+      variant="outline"
+      size="md"
+      leftIcon="plus"
+      onPress={() => setChoosing(true)}
       disabled={busy}
-      testID="draft-new-student"
+      style={styles.oneMore}
+      testID="draft-new-one-more"
     />
   ) : null;
 
-  const students = only ? null : (
+  const student = only ? (
+    <View style={styles.students}>
+      <ListRow
+        left={<Avatar name={only.name} tone="neutral" />}
+        title={only.name}
+        subtitle={captionOf(only) ?? undefined}
+        subtitleLines={2}
+        chevron={onChangeStudent !== undefined}
+        divider={false}
+        inset={0}
+        style={styles.member}
+        // The site's read-only field with «Сменить»: the whole row goes back to the chooser.
+        onPress={onChangeStudent}
+        accessibilityLabel={`${lessonForm.studentLabel}: ${[only.name, captionOf(only)].filter(Boolean).join(', ')}${onChangeStudent ? `. ${lessonForm.changeStudent}` : ''}`}
+        disabled={busy}
+        testID="draft-new-student"
+      />
+      {oneMore}
+    </View>
+  ) : null;
+
+  const studentRows = only ? null : (
     // The names say who they are; what the list is called is for the screen reader.
-    <View accessibilityLabel={t.studentsLabel} style={styles.students} testID="draft-new-students">
-      {members.map((member) => (
+    <View ref={studentsRef} collapsable={false} accessibilityLabel={t.studentsLabel} style={styles.students} testID="draft-new-students">
+      {students.map((entry) => (
         <CheckRow
-          key={member.id}
-          left={<Avatar name={member.name} tone="neutral" />}
-          label={member.name}
-          description={captionOf(member) ?? undefined}
+          key={entry.id}
+          left={<Avatar name={entry.name} tone="neutral" />}
+          label={entry.name}
+          description={captionOf(entry) ?? undefined}
           descriptionLines={2}
-          accessibilityLabel={[member.name, captionOf(member)].filter(Boolean).join(', ')}
-          checked={studentIds.includes(member.id)}
-          onChange={(checked) => kept.change((current) => ({ ...current, choices: { ...current.choices, [member.id]: checked } }))}
+          accessibilityLabel={[entry.name, captionOf(entry)].filter(Boolean).join(', ')}
+          checked={studentIds.includes(entry.id)}
+          onChange={(checked) => tickInForm(entry.id, checked)}
           disabled={busy}
-          testID={`draft-new-student-${member.id}`}
+          testID={`draft-new-student-${entry.id}`}
         />
       ))}
+      {oneMore}
     </View>
   );
 
@@ -362,7 +417,9 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
           testID="draft-new"
         />
       ) : null}
-      {!busy && !deadlineReady(deadlineAt, new Date(now)) ? (
+      {!busy && nobody ? (
+        <Button label={m.planner.draftNew.pickStudent} leftIcon="user" fullWidth size={theme.tablet ? 'md' : 'lg'} onPress={askForStudent} testID="draft-new-pick-student" />
+      ) : !busy && !deadlineReady(deadlineAt, new Date(now)) ? (
         <Button
           label={m.common.deadline.set}
           leftIcon="calendar"
@@ -378,7 +435,7 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
           fullWidth
           size={theme.tablet ? 'md' : 'lg'}
           loading={busy}
-          disabled={studentIds.length === 0 || wait.waiting}
+          disabled={wait.waiting}
           onPress={submit}
           testID="draft-new-submit"
         />
@@ -393,8 +450,8 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
   const picker = (layout: 'list' | 'inline', above?: ReactNode) => (
     <LessonNumberPicker
       topics={topics}
-      // Numbers handed over with the form: their topic is the first thing to see; else the one the only student works on now, and never the
-      // first topic of the bank, when anything is known of him.
+      // Numbers handed over with the form: their topic is the first thing to see; else the one the student, or the first of several, works on now, and never
+      // the first topic of the bank, when anything is known of him.
       initialTopicId={topicOfSet(form.topics.map((topic) => ({ topicId: topic.id, numbers: topic.numbers })), openedOn) ?? openingTopicId}
       loading={!settled}
       selectedIds={numberIds}
@@ -408,29 +465,9 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
     />
   );
 
-  if (theme.tablet) {
-    return (
-      <Screen testID="draft-new-form" header={header} scroll={false} maxWidth="full">
-        {top}
-        <Panels>
-          <Panel weight={roomy ? 2 : 1} contentStyle={styles.fields}>
-            {student}
-            {students}
-            {when}
-          </Panel>
-          {/* As in the form of a lesson (`SoloLessonForm`). */}
-          <Panel weight={roomy ? 3 : 1} contentStyle={styles.fields} scrollRef={scrollRef} footer={actions} footerAt={mode === 'manual' ? 'bottom' : 'content'}>
-            {tasks}
-            {mode === 'manual' ? picker('inline') : null}
-          </Panel>
-        </Panels>
-      </Screen>
-    );
-  }
-
   const cards = (
     <>
-      {students ? <Card>{students}</Card> : null}
+      {studentRows ? <Card>{studentRows}</Card> : null}
       <Card style={styles.fields}>
         {student}
         {when}
@@ -439,26 +476,56 @@ export function DraftForm({ form, sourceKey, start, header, top, onChangeStudent
     </>
   );
 
-  if (mode === 'manual') {
+  const page = theme.tablet ? (
+    <Screen testID="draft-new-form" header={header} scroll={false} maxWidth="full">
+      {top}
+      <Panels>
+        <Panel weight={roomy ? 2 : 1} contentStyle={styles.fields} scrollRef={studentsPanelRef}>
+          {student}
+          {studentRows}
+          {when}
+        </Panel>
+        {/* As in the form of a lesson (`SoloLessonForm`). */}
+        <Panel weight={roomy ? 3 : 1} contentStyle={styles.fields} scrollRef={scrollRef} footer={actions} footerAt={mode === 'manual' ? 'bottom' : 'content'}>
+          {tasks}
+          {mode === 'manual' ? picker('inline') : null}
+        </Panel>
+      </Panels>
+    </Screen>
+  ) : mode === 'manual' ? (
     // The grid can be long: the picker owns the list and the form scrolls above it as its header.
-    return (
-      <Screen testID="draft-new-form" header={header} scroll={false} padded={false} maxWidth="full" footer={actions}>
-        {picker(
-          'list',
-          <View style={styles.listHeader}>
-            {top}
-            {cards}
-          </View>,
-        )}
-      </Screen>
-    );
-  }
-
-  return (
+    <Screen testID="draft-new-form" header={header} scroll={false} padded={false} maxWidth="full" footer={actions}>
+      {picker(
+        'list',
+        <View style={styles.listHeader}>
+          {top}
+          {cards}
+        </View>,
+      )}
+    </Screen>
+  ) : (
     <Screen testID="draft-new-form" header={header} footer={actions} scrollRef={scrollRef}>
       {top}
       {cards}
     </Screen>
+  );
+
+  return (
+    <>
+      {page}
+      {/* Beside the page, at one place for every window and for both ways of picking: a tablet may be turned while it is open. */}
+      {canAdd && first ? (
+        <DraftStudentsSheet
+          visible={choosing}
+          ticked={sheetTicks(draft, first)}
+          onToggle={(entry, checked) => {
+            setNotice(null);
+            kept.change((current) => ({ ...withTick(current, first.id, entry, checked), studentName }));
+          }}
+          onClose={closeChoice}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -470,6 +537,8 @@ const useStyles = makeStyles((t) => ({
   // The first line of the card, on the left edge of its fields: 44 to press, without the air of a list row.
   member: { minHeight: t.sizes.minTouch, paddingVertical: 0, marginTop: -t.space.sm },
   students: { gap: t.space.xs },
+  // At its own width: the gradient button of the page is the wide one.
+  oneMore: { alignSelf: 'flex-start' },
   minutes: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   total: { flex: 1, minWidth: 0 },
   listHeader: { gap: t.space.block },

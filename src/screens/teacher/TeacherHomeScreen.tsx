@@ -235,7 +235,7 @@ export function TeacherHomeScreen() {
     </View>
   );
 
-  const next = nextLesson ? lessonRowView(nextLesson, { now, lost: lost.countOf(nextLesson.id), locale, t: dict.planner, noNumbers: m.common.lesson.noNumbers, texts: m.common.lesson, zone }) : null;
+  const next = nextLesson ? lessonRowView(nextLesson, { now, lost: lost.countOf(nextLesson.id), locale, t: dict.planner, noNumbers: m.common.lesson.noNumbers, until: m.common.schedule.until, texts: m.common.lesson, zone }) : null;
   const live = pick?.live === true;
   // With whom it is — unless its name is that student already.
   const audience = nextLesson
@@ -256,8 +256,8 @@ export function TeacherHomeScreen() {
     nextLesson && next ? (
       <Card style={styles.lesson} accessibilityLabel={live ? t.next.labelLive : t.next.label} testID="teacher-home-lesson">
         <View style={styles.lessonMain}>
-          {/* One element for a screen reader: «Следующее занятие» is said, on the screen «завтра, 17:00» says it (98 §3.5). */}
-          <View style={styles.lessonHead} accessible accessibilityLabel={[live ? t.next.labelLive : t.next.label, nextLesson.title, until, ...next.spoken].filter(Boolean).join('. ')}>
+          {/* One element for a screen reader: «Следующее занятие» is said, on the screen «завтра, 17:00» says it (98 §3.5). Its end comes with the row's words. */}
+          <View style={styles.lessonHead} accessible accessibilityLabel={[live ? t.next.labelLive : t.next.label, nextLesson.title, ...next.spoken].filter(Boolean).join('. ')}>
             <IconTile icon={navIcons.teacher.lessons} />
             <View style={styles.lessonTexts}>
               <Text variant={theme.tablet ? 'sectionTitle' : 'bodyBold'} numberOfLines={3}>

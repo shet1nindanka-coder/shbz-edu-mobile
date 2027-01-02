@@ -136,7 +136,8 @@ describe('a homework on half of the screen (Илья, Полина, Даша, С
     await tap(app, '#detail-app-bar-back');
     await resize(app, UPRIGHT);
     expect(hasTestId(app, 'homeworks-detail')).toBe(true);
-    expect(textIn(app, 'homeworks-detail')).toContain('Квадратные функции');
+    // The first of the list: the overdue one (102 · 1.8).
+    expect(textIn(app, 'homeworks-detail')).toContain('Линейные уравнения');
     await resize(app, HALF);
     expect(hasTestId(app, 'homeworks-list')).toBe(true);
     expect(hasTestId(app, 'student-homework-screen')).toBe(false);

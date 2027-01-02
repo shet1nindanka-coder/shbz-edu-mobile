@@ -5,7 +5,7 @@ import { planStateOf } from '@/components/lost-picks/plan-state';
 import { lessonRowName } from '@/domain/auto-title';
 import { keepNames, keepTogether, keepWhen } from '@/domain/keep-together';
 import { deriveScheduledLessonStatus } from '@/domain/lesson-status';
-import { formatLessonWhen } from '@/domain/lesson-when';
+import { formatLessonWhen, lessonUntilText } from '@/domain/lesson-when';
 import { DEVICE_ZONE, zonedDayNumber, type DisplayZone } from '@/domain/time-zone';
 import { format, plural, type Dictionary, type Locale } from '@/lib/i18n';
 
@@ -149,12 +149,12 @@ export type LessonRowView = {
   mark: LessonRowMark;
   /** On the right when there is no mark: the student, «3 ученика», «Завершено». */
   meta: string | null;
-  /** Everything after the name of the row, for a screen reader: when, the duration, for whom, the state. */
+  /** Everything after the name of the row, for a screen reader: when, until when, for whom, the state. */
   spoken: string[];
 };
 
-/** `m.common.lesson`: «у {n} нет номеров», «ИИ не подобрал номера», the same with how many students it is about. */
-export type LessonNumbersTexts = { missing: string; pickFailed: string; pickFailedFor: readonly string[] };
+/** `m.common.lesson`: «у {n} нет номеров», «ИИ не подобрал номера», the same with how many students it is about, and — spoken — what to do about it. */
+export type LessonNumbersTexts = { missing: string; pickFailed: string; pickFailedFor: readonly string[]; pickFailedHint: string };
 
 export type LessonRowOptions = {
   /** The server-corrected clock of the list: «сегодня», «завтра». */
@@ -169,6 +169,8 @@ export type LessonRowOptions = {
   t: Dictionary['planner'];
   /** `m.common.lesson.noNumbers`, said of a lesson of the coming week that has students and no numbers. */
   noNumbers: string;
+  /** `m.common.schedule.until`: the row speaks its end, «до 18:25» (102 · 3.3). */
+  until: string;
   /** `m.common.lesson`. Without them nothing is said of `missing`, and a failed pick has the words of the site, «ошибка подбора: 1». */
   texts?: LessonNumbersTexts;
   /** Who leads it is said at the end of the caption. For the developer: all rows of a teacher are his own. */
@@ -186,7 +188,7 @@ export function keepCount(text: string): string {
   return text.replace(/(\S+) · (.+)$/, (_, word: string, rest: string) => `${word}\u00a0·\u00a0${keepTogether(rest)}`);
 }
 
-export function lessonRowView(lesson: LessonListItem, { now, past = false, lost = 0, missing = 0, locale, t, noNumbers, texts, leaders, zone = DEVICE_ZONE }: LessonRowOptions): LessonRowView {
+export function lessonRowView(lesson: LessonListItem, { now, past = false, lost = 0, missing = 0, locale, t, noNumbers, until, texts, leaders, zone = DEVICE_ZONE }: LessonRowOptions): LessonRowView {
   const { common, lessonsList, lessonStatus } = t;
   const { name, student } = lessonRowName(lesson, lesson.soloStudentName);
   // Any lesson without a start says «время не назначено» (the site's caption, 93-sync-lessons §2.4); only one that still
@@ -221,15 +223,15 @@ export function lessonRowView(lesson: LessonListItem, { now, past = false, lost 
     meta: finished ? lessonStatus.FINISHED : mark === null ? audience : null,
     spoken: [
       when,
-      format(common.minutesShort, { n: lesson.durationMinutes }),
+      lessonUntilText(lesson, now, locale, until, zone),
       lesson.soloStudentName ?? nobody ?? audience,
       empty,
       some,
       leaders ? lessonLeadersSpoken(lesson.leaders, leaders) : null,
       attention ? lessonsList.assignTime : null,
       errors,
-      // The site's chip tooltip stays with the count for a screen reader.
-      errors === null ? null : common.errorsCountLessonHint,
+      // Where it can be tried again. The site's words of it send to «доска занятия», which is the whiteboard here (102 · 1.11).
+      errors === null ? null : (texts?.pickFailedHint ?? common.errorsCountLessonHint),
       mark?.kind === 'selecting' ? format(lessonsList.selectionInProgress, { ready: mark.ready, total: mark.total }) : null,
       // Under the fold every lesson is over; the word is still said.
       running ? lessonStatus.ACTIVE : lesson.status === 'FINISHED' ? lessonStatus.FINISHED : null,

@@ -51,7 +51,8 @@ describe('the student schedule', () => {
     // A lesson that is over is not listed (it stays in the month).
     expect(partOf(app, 'les_open_past')).toBeNull();
     const text = visibleText(app);
-    expect(text).toContain('Мои занятия');
+    // What is his own has his homeworks as well (102 · 4.11).
+    expect(textOf(byTestId(app, 'schedule-part-own')!)).toBe('Мои занятия и ДЗ');
     expect(text).toContain('Можно записаться');
     // Nothing stands above a card: no name of the next lesson's card, no count beside a title.
     expect(text).not.toContain('Следующее занятие');
@@ -142,24 +143,31 @@ describe('the student schedule', () => {
     expect(textOf(byTestId(app, 'schedule-sheet-note') as HostNode)).toBe('Запись можно отменить до начала');
   });
 
-  it('«Отменить запись» stands at every own lesson that is not over: grey with one line why where it cannot be cancelled', async () => {
-    // Дарья: the teacher set the lesson up. Артём: the open lesson he signed up for has begun.
-    for (const [as, lessonId, reason, enter] of [
-      ['dasha@example.com', 'les_dasha_soon', 'Отменить может только учитель', false],
-      ['artem@example.com', 'les_live', 'Запись не отменить: занятие идёт', true],
-    ] as const) {
+  it('«Отменить запись» of a lesson that has begun is grey with one line why; a lesson the teacher has set has none (102 · 1.12)', async () => {
+    const openRow = async (as: 'artem@example.com' | 'dasha@example.com', lessonId: string) => {
       const app = await visit({ as, url: '/student/deadlines' });
       await app.rntl.fireEvent.press(inside(app, 'schedule-day-panel', `schedule-lesson-${lessonId}`) as never);
       await wait(app, 500, 'open the sheet');
-      const button = byTestId(app, 'schedule-sheet-cancel');
-      expect(button?.props.accessibilityState).toMatchObject({ disabled: true });
-      expect(button?.props.accessibilityLabel).toBe(`Отменить запись. ${reason}`);
-      const line = byTestId(app, 'schedule-sheet-cancel-reason');
-      expect(line).not.toBeNull();
-      expect(textOf(line as HostNode)).toBe(reason);
-      expect(line?.props.numberOfLines).toBe(1);
-      expect(byTestId(app, 'schedule-sheet-enter') !== null).toBe(enter);
-    }
+      return app;
+    };
+    // Артём: the open lesson he signed up for has begun.
+    const begun = await openRow('artem@example.com', 'les_live');
+    const reason = 'Запись не отменить: занятие идёт';
+    const button = byTestId(begun, 'schedule-sheet-cancel');
+    expect(button?.props.accessibilityState).toMatchObject({ disabled: true });
+    expect(button?.props.accessibilityLabel).toBe(`Отменить запись. ${reason}`);
+    const line = byTestId(begun, 'schedule-sheet-cancel-reason');
+    expect(textOf(line as HostNode)).toBe(reason);
+    expect(line?.props.numberOfLines).toBe(1);
+    expect(byTestId(begun, 'schedule-sheet-enter')).not.toBeNull();
+
+    // Дарья: her teacher set it up. Whose it is, when, where one goes in — and no button, no line in its place.
+    const set = await openRow('dasha@example.com', 'les_dasha_soon');
+    const text = textOf(byTestId(set, 'schedule-lesson-sheet') as HostNode);
+    expect(text).toContain('Назначено учителем');
+    expect(text).not.toMatch(/Отменить/);
+    for (const id of ['schedule-sheet-cancel', 'schedule-sheet-cancel-reason', 'schedule-sheet-note', 'schedule-sheet-enter']) expect(byTestId(set, id)).toBeNull();
+    expect(byTestId(set, 'schedule-sheet-entry')).not.toBeNull();
   });
 
   it('without lessons of his own a newcomer has the open ones above the month, the picked day included', async () => {
@@ -189,13 +197,15 @@ describe('the student schedule', () => {
     expect(byTestId(alone, 'schedule-next-up')).toBeNull();
     expect(byTestId(alone, 'schedule-list-empty')).not.toBeNull();
     expect(visibleText(alone)).toContain(empty);
-    // With a homework the card on top says it, and there is no second line about it.
+    // With a homework the card on top says it, and there is no second line about it: the homeworks are the list.
     const withHomework = await visit({ as: ILYA, url: '/student' });
     clear(withHomework);
     await withHomework.open('/student/deadlines');
     await withHomework.settle();
     expect(byTestId(withHomework, 'schedule-next-lesson-empty')).not.toBeNull();
-    expect(byTestId(withHomework, 'schedule-list')).toBeNull();
+    const listed = all(byTestId(withHomework, 'schedule-list')!, (node) => /^schedule-(lesson|deadline|part|list)-/.test(String(node.props.testID))).map((node) => String(node.props.testID));
+    expect(listed.length).toBeGreaterThan(0);
+    expect(listed.every((id) => id.startsWith('schedule-deadline-'))).toBe(true);
     expect(visibleText(withHomework)).not.toContain(empty);
   });
 
@@ -208,7 +218,7 @@ describe('the student schedule', () => {
 
   it('asks to join a lesson that is on; the «урок» tab then waits for the teacher', async () => {
     const app = await visit({ as: ILYA, url: '/student/deadlines' });
-    // A lesson of the picked day (today) is a row of the day under the month; the lists below leave it out.
+    // A lesson of the picked day (today) is a row of the day under the month, and of the list below.
     const row = inside(app, 'schedule-day-panel', 'schedule-lesson-les_live');
     expect(row).not.toBeNull();
     await app.rntl.fireEvent.press(row as never);

@@ -10,7 +10,7 @@ import { ApiError, type AnyApiErrorCode } from "../src/api/errors";
 import type { DemoCallConnection, DemoCallEvent, DemoCallPerson } from "../src/domain/lesson-call-demo";
 import { rejoinDelay, type MediaErrorKind } from "../src/domain/lesson-call-view";
 import { CALL_NOTICE_MS } from "../src/services/call/base-engine";
-import { DEFAULT_CALL_PREFS, type CallPrefs } from "../src/services/call/call-storage";
+import { defaultCallPrefs, type CallPrefs } from "../src/services/call/call-storage";
 import { DemoCallEngine, type CameraPort } from "../src/services/call/demo/demo-engine";
 import { CAMERA_START_TIMEOUT_MS, OwnCamera } from "../src/services/call/demo/own-camera";
 import { PosterSource } from "../src/services/call/demo/poster-source";
@@ -28,6 +28,9 @@ const tick = async (ms: number) => {
   await settle();
 };
 const refusal = (code: AnyApiErrorCode, status: number, message: string = code) => new ApiError({ code, status, message });
+
+/** Most tests are about the devices, so they are on here, as they are for a pupil who has switched them on himself once. */
+const ON = defaultCallPrefs("leader");
 
 function setUp({ role = "student" as "student" | "leader", prefs = {} as Partial<CallPrefs>, people = [KIRILL, ANNA], canFlip = true } = {}) {
   const reports: string[] = [];
@@ -107,7 +110,7 @@ function setUp({ role = "student" as "student" | "leader", prefs = {} as Partial
   const engine = new DemoCallEngine({
     lessonId: "les_live",
     role,
-    prefs: { ...DEFAULT_CALL_PREFS, ...prefs },
+    prefs: { ...ON, ...prefs },
     savePrefs: (next) => saved.push(next),
     async issuePass(takeover) {
       server.passes += 1;
@@ -186,6 +189,29 @@ describe("the check and the entry", () => {
     assert.equal(now().tiles.at(-1)?.video?.id, "own");
     assert.equal(now().tiles[1]?.video?.aspect, 4 / 3, "a notebook that lies on its side is wide");
     assert.equal(now().ownLink, "good");
+  });
+
+  // 102 · 3.8: three pupils were frightened by their own face, and the phone asked for the camera before they had pressed anything.
+  it("a pupil's first time: nothing is turned on and nothing is asked; a press of the camera asks", async () => {
+    const { engine, now, joined, port, view, saved, server } = setUp({ prefs: defaultCallPrefs("student") });
+    await joined();
+    assert.deepEqual([now().cameraOn, now().micOn, now().cameraProblem, view.opened, port.asked, saved.length], [false, false, null, 0, 0, 0]);
+    assert.deepEqual(server.connections[0]?.sent.at(-1), { micOn: false, cameraOn: false });
+    await engine.setCamera(true);
+    await settle();
+    assert.deepEqual([now().cameraOn, now().micOn, port.asked], [true, false, 1]);
+    assert.deepEqual(saved, [{ camera: true, mic: false, facing: "user" }]);
+  });
+
+  it("… and so does «Перевернуть», with the other side", async () => {
+    const { engine, now, port, saved } = setUp({ prefs: defaultCallPrefs("student") });
+    void engine.prepare();
+    await settle();
+    assert.equal(port.asked, 0);
+    await engine.flipCamera();
+    await settle();
+    assert.deepEqual([now().cameraOn, now().facing, port.asked], [true, "environment", 1]);
+    assert.deepEqual(saved, [{ camera: true, mic: false, facing: "environment" }]);
   });
 
   it("the camera is a real one: its tile appears first, then its picture", async () => {
@@ -613,6 +639,28 @@ describe("the microphone: a state only", () => {
     await engine.setMic(true);
     await settle();
     assert.equal(now().micOn, true);
+  });
+
+  // 102 · 3.8: the whole state was written at the next press, and a pupil who was muted once began every later lesson silent.
+  it("muted by a leader he keeps his own wish for the next call, whatever he presses afterwards", async () => {
+    const { engine, now, joined, server, saved } = setUp();
+    await joined();
+    server.say({ type: "mutedByLeader" });
+    await settle();
+    await engine.setCamera(false);
+    await engine.flipCamera();
+    await settle();
+    await engine.flipCamera();
+    await settle();
+    assert.equal(now().micOn, false);
+    assert.deepEqual(saved, [
+      { camera: false, mic: true, facing: "user" },
+      { camera: true, mic: true, facing: "environment" },
+      { camera: true, mic: true, facing: "user" },
+    ]);
+    // Off by his own press it is his wish.
+    await engine.setMic(false);
+    assert.equal(saved.at(-1)?.mic, false);
   });
 
   it("the system has taken it: a problem, not the leader", async () => {

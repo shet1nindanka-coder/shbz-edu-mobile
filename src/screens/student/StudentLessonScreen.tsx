@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { errorText, qk, useApi } from '@/api';
 import type { TheoryLibraryResponse } from '@/api/types';
@@ -14,18 +14,23 @@ import { useAppNavigation, type ScreenParams } from '@/navigation';
 import { ShellAppBar, screenTitle } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { useKeepScreenAwake } from '@/services/keep-awake';
+import { liveLessonQuery } from '@/services/live-lesson';
 import { refreshQueries, usePullRefresh } from '@/services/query';
 import { useTheme } from '@/theme';
 import { Button, LoadingState, Notice, Screen } from '@/ui';
 
+import { titleBesideSame } from './study/schedule-model';
+import { LessonChoiceCard } from './work/lesson-choice-card';
 import { LessonLive } from './work/lesson-live';
 import { LessonWaiting } from './work/lesson-waiting';
 import { LESSON_WAIT_REFETCH_MS, delayUntilLessonEdge, secondsUntil } from './work/logic';
+import { OtherLessons } from './work/other-lessons';
 import { BOARD_BUTTON_TICK_MS, boardLessonId, lessonHeaderLine } from './work/sync-model';
+import { useLessonChoice } from './work/use-lesson-choice';
 import { useOnReturn, useScreenLive } from './work/use-screen-live';
 
 /**
- * A response younger than this that still shows a moment already passed will not change by asking again
+ * A response younger than this, and given after the moment it still shows, will not change by asking again
  * (the site's 30 s re-check interval, `LESSON_START_CHECK_INTERVAL_MS`).
  */
 const EDGE_RETRY_GUARD_MS = 30_000;
@@ -34,7 +39,8 @@ const EDGE_RETRY_GUARD_MS = 30_000;
  * Re-reads the lesson when its next schedule edge passes on the SERVER clock: the moment the upcoming
  * lesson opens, 5 minutes before its start (waiting → live), or the moment the active one closes, 20
  * minutes after its end (live → waiting), each with the site's 1 s grace (03 §5.3; 91 §2.2 item 7). The timer is re-armed when the screen becomes live again, which covers a sleeping
- * device; one response triggers at most one re-read, so a wrong device clock cannot loop.
+ * device; one response triggers at most one re-read, so a wrong device clock cannot loop. The same for the moment the next lesson takes
+ * the tab, 17:00 of two that follow one another (102 · 4.14): only a chance event had brought it.
  */
 function useLessonEdgeRefresh(options: {
   moment: string | null;
@@ -52,7 +58,7 @@ function useLessonEdgeRefresh(options: {
     if (!live || !moment) return;
     const delay = delayUntilLessonEdge(moment, Date.now() + serverOffsetMs);
     if (delay === null) return;
-    if (delay === 0 && Date.now() - dataUpdatedAt < EDGE_RETRY_GUARD_MS) return;
+    if (delay === 0 && Date.parse(moment) <= dataUpdatedAt + serverOffsetMs && Date.now() - dataUpdatedAt < EDGE_RETRY_GUARD_MS) return;
     const timer = setTimeout(() => refetchRef.current(), delay);
     return () => clearTimeout(timer);
   }, [dataUpdatedAt, live, moment, serverOffsetMs]);
@@ -76,8 +82,11 @@ export type StudentLessonScreenProps = NonNullable<ScreenParams['student.lesson'
  *
  * `number` — the student has come from the page of that number: its card is open. Followed once, the link leaves the address, and
  * the next press on a tile is his.
+ *
+ * Two of his lessons at one hour (102 · 4.14): the page asks «Какое занятие открыть?» instead of opening the server's pick, and over the lesson he is at
+ * stands a row of every other one that is open (`OtherLessons`). Which of them it is — `useLessonChoice`; `lesson` is the one a link leads to.
  */
-export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
+export function StudentLessonScreen({ number, lesson: linkedLessonId }: StudentLessonScreenProps = {}) {
   const api = useApi();
   const queryClient = useQueryClient();
   const navigation = useAppNavigation();
@@ -86,8 +95,7 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
   const live = useScreenLive();
 
   const lesson = useQuery({
-    queryKey: qk('studentWork', 'getLiveLesson'),
-    queryFn: ({ signal }) => api.studentWork.getLiveLesson({ signal }),
+    ...liveLessonQuery(api),
     // The lesson is derived from the clock and says who checks (`aiMode`): a cached answer, however
     // young, is only a placeholder while the tab asks again.
     refetchOnMount: 'always',
@@ -101,8 +109,8 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
   });
   const data = lesson.data;
 
-  // The requests to join other lessons: read beside the lesson, not after it, or the numbers would move down under the finger when
-  // their card comes. The lesson itself does not wait for it. One read with «Расписание» and «Обзор».
+  // The requests to join other lessons, and whether there is a second one at this hour: read beside the lesson, not after it, or the numbers would
+  // move down under the finger when their card comes. One read with «Расписание» and «Обзор».
   const schedule = useQuery({
     queryKey: qk('studentStudy', 'getSchedule'),
     queryFn: ({ signal }) => api.studentStudy.getSchedule({ signal }),
@@ -123,18 +131,30 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
   const nowMs = useServerNow(serverOffsetMs, 15_000);
   // A cached "active" lesson that has closed (20 minutes after its end, or finished early) is not shown as
   // live (offline, a cold start from the persisted cache): the tab waits while the re-read is on its way.
-  const active = data?.active && secondsUntil(data.active.closesAt, nowMs) > 0 ? data.active : null;
+  const current = data?.active && secondsUntil(data.active.closesAt, nowMs) > 0 ? data.active : null;
+  const choice = useLessonChoice({
+    current,
+    readAt: data ? Date.parse(data.serverNow) : 0,
+    lessons,
+    scheduleReading: schedule.isFetching && schedule.failureCount === 0,
+    nowMs,
+    live,
+    link: linkedLessonId,
+  });
+  // The lesson of the page. Before he has said which one he comes for there is none, neither here nor in the header.
+  const active = choice.shows === 'page' ? current : null;
 
   // What the waiting card offers meanwhile. Beside the lesson, too: the row of the theory came a second later and the card grew while
   // it was being read.
   const library = useQuery({
     queryKey: qk('studentStudy', 'getTheoryLibrary'),
     queryFn: () => api.studentStudy.getTheoryLibrary(),
-    enabled: active === null,
+    enabled: current === null,
   });
 
-  // A kept lesson may not have the number yet: the link waits for the read that is on its way.
-  const followed = number !== undefined && data !== undefined && (!lesson.isFetching || active?.items.some((item) => item.number === number) === true);
+  // A kept lesson may not have the number yet: the link waits for the read that is on its way, and for the lesson he has to choose first.
+  const followed =
+    number !== undefined && linkedLessonId === undefined && choice.shows === 'page' && data !== undefined && (!lesson.isFetching || active?.items.some((item) => item.number === number) === true);
   useEffect(() => {
     if (!live || !followed) return;
     // A moment later: on arrival the page he has come from may still be the one the router calls the current.
@@ -152,17 +172,17 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
   const upcoming =
     data?.upcoming && upcomingOpensAt && (!data.active || secondsUntil(upcomingOpensAt, nowMs) > 0) ? data.upcoming : null;
   // A request to join counts only while no lesson of the student's own is open (the server's rule too).
-  const pendingJoinRequest = active ? null : (data?.pendingJoinRequest ?? null);
+  const pendingJoinRequest = current ? null : (data?.pendingJoinRequest ?? null);
 
-  useLessonEdgeRefresh({
-    moment: active ? active.closesAt : upcoming ? upcomingOpensAt : null,
-    serverOffsetMs,
-    live,
-    dataUpdatedAt: lesson.dataUpdatedAt,
-    // A schedule edge is a server-side change: a read already on its way (a realtime re-read, the return
-    // to the tab) is kept and followed by one more instead of being cancelled.
-    refetch: () => void refreshQueries(queryClient, { queryKey: qk('studentWork', 'getLiveLesson'), exact: true }),
-  });
+  // A schedule edge is a server-side change: a read already on its way (a realtime re-read, the return
+  // to the tab) is kept and followed by one more instead of being cancelled.
+  const refetch = () => void refreshQueries(queryClient, { queryKey: qk('studentWork', 'getLiveLesson'), exact: true });
+  const edge = { serverOffsetMs, dataUpdatedAt: lesson.dataUpdatedAt, refetch };
+  // Of the lesson of the answer, also once it has closed: by the clock of the page that is a second before the re-read leaves, and it was called off then.
+  useLessonEdgeRefresh({ ...edge, live, moment: data?.active ? data.active.closesAt : upcoming ? upcomingOpensAt : null });
+  // Not out of his hands: the camera, the crop and «Решение № …» are of the lesson he is at. Closed, they let the next one in.
+  const [atWork, setAtWork] = useState(false);
+  useLessonEdgeRefresh({ ...edge, live: live && !(active && atWork), moment: choice.turnsAt });
 
   // The board's window is re-evaluated on the server clock while the tab is in front (94 R8).
   const boardNowMs = useServerNow(serverOffsetMs, BOARD_BUTTON_TICK_MS);
@@ -194,11 +214,17 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
   const { refreshing, refresh } = usePullRefresh([lesson, schedule]);
   const refreshFailure = data ? refreshFailureOf(lesson) : null;
   const refreshError = refreshFailure ? errorText(refreshFailure.error, m.studentWork.lesson.refreshFailed) : null;
+  const choiceFailed = choice.failed ? (
+    <Notice tone="error" text={m.studentWork.lesson.switchFailed} onDismiss={choice.closeFailure} dismissLabel={m.common.actions.close} testID="lesson-choice-failed" />
+  ) : null;
   if (data && active) {
     // «Индивидуальное · Математика», as everywhere: after another «Математика» the bare name told nothing apart. What kind it is only
     // the schedule knows.
     const planned = lessons?.find((entry) => entry.id === active.lessonId);
-    const nameNearTime = planned ? studentLessonName({ ...planned, enrolled: true, nameNearTime: active.nameNearTime }, m.student.schedule.individual) : active.nameNearTime;
+    const name = planned ? studentLessonName({ ...planned, enrolled: true, nameNearTime: active.nameNearTime }, m.student.schedule.individual) : active.nameNearTime;
+    // Of two «Математика» that are open at once this one is the one of its teacher.
+    const namesake = choice.rows.map((row) => studentLessonName(row.lesson, m.student.schedule.individual)).find((other) => other === name);
+    const nameNearTime = namesake === undefined ? name : titleBesideSame(name, namesake, active.teacherNames);
     return (
       <LessonLive
         // Upload state, errors and the "joined" mark belong to one lesson.
@@ -210,6 +236,13 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
         lessons={lessons}
         serverOffsetMs={serverOffsetMs}
         live={live}
+        top={
+          <>
+            {choiceFailed}
+            <OtherLessons lessons={choice.rows} onOpen={choice.open} />
+          </>
+        }
+        onAtWork={setAtWork}
         asked={number}
         refreshError={refreshError}
         refreshing={refreshing}
@@ -218,21 +251,30 @@ export function StudentLessonScreen({ number }: StudentLessonScreenProps = {}) {
     );
   }
 
+  // No «Доска» and no «Видеозвонок» before it is known of which lesson.
+  const isSettled = choice.shows === 'page';
   return (
     <Screen
       testID="student-lesson-screen"
-      header={<ShellAppBar title={screenTitle('student.lesson', m.shell.tabs)} aside={headerActions ?? undefined} />}
+      header={<ShellAppBar title={screenTitle('student.lesson', m.shell.tabs)} aside={(isSettled && headerActions) || undefined} />}
       // As wide as the lesson itself: its buttons do not jump when it starts, nor on the way along the dock.
       maxWidth={theme.tablet ? 'full' : undefined}
       onRefresh={refresh}
       refreshing={refreshing}
     >
-      {data && !schedule.isLoading && !(upcoming && library.isLoading) ? (
+      {data && choice.shows === 'question' ? (
         <>
+          {choiceFailed}
+          {refreshError ? <Notice tone="error" text={refreshError} testID="lesson-refresh-error" /> : null}
+          <LessonChoiceCard lessons={choice.rows} onOpen={choice.open} />
+        </>
+      ) : data && isSettled && !schedule.isLoading && !(upcoming && library.isLoading) ? (
+        <>
+          {choiceFailed}
           {refreshError ? <Notice tone="error" text={refreshError} testID="lesson-refresh-error" /> : null}
           <LessonWaiting upcoming={upcoming} pendingJoinRequest={pendingJoinRequest} lessons={lessons} serverOffsetMs={serverOffsetMs} library={library.data?.topics ?? NO_TOPICS} boardIsOpen={boardIsNext} past={pastIsOpen ? past : null} />
         </>
-      ) : isLoadFailed(lesson) ? (
+      ) : isSettled && isLoadFailed(lesson) ? (
         <LoadFailure query={lesson} testID="lesson-error" />
       ) : (
         <LoadingState variant="cards" count={2} accessibilityLabel={m.common.a11y.loading} testID="lesson-loading" />

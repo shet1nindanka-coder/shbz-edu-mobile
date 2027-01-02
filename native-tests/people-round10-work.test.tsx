@@ -162,14 +162,23 @@ describe('what the last check says and what it does not (Саша, Даша, К�
 });
 
 describe('«Просрочено» of «Обзор» (Илья)', () => {
-  it('leads to the overdue homework itself: the list opens the only one there is', async () => {
-    const app = await visit({ as: 'ilya@example.com', url: '/student' });
+  it('leads to «Активные»: the overdue ones are its first rows, and lit for a moment', async () => {
+    const app = await visit({ as: 'ilya@example.com', url: '/student/homeworks' });
+    await tap(app, 'radio:Выполненные');
+    await go(app, '/student');
     const { askForOverdue } = require('@/screens/student/work/overdue-ask') as typeof import('@/screens/student/work/overdue-ask'); // eslint-disable-line @typescript-eslint/no-require-imports
     askForOverdue();
-    await go(app, '/student/homeworks');
-    await wait(app, 1_000, 'led on');
-    expect(app.path()).toMatch(/^\/student\/homeworks\/hw_ilya_/);
-    expect(textIn(app, 'homework-numbers')).toContain('просрочено');
+    await app.rntl.act(async () => app.router.navigate('/student/homeworks' as never));
+    // The list comes in front, turns to its first half, and then goes to the rows: a step of the page each.
+    for (let step = 0; step < 3; step += 1) await app.advance(250);
+    // One of them is not opened by itself any more: it is before his eyes (102 · 1.8).
+    expect(app.path()).toBe('/student/homeworks');
+    const lit = () => all(byTestId(app, 'homeworks-list') as HostNode, (node) => String(node.props.testID).startsWith('homework-lit-')).length;
+    expect(lit()).toBe(1);
+    const [first] = all(byTestId(app, 'homeworks-list') as HostNode, (node) => String(node.props.testID).startsWith('homework-card-'));
+    expect(textOf(first!)).toContain('просрочено');
+    await wait(app, 3_000, 'the light has gone');
+    expect(lit()).toBe(0);
   });
 });
 

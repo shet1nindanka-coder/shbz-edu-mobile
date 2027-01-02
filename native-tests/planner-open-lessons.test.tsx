@@ -173,7 +173,7 @@ describe('staff schedule: taking, joining and giving up an open lesson', () => {
     expect(hasTestId(app, 'lesson-leave-error')).toBe(true);
   });
 
-  // A lesson is made in «Занятия» only (owner 24.12.2026, 99 O4): the schedule has no way to it. The open lesson is the second
+  // A lesson is made in «Занятия»; the schedule has a way to it under an empty day alone (102 · 4.3, tests in planner-schedule-102). The open lesson is the second
   // kind of the one «Новое занятие» screen, switched in the header; a created lesson opens its board in place of the form.
   it('«Новое занятие»: the open kind creates an open lesson and opens its board', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/lessons' });
@@ -206,9 +206,10 @@ describe('staff schedule: taking, joining and giving up an open lesson', () => {
     expect(visibleText(app)).toContain('Разбор олимпиады');
   });
 
-  it('the developer\'s form names a teacher, and his schedule has neither «Новое занятие» nor lead actions', async () => {
+  it('the developer\'s form names a teacher, and his schedule has no lead actions', async () => {
     const app = await visit({ as: DEV, url: '/developer/schedule' });
-    expect(visibleText(app)).not.toContain('Новое занятие');
+    // Today has lessons: no day with one offers to make another (102 · 4.3).
+    expect(hasTestId(app, 'staff-schedule-day-compose')).toBe(false);
     await app.rntl.act(async () => {
       app.router.push('/developer/lessons/new');
     });

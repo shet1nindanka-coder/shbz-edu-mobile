@@ -12,8 +12,10 @@ import { FactLine, Icon, PressableScale, Text } from '@/ui';
 import { alsoFollowing, lessonWhen } from './schedule-model';
 
 export type FollowingLessonProps = {
-  /** `pickFollowingLesson`: his own lesson after the one over it. */
+  /** `lessonUnderTab`: his own lesson at the time of the one over it, or after it. */
   lesson: ScheduleLessonDto;
+  /** It goes at the same time: «В это же время: …». */
+  sameTime: boolean;
   /** The one over it. */
   nextId: string;
   /** His own lessons. */
@@ -28,9 +30,10 @@ export type FollowingLessonProps = {
 /**
  * «Потом: Индивидуальное · Знакомство» / «Завтра, 19:00–20:00» under the next lesson, on «Обзор» and in the tab «Занятие»: after a sign-up
  * for an earlier lesson his first one was gone from the tab, and he thought it was cancelled (Глеб, round 8). Its name, then when — short
- * lines instead of one that breaks inside «18:00–19:00». It opens the window of that lesson over the page.
+ * lines instead of one that breaks inside «18:00–19:00». It opens the window of that lesson over the page. Of a lesson at the same hour «Потом» was not true: «В это
+ * же время: …», and the window leads into it (102 · 4.14).
  */
-export function FollowingLesson({ lesson, nextId, lessons, now, onOpen, style, testID }: FollowingLessonProps) {
+export function FollowingLesson({ lesson, sameTime, nextId, lessons, now, onOpen, style, testID }: FollowingLessonProps) {
   const styles = useStyles();
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
@@ -41,10 +44,11 @@ export function FollowingLesson({ lesson, nextId, lessons, now, onOpen, style, t
   const { count, atOnce } = alsoFollowing(lesson, nextId, lessons, zone);
   const when = [lessonWhen(lesson, now, locale, zone, t), count > 0 ? format(atOnce ? copy.followingMore : copy.followingMoreDay, { n: count }) : null].filter(Boolean).join(' ');
   const name = studentLessonName(lesson, copy.individual);
+  const label = sameTime ? copy.sameTime : t.followingLabel;
   return (
     <PressableScale
       accessibilityRole="button"
-      accessibilityLabel={`${t.followingLabel} ${format(t.following, { title: name, when: [moved, when].filter(Boolean).join(', ') })}`}
+      accessibilityLabel={`${label} ${format(t.following, { title: name, when: [moved, when].filter(Boolean).join(', ') })}`}
       onPress={() => onOpen(lesson)}
       scaleTo={1}
       pressedStyle={styles.pressed}
@@ -56,7 +60,7 @@ export function FollowingLesson({ lesson, nextId, lessons, now, onOpen, style, t
           factLines={2}
           facts={factsOf(name).map((part, index) => (
             <Fragment key={index}>
-              {index === 0 ? `${t.followingLabel} ` : null}
+              {index === 0 ? `${label} ` : null}
               <Text variant="smallStrong" color="label">
                 {part}
               </Text>

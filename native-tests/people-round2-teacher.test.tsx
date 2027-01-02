@@ -194,10 +194,31 @@ describe('the actions of a homework', () => {
     await tap(app, '#review-more-sheet-hw_kirill_overdue2-cancel');
     await slide(app);
     const asked = textAt(app, 'cancel-homework-dialog');
-    expect(asked).toMatch(/^Отменить «ДЗ 1 · Производная и исследование функций»\?/);
+    // The first homework of a topic has no number (102 · 1.10).
+    expect(asked).toMatch(/^Отменить «ДЗ · Производная и исследование функций»\?/);
+    expect(hasTestId(app, 'cancel-homework-renumber')).toBe(false);
     expect(textAt(app, 'cancel-homework-deadline')).toMatch(/^до .+, \d\d:\d\d$/);
     expect(asked).toMatch(/Не отменять.*Отменить ДЗ$/);
     expect(asked).not.toContain('дедлайн');
+  });
+
+  // 102 · 1.10: «ДЗ 2 станет ДЗ 1» would name a homework that is nowhere called so.
+  it('… and says that «ДЗ 2» becomes the first one and loses its number; that later ones move down as before', async () => {
+    const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/review' });
+    const asked = async (homework: string) => {
+      await tap(app, `#review-more-actions-${homework}`);
+      await app.settle();
+      await tap(app, `#review-more-sheet-${homework}-cancel`);
+      await slide(app);
+      const words = textAt(app, 'cancel-homework-renumber');
+      await press(app, all(byTestId(app, 'cancel-homework-dialog')!, (node: HostNode) => node.props.accessibilityRole === 'button' && textOf(node) === 'Не отменять')[0]!, '«Не отменять»');
+      await slide(app);
+      return words;
+    };
+    // His own titles of the first ones stay out of it: what follows is what is renamed.
+    expect(await asked('hw_ilya_failed')).toBe('ДЗ 2 этой темы станет первым, без номера.');
+    expect(await asked('hw_ilya_uncertain')).toBe('ДЗ 2, 3 этой темы станут на номер меньше, ДЗ 2 — без номера.');
+    expect(await asked('hw_ilya_overdue')).toBe('ДЗ 3 станет ДЗ 2.');
   });
 
   it('«Скрыть диагностику» is a row of «⋯» on «ДЗ», disabled where there is nothing to hide', async () => {

@@ -5,12 +5,13 @@
 import type { LessonListItem, LessonListResponse, ScheduleLessonDto } from '@/api/types';
 import { lessonRowName } from '@/domain/auto-title';
 import { lessonChips, lessonLeadersFact, lessonLeadersSpoken, waitsForNumbers, type LessonLeadersTexts } from '@/components/lesson-row/logic';
+import { calendarWeeks, isOutsideMonth } from '@/domain/calendar-weeks';
 import { keepTogether } from '@/domain/keep-together';
 import { LESSON_LIST_MAX } from '@/domain/lesson-list';
 import { addDaysToDayKey } from '@/domain/moscow-time';
 import { isOwnScheduleLesson, scheduleListParts } from '@/domain/open-lesson';
-import { todayOrder, withDayFolded, type DayFoldedRow } from '@/domain/schedule-days';
-import { buildMonthWeeks, dayKeyOf } from '@/domain/schedule-view';
+import { todayOrder } from '@/domain/schedule-days';
+import { dayKeyOf } from '@/domain/schedule-view';
 import { capitalized } from '@/domain/text';
 import { nextZonedMidnight, zonedDayKey, zonedParts, type DisplayZone } from '@/domain/time-zone';
 import { format } from '@/lib/i18n';
@@ -21,7 +22,7 @@ export type StaffRole = 'TEACHER' | 'DEVELOPER';
 
 // ───────────────────────────── month ─────────────────────────────
 
-/** A displayed month; `monthIndex` is 0–11, as in `buildMonthWeeks`. */
+/** A displayed month; `monthIndex` is 0–11, as in `calendarWeeks`. */
 export type ScheduleMonth = { year: number; monthIndex: number };
 
 export function monthOf(now: number, zone: DisplayZone): ScheduleMonth {
@@ -52,43 +53,56 @@ export function lessonsByDay<T extends Pick<ScheduleLessonDto, 'startsAt'>>(less
   return grouped;
 }
 
-export type StaffDayCell = {
+/** What the grid marks on a day. */
+export type StaffDayMark = {
+  /** All lessons of the day. */
+  lessons: number;
+  /** How many of them the teacher leads (a solid dot; without one it is a ring). A developer has no own lessons. */
+  own: number;
+  /** The number at the mark (102 · 9.7), of what the mark stands for: of his own at the solid dot, of all lessons at the ring. */
+  figure: number;
+};
+
+export type StaffDayCell = StaffDayMark & {
   key: string;
   day: number;
   isToday: boolean;
-  lessons: number;
-  /** A lesson the teacher leads that day (solid mark; others draw a ring). A developer has no own lessons. */
-  ownLesson: boolean;
+  /** A day of a neighbour month: pale, with its marks (102 · 4.9). */
+  outside: boolean;
 };
 
-/** What the grid marks on a day: how many lessons, and whether the viewer leads one of them. */
-export type StaffDayMark = { lessons: number; ownLesson: boolean };
+const markOf = (lessons: number, own: number): StaffDayMark => ({ lessons, own, figure: own > 0 ? own : lessons });
+const NO_MARK = markOf(0, 0);
 
 /** The marks of a teacher's month: his calendar holds the lessons themselves. */
 export function staffDayMarks(
   byDay: ReadonlyMap<string, readonly Pick<ScheduleLessonDto, 'enrolled' | 'canOpenBoard'>[]>,
   role: StaffRole,
 ): Map<string, StaffDayMark> {
-  return new Map(
-    [...byDay].map(([key, lessons]) => [key, { lessons: lessons.length, ownLesson: lessons.some((lesson) => isOwnScheduleLesson(lesson, role)) }] as const),
-  );
+  return new Map([...byDay].map(([key, lessons]) => [key, markOf(lessons.length, lessons.filter((lesson) => isOwnScheduleLesson(lesson, role)).length)] as const));
 }
 
 /** The marks of the developer's month: the server answers numbers per day; he has no lessons of his own. */
 export function platformDayMarks(counts: Readonly<Record<string, number>>): Map<string, StaffDayMark> {
-  return new Map(Object.entries(counts).map(([key, lessons]) => [key, { lessons, ownLesson: false }] as const));
+  return new Map(Object.entries(counts).map(([key, lessons]) => [key, markOf(lessons, 0)] as const));
 }
 
-/** The weeks of a month, Monday first, `null` where the site draws no day of a neighbouring month. */
-export function buildStaffWeeks(month: ScheduleMonth, marks: ReadonlyMap<string, StaffDayMark>, todayKey: string): (StaffDayCell | null)[][] {
-  return buildMonthWeeks(month.year, month.monthIndex).map((week) =>
-    week.map((day) => {
-      if (day === null) return null;
-      const key = dayKeyOf(month.year, month.monthIndex, day);
-      const mark = marks.get(key);
-      return { key, day, isToday: key === todayKey, lessons: mark?.lessons ?? 0, ownLesson: mark?.ownLesson ?? false };
-    }),
+/** The weeks of a month, Monday first and every one whole: the days of the neighbour months are in them (102 · 4.9). */
+export function buildStaffWeeks(month: ScheduleMonth, marks: ReadonlyMap<string, StaffDayMark>, todayKey: string): StaffDayCell[][] {
+  return calendarWeeks(month).map((week) =>
+    week.map((key) => ({ key, day: Number(key.slice(-2)), isToday: key === todayKey, outside: isOutsideMonth(key, month), ...(marks.get(key) ?? NO_MARK) })),
   );
+}
+
+/**
+ * Which marks a teacher's calendar has at all: what the line under the grid explains (102 · 1.13). Asked of everything that is loaded, not of the shown
+ * month, so the line is as high while months are turned. Somebody else's lesson that is over counts as well: its day has the ring. Null — the
+ * developer, who has one kind of mark.
+ */
+export function staffLegend(marks: Iterable<StaffDayMark>, role: StaffRole): { own: boolean; other: boolean } | null {
+  if (role === 'DEVELOPER') return null;
+  const all = [...marks];
+  return { own: all.some((mark) => mark.own > 0), other: all.some((mark) => mark.lessons > mark.own) };
 }
 
 /** `2026-11` — the month in the query of the developer's calendar. */
@@ -110,21 +124,13 @@ export function lessonsAhead<T extends Pick<ScheduleLessonDto, 'status'>>(lesson
 }
 
 /**
- * The same for the developer, out of the two parts of his answer: `coming` comes without the lessons of the answered day, `ofDay` are
- * all of them. They stand in it by time again — the list folds the day into one row (`staffListParts`), or shows it whole while another
- * month is in front. `more` — the server holds back a next portion: a lesson of the day that begins after the last one shown belongs
- * there, or the coming ones would have a hole nobody is told of.
+ * The same for the developer, out of the two parts of his answer: `coming` comes without the lessons of the answered day, `ofDay` are all of them. They
+ * stand in the list by time again: a picked day changes its panel and nothing else on the page (102 · 1.9). So the list is as long with every
+ * day too — `show`, and no longer than `coming` while the server holds back a next portion (`more`): a lesson after the last one of it belongs there, or
+ * the coming ones would have a hole nobody is told of.
  */
-export function withAnsweredDay<T extends Pick<ScheduleLessonDto, 'status' | 'startsAt'>>(coming: readonly T[], ofDay: readonly T[], more: boolean): T[] {
-  const at = (lesson: T) => Date.parse(lesson.startsAt);
-  const last = coming.at(-1);
-  const back = lessonsAhead(ofDay).filter((lesson) => !more || (last !== undefined && at(lesson) <= at(last)));
-  return back.length === 0 ? [...coming] : [...coming, ...back].sort((left, right) => at(left) - at(right));
-}
-
-/** How many lessons a list of many days has besides the picked one: with none left it is not drawn at all. */
-export function besidesDay(lessons: readonly Pick<ScheduleLessonDto, 'startsAt'>[], dayKey: string | null, zone: DisplayZone): number {
-  return dayKey === null ? lessons.length : lessons.filter((lesson) => zonedDayKey(lesson.startsAt, zone) !== dayKey).length;
+export function withAnsweredDay<T extends Pick<ScheduleLessonDto, 'status' | 'startsAt'>>(coming: readonly T[], ofDay: readonly T[], { more, show }: { more: boolean; show: number }): T[] {
+  return [...coming, ...lessonsAhead(ofDay)].sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt)).slice(0, more ? coming.length : show);
 }
 
 /**
@@ -192,11 +198,14 @@ export function olderLessons(
   return { byDay, from };
 }
 
-/** The marks of the schedule and those of his older lessons: each of them is a day he led. */
+/** The marks of the schedule and those of his older lessons: he led every one of them. */
 export function withOlderMarks(marks: ReadonlyMap<string, StaffDayMark>, older: OlderLessons | null): ReadonlyMap<string, StaffDayMark> {
   if (older === null || older.byDay.size === 0) return marks;
   const all = new Map(marks);
-  for (const [day, lessons] of older.byDay) all.set(day, { lessons: (marks.get(day)?.lessons ?? 0) + lessons.length, ownLesson: true });
+  for (const [day, lessons] of older.byDay) {
+    const held = marks.get(day) ?? NO_MARK;
+    all.set(day, markOf(held.lessons + lessons.length, held.own + lessons.length));
+  }
   return all;
 }
 
@@ -268,8 +277,8 @@ export function isSpanGoingOn(span: OwnSpan): boolean {
 export type OwnTime = { day: OwnSpan | null; week: OwnSpan | null; month: OwnSpan | null };
 
 /**
- * The line under the date of the picked day (Игорь, round 7: «а за неделю сколько?»). One lesson of a day says its length in its own row, so
- * the day has a sum from two on. What began before `knownFrom` — the first day whose lessons are all here — is not summed up: it would be a
+ * The line under the date of the picked day (Игорь, round 7: «а за неделю сколько?»). One lesson of a day says from when to when it goes
+ * in its own row, so the day has a sum from two on. What began before `knownFrom` — the first day whose lessons are all here — is not summed up: it would be a
  * part of it.
  */
 export function ownTimeOf(lessons: readonly OwnLesson[], role: StaffRole, dayKey: string, knownFrom: string, zone: DisplayZone): OwnTime {
@@ -291,7 +300,16 @@ export function hasMixedLessons(lessons: readonly Pick<ScheduleLessonDto, 'enrol
   return own > 0 && own < lessons.length;
 }
 
-export type StaffListPart<T> = { key: 'own' | 'other' | 'all'; /** Null — the list says by itself what it is. */ title: string | null; rows: DayFoldedRow<T>[] };
+/**
+ * Whether «Вы ведёте» stands in the rows of a day (102 · 4.4): beside others' lessons, and at the only lesson of a day — the line under the date says it of all
+ * of them together from two own ones on, and «Двадцать восьмого стоит „Математика“, и всё. Это моё?» was asked of a day of one. `total` — with his
+ * older lessons, the whole day, also what is folded.
+ */
+export function saysOwn(lessons: readonly Pick<ScheduleLessonDto, 'enrolled' | 'canOpenBoard'>[], role: StaffRole, total: number): boolean {
+  return hasMixedLessons(lessons, role) || total === 1;
+}
+
+export type StaffListPart<T> = { key: 'own' | 'other' | 'all'; /** Null — the list says by itself what it is. */ title: string | null; lessons: T[] };
 
 /** Nobody leads this lesson and this teacher can take it: what «Можно вести» is opened for. */
 export function needsLeader(lesson: Pick<ScheduleLessonDto, 'lead'>, role: StaffRole): boolean {
@@ -302,29 +320,25 @@ export function needsLeader(lesson: Pick<ScheduleLessonDto, 'lead'>, role: Staff
  * The lessons ahead as they stand in their card: «Мои занятия» first and then the others', «Можно вести» — «Открытые занятия» once
  * none of them can be taken — when a teacher has both; one untitled list otherwise. Of the others' those nobody leads come first, then the
  * rest, each by time: by time alone the one lesson that waits for a teacher was the sixth of a list that looked all the same. A teacher without lessons
- * of his own has then the title «Можно вести» as well: «Пт, 1 янв.» over «Завтра» looked like a broken order (Светлана, round 9). The lessons of the picked
- * day (`foldedKey`) are open beside the list already and are not said twice (owner 09.12.2026): in each part ONE row in the place of the first of them says where
- * they are — left out without a word, they were taken for lost. The titles are counted on everything ahead, or a part would change its
- * name with the picked day.
+ * of his own has then the title «Можно вести» as well: «Пт, 1 янв.» over «Завтра» looked like a broken order (Светлана, round 9). Nothing is left out for
+ * the picked day (102 · 1.9): with a word in their place too, its lessons were taken for lost.
  */
 export function staffListParts<T extends Pick<ScheduleLessonDto, 'startsAt' | 'enrolled' | 'canOpenBoard' | 'signup' | 'lead'>>(
   lessons: readonly T[],
   role: StaffRole,
   texts: { mine: string; open: string; canSignUp: string; canLead: string },
-  foldedKey: string | null,
-  zone: DisplayZone,
 ): StaffListPart<T>[] {
   if (lessons.length === 0) return [];
-  if (role === 'DEVELOPER') return [{ key: 'all', title: null, rows: withDayFolded(lessons, foldedKey, zone) }];
+  if (role === 'DEVELOPER') return [{ key: 'all', title: null, lessons: [...lessons] }];
   const titles = scheduleListParts(lessons, role, texts);
   if (!hasMixedLessons(lessons, role)) {
     const rows = unledFirst(lessons, role);
     const byTime = rows.every((lesson, index) => lesson === lessons[index]);
-    return [{ key: 'all', title: byTime ? null : titles.other, rows: withDayFolded(rows, foldedKey, zone) }];
+    return [{ key: 'all', title: byTime ? null : titles.other, lessons: rows }];
   }
   return [
-    { key: 'own', title: titles.own, rows: withDayFolded(lessons.filter((lesson) => isOwnScheduleLesson(lesson, role)), foldedKey, zone) },
-    { key: 'other', title: titles.other, rows: withDayFolded(unledFirst(lessons.filter((lesson) => !isOwnScheduleLesson(lesson, role)), role), foldedKey, zone) },
+    { key: 'own', title: titles.own, lessons: lessons.filter((lesson) => isOwnScheduleLesson(lesson, role)) },
+    { key: 'other', title: titles.other, lessons: unledFirst(lessons.filter((lesson) => !isOwnScheduleLesson(lesson, role)), role) },
   ];
 }
 
@@ -362,8 +376,9 @@ export function staffRowName(lesson: Pick<ScheduleLessonDto, 'autoTitle' | 'name
 
 /**
  * The state a ROW draws, at the head of its caption: `staffBadge` without what the row shows already. «Прошло» is the
- * muted row itself — a grey label on every past lesson took a third of a phone's row; «Вы ведёте» is said only in a day
- * that has others' lessons too (`markOwn`): in the list the part says it (98 O3).
+ * muted row itself — a grey label on every past lesson took a third of a phone's row; «Вы ведёте» is said only where the day
+ * does not say it otherwise (`markOwn`, `saysOwn`): in the list the part says it (98 O3, 102 · 4.4). A running lesson of his has the word
+ * behind its state (`staffRowOwn`).
  */
 export function staffRowState(
   lesson: Pick<ScheduleLessonDto, 'status' | 'isOpen' | 'enrolled' | 'canOpenBoard' | 'studentNames'>,
@@ -374,6 +389,11 @@ export function staffRowState(
   // Over or ahead, the teacher's own lesson is told apart in the same way.
   if (badge === 'ownBadge' || badge === 'statusFinished') return markOwn && isOwnScheduleLesson(lesson, role) ? 'ownBadge' : null;
   return badge;
+}
+
+/** A running lesson of the teacher's own in a row that says whose it is: «Идёт сейчас · вы ведёте» — the state alone left the question open (102 · 4.4). */
+export function staffRowOwn(lesson: Pick<ScheduleLessonDto, 'status' | 'enrolled' | 'canOpenBoard'>, role: StaffRole, markOwn: boolean): boolean {
+  return markOwn && lesson.status === 'ACTIVE' && isOwnScheduleLesson(lesson, role);
 }
 
 export type StaffMetaTexts = {

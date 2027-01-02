@@ -72,9 +72,7 @@ export function shortNames(people: readonly { userId: string; name: string }[]):
   );
 }
 
-/** From this width a tile has room for the
- * whole name. Full namesakes cannot be told apart by any of it, so theirs stay short.
- */
+/** From this width a tile has room for the whole name. */
 export const FULL_NAME_FROM = 200;
 
 // ───────────────────────────── who is large, and how well ─────────────────────────────
@@ -176,6 +174,16 @@ export function weakNow(snapshot: Pick<CallSnapshot, "status" | "ownLink">, main
 
 export const isAlone = ({ status, tiles }: Pick<CallSnapshot, "status" | "tiles">): boolean => status === "connected" && !tiles.some((tile) => !tile.self);
 
+/**
+ * [MOBILE] (102 · 3.8) A pupil comes in silent, and alone with his teacher he would talk for minutes before he finds out that nobody hears him. In a
+ * lesson of several silence is normal, so nothing is said there. `heard` — his microphone has been on since he came in: then he knows the button.
+ */
+export function isUnheard({ status, micOn, micProblem, tiles }: Pick<CallSnapshot, "status" | "micOn" | "micProblem" | "tiles">, viewer: CallTile["role"], heard: boolean): boolean {
+  if (viewer !== "student" || status !== "connected" || micOn || micProblem || heard) return false;
+  const others = tiles.filter((tile) => !tile.self);
+  return new Set(others.map((tile) => tile.userId)).size === 1 && others[0]?.role === "leader";
+}
+
 // ───────────────────────────── one message, one card ─────────────────────────────
 
 /** What a press has done, and what is on right after joining: a few seconds in the place of the other messages. */
@@ -206,6 +214,7 @@ export const leaderScreens = (tiles: readonly CallTile[]): string[] => tiles.fil
 export type CallMessage =
   | { kind: "said"; said: CallSaid }
   | { kind: "sharing"; key: string; name: string }
+  | { kind: "unheard" }
   | { kind: "failed" | "connecting" | "reconnecting" | "alone" | "frozen" | "weakOwn" | "weakRemote" }
   | { kind: "link"; /** Null — copied; otherwise the address itself: the clipboard refused. */ address: string | null }
   | { kind: "notice"; notice: NonNullable<CallSnapshot["notice"]>["kind"] };
@@ -223,6 +232,8 @@ export function callMessage(input: {
   /** `sharedBehindPin`, with the first name of the leader. */
   sharing?: { key: string; name: string } | null;
   said?: CallSaid | null;
+  /** `isUnheard`, on the page alone: in the window the white crossed microphone stands right under the picture. */
+  unheard?: boolean;
 }): CallMessage | null {
   const { snapshot } = input;
   if (input.failed) return { kind: "failed" };
@@ -232,7 +243,10 @@ export function callMessage(input: {
   if (snapshot.status === "connecting" || snapshot.status === "reconnecting") return { kind: snapshot.status };
   if (input.sharing) return { kind: "sharing", ...input.sharing };
   // For a moment, and over a line that stands there for minutes: the answer to a press, or nothing would seem to have come of it.
-  if (input.said) return { kind: "said", said: input.said };
+  // What is off right after joining has a better word, one that helps: only joining says these two while his microphone has not been on.
+  const isOfJoining = input.said === "unseen" || input.said === "micOff";
+  if (input.said && !(input.unheard && isOfJoining)) return { kind: "said", said: input.said };
+  if (input.unheard) return { kind: "unheard" };
   if (isAlone(snapshot)) return { kind: "alone" };
   // A picture that stands still matters more than a weak link: it may be taken for a live notebook.
   if (input.frozen && snapshot.status === "connected") return { kind: "frozen" };

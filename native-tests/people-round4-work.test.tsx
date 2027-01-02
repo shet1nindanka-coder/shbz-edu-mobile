@@ -184,9 +184,9 @@ describe('the link over a homework names the page it leads to (Полина, Д�
     await tap(app, `#home-upcoming-card-${first!.id}`);
     expect(detail(app)).toContain('ДЗ 2');
     await tap(app, `#homework-card-${second!.id}`);
-    expect(detail(app)).toContain('ДЗ 1');
+    expect(detail(app)).toMatch(/^ДЗ · /);
     await tap(app, '#dock-homeworks');
     expect(app.path()).toBe('/student/homeworks');
-    expect(detail(app)).toContain('ДЗ 1');
+    expect(detail(app)).toMatch(/^ДЗ · /);
   });
 });

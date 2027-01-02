@@ -12,7 +12,6 @@ import { entryWhen } from "../src/screens/student/study/schedule-model";
 import {
   boardLessonId,
   canSendAgain,
-  conditionInPdf,
   daysLeftText,
   deadlineTone,
   heldChanges,
@@ -32,6 +31,8 @@ import {
   nextLessonLine,
   numbersByTopic,
   openRequests,
+  shownMarks,
+  statementPlace,
   theoryOfLesson,
   topicsToName,
   theoryOfNumber,
@@ -85,25 +86,49 @@ describe("homework detail", () => {
     { homeworkNumberId: "d", topicId: "t3", topicTitle: "Логарифмы", topicTheoryFile: null },
   ];
 
-  it("one line about the marks: overdue, else where they are from, else how they are set", () => {
+  it("one line about the marks: overdue, else where they are from, else — to one who has handed in nothing yet — how they are set", () => {
     assert.deepEqual(homeworkHints(true, null), ["overdue"]);
     assert.deepEqual(homeworkHints(false, "old"), ["oldMarks"]);
-    assert.deepEqual(homeworkHints(false, null), ["status"]);
-  });
-
-  // Полина, Саша, round 9: «Отметки ставит учитель» over «Решение проверит учитель», in every homework.
-  it("without the AI every mark is the teacher's (100 §5.6), and the card under it says so", () => {
-    assert.deepEqual(homeworkHints(false, null, false), []);
+    assert.deepEqual(homeworkHints(false, null, true), ["status"]);
+    // 102 · 9.12: after his first check nobody is told any more, and the line is never said beside another.
+    assert.deepEqual(homeworkHints(false, null), []);
+    assert.deepEqual(homeworkHints(true, null, true), ["overdue"]);
+    assert.deepEqual(homeworkHints(false, "old", true), ["oldMarks"]);
   });
 
   // Кирилл, Илья, round 10: one fact had five sentences, up to three lines under every fresh homework.
   it("of the marks there are two sentences, whoever checks", () => {
-    for (const aiChecks of [true, false]) {
-      assert.deepEqual(homeworkHints(false, "old", aiChecks), ["oldMarks"]);
-      assert.deepEqual(homeworkHints(true, "old", aiChecks), ["overdue", "oldMarks"]);
-      assert.deepEqual(homeworkHints(false, "unsent", aiChecks), ["oldMarksSent"]);
-      assert.deepEqual(homeworkHints(true, "unsent", aiChecks), ["overdue", "oldMarksSent"]);
+    for (const explains of [true, false]) {
+      assert.deepEqual(homeworkHints(false, "old", explains), ["oldMarks"]);
+      assert.deepEqual(homeworkHints(true, "old", explains), ["overdue", "oldMarks"]);
+      assert.deepEqual(homeworkHints(false, "unsent", explains), ["oldMarksSent"]);
+      assert.deepEqual(homeworkHints(true, "unsent", explains), ["overdue", "oldMarksSent"]);
     }
+  });
+
+  // 102 · 2.9: a homework given today began with half a red bar for what was written in autumn.
+  it("a red mark older than the homework is not shown in it; green, yellow and a red of since are", () => {
+    const given = [
+      { homeworkNumberId: "204", status: "RED" as const, markedBefore: true },
+      { homeworkNumberId: "207", status: "GREEN" as const },
+      { homeworkNumberId: "211", status: "RED" as const },
+      { homeworkNumberId: "215", status: null },
+    ];
+    const none = new Set<string>();
+    assert.deepEqual(shownMarks(given, none).map(({ homeworkNumberId, status }) => [homeworkNumberId, status]), [["204", null], ["207", "GREEN"], ["211", "RED"], ["215", null]]);
+    // The raw ones stay as they came: the records of the checks go on with them.
+    assert.equal(given[0].status, "RED");
+    // «Перерешать: 204» of a check of this homework: its red is of it, whatever the server says of the day.
+    assert.equal(shownMarks(given, new Set(["204"]))[0].status, "RED");
+  });
+
+  it("the line about old marks goes with them, and stays while a counted one is there (102 R5)", () => {
+    const fresh = { latestCheckStatus: null, photosCount: 0 };
+    const old = { homeworkNumberId: "n", status: "RED" as const, markedBefore: true };
+    const shown = (...numbers: Parameters<typeof shownMarks>[0]) => shownMarks(numbers, new Set());
+    assert.equal(marksOrigin({ ...fresh, numbers: shown(old, old, { homeworkNumberId: "m", status: null }) }), null);
+    assert.equal(marksOrigin({ ...fresh, numbers: shown(old) }, true), null);
+    assert.equal(marksOrigin({ ...fresh, numbers: shown(old, { homeworkNumberId: "m", status: "YELLOW" }) }), "old");
   });
 
   // Кирилл and his father, round 7: a homework he had not touched was overdue and red, and nothing said where the red had come from.
@@ -130,6 +155,10 @@ describe("homework detail", () => {
     // «Сдано, ждёт проверки» of the whole homework is the headline; a change made since is what the bell brought him for.
     assert.equal(homeworkFact({ ...quiet, attached: 25, waits: true, mistakes: 1 }), "waits");
     assert.equal(homeworkFact({ ...quiet, attached: 25, waits: true, handedInAt: at(11), changedAt: at(12) }), "changed");
+    // 102 · 9.13: one sheet of forty — a photo on the phone and a change made since are said first, as of the whole.
+    assert.equal(homeworkFact({ ...quiet, attached: 1, part: true, mistakes: 1 }), "part");
+    assert.equal(homeworkFact({ ...quiet, attached: 1, part: true, handedInAt: at(11), changedAt: at(12) }), "changed");
+    assert.equal(homeworkFact({ ...quiet, attached: 2, part: true, unsentMore: true }), "unsentMore");
     // Тимур, round 10: a second photo of it is not handed in, and that is what he can do.
     assert.equal(homeworkFact({ ...quiet, attached: 2, waits: true, handedInAt: at(11), changedAt: at(12), unsentMore: true }), "unsentMore");
     // Handed in: by the check, or by the newest photo of one that has no check.
@@ -204,11 +233,14 @@ describe("homework detail", () => {
     assert.deepEqual(theoryOfNumber(topics, undefined), { opens: null, absent: null });
   });
 
-  it("«Условие — в PDF» only without a statement and with the tasks file", () => {
-    assert.equal(conditionInPdf({ conditionLatex: null, topicTasksFile: file }), true);
-    assert.equal(conditionInPdf({ conditionLatex: "  ", topicTasksFile: file }), true);
-    assert.equal(conditionInPdf({ conditionLatex: "x^2", topicTasksFile: file }), false);
-    assert.equal(conditionInPdf({ conditionLatex: null, topicTasksFile: null }), false);
+  // 102 · 1.7: with neither the card said nothing, and the pupil looked for the statement further down.
+  it("the statement is read in its text, in the PDF of the topic, or there is none yet", () => {
+    assert.equal(statementPlace({ conditionLatex: "x^2", topicTasksFile: file }), "text");
+    assert.equal(statementPlace({ conditionLatex: "x^2", topicTasksFile: null }), "text");
+    assert.equal(statementPlace({ conditionLatex: null, topicTasksFile: file }), "pdf");
+    assert.equal(statementPlace({ conditionLatex: " \n ", topicTasksFile: file }), "pdf");
+    assert.equal(statementPlace({ conditionLatex: null, topicTasksFile: null }), "none");
+    assert.equal(statementPlace({ conditionLatex: "  ", topicTasksFile: null }), "none");
   });
 });
 

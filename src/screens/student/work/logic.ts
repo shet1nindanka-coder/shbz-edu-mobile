@@ -8,6 +8,7 @@ import type {
   GetHomeworkResponse,
   GetHomeworksResponse,
   GetLessonResponse,
+  HomeworkNumberMark,
   HomeworkNumberStatus,
   LatestHomeworkCheckResponse,
   LessonItemDto,
@@ -33,10 +34,10 @@ export function isHomeworkCompleted(homework: { totalNumbers: number; solvedCoun
 const NONE_WAITING: ReadonlySet<string> = new Set();
 
 /**
- * What is still to do and what is closed. The active ones stand in the student's order — the nearest deadline ahead
- * first, the overdue ones last (95-sync-student §2.1; the server's order starts with the oldest overdue one, as staff
- * need it); of two with one deadline the newer stands first, as on «Обзор» (`toDeadlineItems`). `waiting` — those that are with the teacher
- * (`useWaitingHomeworks`) — come after all that is his to do, the overdue ones too: nothing of them is to be handed in next. The closed ones by the day
+ * What is still to do and what is closed. [MOBILE] 102 · 1.8 (owner 02.01.2027): the overdue ones that are his to do stand first, the freshest of them
+ * on top — that one he can still save —, then the nearest deadline ahead, then without a deadline; of two with one deadline the newer, as on «Обзор»
+ * (`toDeadlineItems`). The ported `sortHomeworksForStudent` has them last, and a red line over the list had to lead down to them. `waiting` — those that
+ * are with the teacher (`useWaitingHomeworks`) — come after all that is his to do: nothing of them is to be handed in next. The closed ones by the day
  * their rows name, the newest first (`byNewestDone`): when one was finished the server does not say.
  */
 export function splitHomeworks<T extends { id: string; createdAt: string; totalNumbers: number; solvedCount: number; deadlineAt: string | null }>(
@@ -51,7 +52,9 @@ export function splitHomeworks<T extends { id: string; createdAt: string; totalN
   active.sort(newestFirst);
   archived.sort(byNewestDone);
   const inOrder = sortHomeworksForStudent(active, nowMs);
-  return { active: [...inOrder.filter((homework) => !waiting.has(homework.id)), ...inOrder.filter((homework) => waiting.has(homework.id))], archived };
+  const late = overdueHomeworks(inOrder, nowMs, waiting);
+  const ahead = inOrder.filter((homework) => !waiting.has(homework.id) && !late.includes(homework));
+  return { active: [...late, ...ahead, ...inOrder.filter((homework) => waiting.has(homework.id))], archived };
 }
 
 /** How many rows are shown: as many as were asked for, and whole portions up to the row `openId` when it lies further — it is open beside the list. */
@@ -60,24 +63,12 @@ export function portionWith(rows: readonly { id: string }[], asked: number, open
   return Math.max(asked, Math.ceil((index + 1) / FOLDED_LIST_STEP) * FOLDED_LIST_STEP);
 }
 
-/** Rows a phone shows of a list before one scrolls. */
-const FIRST_ROWS = 3;
-
 /** The overdue homeworks he has something to come for. `waiting` — those with nothing left of his own (`useWaitingHomeworks`). */
 export function overdueHomeworks<T extends { id: string; deadlineAt: string | null }>(active: readonly T[], nowMs: number, waiting: ReadonlySet<string>): T[] {
   return active.filter((homework) => isHomeworkOverdue(homework.deadlineAt, false, nowMs) && !waiting.has(homework.id));
 }
 
-/**
- * The overdue homeworks stand last (owner 09.12.2026), so on a phone they may lie past the edge: then a red line over the list
- * says how many there are and leads to them. Null — none, or one is among the first rows.
- */
-export function hiddenOverdue<T extends { id: string; deadlineAt: string | null }>(active: readonly T[], nowMs: number, waiting: ReadonlySet<string>): [T, ...T[]] | null {
-  const [first, ...rest] = overdueHomeworks(active, nowMs, waiting);
-  return first && active.indexOf(first) >= FIRST_ROWS ? [first, ...rest] : null;
-}
-
-export type HomeworkRowState = 'running' | 'unsent' | 'unsentMore' | 'changed' | 'waits' | 'broken' | 'redo' | 'checked' | 'new' | 'stillOpen' | 'stillOpenPart' | null;
+export type HomeworkRowState = 'running' | 'unsent' | 'unsentMore' | 'changed' | 'waits' | 'part' | 'broken' | 'redo' | 'checked' | 'new' | 'stillOpen' | 'stillOpenPart' | null;
 
 /**
  * What a row of the list says before its deadline, one thing at a time: the check runs; photos were taken and forgotten — «0/2»
@@ -95,6 +86,9 @@ export type HomeworkRowState = 'running' | 'unsent' | 'unsentMore' | 'changed' |
  * AI itself has left to the teacher — after them. Without the AI attached photos are handed in, never forgotten. Nor are the ones a teacher has marked,
  * AI or not: «фото не сдано» stood over a homework of which the bell had just said «Учитель проверил ДЗ» (100 §3.1). And of one the teacher has already
  * a photo on the phone is one more: «не все фото сданы» (Тимур, round 10).
+ *
+ * «part» — «1 фото у учителя» (`isPartWithTeacher`, 102 · 9.13): a sheet of a homework of forty is with him, and the rest is still to be handed in. It
+ * stands where «waits» would, before the news as well.
  * `news` — `useHomeworkNews().get(id)`.
  */
 export function homeworkRowState(
@@ -103,7 +97,8 @@ export function homeworkRowState(
     latestCheckStatus: SolutionCheckStatus | null;
     totalNumbers: number;
     solvedCount: number;
-    numbers: readonly { homeworkNumberId: string; status: HomeworkNumberStatus | null }[];
+    /** A red of before the homework is not shown in it (`shownMarks`, 102 · 2.9), and nothing is to be done «again» by it. */
+    numbers: readonly ({ homeworkNumberId: string } & HomeworkNumberMark)[];
     /** A teacher has marked it with all its photos before him: a red number is his «перерешать». */
     photosReviewed?: boolean;
     /** Attached without the AI, they are with the teacher whatever is allowed now (`HomeworkSummaryDto.sentWithoutAi`). */
@@ -117,6 +112,8 @@ export function homeworkRowState(
     aiChecks?: boolean;
     /** What was sent waits for the teacher: `homeworkWait` without what the AI has left to him. */
     isSent?: boolean;
+    /** Only a part of it was sent, and the teacher has that (`isPartWithTeacher`). */
+    isPart?: boolean;
     /** Every unsolved number was left to the teacher by the AI (`leftToTeacher`). */
     allLeftToTeacher?: boolean;
     /** Nothing of it is his: a mistake in the statement of every unsolved number that is not with the teacher (`isNothingHis`). */
@@ -135,13 +132,14 @@ export function homeworkRowState(
   const completed = isHomeworkCompleted(homework);
   if (known.onPhone && !completed) return homework.photosCount > 0 && !homework.photosReviewed && (known.aiChecks === false || homework.sentWithoutAi) ? 'unsentMore' : 'unsent';
   if (known.isSent && !completed) return 'waits';
+  if (known.isPart && !completed) return 'part';
   if (homework.photosCount > 0 && known.aiChecks !== false && !homework.photosReviewed && !completed) return 'unsent';
   // Never opened, it is new in whatever set the teacher has left it.
   if (news?.isNew && homework.latestCheckStatus === null && !homework.photosReviewed) return 'new';
   if (news?.isChanged) return 'changed';
   if (known.allLeftToTeacher && !completed) return 'waits';
   if (known.nothingHis && !completed) return 'broken';
-  const isRed = (number: { homeworkNumberId: string; status: HomeworkNumberStatus | null }) => number.status === 'RED' && !known.isBroken?.(number.homeworkNumberId);
+  const isRed = (number: { homeworkNumberId: string } & HomeworkNumberMark) => number.status === 'RED' && !number.markedBefore && !known.isBroken?.(number.homeworkNumberId);
   // The teacher has looked at everything that was sent: his red is of this work.
   if (homework.photosReviewed && homework.numbers.some(isRed)) return 'redo';
   // A check that broke off has checked nothing.

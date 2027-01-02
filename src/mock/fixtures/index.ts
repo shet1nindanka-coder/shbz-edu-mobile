@@ -29,7 +29,7 @@ import { addProgress } from "./progress";
  * Bump whenever the fixture rows change: a dataset stored on a device by an older build is then replaced
  * at the next start instead of living on until the 24-hour re-seed.
  */
-export const FIXTURES_REVISION = 12;
+export const FIXTURES_REVISION = 13;
 
 export type BuildFixturesOptions = {
   /** `store.meta.generation` of the new dataset (the previous one + 1 on a reset). */
@@ -69,7 +69,9 @@ export function buildFixtures(t0: number, options: BuildFixturesOptions = {}): M
       autoReseed: options.autoReseed ?? true,
     },
     // The site's default is «off» (`defaultSiteSettings`, the fallback of an unknown value); the demo shows the calls (96 R8).
-    settings: { ...defaultSiteSettings(), lessonCallsMode: "all" },
+    // Thirty checks of homework an hour are the setting of this school, not a new default (102 · 10.3): with the site's ten a pupil who photographed his
+    // homework number by number was stopped for an hour. More would also raise his share of the day (`studentHomeworkDailyLimit`).
+    settings: { ...defaultSiteSettings(), lessonCallsMode: "all", aiPerStudentHourlyLimit: 30 },
     controls: defaultMockControls(options.latency),
     monitor: buildMockMonitor(b),
     tables: b.tables,

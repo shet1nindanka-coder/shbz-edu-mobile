@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View, type ScrollViewInstance } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
@@ -27,7 +27,7 @@ import { Button, EmptyState, ListCard, LoadingState, Notice, Panel, Panels, Scre
 
 import { LessonDetail } from './lessons/lesson-detail';
 import { LessonPreview } from './lessons/lesson-preview';
-import { groupLessons, hasScheduleAdvanced, lessonListQuery, nextOnlyPast, openedLesson, pastPortion, todayHalf } from './lessons/lessons-list-logic';
+import { groupLessons, hasScheduleAdvanced, isCountedAsPast, lessonListQuery, nextOnlyPast, openedLesson, pastPortion, todayPlace, type OnlyPast } from './lessons/lessons-list-logic';
 import { menuLessonOfListItem } from './shared/lesson-menu';
 import { PartFailure } from './shared/part-failure';
 import { useLatched } from './shared/use-latched';
@@ -43,14 +43,16 @@ const LIST = 'lessons';
 /**
  * `planner.lessons` (docs/spec/05-teacher-lessons-plans.md §1.1, 95-sync-lessons §2.1; layout: mockup `T-lessons`): root of
  * the teacher's «занятия» section — the lesson plans as rows of one list, untimed first, then today from the lesson that is
- * on now; one that ends while the page is in front keeps its row (owner 09.12.2026). The past ones stand folded behind
- * «Прошедшие занятия (14)» and are read only when it is opened (owner 23.12.2026). Upcoming and past lessons come in portions
+ * on now; one that ends while the page is in front keeps its row (owner 09.12.2026). What is over has one place, folded behind
+ * «Прошедшие занятия (14)»: the lessons of today on top of it, they are in the answer already, and under them the earlier ones, read only when
+ * it is opened (owner 23.12.2026). Only the lesson whose whiteboard is still open, for an hour after its end, stays at the end of today: there
+ * is work left in it (102 · 4.5). Upcoming and past lessons come in portions
  * of 30; a portion that did not come says so in its own place and takes nothing off the screen. Beside «Показать ещё» of the past ones
  * «Найти по дате» leads to the day of the last row in «Расписание».
  * «Составить» is the button of the header. A phone opens the board on a tap; a tablet shows the tapped lesson in the
- * panel next to the list — its class or the numbers of its student (`LessonPreview`) —, with «Открыть доску» — «Назначить время» for one
- * without it — and «⋯», the one lesson menu (99 §6.3); a press on the row that is shown already opens it. The menu and the questions
- * are siblings of `Screen`: a tablet that is turned or split draws another page, and an open question stays.
+ * panel next to the list — its class or the numbers of its student (`LessonPreview`) —, with «Перейти к занятию» — «Назначить время» for one
+ * without it — and «⋯», the one lesson menu (99 §6.3); a press on the row that is shown already opens it. The menu, its questions and
+ * «Перенести» are siblings of `Screen`: a tablet that is turned or split draws another page, and an open question stays.
  */
 export function PlannerLessonsScreen() {
   const styles = useStyles();
@@ -75,8 +77,17 @@ export function PlannerLessonsScreen() {
   /** The lesson whose «⋯» is open: its own state, for the panel goes over to the next lesson when this one leaves the list. */
   const [menuId, setMenuId] = useState<string | null>(null);
 
-  // Known from the last answer: a tablet with nothing but past lessons opens them by itself (`pastPortion`).
-  const [onlyPast, setOnlyPast] = useState(false);
+  // "Today" follows the server clock: a wrong device clock must not move lessons between sections. The correction belongs
+  // to the answer it came with: a read on its way has no arrival time yet.
+  const [clock, setClock] = useState<{ serverNow: string | undefined; at: number }>({ serverNow: undefined, at: 0 });
+  const deviceNow = useNowTick(60_000);
+  const now = correctedNow(clock.serverNow, clock.at, deviceNow);
+
+  // Known from the last answer: with nothing but past lessons their section opens by itself (`pastPortion`). Of this day: in the morning a
+  // phone begins with what is ahead, and the page of last evening is folded again.
+  const todayKey = zonedDayKey(now, zone);
+  const [openedPast, setOpenedPast] = useState<{ day: string; only: OnlyPast }>({ day: todayKey, only: null });
+  const onlyPast = openedPast.day === todayKey ? openedPast.only : null;
   const pastShown = pastPortion(pastChosen, theme.tablet, onlyPast);
   const show = lessonListQuery({ upcoming: upcomingShown, past: pastShown });
   // Opening the list runs the lazy finalisation of finished lessons on the server, so it is always re-read. Another
@@ -103,16 +114,9 @@ export function PlannerLessonsScreen() {
   /** The answer of this very request; the rows of a portion on its way, or lost, are the previous answer's. */
   const answered = lessons.data !== undefined && !lessons.isPlaceholderData;
 
-  // "Today" follows the server clock: a wrong device clock must not move lessons between sections. The correction belongs
-  // to the answer it came with: a read on its way has no arrival time yet.
-  const [clock, setClock] = useState<{ serverNow: string | undefined; at: number }>({ serverNow: undefined, at: 0 });
   if (answered && lessons.data.serverNow !== clock.serverNow) setClock({ serverNow: lessons.data.serverNow, at: lessons.dataUpdatedAt });
-  const deviceNow = useNowTick(60_000);
-  const now = correctedNow(clock.serverNow, clock.at, deviceNow);
 
-  const sections = useMemo(() => (data ? groupLessons(data.lessons, now) : []), [data, now]);
-  const pastByItself = nextOnlyPast(onlyPast, data && answered && pastShown === 0 ? { sections, pastTotal: data.pastTotal } : null);
-  if (pastByItself !== onlyPast) setOnlyPast(pastByItself);
+  const sections = data ? groupLessons(data.lessons, now) : [];
 
   // A lesson that has started or ended by the clock since the list was read: read it again (the
   // statuses on the wire are computed by the server at response time).
@@ -126,23 +130,29 @@ export function PlannerLessonsScreen() {
 
   const { refreshing, refresh } = usePullRefresh([lessons]);
 
-  const menu = useLessonListMenu({ now, testID: 'lessons', leads: (lessonId) => data?.lessons.some((lesson) => lesson.id === lessonId) ?? true });
+  const menu = useLessonListMenu({ now, testID: 'lessons', listed: (lessonId) => data && (data.lessons.find((lesson) => lesson.id === lessonId) ?? null) });
 
   const open = (lesson: LessonListItem, studentId?: string) => navigation.open({ screen: 'planner.lessonBoard', lessonId: lesson.id, studentId });
   const compose = () => navigation.open({ screen: 'planner.lessonNew' });
 
-  const pastRows = pastShown > 0 ? (sections.find((section) => section.key === 'past')?.lessons ?? []) : [];
-  const today = useStableGroups(sections.find((section) => section.key === 'today')?.lessons ?? NO_LESSONS, idOf, (lesson) => todayHalf(lesson, now), String(visit));
+  // A lesson he has just moved takes its new place: the rows stay under the eye, not against the hand.
+  const today = useStableGroups(sections.find((section) => section.key === 'today')?.lessons ?? NO_LESSONS, idOf, (lesson) => todayPlace(lesson, now), `${visit} ${menu.moves}`);
+  // Of the past ones the server counts and sends by portions those of the days before its answer; those of its own day came with the answer.
+  const earlier = sections.find((section) => section.key === 'past')?.lessons ?? NO_LESSONS;
+  const isEarlier = (lesson: LessonListItem) => data !== undefined && isCountedAsPast(lesson, data.serverNow, zone);
+  const pastOfToday = [...(today.get('past') ?? []), ...earlier.filter((lesson) => !isEarlier(lesson))];
+  const pastPortionRows = pastShown > 0 ? earlier.filter(isEarlier) : [];
+  const pastRows = pastShown > 0 ? [...pastOfToday, ...pastPortionRows] : [];
+  const pastCount = (data?.pastTotal ?? 0) + pastOfToday.length;
   // Somebody has signed up for tomorrow and has no numbers: the row said «4 ученика». A developer leads none of them, nothing is asked for him.
   const missing = useMissingNumbers(viewer.role === 'DEVELOPER' ? NO_LESSONS : (data?.lessons ?? NO_LESSONS), now);
-  const listed = [
-    ...sections
-      .filter((section) => section.key !== 'past')
-      .map((section) => (section.key === 'today' ? { ...section, lessons: [...(today.get('ahead') ?? []), ...(today.get('over') ?? [])] } : section)),
-    ...(pastRows.length > 0 ? [{ key: 'past' as const, lessons: pastRows }] : []),
-  ];
+  // One list without captions: the untimed first, then from what is on now — the row says when (98 O1). Its name is spoken.
+  const current = sections.flatMap((section) => (section.key === 'past' ? [] : section.key === 'today' ? [...(today.get('ahead') ?? []), ...(today.get('recent') ?? [])] : section.lessons));
+  const heldToday = today.get('past')?.length ?? 0;
+  const nowOnlyPast = nextOnlyPast(onlyPast, data && answered && pastShown === 0 ? { current: current.length, today: heldToday, earlier: pastCount - heldToday } : null);
+  if (nowOnlyPast !== onlyPast) setOpenedPast({ day: todayKey, only: nowOnlyPast });
   // The tablet panel shows the tapped lesson, or the one it opens on by itself.
-  const ordered = listed.flatMap((section) => section.lessons);
+  const ordered = [...current, ...pastRows];
   const byItself = ordered.find((lesson) => lesson.id === opened?.id && opened.visit === visit) ?? openedLesson(ordered, now);
   if (theme.tablet && byItself && (byItself.id !== opened?.id || opened.visit !== visit)) setOpened({ visit, id: byItself.id });
   const picked = ordered.find((lesson) => lesson.id === selectedId) ?? null;
@@ -158,8 +168,6 @@ export function PlannerLessonsScreen() {
     if (!theme.tablet || lesson.id === selected?.id) open(lesson);
   };
 
-  // One list without captions: the untimed first, then from what is on now — the row says when (98 O1). Its name is spoken.
-  const current = listed.filter((section) => section.key !== 'past').flatMap((section) => section.lessons);
   const isEmpty = data !== undefined && data.lessons.length === 0 && data.upcomingTotal === 0 && data.pastTotal === 0;
 
   const header = (
@@ -234,7 +242,7 @@ export function PlannerLessonsScreen() {
       );
     if (section === 'upcoming') return more;
     // The list goes back by thirty: a lesson of June is the two hundredth. The calendar has it by its day.
-    const lastDay = (data?.pastTotal ?? 0) > pastRows.length ? pastRows.at(-1)?.startsAt : null;
+    const lastDay = (data?.pastTotal ?? 0) > pastPortionRows.length ? pastPortionRows.at(-1)?.startsAt : null;
     if (more === null && !lastDay) return null;
     return (
       <View style={[styles.moreRow, inPanel]}>
@@ -249,14 +257,14 @@ export function PlannerLessonsScreen() {
       </View>
     );
   };
-  /** Under the toggle: the spinner of the first portion is the toggle's own. */
-  const pastEnd = pastShown > 0 && (pastRows.length > 0 || growFailure('past')) ? moreOf('past') : null;
+  /** Under the rows of the fold, of today's too. While it has none the spinner of the first portion is the toggle's own; without earlier ones nothing is waited for. */
+  const pastEnd = pastShown > 0 && ((pastRows.length > 0 && pastCount > pastOfToday.length) || growFailure('past')) ? moreOf('past') : null;
 
   // «Прошедшие занятия (14)» — the total, not what is shown: folded, it is the only thing said about them.
   const pastToggle =
-    data && data.pastTotal > 0 ? (
+    data && pastCount > 0 ? (
       <DisclosureRow
-        label={format(dict.students.lessons.pastLessons, { n: data.pastTotal })}
+        label={format(dict.students.lessons.pastLessons, { n: pastCount })}
         expanded={pastShown > 0}
         busy={pastShown > 0 && pastRows.length === 0 && growing('past')}
         onToggle={() => {

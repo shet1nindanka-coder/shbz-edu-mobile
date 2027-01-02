@@ -15,15 +15,15 @@ import { useKeptForm } from '@/services/kept-forms';
 import { makeStyles, useTheme } from '@/theme';
 import { Button, Card, Notice, Panel, Panels, Screen, Select, Text, useWideTablet } from '@/ui';
 
-import { EMPTY_OPEN, hasPassed, isOpenDraft, sameForm, type OpenLessonDraft } from '../shared/begun-forms';
+import { EMPTY_OPEN, emptyFor, isBegunOpenLesson, isOpenDraft, reopened, sameForm, type OpenLessonDraft } from '../shared/begun-forms';
 import { invalidateAroundLesson } from '../shared/invalidate';
 import { noteNewLesson } from '../shared/known-lesson';
 import { CountStepper } from './count-stepper';
-import { LessonWhenFields } from './lesson-when-fields';
+import { LessonWhenFields, type LessonDayProps } from './lesson-when-fields';
 import { CAPACITY_MAX, CAPACITY_MIN, buildOpenLessonInput, lessonWhenProblem, targetQuery, type LessonWhen } from './new-lesson-logic';
 import { useNoticeReveal } from './use-notice-reveal';
 
-export type OpenLessonFormProps = {
+export type OpenLessonFormProps = LessonDayProps & {
   header: ReactNode;
 };
 
@@ -42,7 +42,7 @@ const FIRST_TARGETS = targetQuery({ scope: null, q: '', show: null });
  * been typed waits, as in the form of one student. More places than a video call holds — whoever comes twelfth will not get in — is said under
  * them, when the chosen leader has calls at all (100 §6, file S §2.6): a consequence, so not a hint, and nothing is forbidden.
  */
-export function OpenLessonForm({ header }: OpenLessonFormProps) {
+export function OpenLessonForm({ header, day, onPickStart }: OpenLessonFormProps) {
   const styles = useStyles();
   const theme = useTheme();
   const roomy = useWideTablet();
@@ -57,18 +57,20 @@ export function OpenLessonForm({ header }: OpenLessonFormProps) {
 
   const role = user.role === 'DEVELOPER' ? 'DEVELOPER' : 'TEACHER';
   const isDeveloper = role === 'DEVELOPER';
-  const kept = useKeptForm<OpenLessonDraft>(
-    { member: 'planner', name: 'openLesson' },
-    { empty: EMPTY_OPEN, isForm: isOpenDraft, isEmpty: (value) => sameForm(value, EMPTY_OPEN) },
-  );
+  const empty = emptyFor(EMPTY_OPEN, day);
+  const kept = useKeptForm<OpenLessonDraft>({ member: 'planner', name: 'openLesson' }, { empty, isForm: isOpenDraft, isEmpty: (value) => sameForm(value, empty) });
   /** The form as it was sent (`SoloLessonForm`). */
   const [sent, setSent] = useState<OpenLessonDraft | null>(null);
   const { when, capacity, teacherId } = sent ?? kept.value;
-  const changeWhen = (patch: Partial<LessonWhen>) => kept.change((current) => ({ ...current, when: { ...current.when, ...patch } }));
-  const dropPassed = useRef(() => {
-    if (hasPassed(kept.value.when.startsAt, new Date())) changeWhen({ startsAt: '' });
+  const changeWhen = (patch: Partial<LessonWhen>) => {
+    kept.change((current) => ({ ...current, when: { ...current.when, ...patch } }));
+    if (patch.startsAt !== undefined) onPickStart(patch.startsAt);
+  };
+  const reopen = useRef(() => {
+    const form = reopened(kept.value, { day, now: new Date(), isBegun: isBegunOpenLesson });
+    if (form !== kept.value) kept.change(() => form);
   });
-  useEffect(() => dropPassed.current(), []);
+  useEffect(() => reopen.current(), []);
   const [dateOpen, setDateOpen] = useState(false);
   // A time that was ahead when it was picked passes while the form stands open.
   const now = useNowTick(30_000);
@@ -164,6 +166,7 @@ export function OpenLessonForm({ header }: OpenLessonFormProps) {
       onChange={changeWhen}
       dateOpen={dateOpen}
       onDateOpenChange={setDateOpen}
+      askedDay={day}
       reveal={reveal}
       disabled={busy}
       testID="open-lesson"

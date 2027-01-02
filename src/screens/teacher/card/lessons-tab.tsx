@@ -184,7 +184,7 @@ export function LessonsTab({ studentId, studentName, chrome, visit, onLeavingFor
     else if (id === pickedId) setClosedId(id);
   };
 
-  const textsOf = (row: Extract<LessonRow, { kind: 'lesson' }>) => lessonCardTexts(row.lesson, row.folded, controller.now, locale, dict, zone, studentsOf(row.lesson), row.folded ? outcomeOf(row.lesson) : null);
+  const textsOf = (row: Extract<LessonRow, { kind: 'lesson' }>) => lessonCardTexts(row.lesson, row.folded, controller.now, locale, dict, m.common.schedule.until, zone, studentsOf(row.lesson), row.folded ? outcomeOf(row.lesson) : null);
 
   /** What every view of a lesson needs besides the lesson itself. */
   const detailProps = (lesson: TeacherStudentLesson) => ({

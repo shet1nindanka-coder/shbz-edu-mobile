@@ -24,9 +24,11 @@ export type HomeworkCheckBlockProps = {
   quiet: boolean;
   /** … and all of it is with the teacher: the photo would be another one of the same. */
   another: boolean;
+  /** Only a part of it is with the teacher (`isPartWithTeacher`): one more photo is his next step, not his own wish. */
+  isPart: boolean;
   /** `limits.maxPhotosPerAssignment`. */
   maxPhotos: number;
-  /** «сдано, ждёт проверки» stands over the page, and the AI may still look at it: the button starts its check and hands nothing in. */
+  /** «Сдано, ждёт проверки» or «1 фото у учителя» stands over the page, and the AI may still look at it: the button starts its check and hands nothing in. */
   handedIn: boolean;
   /**
    * The AI was not allowed any more when he handed in, or while the check waited: the server's words, once and quiet (100 R11). Nothing has failed, so
@@ -54,7 +56,8 @@ export type HomeworkCheckBlockProps = {
  * there is only the teacher to wait for: the same words and look as at a number of the lesson he is to look at, «Сдать другое фото».
  *
  * `add` — no AI checks this homework, and what is attached is with the teacher already: «Добавить фото», nothing calls to him. A shot is not with him
- * until he has pressed «Сдать на проверку · 1 фото», the same as with the AI (round 9): «Готово» of the crop had handed it in without a word.
+ * until he has pressed «Сдать на проверку · 1 фото», the same as with the AI (round 9): «Готово» of the crop had handed it in without a word. Of a large
+ * homework of which one sheet is there (`isPart`, 102 · 9.13) the same button is the main one: the rest is still to be handed in.
  *
  * `handedIn` — the page says «Сдано, ждёт проверки», and under it «Сдать на проверку» denied it: he sent it once more for fear, or left the check alone
  * (the review of the sync 100). «Проверить нейросетью» — «Проверить решение» of the site did not say who —, with the mark of the AI, and quiet: the work
@@ -62,7 +65,7 @@ export type HomeworkCheckBlockProps = {
  *
  * No place is left for a photo: the grey button says that itself, «30 из 30».
  */
-export function HomeworkCheckBlock({ step, attached, others, photos, check, uploadsWait, quiet, another, maxPhotos, handedIn, refusal, onDismissRefusal, onTakePhoto, onStart }: HomeworkCheckBlockProps) {
+export function HomeworkCheckBlock({ step, attached, others, photos, check, uploadsWait, quiet, another, isPart, maxPhotos, handedIn, refusal, onDismissRefusal, onTakePhoto, onStart }: HomeworkCheckBlockProps) {
   const styles = useStyles();
   const { dict, m, locale } = useI18n();
   const t = dict.student.check;
@@ -121,7 +124,7 @@ export function HomeworkCheckBlock({ step, attached, others, photos, check, uplo
                     : m.studentWork.lesson.submit
           }
           accessibilityLabel={isFull ? format(m.studentWork.photos.counterA11y, places) : undefined}
-          variant={quiet || step === 'add' ? 'outline' : 'primary'}
+          variant={quiet || (step === 'add' && !isPart) ? 'outline' : 'primary'}
           leftIcon="camera"
           size="lg"
           fullWidth

@@ -621,6 +621,126 @@ describe("pending writes: the state machine of the app's queue", () => {
     assert.deepEqual(sent, ["n1=held"]);
   });
 
+  it("HELD (102 · 5.7): on the device and sent to nobody — no flush, no backoff, no sign-in — until it is released", async () => {
+    const { queue, state, clock, sent, stored } = appHarness();
+    assert.equal(await queue.keep("note", "n1", { note: "поч" }), true);
+    assert.equal(await queue.keep("note", "n1", { note: "почему минус?" }), true);
+    assert.equal(queue.get("note", "n1")?.held, true);
+    assert.deepEqual((await stored()).map((write) => [write.payload, write.held]), [[{ note: "почему минус?" }, true]]);
+    assert.deepEqual(await queue.flush(), { sent: 0, rejected: 0, remaining: 1 });
+    // Another note goes past it, and its failure arms no timer for the held one alone.
+    await queue.submit("note", "n2", { note: "второй" });
+    assert.deepEqual(sent, ["n2=второй"]);
+    assert.equal(clock.pending.length, 0);
+    // It counts in the question before a sign-out.
+    assert.deepEqual(summarizePendingWrites(queue.list(), "usr_ilya"), { waiting: 1, refused: 0 });
+    state.userId = null;
+    assert.equal(await queue.keep("note", "n3", { note: "чей?" }), false);
+    state.userId = "usr_ilya";
+    await queue.flush();
+    assert.equal(sent.length, 1);
+
+    assert.deepEqual(await queue.release("note", "n1"), { status: "sent", result: { note: "почему минус?" } });
+    assert.deepEqual(sent, ["n2=второй", "n1=почему минус?"]);
+    assert.deepEqual(await stored(), []);
+    assert.equal(await queue.release("note", "n1"), null);
+  });
+
+  it("HELD over an older text that is on its way: the answer neither takes it nor sends it, whatever it is", async () => {
+    for (const answer of ["ok", "no answer", "refused"] as const) {
+      const { queue, clock, sent, tick } = appHarness();
+      let settle: () => void = () => undefined;
+      queue.register<{ note: string }, { note: string }>("slow", async (write) => {
+        sent.push(write.payload.note);
+        await new Promise<void>((resolve) => (settle = resolve));
+        if (answer === "no answer") throw ApiError.network("timeout");
+        if (answer === "refused") throw saveFailed();
+        return { note: write.payload.note };
+      });
+      const first = queue.submit("slow", "n1", { note: "один" });
+      await tick();
+      await queue.keep("slow", "n1", { note: "один два" });
+      // The text of before may have arrived: putting the old one back has to be said to the server.
+      assert.equal(queue.get("slow", "n1")?.unsure, true);
+      settle();
+      await first;
+      await tick();
+      assert.deepEqual(queue.get("slow", "n1")?.payload, { note: "один два" }, answer);
+      assert.equal(queue.get("slow", "n1")?.held, true);
+      assert.equal(queue.get("slow", "n1")?.refusal, undefined);
+      await queue.flush();
+      assert.deepEqual(sent, ["один"], answer);
+      assert.equal(clock.pending.length, 0, answer);
+    }
+  });
+
+  it("HELD in the place of one that waited for its next try: the timer goes with it, and comes back with the release", async () => {
+    const { queue, state, clock, sent, tick } = appHarness();
+    state.reachable = false;
+    await queue.submit("note", "n1", { note: "один" });
+    await tick();
+    assert.equal(clock.pending.length, 1);
+    await queue.keep("note", "n1", { note: "один два" });
+    assert.equal(clock.pending.length, 0);
+    assert.deepEqual(await queue.release("note", "n1"), { status: "queued" });
+    await tick();
+    assert.equal(clock.pending.length, 1);
+    state.reachable = true;
+    clock.fire();
+    await tick();
+    await tick();
+    assert.deepEqual(sent, ["n1=один два"]);
+  });
+
+  it("HELD and killed: the next start reads it as a waiting one, in the stored copy too, and sends it once", async () => {
+    const first = appHarness();
+    await first.queue.keep("note", "n1", { note: "на полусл" });
+    await first.stored();
+    const second = appHarness({ initial: Object.fromEntries(first.data) });
+    second.state.online = false;
+    await second.queue.hydrate();
+    assert.equal(second.queue.get("note", "n1")?.held, undefined);
+    assert.deepEqual((await second.stored()).map((write) => write.held), [undefined]);
+    second.state.online = true;
+    await second.queue.flush();
+    assert.deepEqual(second.sent, ["n1=на полусл"]);
+  });
+
+  it("HELD when the session has ended: it stays his, released on the way out it waits, and goes once he has signed in", async () => {
+    const { queue, state, sent } = appHarness();
+    await queue.keep("note", "n1", { note: "на полусл" });
+    state.userId = null;
+    state.ownerId = "usr_ilya";
+    assert.deepEqual(await queue.release("note", "n1"), { status: "queued" });
+    assert.equal(queue.get("note", "n1")?.held, undefined);
+    state.userId = "usr_ilya";
+    state.ownerId = null;
+    await queue.flush();
+    assert.deepEqual(sent, ["n1=на полусл"]);
+    // Another account drops it like any other.
+    await queue.keep("note", "n1", { note: "ещё" });
+    await queue.dropOtherUsers("usr_maria");
+    assert.deepEqual(queue.list(), []);
+  });
+
+  it("REFUSED with a wait, and typed on: the newer text takes its place and stays refused, unless it is kept as a draft", async () => {
+    const { queue, state, sent } = appHarness();
+    state.refuse = rateLimited();
+    await queue.submit("note", "n1", { note: "быстро" });
+    const { refusal } = queue.get("note", "n1")!;
+    await queue.keep("note", "n1", { note: "быстро и ещё" }, { overRefusal: true });
+    assert.deepEqual(queue.get("note", "n1")?.payload, { note: "быстро и ещё" });
+    assert.deepEqual(queue.get("note", "n1")?.refusal, refusal);
+    assert.equal(queue.get("note", "n1")?.held, undefined);
+    await queue.flush();
+    assert.deepEqual(sent, []);
+    await queue.keep("note", "n1", { note: "другое" });
+    assert.equal(queue.get("note", "n1")?.refusal, undefined);
+    assert.equal(queue.get("note", "n1")?.held, true);
+    // Refused, it has not arrived: the old text needs no second writing.
+    assert.equal(queue.get("note", "n1")?.unsure, undefined);
+  });
+
   it("parses a stored refusal and drops a malformed one", () => {
     const good: PendingWrite = {
       kind: "k",

@@ -23,6 +23,7 @@ import {
   isReviewSaid,
   checkComesFirst,
   isWithoutConsent,
+  foundWrong,
   leftToTeacher,
   missingKind,
   isSentInTime,
@@ -450,6 +451,14 @@ describe("what is left to whom", () => {
     const older = record([checked("113", "UNCERTAIN", { markedAs: null })], [], { id: "b", at: "2026-12-25T13:36:00.000Z" });
     assert.deepEqual(left([marked("113", null), marked("120", null)], [older, ...records]), [["id_120"], false]);
     assert.deepEqual(left([marked("120", null)], []), [[], false]);
+  });
+
+  // 102 · 2.9: «Перерешать: 211» stood over a grey 211, had the server gone by the day of the mark alone.
+  it("what a check of the homework has found wrong is known from every record of it", () => {
+    const first = record([checked("211", "INCORRECT"), checked("215", "UNCERTAIN", { markedAs: "RED" })], [], { id: "a" });
+    const second = record([checked("218", "INCORRECT"), checked("220", "CORRECT")], [], { id: "b" });
+    assert.deepEqual([...foundWrong([first, second])], ["id_211", "id_218"]);
+    assert.deepEqual([...foundWrong([])], []);
   });
 
   // Илья, round 9: only 220 was left, with the mistake in its statement, and the page called with a yellow deadline and a mint «Сдать фото».

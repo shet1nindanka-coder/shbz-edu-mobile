@@ -84,13 +84,13 @@ describe('the window of a lesson (Илья, Мария, Саша)', () => {
 });
 
 describe('lessons that are over (Илья, Саша)', () => {
-  it('are folded under the list, the last one first; the picked day is one row there', async () => {
+  it('are folded under the list, the last one first, whatever day is picked', async () => {
     const app = await visit({ as: 'ilya@example.com', url: '/student/deadlines' });
     expect(hasTestId(app, 'schedule-past')).toBe(false);
     expect(prop(app, 'schedule-past-toggle', 'accessibilityLabel')).toMatch(/^Мои прошедшие занятия \(\d+\)$/);
     await tap(app, '#schedule-past-toggle');
     const ids = () =>
-      all(byTestId(app, 'schedule-past') as HostNode, (node) => /^schedule-(lesson-les|day-elsewhere)/.test(String(node.props.testID)) && !isHidden(node)).map((node) =>
+      all(byTestId(app, 'schedule-past') as HostNode, (node) => /^schedule-lesson-les_[a-z_\d]+$/.test(String(node.props.testID)) && !isHidden(node)).map((node) =>
         String(node.props.testID),
       );
     const rows = app.mock.studentStudy.getSchedule();

@@ -358,7 +358,9 @@ Layout top to bottom:
 
 Note editing behaviour (client):
 
-- Every change: clear error + "saved" flash, update local text, (re)start a **650 ms debounce**; when it fires → save.
+- Every change: clear error + "saved" flash, update local text, (re)start a **650 ms debounce**; when it fires → save. CORRECTION (102 · 5.7),
+  owner 02.01.2027 [MOBILE]: a question to the teacher is then only kept on the phone; it goes when it is finished — the field, the page or the app is left, or a
+  minute without a key. A note to oneself is saved at the pause.
 - On blur: cancel the debounce and save immediately.
 - Save: compare `draft.trim()` with `savedNote.trim()`; equal → nothing. Otherwise abort any in-flight save (AbortController),
   `POST /api/student/topic-status` with `{ topicId, homeworkNumberId, note }` (raw, untrimmed text). On success
@@ -941,7 +943,7 @@ Milestones: `[10, 25, 50, 100, 150, 200, 300, 500, 1000]`. `daysToNextThreshold 
 - Max 240 characters after trimming (client `maxLength=240`, server `slice(0, 240)`); plain text, multi-line allowed.
 - Empty/whitespace note = delete the note (and the row if it holds nothing else).
 - Saving a note for a number without a row creates a row with `status: null`.
-- Debounce 650 ms, flush on blur, abort superseded requests, "Сохранено" flash 1600 ms, error banner on failure (text from
+- Debounce 650 ms (CORRECTION (102 · 5.7): a question waits until it is finished), flush on blur, abort superseded requests, "Сохранено" flash 1600 ms, error banner on failure (text from
   the server or `numberCard.noteSaveFailed`).
 - Notes are private to the student but visible to their teacher (homework review) — not to other students.
 

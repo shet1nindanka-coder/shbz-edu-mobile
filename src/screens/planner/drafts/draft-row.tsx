@@ -20,8 +20,8 @@ export type DraftRowProps = {
 };
 
 /**
- * One homework draft of the list (98 §3.5, R18). The draft of one student is his name, with the topic and the deadline under
- * it; of several — its title, «3 ученика» and the deadline. Only the deadline turns red, when it has passed with sets still
+ * One homework draft of the list (98 §3.5, R18). Its name is its students — one by his full name, several as in the answer to «Выдать», «Вера, Кирилл,
+ * Саша» (102 · 2.1) —, with the topic and the deadline under it. Only the deadline turns red, when it has passed with sets still
  * to issue. One that has waited for two weeks says under them when it was made. Failed picks are a red chip under the caption, in the words of
  * the lesson rows. On the right one element: a spinner while the AI selects, «1/3» of a partly issued one, else «4 номера» of the only
  * student — bare, «34», «40» and «1/2» meant different things in one column. What the eye does not get is the row's spoken name.
@@ -49,7 +49,7 @@ export function DraftRow({ plan, now, selected = false, divider, onPress }: Draf
   return (
     <ListRow
       title={facts.title}
-      // An auto title («ДЗ · Производная и исследование функций») is long, and its end tells two drafts apart.
+      // The end of it tells two drafts apart: «… Саша и ещё 2».
       titleLines={2}
       subtitleNode={
         failed !== null ? (
@@ -68,7 +68,7 @@ export function DraftRow({ plan, now, selected = false, divider, onPress }: Draf
       onPress={() => onPress(plan)}
       accessibilityLabel={accessibilityLabelOf([
         format(m.planner.drafts.openDraft, { title: plan.title }),
-        plan.soloStudentName,
+        facts.students,
         // An auto title already names the topic.
         facts.fact !== null && !plan.title.includes(facts.fact) ? facts.fact : null,
         facts.deadline.text,

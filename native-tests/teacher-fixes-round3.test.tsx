@@ -48,7 +48,7 @@ describe('student card headers name what tells them apart (#235)', () => {
     expect(byTestId(app, 'review-assignment-toggle-hw_ilya_overdue')?.props.accessibilityState).toMatchObject({ expanded: false });
   });
 
-  it('a lesson header carries its date, duration and status', async () => {
+  it('a lesson header carries its date, both its times and status', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/students/usr_ilya/lessons' });
     const planned = labelOf(app, 'student-lesson-toggle-les_budget');
     // What is over is hidden under «Прошедшие занятия (N)» (owner 23.12.2026).
@@ -57,7 +57,7 @@ describe('student card headers name what tells them apart (#235)', () => {
     const finished = labelOf(app, 'student-lesson-toggle-les_d2');
     expect(planned).not.toBe(finished);
     // The status is said of «занятие» (owner 09.12.2026); «Запланировано» is not: a date ahead says it already (98 O2).
-    expect(planned).toMatch(/(сегодня|завтра|[а-я]{2}, \d{1,2} [а-я]+), \d\d:\d\d · 60 мин$/);
+    expect(planned).toMatch(/(сегодня|завтра|[а-я]{2}, \d{1,2} [а-я]+), \d\d:\d\d · до \d\d:\d\d$/);
     expect(finished).toContain('Завершено');
   });
 });

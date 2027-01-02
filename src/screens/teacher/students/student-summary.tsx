@@ -8,7 +8,7 @@ import { LessonRowBase, lessonRunning, type LessonRowMark } from '@/components/l
 import { useLostPicks } from '@/components/lost-picks';
 import { homeworkAssignmentLabelWithTopics } from '@/domain/homework-label';
 import { factsOf, keepTimes, keepWhen, longestWordWidth } from '@/domain/keep-together';
-import { formatLessonWhen } from '@/domain/lesson-when';
+import { formatLessonWhen, lessonUntilText } from '@/domain/lesson-when';
 import { studentRowDetails } from '@/domain/student-row-details';
 import { format, useI18n } from '@/i18n';
 import { useAppNavigation } from '@/navigation';
@@ -134,7 +134,7 @@ export function StudentSummary({ student }: StudentSummaryProps) {
                 accessibilityLabel={[
                   lesson.title,
                   when,
-                  format(common.minutesShort, { n: lesson.durationMinutes }),
+                  lessonUntilText(lesson, now, locale, m.common.schedule.until, zone),
                   active ? dict.planner.lessonStatus.ACTIVE : null,
                   failed ?? (picking ? dict.students.lessons.aiPicking : null),
                 ]

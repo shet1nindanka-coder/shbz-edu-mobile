@@ -5,6 +5,7 @@
 // requests and the questions are in `use-lesson-menu.tsx`.
 import type { DerivedLessonStatus, IsoDateTime, LessonBoardModel, LessonListItem, LessonManageAccess, ScheduleLessonDto } from '@/api/types';
 import type { SheetAction } from '@/components/action-sheet';
+import { capitalized } from '@/domain/text';
 import type { Dictionary, MobileDictionary } from '@/i18n';
 import { format } from '@/lib/i18n/format';
 import type { Locale } from '@/lib/i18n/locale';
@@ -19,6 +20,8 @@ export type LessonMenuLesson = {
   /** Its name beside the day and the time (98 R13): both questions say the three together. */
   nameNearTime: string;
   startsAt: IsoDateTime | null;
+  /** «Перенести» asks what else there is at the new time. */
+  durationMinutes: number;
   /** The day on the printed sheet: when the lesson takes place, else when it was made. */
   date: IsoDateTime;
   status: DerivedLessonStatus;
@@ -26,6 +29,8 @@ export type LessonMenuLesson = {
   studentNames: readonly string[];
   /** How many students have signed up. */
   taken: number;
+  /** The only student, where the answer knows who he is: the page of the lesson. The lists know a name and no id. */
+  student?: { id: string; name: string } | null;
   /** Somebody besides the viewer leads it: given up, it is not left without a teacher. */
   otherLeaders: boolean;
   boardPdfUntil: IsoDateTime | null;
@@ -38,6 +43,7 @@ export function menuLessonOfListItem(lesson: LessonListItem, viewerId: string): 
     title: lesson.title,
     nameNearTime: lesson.nameNearTime,
     startsAt: lesson.startsAt,
+    durationMinutes: lesson.durationMinutes,
     date: lesson.startsAt ?? lesson.createdAt,
     status: lesson.status,
     studentNames: lesson.soloStudentName ? [lesson.soloStudentName] : [],
@@ -59,6 +65,7 @@ export function menuLessonOfSchedule(lesson: ScheduleLessonDto, signedUp: readon
     title: lesson.title,
     nameNearTime: lesson.nameNearTime,
     startsAt: lesson.startsAt,
+    durationMinutes: lesson.durationMinutes,
     date: lesson.startsAt,
     status: lesson.status,
     studentNames: signedUp ?? lesson.studentNames,
@@ -70,15 +77,18 @@ export function menuLessonOfSchedule(lesson: ScheduleLessonDto, signedUp: readon
 }
 
 export function menuLessonOfBoard(lesson: LessonBoardModel, viewerId: string): LessonMenuLesson {
+  const only = lesson.participants.length === 1 ? lesson.participants[0] : undefined;
   return {
     id: lesson.id,
     title: lesson.title,
     nameNearTime: lesson.nameNearTime,
     startsAt: lesson.startsAt,
+    durationMinutes: lesson.durationMinutes,
     date: lesson.startsAt ?? lesson.createdAt,
     status: lesson.status,
     studentNames: lesson.participants.map((participant) => participant.studentName),
     taken: lesson.participants.length,
+    student: only ? { id: only.studentId, name: only.studentName } : null,
     otherLeaders: lesson.leaders.some((leader) => leader.id !== viewerId),
     boardPdfUntil: lesson.boardPdfUntil,
     // The board holds the sets themselves, and a number added on it is there before the board is read again.
@@ -86,29 +96,30 @@ export function menuLessonOfBoard(lesson: LessonBoardModel, viewerId: string): L
   };
 }
 
-export type LessonMenuKey = 'handout' | 'answers' | 'board-pdf' | 'leave' | 'delete';
+export type LessonMenuKey = 'handout' | 'answers' | 'board-pdf' | 'move' | 'leave' | 'delete';
 
 /** A row without what it does (`use-lesson-menu.tsx`). */
 export type LessonMenuRow = Omit<SheetAction, 'key' | 'onPress'> & { key: LessonMenuKey };
 
 /** «Повторить можно через 12 секунд.» of a row that is cooling down after a refusal; null — nothing to wait for. */
-export type LessonMenuWaits = { handout: string | null; leave: string | null; remove: string | null };
+export type LessonMenuWaits = { handout: string | null; move: string | null; leave: string | null; remove: string | null };
 
 export type LessonMenuTexts = Pick<Dictionary, 'planner' | 'schedule' | 'students' | 'whiteboard'>;
 /** What the site has no words for. */
 export type LessonMenuOwnTexts = Pick<MobileDictionary['planner'], 'lessonMenu' | 'lessonDelete' | 'told'>;
 
-const NO_WAITS: LessonMenuWaits = { handout: null, leave: null, remove: null };
+const NO_WAITS: LessonMenuWaits = { handout: null, move: null, leave: null, remove: null };
 
 /**
- * Handout · answers · PDF of the whiteboard · «Отказаться вести» · delete. A cause that names its action stands in place of the label
- * (`disabledLabel`), one that does not — under it (`reason`; 99 R13). Only «Отказаться вести» may be missing: an individual lesson is
- * deleted, not given up, and a developer leads none.
+ * Handout · answers · PDF of the whiteboard · «Перенести» · «Отказаться вести» · delete. A cause that names its action stands in place of
+ * the label (`disabledLabel`), one that does not — under it (`reason`; 99 R13). Only «Отказаться вести» may be missing: an individual lesson
+ * is deleted, not given up, and a developer leads none. `now` — the server-corrected clock of the page.
  */
 export function lessonMenuRows(
-  lesson: Pick<LessonMenuLesson, 'status' | 'boardPdfUntil' | 'manage'>,
+  lesson: Pick<LessonMenuLesson, 'status' | 'startsAt' | 'boardPdfUntil' | 'manage'>,
   texts: LessonMenuTexts,
   own: Pick<LessonMenuOwnTexts, 'lessonMenu'>,
+  now: number,
   waits: LessonMenuWaits = NO_WAITS,
 ): LessonMenuRow[] {
   const board = texts.planner.lessonBoard;
@@ -126,6 +137,7 @@ export function lessonMenuRows(
       icon: 'fileDown',
       ...(lesson.boardPdfUntil === null ? { disabled: true, disabledLabel: lesson.status === 'FINISHED' ? card.boardPdfNone : card.boardPdfLater } : {}),
     },
+    { key: 'move', label: board.move, icon: 'calendar', ...moveBlock(lesson, texts, own, now, waits.move) },
   ];
   if (leave !== null) {
     rows.push({
@@ -147,18 +159,35 @@ export function lessonMenuRows(
   return rows;
 }
 
+/**
+ * [MOBILE] (102 · 3.1) What keeps «Перенести» grey, by the server's own rule (`canRescheduleLesson`): a lesson moves until the minute it begins.
+ * By the clock and not by `status`: the lesson opens for its students five minutes earlier, and in these five minutes it still moves. Without
+ * a time there is nothing to move; that it has none the button beside «⋯» says too, and sets one.
+ */
+function moveBlock(
+  lesson: Pick<LessonMenuLesson, 'status' | 'startsAt'>,
+  texts: LessonMenuTexts,
+  own: Pick<LessonMenuOwnTexts, 'lessonMenu'>,
+  now: number,
+  wait: string | null,
+): Pick<LessonMenuRow, 'disabled' | 'reason' | 'disabledLabel'> {
+  if (hasBegun(lesson, now)) return { disabled: true, disabledLabel: own.lessonMenu.moveLate };
+  return blockedBy(lesson.startsAt === null ? capitalized(texts.planner.common.noTimeShort) : wait);
+}
+
 function blockedBy(reason: string | null): Pick<LessonMenuRow, 'disabled' | 'reason'> {
   return reason === null ? {} : { disabled: true, reason };
 }
 
 /**
- * «⋯» of the lesson board: the same menu, and the board's own rows (the homework from the results, «Перенести», «Ведущие») between the
- * documents and what ends the lesson for the teacher. The handout is not repeated while it is the button of the page.
+ * «⋯» of the lesson board: the same menu, and the board's own rows on both sides of «Перенести» — «ДЗ по итогам» before it, «Ведущие» after
+ * it. Null — this lesson has no such row. The handout is not repeated while it is the button of the page.
  */
-export function withBoardRows<T extends { key: string }>(rows: readonly T[], own: readonly T[], handoutIsButton: boolean): T[] {
-  const end = rows.findIndex((row) => row.key === 'leave' || row.key === 'delete');
-  const at = end === -1 ? rows.length : end;
-  return [...rows.slice(0, at).filter((row) => !(handoutIsButton && row.key === 'handout')), ...own, ...rows.slice(at)];
+export function withBoardRows<T extends { key: string }>(rows: readonly T[], { homework, leaders }: { homework: T | null; leaders: T | null }, handoutIsButton: boolean): T[] {
+  return rows.flatMap((row) => {
+    if (handoutIsButton && row.key === 'handout') return [];
+    return row.key === 'move' ? [homework, row, leaders].filter((entry): entry is T => entry !== null) : [row];
+  });
 }
 
 /**

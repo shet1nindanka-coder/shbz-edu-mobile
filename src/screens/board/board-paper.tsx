@@ -1,4 +1,5 @@
-// The A4 sheet of the whiteboard without anything on it (docs/spec/101-sync-contract.md §3.2, R2, R3): the white paper on the desk, its edge, the 5 mm grid.
+// The A4 sheet of the whiteboard without anything on it (docs/spec/101-sync-contract.md §3.2, R2, R3): the white paper on the desk, its edge, the 5 mm grid, the
+// shade of the dark theme.
 // Everything is drawn in points of the window at the size of the window: at 600 % the sheet is 5040 × 7128 pt, and a view or an `Svg` so large would be
 // kept as a picture of its own size.
 import { memo, type ReactNode } from 'react';
@@ -9,7 +10,7 @@ import type { WhiteboardView } from '@/domain/whiteboard';
 import { SHEET, SHEET_CELL } from '@/domain/whiteboard-sheet';
 import { useTheme } from '@/theme';
 
-import { BOARD_GRID_LINE, BOARD_SHEET, BOARD_SHEET_EDGE } from './board-palette';
+import { BOARD_GRID_LINE, BOARD_SHADE, BOARD_SHEET, BOARD_SHEET_EDGE } from './board-palette';
 
 type Rect = { left: number; top: number; width: number; height: number };
 type Frame = { view: WhiteboardView; width: number; height: number };
@@ -27,7 +28,7 @@ export function sheetRect({ view, width, height }: Frame, margin = 0): Rect {
 const OUT_OF_SIGHT = 48;
 const EDGE = 1;
 
-/** White in both themes. The edge and the shadow are for the light desk; on the dark one the edge is the white itself. */
+/** White in both themes (the dark one has `SheetShade` over it). The edge and the shadow are for the light desk; on the dark one the edge is the paper itself. */
 export function SheetPaper(frame: Frame) {
   const theme = useTheme();
   const { left, top, width, height } = sheetRect(frame, OUT_OF_SIGHT);
@@ -55,6 +56,16 @@ export function SheetClip({ children, ...frame }: Frame & { children: ReactNode 
       <View style={[styles.inside, { left: -left, top: -top, width: frame.width, height: frame.height }]}>{children}</View>
     </View>
   );
+}
+
+/**
+ * The shade of the dark theme (`BOARD_SHADE`): the last thing inside `SheetClip` that is of the sheet, so the edge of the paper cuts it and a line does not
+ * change its tone when it is finished. As large as the window, never as the sheet. Only this screen has it: the others see their own theme, the PDF and
+ * the picture of «Сдать» are white.
+ */
+export function SheetShade() {
+  const { dark } = useTheme();
+  return dark ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.shade]} testID="board-sheet-shade" /> : null;
 }
 
 /** From a cell of this size on, a line is one point; smaller, a full line would turn the whole sheet grey. */
@@ -88,6 +99,7 @@ export const SheetGrid = memo(function SheetGrid(frame: Frame) {
 
 const styles = StyleSheet.create({
   paper: { position: 'absolute', backgroundColor: BOARD_SHEET, borderColor: BOARD_SHEET_EDGE },
+  shade: { backgroundColor: BOARD_SHADE },
   clip: { position: 'absolute', overflow: 'hidden' },
   inside: { position: 'absolute' },
 });

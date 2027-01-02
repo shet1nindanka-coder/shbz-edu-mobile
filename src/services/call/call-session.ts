@@ -209,7 +209,7 @@ export function createCallSession({ createEngine, storage, onLeft }: CallSession
     }
     const { lessonId, title, role } = lesson;
     // Created first: a factory that throws leaves the running call alone.
-    const engine = createEngine({ lessonId, role });
+    const engine = createEngine({ lessonId, role, userId: userId ?? null });
     release();
     withdrawOffer();
     if (!foreground) engine.setForeground(false);

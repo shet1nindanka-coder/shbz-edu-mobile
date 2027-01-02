@@ -152,7 +152,7 @@ export function NotificationsScreen() {
             const row = student ? studentRowText(item, { rows: items, ...homeworks, ...lessons, texts, locale, zone }) : null;
             const { title, body } = row ?? staffRowText(item, texts, locale);
             const news = unread && row?.over !== true;
-            // «Новое: ДЗ 1 …» says it by itself.
+            // «Новое: ДЗ · …» says it by itself.
             const isNew = unread && !title.startsWith(texts.unread) ? texts.unread : null;
             return (
               <PressableScale

@@ -10,6 +10,10 @@
 
 > CORRECTION (test people, round 3): from the start of the lesson on only those who are in the class are in the demo room (§3.5.7); the check before the call and the floating window as the notes in §3.9.1 and §3.9.3 say
 >
+> CORRECTION (102 · 3.8), owner 02.01.2027: a pupil begins with camera and microphone off, what each person had last is remembered for him and not for the device (§3.4.1, §3.4.3, §3.9.1); one to one he reads «Тебя не слышно · Включить» until his microphone has been on once.
+>
+> CORRECTION (102 · call-names): in the page and in the room a pupil gets the other pupils by their short names, «Артём К.» (`ctx.q.shortNameIn`); the staff get whole ones.
+>
 > CORRECTION (96 R28): a card is never pushed over the `notifications` / `number-search` sheets: `navigateTo` closes them first (C8).
 
 Baseline of the mobile specs: site commit **af41b25** (2026-12-21). Site now: **437cbe8** (2026-12-23). This file
@@ -292,7 +296,7 @@ only draw it. The app keeps that split and puts an interface at the seam, so the
 | `src/services/camera/index.ts` | `registerCameraHolder`, `borrowCamera` (§3.4.5) | none — unit-tested |
 
 The factory is part of the composition root:
-`AppRuntime.createCallEngine: (input: { lessonId: string; role: LessonCallRole }) => CallEngine`
+`AppRuntime.createCallEngine: (input: { lessonId: string; role: LessonCallRole }) => CallEngine` (CORRECTION (102 · 3.8): `input` also has `userId: string | null`)
 (`src/providers/services.ts`); a mock build returns the demo engine wired to `mock.backend.lessonCalls`. Later:
 `createLiveKitCallEngine`, one line.
 
@@ -439,9 +443,9 @@ two cameras, switched by «Перевернуть»; microphones and speakers ca
 - **Ended by the server**: duplicate identity → `moved`; removed → `removed`; room deleted → `finished`. `leave()` →
   `left`.
 - **The leader mutes**: the microphone goes off while the user wanted it on and the device is alive → notice
-  `mutedByLeader`, preference `mic = false`. The device taken by the system → `micProblem = "busy"`, no notice.
+  `mutedByLeader`, preference `mic = false` (CORRECTION (102 · 3.8): of this call alone, it is not written down). The device taken by the system → `micProblem = "busy"`, no notice.
 - **Speaker**: `nextSpeaker` (1.8 s hold); the viewer is never the speaker; after silence the last speaker stays.
-- **Preferences** `shbz-call-prefs`: `{ camera: true, mic: true, facing: "user" }`; written on every wish of the user
+- **Preferences** `shbz-call-prefs`: `{ camera: true, mic: true, facing: "user" }` (CORRECTION (102 · 3.8): `{ [userId]: { camera, mic, facing } }`; who has none begins by `defaultCallPrefs(role)`, a pupil off / off); written on every wish of the user
   (off, on, flip), so the chosen side survives a drop and the next lesson. The factory gets them already read.
 - **Device tag** `shbz-call-device`: random 24 hex. The site keeps it per browser tab; **[DECISION] here:** per
   install, so that restarting the app is a reload, not «another device».
@@ -920,7 +924,7 @@ export function callLayout(input: {
 
 #### 3.9.1 The check before the call
 
-[CODE] `CallSetup` (TZ §2.1). The camera is on by default; one can enter without it.
+[CODE] `CallSetup` (TZ §2.1). The camera is on by default; one can enter without it. CORRECTION (102 · 3.8): on for a leader; a pupil finds both off, and the phone asks for the camera at his press.
 
 ```
  390 × 844                          360 × 640

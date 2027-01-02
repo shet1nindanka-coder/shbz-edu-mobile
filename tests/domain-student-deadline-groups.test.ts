@@ -16,7 +16,7 @@ test("mapStudentHomeworksToDeadlineItems maps real assignments to sorted deadlin
 
   assert.equal(items.length, 2);
   assert.equal(items[0]?.id, "a1");
-  assert.equal(items[0]?.label, "ДЗ 1 · Тема");
+  assert.equal(items[0]?.label, "ДЗ · Тема", "the first of its topic has no number (102 · 1.10)");
   assert.equal(items[0]?.assignmentId, "a1");
   assert.equal(items[0]?.status, "IN_PROGRESS");
   assert.equal(items[1]?.status, "DONE");

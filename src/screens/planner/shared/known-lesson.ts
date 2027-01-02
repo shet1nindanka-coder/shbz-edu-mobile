@@ -3,16 +3,19 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 import { qk } from '@/api';
+import type { DerivedLessonStatus } from '@/api/types';
 
 export type KnownLesson = {
   /** Its name beside the day and the time (`nameNearTime`); null — a new lesson the server has named by itself, and the app builds no titles. */
   name: string | null;
   startsAt: string | null;
   durationMinutes: number;
+  /** One finished before its time has no end to say yet (`lessonUntil`); a new one has not begun. */
+  status?: DerivedLessonStatus;
 };
 
 /** A lesson in any of the answers that list lessons; each of them names it the same way. */
-type ListedLesson = { id: string; nameNearTime: string; startsAt: string | null; durationMinutes: number };
+type ListedLesson = { id: string; nameNearTime: string; startsAt: string | null; durationMinutes: number; status: DerivedLessonStatus };
 
 const LISTS = [
   qk('planner', 'listLessons'),
@@ -38,7 +41,7 @@ export function knownLesson(queryClient: QueryClient, lessonId: string): KnownLe
       const { data, dataUpdatedAt } = query.state;
       const listed = listedIn(data).find((lesson) => lesson.id === lessonId);
       if (listed && (best === null || dataUpdatedAt >= best.at)) {
-        best = { at: dataUpdatedAt, lesson: { name: listed.nameNearTime, startsAt: listed.startsAt, durationMinutes: listed.durationMinutes } };
+        best = { at: dataUpdatedAt, lesson: { name: listed.nameNearTime, startsAt: listed.startsAt, durationMinutes: listed.durationMinutes, status: listed.status } };
       }
     }
   }

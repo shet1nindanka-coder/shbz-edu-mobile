@@ -6,16 +6,18 @@ import { lessonParts, overdueHomeworks, splitHomeworks, visibleLessonItems } fro
 
 /** The site's `UpcomingDeadlinesCard limit={4}`. */
 const UPCOMING_LIMIT = 4;
+/** … of them overdue, while something else of his fills the rest. */
+const LATE_LIMIT = 2;
 /** … and at most so many after them that have a photo nobody has handed in. */
 const UNSENT_LIMIT = 2;
 
 /**
- * The homework rows of the overview: the first four of «Активные», in the same order — what is to be handed in next first, the
- * overdue ones after it, those that are with the teacher last: four old overdue ones used to push tomorrow's off the home screen. After them come
- * those further down with a photo that was taken and not handed in (`unsent` — `HomeworkRowWords.unsent`): in the fifth homework it was forgotten
- * without a word (Артём, round 10). `more` — the row «Все ДЗ» under a list
- * that does not hold every unfinished one; null when every one fits. Its `overdue` — how many of them ALL are overdue, while one of those
- * is not among the rows: «Просрочено: 2» leads to them. One that is wholly with the
+ * The homework rows of the overview: four of «Активные» (`splitHomeworks`), the overdue ones first — [MOBILE] 102 · 1.8 —, but at most two of them
+ * while something of his is ahead: four old overdue ones used to push tomorrow's off the home screen, and with two the nearest deadline is always here.
+ * Then what is ahead, what has no deadline, and last those that are with the teacher. After the four come those further down with a photo that was
+ * taken and not handed in (`unsent` — `HomeworkRowWords.unsent`): in the fifth homework it was forgotten without a word (Артём, round 10). `more` — the
+ * row «Все ДЗ» under a list that does not hold every unfinished one; null when every one fits. Its `overdue` — how many of them ALL are overdue, while
+ * one of those is not among the rows: «Просрочено: 3» leads to them. One that is wholly with the
  * teacher (`useWaitingHomeworks`) is not counted: he has nothing to do in it. `asks` — something is left to hand in at all: «Сдай ДЗ на
  * проверку» under the week is said while there is.
  */
@@ -27,9 +29,12 @@ export function upcomingHomeworks<T extends Parameters<typeof splitHomeworks>[0]
   limit: number = UPCOMING_LIMIT,
 ): { upcoming: T[]; more: { overdue: number } | null; asks: boolean } {
   const { active } = splitHomeworks(assignments, now, waiting);
-  const forgotten = active.slice(limit).filter((homework) => unsent.has(homework.id));
-  const upcoming = [...active.slice(0, limit), ...forgotten.slice(0, UNSENT_LIMIT)];
   const overdue = overdueHomeworks(active, now, waiting);
+  const others = active.filter((homework) => !overdue.includes(homework));
+  const ahead = others.filter((homework) => !waiting.has(homework.id)).length;
+  const first = [...overdue.slice(0, Math.max(LATE_LIMIT, limit - ahead)), ...others].slice(0, limit);
+  const forgotten = active.filter((homework) => unsent.has(homework.id) && !first.includes(homework));
+  const upcoming = [...first, ...forgotten.slice(0, UNSENT_LIMIT)];
   return {
     upcoming,
     more: active.length > upcoming.length ? { overdue: overdue.every((homework) => upcoming.includes(homework)) ? 0 : overdue.length } : null,
@@ -48,6 +53,14 @@ export function progressBarParts(counts: StudentProgressCountsDto): ProgressBarP
   const shares = progressBarShares(counts);
   const none = Math.max(0, 100 - shares.green - shares.yellow - shares.red);
   return { ...shares, none };
+}
+
+/**
+ * «засчитано 10» over the column of «Мой прогресс» (102 · 7.16): green and yellow of ALL the topics, as each row counts them — also of those that
+ * are behind «Показать ещё». The teacher reads the same ten as «решено 6, с ошибками 4».
+ */
+export function countedTotal(topics: readonly Pick<StudentProgressTopicDto, "counts">[]): number {
+  return topics.reduce((total, { counts }) => total + counts.green + counts.yellow, 0);
 }
 
 /** «Мой прогресс» of a phone: more topics than this are not shown at once … */

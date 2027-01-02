@@ -1,26 +1,26 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { BackHandler, View, type ScrollViewInstance, type ViewInstance } from 'react-native';
+import { BackHandler, View, type ScrollViewInstance } from 'react-native';
 
 import { errorText, qk, useApi } from '@/api';
 import type { HomeworkSummaryDto } from '@/api/types';
 import { LoadFailure, isLoadFailed, refreshFailureOf } from '@/components/load-failure';
 import { FOLDED_LIST_STEP, nextFoldedShow } from '@/domain/folded-list';
 import { serverClockOffset } from '@/domain/server-clock';
-import { format, useI18n } from '@/i18n';
+import { useI18n } from '@/i18n';
 import { useAppNavigation, useCurrentTab, useFrontPage, useScreenFocused, useTabAgain, type ScreenParams } from '@/navigation';
 import { DetailAppBar, ShellAppBar, TeacherContact, screenTitle, useBackTitle, useHomeworkNews } from '@/screens/shell';
 import { useServerNow } from '@/services/clock';
 import { refreshQueries, usePullRefresh } from '@/services/query';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, EmptyState, Icon, ListCard, ListCardTitle, LoadingState, Notice, Panel, Panels, PressableScale, Screen, Segmented, Text } from '@/ui';
+import { Button, EmptyState, ListCard, ListCardTitle, LoadingState, Notice, Panel, Panels, Screen, Segmented } from '@/ui';
 
 import { HomeworkCard } from './work/homework-card';
 import { HomeworkDetail } from './work/homework-detail';
 import { HomeworkPage } from './work/homework-page';
 import { HomeworkPanel } from './work/homework-panel';
 import { createHomeworkParts } from './work/homework-parts';
-import { hiddenOverdue, overdueHomeworks, portionWith, splitHomeworks } from './work/logic';
+import { overdueHomeworks, portionWith, splitHomeworks } from './work/logic';
 import { takeOverdueAsk } from './work/overdue-ask';
 import { useWaitingHomeworks } from './work/use-homework-row-state';
 import { useOpenHomework } from './work/use-open-homework';
@@ -41,17 +41,17 @@ export type StudentHomeworksScreenProps = NonNullable<ScreenParams['student.home
 /**
  * `student.homeworks` (docs/spec/03-student-homework-lesson.md §1 H1; layout: docs/design/
  * glass-over-paper.md §8): every homework issued to the student as rows of one card — a title, the
- * deadline and «37/50». «Активные» is what is still to do, the nearest deadline first and the overdue ones last
- * (95-sync-student §2.1): a homework moves down by itself when its deadline passes. Under them all stands what waits for the teacher: it is not his to do
- * (round 9). «Выполненные» is what is closed, by its days, the newest first, in portions of thirty. Number search lives in the header (shell action).
+ * deadline and «37/50». «Активные» is what is still to do: the overdue ones first, the freshest on top, then the nearest deadline
+ * (102 · 1.8, owner 02.01.2027; until then they stood last) — a homework moves up by itself when its deadline passes. Under them all stands what waits for
+ * the teacher: it is not his to do (round 9). «Выполненные» is what is closed, by its days, the newest first, in portions of thirty. Number search lives in the header (shell action).
  *
  * `gone`: an open homework turned out to be cancelled (a notification link, a re-read answering 404) and
  * sent the student here; a dismissible notice says so (93-sync-student §2.5 item 1). It answers that one press: it goes with the
  * student's next step — a homework opened, the other half of the list, another section — or it would stand over what he has just
  * done.
  *
- * When the overdue ones lie past the first rows, a red line over the list says how many: one opens by it, several are led to and
- * lit for a moment. «Просрочено: 2» of «Обзор» comes here for the same (`askForOverdue`): it had led to the top of the list (Илья, round 10). Left for another section, the page is on «Активные» again — on «Выполненные» when nothing else is left —, and on
+ * «Просрочено: 3» of «Обзор» leads to the overdue ones (`askForOverdue`): the page goes to its top, and they are lit for a moment. No line over the list
+ * counts them any more: they are its first rows, and red. Left for another section, the page is on «Активные» again — on «Выполненные» when nothing else is left —, and on
  * «Активные» after a homework of that half was opened from
  * the bell, over the page that stood on «Выполненные»: «‹ Домашние задания» leads to where that one lies. One he has just finished does
  * not turn the list over.
@@ -89,7 +89,6 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
 
   const scrollRef = useRef<ScrollViewInstance>(null);
   const detailScrollRef = useRef<ScrollViewInstance>(null);
-  const overdueRef = useRef<ViewInstance>(null);
   const scrollTo = useScrollTo(scrollRef, { underStatusBar: !theme.tablet });
 
   // The notice is shown again whenever a new `gone` arrives (the param went away and came back).
@@ -249,9 +248,8 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
     <Notice tone="error" text={errorText(refreshFailure.error, m.studentWork.list.refreshFailed)} testID="homeworks-refresh-error" />
   ) : null;
 
-  const overdue = hiddenOverdue(active, nowMs, waiting);
   const late = overdueHomeworks(active, nowMs, waiting);
-  // One is opened by the line; several are led to, and lit for a moment: in a list that fits the screen nothing would move.
+  // In a list that fits the screen nothing would move: the rows he was sent for are lit for a moment.
   const [lit, setLit] = useState(false);
   const { freshMark } = theme.motion.duration;
   useEffect(() => {
@@ -261,16 +259,14 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
   }, [freshMark, lit]);
   const litIds = new Set(lit ? late.map((homework) => homework.id) : []);
   const showLate = () => {
-    if (late.length === 1) return open(late[0]);
-    // In sight already, they are only lit.
-    if (overdue) scrollTo(overdueRef.current);
+    scrollTo('top');
     setLit(late.length > 0);
   };
   const showLateRef = useRef(showLate);
   useEffect(() => {
     showLateRef.current = showLate;
   });
-  // Another page has sent him here for them. First the half they lie in, then, once it is drawn, the way the red line goes.
+  // Another page has sent him here for them. First the half they lie in, then, once it is drawn, its first rows.
   const [wantsLate, setWantsLate] = useState(false);
   const isReady = live && withList && data !== undefined;
   useEffect(() => {
@@ -290,21 +286,6 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
     }, 0);
     return () => clearTimeout(timer);
   }, [wantsLate]);
-  const overdueLine = overdue ? (
-    <PressableScale
-      accessibilityRole="button"
-      onPress={showLate}
-      scaleTo={1}
-      style={[styles.overdue, theme.tablet ? styles.overdueInPanel : null]}
-      pressedStyle={styles.pressed}
-      testID="homeworks-overdue"
-    >
-      <Text variant="smallStrong" color="redText">
-        {format(dict.student.upcoming.overdueCount, { n: overdue.length })}
-      </Text>
-      <Icon name={overdue.length === 1 ? 'chevronRight' : 'chevronDown'} size={theme.sizes.icon.sm} color="redText" />
-    </PressableScale>
-  ) : null;
 
   const section = screenTitle('student.homeworks', m.shell.tabs);
   if (!theme.tablet && detailId !== null) {
@@ -328,18 +309,17 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
     const both = active.length > 0 && archived.length > 0;
     const rows = (list: HomeworkSummaryDto[], last: boolean) =>
       list.map((homework, index) => (
-        <View key={homework.id} ref={homework.id === overdue?.[0].id ? overdueRef : undefined}>
-          <HomeworkCard
-            homework={homework}
-            aiMode={aiMode}
-            nowMs={nowMs}
-            news={news.get(homework.id)}
-            onOpen={open}
-            selected={homework.id === selectedId}
-            lit={litIds.has(homework.id)}
-            divider={!last || index < list.length - 1}
-          />
-        </View>
+        <HomeworkCard
+          key={homework.id}
+          homework={homework}
+          aiMode={aiMode}
+          nowMs={nowMs}
+          news={news.get(homework.id)}
+          onOpen={open}
+          selected={homework.id === selectedId}
+          lit={litIds.has(homework.id)}
+          divider={!last || index < list.length - 1}
+        />
       ));
     return (
       <>
@@ -364,9 +344,8 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
                 accessibilityLabel={section}
                 testID="homeworks-list"
               >
-                {overdueLine}
                 {both ? (
-                  <ListCardTitle first={!overdueLine} inset={theme.space.card} testID="homeworks-part-active">
+                  <ListCardTitle first inset={theme.space.card} testID="homeworks-part-active">
                     {m.studentWork.list.active}
                   </ListCardTitle>
                 ) : null}
@@ -441,20 +420,18 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
             )
           ) : (
             <>
-              {segment === 'active' ? overdueLine : null}
               <ListCard testID="homeworks-list">
                 {shown.map((homework, index) => (
-                  <View key={homework.id} ref={homework.id === overdue?.[0].id ? overdueRef : undefined}>
-                    <HomeworkCard
-                      homework={homework}
-                      aiMode={aiMode}
-                      nowMs={nowMs}
-                      news={news.get(homework.id)}
-                      onOpen={open}
-                      lit={litIds.has(homework.id)}
-                      divider={index < shown.length - 1}
-                    />
-                  </View>
+                  <HomeworkCard
+                    key={homework.id}
+                    homework={homework}
+                    aiMode={aiMode}
+                    nowMs={nowMs}
+                    news={news.get(homework.id)}
+                    onOpen={open}
+                    lit={litIds.has(homework.id)}
+                    divider={index < shown.length - 1}
+                  />
                 ))}
               </ListCard>
               {segment === 'done' ? moreDone : null}
@@ -472,10 +449,6 @@ export function StudentHomeworksScreen({ gone, homework: linked }: StudentHomewo
 }
 
 const useStyles = makeStyles((t) => ({
-  // A line of information over the card, level with the text of its rows.
-  overdue: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: t.space.xxs, minHeight: t.sizes.minTouch, paddingHorizontal: t.space.card, marginBottom: -t.space.sm },
-  overdueInPanel: { marginBottom: 0 },
-  pressed: { opacity: 0.6 },
   listPanel: { gap: 0, paddingVertical: t.space.sm },
   // The fill of the selected row starts at its edge: off the title over it.
   underTitle: { height: t.space.xxs },

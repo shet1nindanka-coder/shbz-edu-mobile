@@ -43,7 +43,8 @@ export type LaunchOptions = {
   url?: string;
   locale?: 'ru' | 'en';
   theme?: 'light' | 'dark';
-  hints?: boolean;
+  /** What is stored about «Подсказки»: on unless `false`; `'unset'` — nobody has chosen on this phone yet, as after an installation (102 · 1.4). */
+  hints?: boolean | 'unset';
   /** Changes the simulated device before the app starts (no connection, no biometry, stored switches). */
   device?: (state: ReturnType<typeof device>) => void;
   /** Extra values in the device's AsyncStorage before the app starts (e.g. the app-only switches). */
@@ -165,6 +166,13 @@ function load(): Loaded {
   return { reactNative, AsyncStorage: storageModule.default ?? storageModule, routerTesting, rntl, router, ExpoRoot, getRouteInfoFromState, navigationRef, createElement, providers };
 }
 
+/** The address as the bar of a browser has it: a param the page has taken away (`setParams({ lesson: undefined })`) is not written there. */
+function writtenPath(path: string): string {
+  const [page = '', query = ''] = path.split('?');
+  const params = query.split('&').filter((param) => param !== '' && !param.endsWith('=undefined'));
+  return params.length > 0 ? `${page}?${params.join('&')}` : page;
+}
+
 /**
  * Cold start: a new JS runtime (module registry), a new mock dataset, an empty device.
  *
@@ -197,7 +205,7 @@ export async function launch(options: LaunchOptions & { warm?: boolean } = {}): 
   // Device preferences are read once at start, exactly as on a phone with these values stored.
   await AsyncStorage.setItem('shbz-lang', options.locale ?? 'ru');
   await AsyncStorage.setItem('shbz-theme', options.theme ?? 'light');
-  await AsyncStorage.setItem('shbz-hints', options.hints === false ? 'off' : 'on');
+  if (options.hints !== 'unset') await AsyncStorage.setItem('shbz-hints', options.hints === false ? 'off' : 'on');
   for (const [key, value] of Object.entries(options.storage ?? {})) await AsyncStorage.setItem(key, value);
 
   const runtime = providers.getAppRuntime();
@@ -254,7 +262,7 @@ export async function launch(options: LaunchOptions & { warm?: boolean } = {}): 
     runtime,
     mock,
     queryClient,
-    path: () => getRouteInfoFromState(navigationRef.getRootState()).pathnameWithParams,
+    path: () => writtenPath(getRouteInfoFromState(navigationRef.getRootState()).pathnameWithParams),
     advance: flush,
     async settle(maxMs = 20000) {
       // Data first, then what the native side would report (layout, loaded web views), then the data

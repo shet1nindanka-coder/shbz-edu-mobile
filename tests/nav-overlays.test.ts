@@ -42,7 +42,8 @@ describe("overlay segments", () => {
 
 describe("lessonParentLink", () => {
   it("leads to the screen the role finds the lesson on", () => {
-    assert.deepEqual(lessonParentLink("lessonCall.main", "STUDENT", "les_1"), { screen: "student.lesson" });
+    // The lesson of that very call: two of his may be on at once (102 · 4.14).
+    assert.deepEqual(lessonParentLink("lessonCall.main", "STUDENT", "les_1"), { screen: "student.lesson", lesson: "les_1" });
     assert.deepEqual(lessonParentLink("board.pdf", "STUDENT", "les_1"), { screen: "student.deadlines" });
     for (const screen of ["board.pdf", "lessonCall.main"] as const) {
       for (const role of ["TEACHER", "DEVELOPER"] as const) {

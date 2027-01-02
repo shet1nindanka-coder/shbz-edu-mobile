@@ -429,7 +429,8 @@ describe('the forms (Анна, Игорь)', () => {
 
   it('the minutes of the last homework are the start of the next form', async () => {
     const app = await visit({ as: ANNA, url: '/teacher/homework-plans/new?studentId=usr_ilya' });
-    expect(textAt(app, 'draft-new-daily-minutes-value')).toBe('60 мин');
+    // Half an hour is what the form offers; the hour of the site came to forty numbers a week (102 · 10.6).
+    expect(textAt(app, 'draft-new-daily-minutes-value')).toBe('30 мин');
     for (let press = 0; press < 2; press += 1) await tap(app, '#draft-new-daily-minutes-minus');
     await tap(app, '#draft-new-set-deadline');
     await tap(app, 'button:Сегодня');
@@ -440,6 +441,6 @@ describe('the forms (Анна, Игорь)', () => {
     expect(app.path()).toMatch(/^\/teacher\/homework-plans\/[^n]/);
     await app.rntl.act(async () => (require('expo-router') as typeof import('expo-router')).router.push('/teacher/homework-plans/new?studentId=usr_polina'));
     await slide(app);
-    expect(textAt(app, 'draft-new-daily-minutes-value')).toBe('50 мин');
+    expect(textAt(app, 'draft-new-daily-minutes-value')).toBe('20 мин');
   });
 });

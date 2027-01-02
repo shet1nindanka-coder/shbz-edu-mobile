@@ -16,6 +16,8 @@ export const MAX_HOMEWORK_DAYS = 60;
 export const MIN_DAILY_MINUTES = 15;
 export const MAX_DAILY_MINUTES = 240;
 export const DEFAULT_DAILY_MINUTES = 60;
+/** [MOBILE] What the form offers; the site's 60 came to forty numbers a week (owner 02.01.2027, 102 · 10.6). The server still takes 60 when nothing is sent. */
+export const OFFERED_DAILY_MINUTES = 30;
 // Срок в неделю не означает семь дней домашки: по умолчанию считаем максимум три захода.
 /** Больше тем в одном ДЗ — уже не домашняя работа, а контрольная по курсу. */
 export const MAX_HOMEWORK_TOPICS = 6;

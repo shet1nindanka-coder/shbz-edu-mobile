@@ -109,7 +109,9 @@ type RowTexts = { never: string; noAnswer: string; unsaved: string };
 
 /**
  * The caption of a list row: when the parents were last talked to, for every student. Empty, «called lately», «soon due» and «never called»
- * looked the same, and three rounds of test people asked (Анна, round 10; round 5 had left the calm rows silent).
+ * looked the same, and three rounds of test people asked (Анна, round 10; round 5 had left the calm rows silent). The owner has said yes to it on
+ * 02.01.2027 (102 · 10.9): of 98 O3 only the word and the chip of the calm state are gone (`reminderStateLabel`, `attentionChip`), the day of the last
+ * call stays.
  *
  * A calm row has one fact, the latest: nobody has answered since the last talk («не дозвонились 10 дней назад»), else how long ago the
  * talk was («сегодня» is the answer to «Сохранить»), else `never` — «родителям не звонили».

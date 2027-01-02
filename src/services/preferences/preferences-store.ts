@@ -18,6 +18,8 @@ import {
 } from "@/api/types";
 import { LOCALE_COOKIE, isLocale } from "@/lib/i18n/locale";
 
+import { parseHintsRefused, withHintsChoice } from "./hints-refused";
+
 /** The minimal async key-value contract (AsyncStorage satisfies it as is). */
 export interface KeyValueStorage {
   getItem(key: string): Promise<string | null>;
@@ -55,6 +57,10 @@ export const PREFERENCE_KEYS = {
   themeMode: "shbz-theme",
   hints: "shbz-hints",
   device: "shbz-app-device",
+  /** Whose the theme and the hints are (`prefs-owner.ts`). */
+  owner: "shbz-prefs-owner",
+  /** Who has switched the hints off here (`hints-refused.ts`). */
+  hintsRefused: "shbz-hints-refused",
 } as const;
 
 /** Any stored value other than `light` / `dark` / `system` is `system`. */
@@ -105,6 +111,16 @@ export interface AppPreferencesStore extends PreferencesStore {
   loadAll(): Promise<AppPreferences>;
   setBiometricLock(enabled: boolean): Promise<void>;
   setReminder(category: ReminderCategory, enabled: boolean): Promise<void>;
+  /**
+   * May the app switch the hints on for this user by itself (102 · 1.4): nobody has chosen on this phone since he owns its settings, and he has not put
+   * them away here before. false as well when the storage cannot be read: nothing is offered on a guess.
+   */
+  mayOfferHints(userId: string): Promise<boolean>;
+  /**
+   * Switches them on for him, unless the answer of `mayOfferHints` has changed since: asked again right before the write, so a press on the switch
+   * wins. Resolves whether they are on now; a write that has failed is as one of the person's own: on for this run.
+   */
+  giveHints(userId: string): Promise<boolean>;
 }
 
 export function createPreferencesStore(storage: KeyValueStorage): AppPreferencesStore {
@@ -142,6 +158,33 @@ export function createPreferencesStore(storage: KeyValueStorage): AppPreferences
     return deviceChain;
   };
 
+  // A press on the switch and the app's own «on» are one after another: what is read before a write is still true at the write.
+  let hintsChain: Promise<unknown> = Promise.resolve();
+  const inHintsOrder = <T>(work: () => Promise<T>): Promise<T> => {
+    const done = hintsChain.then(work);
+    hintsChain = done.catch(() => undefined);
+    return done;
+  };
+  const chooseHints = async (hints: HintsMode): Promise<void> => {
+    await write(PREFERENCE_KEYS.hints, hints);
+    const owner = await read(PREFERENCE_KEYS.owner);
+    const refused = owner && withHintsChoice(parseHintsRefused(await read(PREFERENCE_KEYS.hintsRefused)), owner, hints);
+    if (refused) await write(PREFERENCE_KEYS.hintsRefused, JSON.stringify(refused));
+  };
+  const isHintsOpen = async (userId: string): Promise<boolean> => {
+    try {
+      const [chosen, owner, refused] = await Promise.all([
+        storage.getItem(PREFERENCE_KEYS.hints),
+        storage.getItem(PREFERENCE_KEYS.owner),
+        storage.getItem(PREFERENCE_KEYS.hintsRefused),
+      ]);
+      // Another owner: he has signed out while the app was asking.
+      return chosen === null && (owner === null || owner === userId) && !parseHintsRefused(refused).includes(userId);
+    } catch {
+      return false;
+    }
+  };
+
   return {
     load: loadInterface,
     async loadAll() {
@@ -149,7 +192,7 @@ export function createPreferencesStore(storage: KeyValueStorage): AppPreferences
       return { ...ui, ...device };
     },
     setThemeMode: (mode) => write(PREFERENCE_KEYS.themeMode, parseThemeMode(mode)),
-    setHints: (hints) => write(PREFERENCE_KEYS.hints, parseHintsMode(hints)),
+    setHints: (hints) => inHintsOrder(() => chooseHints(parseHintsMode(hints))),
     async setLocale(locale) {
       if (typeof locale !== "string" || !isLocale(locale)) return { ok: false };
       await write(PREFERENCE_KEYS.locale, locale);
@@ -158,5 +201,12 @@ export function createPreferencesStore(storage: KeyValueStorage): AppPreferences
     setBiometricLock: (enabled) => updateDevice((current) => ({ ...current, biometricLock: enabled })),
     setReminder: (category, enabled) =>
       updateDevice((current) => ({ ...current, reminders: { ...current.reminders, [category]: enabled } })),
+    mayOfferHints: (userId) => inHintsOrder(() => isHintsOpen(userId)),
+    giveHints: (userId) =>
+      inHintsOrder(async () => {
+        if (!(await isHintsOpen(userId))) return false;
+        await write(PREFERENCE_KEYS.hints, "on");
+        return true;
+      }),
   };
 }

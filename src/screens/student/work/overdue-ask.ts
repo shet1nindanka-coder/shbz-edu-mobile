@@ -1,5 +1,5 @@
-// «Просрочено: 2» of another page leads to the overdue rows of «дз». The list is a tab of its own, so the wish is laid down here right before it is
-// opened, as the topic of «Выдать» is (`handAssignTopic`). Memory only; no React.
+// «Просрочено: 3» of «Обзор» leads to the overdue rows of «дз», the first ones of the list (102 · 1.8): they are lit for a moment. The list is a tab of
+// its own, so the wish is laid down here right before it is opened, as the topic of «Выдать» is (`handAssignTopic`). Memory only; no React.
 
 let asked = false;
 

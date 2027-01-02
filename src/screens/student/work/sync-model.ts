@@ -2,7 +2,7 @@
 // §2.4, §2.5, §2.9; 94 R8) and in the evening of 23.12.2026 (97-sync-student-shell §2.4, §2.5). No React Native import:
 // unit-tested (tests/student-work-sync.test.ts).
 import { hasErrorCode, isApiError } from '@/api/errors';
-import type { ActiveLessonDto, GetLessonResponse, HomeworkNumberStatus, HomeworkSummaryDto, LessonItemDto, ScheduleLessonDto, StoredFileRef, StudentHomeworkNumberDto } from '@/api/types';
+import type { ActiveLessonDto, GetLessonResponse, HomeworkNumberMark, HomeworkSummaryDto, LessonItemDto, ScheduleLessonDto, StoredFileRef, StudentHomeworkNumberDto } from '@/api/types';
 import { homeworkLabel, homeworkLabelWithTopics } from '@/domain/auto-title';
 import { formatInZone } from '@/domain/dates';
 import { homeworkDaysLeft, type HomeworkDaysLeft } from '@/domain/homework-deadline';
@@ -60,27 +60,50 @@ export function deadlineTone(attention: boolean, daysLeft: HomeworkDaysLeft | nu
   return daysLeft?.urgent ? 'warning' : 'muted';
 }
 
+/**
+ * A number with the mark its homework SHOWS (`shownMarks`). What a raw number of the server has is `HomeworkNumberMark`: `markedBefore` keeps the two apart, so
+ * a raw one does not pass where a shown one is asked for.
+ */
+export type ShownMark<T extends HomeworkNumberMark = HomeworkNumberMark> = Omit<T, 'markedBefore'> & { markedBefore?: undefined };
+
+/**
+ * [MOBILE] 102 · 2.9: «не решено» that is older than the homework is not shown in it — one given today began with half a red bar for what was written in
+ * autumn. Number by number, until somebody has judged it since (`markedBefore`, the server knows); green and yellow are counted, and «1/3» must stay true.
+ * For the eye alone — the bar, the tiles, the number that opens, the card, the words about the marks, «перерешать» of the row. The records of checks,
+ * «Проверит учитель» and the verdicts go on with the raw marks: they compare them with what the phone had seen.
+ *
+ * `foundWrong` — the numbers a check of this very homework has found wrong, as the phone remembers (`foundWrong`): their red is of it, whatever the server
+ * says. «Неверно» over an old red changes no mark, and a server that goes by the day of the mark alone would leave a grey tile under «Перерешать: 211».
+ */
+export function shownMarks<T extends HomeworkNumberMark & { homeworkNumberId: string }>(numbers: readonly T[], foundWrong: ReadonlySet<string>): ShownMark<T>[] {
+  return numbers.map((number) => ({ ...number, status: number.markedBefore && !foundWrong.has(number.homeworkNumberId) ? null : number.status, markedBefore: undefined }));
+}
+
 export type HomeworkHint = 'overdue' | 'oldMarks' | 'oldMarksSent' | 'status';
 
 /**
- * What stands under the numbers (93-sync-student §2.5 items 2, 4): «срок прошёл, но ДЗ ещё можно сдать» while it is overdue and not done; what the marks
+ * What stands under the numbers (93-sync-student §2.5 items 2, 4): that an overdue one can still be handed in, while it is not done; what the marks
  * are not of (`marksOrigin`); else how marks are set. One line, but in an overdue one with old marks: red with nothing handed in, it was explained by
  * nothing (Кирилл and his father, round 7). Of the marks there are two short sentences, whoever checks (round 10; there were five, up to three lines under a
  * fresh homework): «Отметки — с прошлых работ», and with photos on the page «Отметки прежние» — a teacher may have marked by those. Seen with the hints off
- * too, as on the site (owner 09.12.2026). `aiChecks` — without the AI every mark is the teacher's (100 §5.6), and the card under it says so.
+ * too, as on the site (owner 09.12.2026).
+ *
+ * `explains` — [MOBILE] 102 · 9.12: «Отметки ставит автопроверка…» is for one who has never handed in anything (`useFirstHandIn`), while something of this
+ * homework is still his to hand in, and an AI will look at it. He has seen it once his first check has run, and the line does not come back. Without the AI
+ * the card under it says who checks.
  */
-export function homeworkHints(overdueOpen: boolean, marks: MarksOrigin, aiChecks = true): readonly HomeworkHint[] {
+export function homeworkHints(overdueOpen: boolean, marks: MarksOrigin, explains = false): readonly HomeworkHint[] {
   const late: readonly HomeworkHint[] = overdueOpen ? ['overdue'] : [];
   if (marks !== null) return [...late, marks === 'old' ? 'oldMarks' : 'oldMarksSent'];
-  return overdueOpen || !aiChecks ? late : ['status'];
+  return overdueOpen || !explains ? late : ['status'];
 }
 
 /**
  * The fact under the bar, one at a time: under «Сдано, ждёт проверки» a photo lies on the phone that is not handed in, and that is his next step;
  * the teacher has changed the homework since the last hand-in — the bell brought the
  * student here for that, and its row goes out as he comes; every number was solved before anything was handed in, so there is
- * nothing to do; what was sent waits for the teacher, which the headline says (`homeworkWait`), and of a large homework how much has no mark yet — one
- * sheet of forty is not all of it; some of what is left waits for him; some of the numbers are counted with mistakes. `changedAt` — `useHomeworkChange(…).at`, null after a day.
+ * nothing to do; what was sent waits for the teacher, which the headline says (`homeworkWait`), and of a large homework how much has no mark yet; a part of
+ * it is with him, «1 фото у учителя» (`isPartWithTeacher`, 102 · 9.13), and the headline goes on counting what is left; some of what is left waits for him; some of the numbers are counted with mistakes. `changedAt` — `useHomeworkChange(…).at`, null after a day.
  */
 export function homeworkFact(state: {
   /** The teacher has the homework, and one more photo is not with him yet: «не все фото сданы», as in the list. */
@@ -94,14 +117,17 @@ export function homeworkFact(state: {
   attached: number;
   /** «Сдано, ждёт проверки» of the whole homework (100 §3.2): the headline says it. */
   waits?: boolean;
+  /** A sheet of a large homework is with the teacher, and the rest is still to be handed in. */
+  part?: boolean;
   /** Of the numbers that are left (`leftToTeacher`): «Осталось 2 из 3» does not say that one of the two is not his. */
   withTeacher: number;
   mistakes: number;
-}): 'unsentMore' | 'changed' | 'solvedBefore' | 'waits' | 'withTeacher' | 'withMistakes' | null {
+}): 'unsentMore' | 'changed' | 'solvedBefore' | 'waits' | 'part' | 'withTeacher' | 'withMistakes' | null {
   if (state.unsentMore) return 'unsentMore';
   if (state.changedAt !== null && (state.handedInAt === null || Date.parse(state.changedAt) > Date.parse(state.handedInAt))) return 'changed';
   if (state.completed && state.untouched && state.attached === 0) return 'solvedBefore';
   if (state.waits) return 'waits';
+  if (state.part) return 'part';
   if (state.withTeacher > 0) return 'withTeacher';
   return state.mistakes > 0 ? 'withMistakes' : null;
 }
@@ -122,8 +148,10 @@ export type MarksOrigin = 'old' | 'unsent' | null;
  *
  * `unjudged` — the page has photos nobody has answered yet, attached, on the phone, on their way or being checked: then the marks are of before, whatever
  * was checked earlier. «Отметки — с прошлых работ» had turned into «Отметки ставит автопроверка» the moment he pressed «Сдать», over the same red tiles.
+ *
+ * Asked of the marks that are SHOWN (`shownMarks`): an old red is not any more, and a line about it would explain what is not there (102 R5).
  */
-export function marksOrigin(homework: Untouched & { photosReviewed?: boolean; numbers: readonly { status: HomeworkNumberStatus | null }[] }, unjudged = false): MarksOrigin {
+export function marksOrigin(homework: Untouched & { photosReviewed?: boolean; numbers: readonly ShownMark[] }, unjudged = false): MarksOrigin {
   if (homework.numbers.every((number) => number.status === null)) return null;
   if (unjudged) return 'unsent';
   if (homework.latestCheckStatus !== null || homework.photosReviewed) return null;
@@ -207,9 +235,15 @@ export function theoryOfNumber(
   return { opens, absent: opens ? null : number.topicTitle };
 }
 
-/** No condition text, and the topic has its tasks PDF: the card offers «Условие — в PDF заданий темы». */
-export function conditionInPdf(number: Pick<StudentHomeworkNumberDto, 'conditionLatex' | 'topicTasksFile'>): boolean {
-  return (number.conditionLatex ?? '').trim() === '' && number.topicTasksFile !== null;
+/**
+ * [MOBILE] Where the pupil reads the statement of a number (102 · 1.7): in its text, in the tasks PDF of its topic — the card offers «Условие — в PDF
+ * заданий темы» —, or nowhere yet: then one line stands in its very place, «Условия пока нет, спроси учителя» (`m.common.math.noStatementStudent`), or
+ * «Условия пока нет» of a number that is counted or that nobody has set. It said nothing, and he looked for the statement further down. One rule for the
+ * card in a homework, the page of a number and the card of a lesson; a text of blanks is none. Ask only when it is known whether the topic has the file.
+ */
+export function statementPlace({ conditionLatex, topicTasksFile }: { conditionLatex: string | null; topicTasksFile: object | null }): 'text' | 'pdf' | 'none' {
+  if ((conditionLatex ?? '').trim() !== '') return 'text';
+  return topicTasksFile ? 'pdf' : 'none';
 }
 
 /**

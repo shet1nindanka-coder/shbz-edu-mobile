@@ -10,6 +10,7 @@ import { useTheme } from '@/theme';
 import { LoadingState, Notice, Screen } from '@/ui';
 
 import { LessonKindSwitch } from './lessons/lesson-kind-switch';
+import type { LessonDayProps } from './lessons/lesson-when-fields';
 import { lessonKindOf, type LessonKind } from './lessons/new-lesson-logic';
 import { OpenLessonForm } from './lessons/open-lesson-form';
 import { SoloLessonForm } from './lessons/solo-lesson-form';
@@ -28,8 +29,12 @@ export type PlannerLessonNewScreenProps = ScreenParams['planner.lessonNew'];
  * «Одному ученику» — choose the student (`?studentId` absent), then one form for the AI pick and the manual
  * choice; «Открытое, с записью» (`?kind=open`) — the open lesson of the schedule. Every switch replaces the
  * route, so "back" leaves the screen. There are no groups: several students meet at an open lesson.
+ *
+ * `?day=` is the day of the schedule under which «Составить» was pressed (102 · 4.3): every one of those steps takes it along, but «Продолжить: …», which
+ * opens the begun form with its own time. Once another day is picked in a form, that is the day of the page: a look at the other kind and back would else
+ * bring the first one again.
  */
-export function PlannerLessonNewScreen({ studentId, kind: kindParam }: PlannerLessonNewScreenProps) {
+export function PlannerLessonNewScreen({ studentId, kind: kindParam, day }: PlannerLessonNewScreenProps) {
   const navigation = useAppNavigation();
   const { dict } = useI18n();
   const kind = lessonKindOf(kindParam);
@@ -37,9 +42,13 @@ export function PlannerLessonNewScreen({ studentId, kind: kindParam }: PlannerLe
 
   // The chosen student goes along: the open form does not ask for him, and back at «Одному ученику» he is still chosen.
   const switchKind = (next: LessonKind) =>
-    navigation.replace({ screen: 'planner.lessonNew', ...(next === 'open' ? { kind: 'open' as const } : {}), ...(studentId ? { studentId } : {}) });
+    navigation.replace({ screen: 'planner.lessonNew', ...(next === 'open' ? { kind: 'open' as const } : {}), ...(studentId ? { studentId } : {}), day });
+  const followStart = (startsAt: string) => {
+    const picked = startsAt.slice(0, 10) || undefined;
+    if (day !== undefined && picked !== day) navigation.setParams({ day: picked });
+  };
 
-  // «Новое занятие» is opened from «Занятия», «Обзор» and the student's card, and back returns to whichever it was
+  // «Новое занятие» is opened from «Занятия», «Обзор», the student's card and an empty day of «Расписание», and back returns to whichever it was
   // (93-sync-lessons §3.7: the opening section): the link names it.
   const header = (
     <DetailAppBar
@@ -50,7 +59,7 @@ export function PlannerLessonNewScreen({ studentId, kind: kindParam }: PlannerLe
     />
   );
 
-  if (kind === 'open') return <OpenLessonForm header={header} />;
+  if (kind === 'open') return <OpenLessonForm header={header} day={day} onPickStart={followStart} />;
   if (!studentId) {
     return (
       <TargetChooser
@@ -58,18 +67,18 @@ export function PlannerLessonNewScreen({ studentId, kind: kindParam }: PlannerLe
         begun={
           <>
             <BegunLesson onContinue={(begunId) => navigation.replace({ screen: 'planner.lessonNew', studentId: begunId })} />
-            <BegunOpenLesson onContinue={() => switchKind('open')} />
+            <BegunOpenLesson onContinue={() => navigation.replace({ screen: 'planner.lessonNew', kind: 'open' })} />
           </>
         }
         searchPlaceholder={dict.planner.lessonNew.forStudent}
         screenTestID="planner-lesson-new-screen"
         testID="lesson-targets"
-        onPick={(target) => navigation.replace({ screen: 'planner.lessonNew', studentId: target.studentId })}
+        onPick={(target) => navigation.replace({ screen: 'planner.lessonNew', studentId: target.studentId, day })}
       />
     );
   }
   // A different student is a different form: its fields must not survive the change.
-  return <SoloLesson key={studentId} studentId={studentId} header={header} />;
+  return <SoloLesson key={studentId} studentId={studentId} header={header} day={day} onPickStart={followStart} />;
 }
 
 const isBegun = (_id: string, value: unknown): value is SoloLessonDraft => isSoloDraft(value) && isBegunLesson(value);
@@ -116,7 +125,7 @@ function BegunOpenLesson({ onContinue }: { onContinue: () => void }) {
   );
 }
 
-function SoloLesson({ studentId, header }: { studentId: string; header: ReactNode }) {
+function SoloLesson({ studentId, header, ...asked }: { studentId: string; header: ReactNode } & LessonDayProps) {
   const theme = useTheme();
   const api = useApi();
   const { dict, m } = useI18n();
@@ -155,5 +164,5 @@ function SoloLesson({ studentId, header }: { studentId: string; header: ReactNod
       </>
     ) : null;
 
-  return <SoloLessonForm form={data} header={header} top={top} />;
+  return <SoloLessonForm form={data} header={header} top={top} {...asked} />;
 }

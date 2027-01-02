@@ -23,6 +23,17 @@ import type { HomeworkDeadlineSummary } from "./student-study";
 
 // ───────────────────────────── homeworks ─────────────────────────────
 
+/** What a pupil's homework says of the mark at one of its numbers, in the list and on the page (102 · 2.9). */
+export type HomeworkNumberMark = {
+  status: HomeworkNumberStatus | null;
+  /**
+   * [MOBILE] The «не решено» is older than this homework: nobody has judged the number since it was given, and no teacher has looked at its photos.
+   * A homework that came today then began with half a red bar for what was written in autumn; the page shows such a number as not marked. Only red: green
+   * and yellow are counted, and «1/3» must stay true. Not sent by the site — absent, nothing is hidden.
+   */
+  markedBefore?: boolean;
+};
+
 /** Full homework list item; extends the light {@link HomeworkDeadlineSummary}. */
 export type HomeworkSummaryDto = HomeworkDeadlineSummary & {
   topicId: string;
@@ -42,7 +53,7 @@ export type HomeworkSummaryDto = HomeworkDeadlineSummary & {
   /** Server-computed attention order (03 §4.1); the list arrives already sorted by it. */
   attentionRank: 0 | 1 | 2 | 3 | 4 | 5;
   latestCheckStatus: SolutionCheckStatus | null;
-  numbers: { homeworkNumberId: string; number: string; status: HomeworkNumberStatus | null }[];
+  numbers: ({ homeworkNumberId: string; number: string } & HomeworkNumberMark)[];
 };
 
 export type StudentCheckResultDto = {
@@ -80,14 +91,13 @@ export type GetHomeworksResponse = {
   assignments: HomeworkSummaryDto[];
 };
 
-export type StudentHomeworkNumberDto = {
+export type StudentHomeworkNumberDto = HomeworkNumberMark & {
   homeworkNumberId: string;
   number: string;
   /** The number's own topic (a homework may hold several topics; the note is keyed by it). */
   topicId: string;
   topicTitle: string;
   conditionLatex: string | null;
-  status: HomeworkNumberStatus | null;
   /** "" when none. */
   note: string;
   /** The number's topic tasks file (`Topic.homeworkFileId`); null → no PDF line. Never used on the lesson tab. */
@@ -212,7 +222,10 @@ export type UpcomingLessonDto = LessonNaming & {
   topicTitles: string[];
 };
 
-/** `GET /student/lesson`. No lesson → both `active` and `upcoming` are null. */
+/**
+ * `GET /student/lesson[?lesson=]`. No lesson → both `active` and `upcoming` are null. `active` is the asked lesson while it is open for work for him,
+ * else the one the server picks itself: of two that are on, the one that began first (102 · 4.14).
+ */
 export type GetLessonResponse = {
   serverNow: IsoDateTime;
   limits: { maxPhotosPerSubmission: 3 };

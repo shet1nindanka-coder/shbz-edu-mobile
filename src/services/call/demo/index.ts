@@ -21,12 +21,12 @@ export type DemoCallDeps = {
   device: CallDeviceStore;
 };
 
-export function createDemoCallEngine({ lessonId, role }: Parameters<CreateCallEngine>[0], { api, backend, device }: DemoCallDeps): CallEngine {
+export function createDemoCallEngine({ lessonId, role, userId }: Parameters<CreateCallEngine>[0], { api, backend, device }: DemoCallDeps): CallEngine {
   return new DemoCallEngine({
     lessonId,
     role,
-    prefs: device.prefs(),
-    savePrefs: device.savePrefs,
+    prefs: device.prefs(userId, role),
+    savePrefs: (prefs) => device.savePrefs(userId, prefs),
     issuePass: async (takeover) => api.issueCallToken(lessonId, { device: await device.tag(), takeover }),
     // A report that did not arrive must not make the call any worse.
     report: (reason, detail) => void api.reportCallFailure(lessonId, { reason, detail, client: callClientName() }).catch(() => undefined),

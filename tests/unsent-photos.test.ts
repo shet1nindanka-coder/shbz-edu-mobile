@@ -11,7 +11,7 @@ import { QueryClient } from "@tanstack/query-core";
 import { ApiError } from "@/api/errors";
 import type { GetHomeworkResponse, GetHomeworksResponse, PhotoUpload } from "@/api/types";
 import { createTestMock, type TestMock } from "@/mock/testing";
-import { createUnsentPhotoSender, isFileRefusal } from "@/services/unsent-photos/sender";
+import { createUnsentPhotoSender, isFileRefusal, isOpenInSchedule } from "@/services/unsent-photos/sender";
 import { UNSENT_PHOTOS_STORAGE_KEY, createUnsentPhotosStore, parseUnsentIndex, type UnsentPhotosStore } from "@/services/unsent-photos/store";
 import type { UnsentPhotoFiles, UnsentPlace } from "@/services/unsent-photos/types";
 
@@ -423,5 +423,37 @@ describe("unsent photos of a lesson", () => {
     assert.equal(store.count(), 1);
     sender.lessonRead(lesson({ submission: { id: "new" } }), true);
     assert.equal(store.count(), 0);
+  });
+
+  it("another lesson on the page closes nothing of the one that is still on (102 · 4.14)", async () => {
+    const { store, sender } = await pupil();
+    sender.add(place, [shot("a.jpg")]);
+    const other = lesson({ lessonId: "other" });
+    sender.lessonRead(other, true, (id) => id === "les");
+    assert.deepEqual(seen(store, place), ["a.jpg:waiting"]);
+    // Over by the schedule too.
+    sender.lessonRead(other, true, () => false);
+    assert.equal(store.count(), 0);
+
+    sender.add(place, [shot("b.jpg")]);
+    // None is open at all: whatever a schedule of ten minutes ago says.
+    sender.lessonRead({ active: null }, true, () => true);
+    assert.equal(store.count(), 0);
+  });
+
+  it("whether the other lesson is open is read from the schedule: his own, until twenty minutes after its end", () => {
+    const at = (time: string) => Date.parse(`2026-11-16T${time}:00.000Z`);
+    const planned = (over: object = {}) =>
+      ({ lessons: [{ id: "les", startsAt: "2026-11-16T14:00:00.000Z", durationMinutes: 60, status: "ACTIVE", openForWork: true, enrolled: true, ...over }] }) as unknown as Parameters<typeof isOpenInSchedule>[0];
+    assert.deepEqual(
+      ["13:50", "13:56", "14:30", "15:19", "15:20"].map((time) => isOpenInSchedule(planned(), "les", at(time))),
+      [false, true, true, true, false],
+    );
+    // Finished early, taken out of it, deleted.
+    assert.equal(isOpenInSchedule(planned({ status: "FINISHED", openForWork: false }), "les", at("14:30")), false);
+    assert.equal(isOpenInSchedule(planned({ enrolled: false }), "les", at("14:30")), false);
+    assert.equal(isOpenInSchedule(planned(), "gone", at("14:30")), false);
+    // Not read: nothing is thrown away for what the app does not know.
+    assert.equal(isOpenInSchedule(undefined, "les", at("14:30")), true);
   });
 });

@@ -10,7 +10,7 @@ type Seen = { key: string; height: number; tallest: number };
  * three, makes the page shorter than it is scrolled, and the scroller pulls everything down: `room` is what the page has to keep at its end in
  * the place of the taller card (`calendarRoom`). It is there in the very commit that draws the other month or day, before that one is measured.
  *
- * `cardKey` — of the month and the day in it; `inSight` — how much of the page a screen can show from the top of the card on; `under` — how high what
+ * `cardKey` — of the month, the first week it is drawn from (102 · 4.10) and the day in it; `inSight` — how much of the page a screen can show from the top of the card on; `under` — how high what
  * stands under the card is at the least.
  */
 export function useDayRoom(cardKey: string, { off, inFront, under, inSight }: { off: boolean; inFront: boolean; under: number; inSight: number }) {

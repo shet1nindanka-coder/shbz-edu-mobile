@@ -2,6 +2,7 @@ import { View } from 'react-native';
 
 import type { StudentProgressTopicDto } from '@/api/types';
 import { ShowMoreRow } from '@/components/show-more-row';
+import { keepDashes } from '@/domain/keep-together';
 import { format, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles } from '@/theme';
@@ -11,6 +12,8 @@ import { progressBarParts } from './home-model';
 
 export type ProgressCardProps = {
   topics: readonly StudentProgressTopicDto[];
+  /** How many numbers are counted in all the topics, the hidden ones too (`countedTotal`). */
+  total: number;
   /** So many more are behind «Показать ещё {n}» (`shownTopics`). */
   hidden?: number;
   onShowAll?: () => void;
@@ -25,11 +28,12 @@ export type ProgressCardProps = {
  * title, a thin bar of its statuses (a shape, not words) and «solved/total» on the right, its zero included. [MOBILE] Solved is
  * green and yellow together, as in a homework and on a lesson (the site counts green alone here): one mark moved one figure and
  * not the other. What the fractions count is the one word over their column, «засчитано»: «5/8» under the «решено 1» of the week card was
- * read as «решено 5» (nine of ten, round 7). The bar still tells the two apart. The row opens
+ * read as «решено 5» (nine of ten, round 7). Beside it stands how many that makes in all, «засчитано 10» (owner 02.01.2027, 102 · 7.16): of every topic, more
+ * than the rows of a phone add up to. The bar still tells the two apart. The row opens
  * the topic's numbers in a sheet grouped by status (design §1 rule 5; the site unfolds the row in place). There is no legend: the status names are in the accessible names,
  * what the colours and the grey mean is the hint. On a phone a long list begins with a few topics, the red ones among them, and unfolds in place.
  */
-export function ProgressCard({ topics, hidden = 0, onShowAll, onOpenTopic, testID }: ProgressCardProps) {
+export function ProgressCard({ topics, total, hidden = 0, onShowAll, onOpenTopic, testID }: ProgressCardProps) {
   const styles = useStyles();
   const { dict, m } = useI18n();
   const t = dict.studentHome.progress;
@@ -44,8 +48,16 @@ export function ProgressCard({ topics, hidden = 0, onShowAll, onOpenTopic, testI
         <ListCardTitle
           right={
             topics.length === 0 ? null : (
-              <Text variant="small" color="textMuted" accessibilityElementsHidden importantForAccessibility="no" testID={testID ? `${testID}-column` : undefined}>
-                {copy.progressColumn}
+              // A bare word names the column for the eye: each row says it. With the figure it is news.
+              <Text
+                variant="small"
+                color="textMuted"
+                tabular
+                accessibilityElementsHidden={total === 0}
+                importantForAccessibility={total === 0 ? 'no' : 'auto'}
+                testID={testID ? `${testID}-column` : undefined}
+              >
+                {total === 0 ? copy.progressColumn : format(copy.progressTotal, { n: total })}
               </Text>
             )
           }
@@ -56,7 +68,7 @@ export function ProgressCard({ topics, hidden = 0, onShowAll, onOpenTopic, testI
         {topics.length === 0 ? null : (
           <Hint>
             <Text variant="hint" color="textMuted" style={[styles.hint, flat]}>
-              {copy.progressHint}
+              {keepDashes(copy.progressHint)}
             </Text>
           </Hint>
         )}

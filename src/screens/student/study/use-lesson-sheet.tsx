@@ -6,6 +6,7 @@ import { useScheduleChangeRefresh } from '@/components/schedule-refresh';
 import { correctedNow } from '@/domain/server-clock';
 import { useAppNavigation } from '@/navigation';
 import { useNowTick } from '@/services/clock';
+import { liveLessonQuery } from '@/services/live-lesson';
 import { markNoEnter } from '@/ui';
 
 import { ScheduleLessonSheet } from './schedule-lesson-sheet';
@@ -56,11 +57,7 @@ function LessonSheet({ lessonId, visible, inLessonTab, onOpen, onClose }: Lesson
   const lesson = found ?? kept;
   // One answer with «Занятие»: the last request, for twenty minutes after the end of its lesson. Later nobody knows that he had asked.
   const isOverForOthers = lesson !== null && lesson.status === 'FINISHED' && !lesson.enrolled;
-  const live = useQuery({
-    queryKey: qk('studentWork', 'getLiveLesson'),
-    queryFn: ({ signal }) => api.studentWork.getLiveLesson({ signal }),
-    enabled: isOverForOthers,
-  });
+  const live = useQuery({ ...liveLessonQuery(api), enabled: isOverForOthers });
   const gone = visible && data !== undefined && found === null;
   useEffect(() => {
     if (gone) onClose();
@@ -81,7 +78,7 @@ function LessonSheet({ lessonId, visible, inLessonTab, onOpen, onClose }: Lesson
       onClose={onClose}
       onEnterLesson={() => {
         onClose();
-        navigation.open({ screen: 'student.lesson' });
+        navigation.open({ screen: 'student.lesson', lesson: lessonId });
       }}
       onOpenBoard={(id) => {
         onClose();

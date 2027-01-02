@@ -11,7 +11,7 @@ export type LessonCaptionProps = {
 
 /**
  * The one caption under the name of a student's lesson: a green «Идёт», else muted (98 §3.5); «время не назначено» and «посещаемость не
- * отмечена» are red, the date beside them is not: nothing is wrong with it (Игорь). «60 мин · 5 учеников» breaks between its two facts.
+ * отмечена» are red, the date beside them is not: nothing is wrong with it (Игорь). «до 19:30 · 5 учеников» breaks between its two facts.
  */
 export function LessonCaption({ texts, spoken }: LessonCaptionProps) {
   const isLive = texts.tone === 'live';

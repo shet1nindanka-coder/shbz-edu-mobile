@@ -4,35 +4,37 @@ import { View, type ViewInstance } from 'react-native';
 import type { LessonListItem, ScheduleLessonDto } from '@/api/types';
 import { DisclosureRow } from '@/components/disclosure-row';
 import { keepCount, lessonRowView, pickFailedText } from '@/components/lesson-row';
-import { DayElsewhereRow } from '@/components/schedule-day-elsewhere';
 import { ScheduleDayHead } from '@/components/schedule-day-head';
 import { ScheduleDayJump } from '@/components/schedule-day-jump';
 import { SCHEDULE_NAME_LINE, ScheduleRowTime, SeatsFigure, useTightScheduleRow } from '@/components/schedule-row-time';
 import { formatDayKey, formatInZone } from '@/domain/dates';
-import { factsOf, keepNames, keepTogether, nameLines } from '@/domain/keep-together';
-import { lessonRowDay } from '@/domain/lesson-when';
+import { factsOf, keepEnd, keepNames, keepTogether, nameLines } from '@/domain/keep-together';
+import { lessonRowDay, lessonUntilText } from '@/domain/lesson-when';
 import { dayKeyToDate } from '@/domain/moscow-time';
+import { isOwnScheduleLesson } from '@/domain/open-lesson';
+import { dayOnce } from '@/domain/schedule-days';
 import { formatDuration } from '@/domain/teacher-hours';
 import { capitalized } from '@/domain/text';
 import { yearMatters, zonedDayKey } from '@/domain/time-zone';
 import { format, plural, useI18n } from '@/i18n';
 import { Hint } from '@/providers';
 import { makeStyles, useTheme } from '@/theme';
-import { Button, FactLine, ListCard, ListCardTitle, ListRow, Spinner, Text, accessibilityLabelOf, useRowInset } from '@/ui';
+import { Button, EmptyState, FactLine, ListCard, ListCardTitle, ListRow, Spinner, Text, accessibilityLabelOf, useRowInset } from '@/ui';
 
 import { lessonEndsAt } from '../lessons/new-lesson-logic';
 import { PartFailure } from '../shared/part-failure';
 import {
   dayPanelOrder,
-  hasMixedLessons,
   isSpanGoingOn,
   needsLeader,
   relativeDay,
+  saysOwn,
   staffBadge,
   staffLessonMeta,
   staffListParts,
   staffRowAction,
   staffRowName,
+  staffRowOwn,
   staffRowSeats,
   staffRowState,
   type OlderDay,
@@ -45,9 +47,13 @@ import {
 export type StaffLessonRowProps = {
   lesson: ScheduleLessonDto;
   role: StaffRole;
-  /** «Сегодня», «Пт, 18 дек.»: a list of many days names the day in the row; the panel of the picked day does not. */
+  /** The server-corrected clock: a lesson finished before its time has no end to say. */
+  now: number;
+  /** «Сегодня», «Пт, 18 дек.»: a row of a list of many days is spoken with its day; the panel of the picked day has none. */
   day?: string;
-  /** The day has others' lessons too: «Вы ведёте» tells the teacher's own ones apart. */
+  /** The row also draws it: the first one of that day in its part (`dayOnce`). */
+  saysDay?: boolean;
+  /** «Вы ведёте» at the teacher's own one (`saysOwn`). */
   markOwn?: boolean;
   /** Other lessons of the same teacher that go at the same time (`ownClashes`). */
   clashes?: readonly ScheduleLessonDto[];
@@ -61,8 +67,8 @@ export type StaffLessonRowProps = {
 };
 
 /**
- * One lesson of the staff schedule (site `ScheduleLessonList`, after ClassPass / Mindbody): the day, the start time and the
- * duration on the left, then the name on the full width — of a lesson for one student it is his — under it the state that
+ * One lesson of the staff schedule (site `ScheduleLessonList`, after ClassPass / Mindbody): the day, once, the start and the
+ * end on the left, then the name on the full width — of a lesson for one student it is his — under it the state that
  * matters now («Идёт сейчас», «Накладка по времени», «Нужен ведущий») on its own line and one caption: the students, else who leads it — a teacher's
  * row without that is always his own, a developer's says both; on the right only the seats of
  * an open lesson, people and «3/10», which without a limit are words of the caption, «Записано: 3». The state is not a label
@@ -71,12 +77,12 @@ export type StaffLessonRowProps = {
  * «Прошло» is spoken. Everything the row leaves out is spoken. The row opens a sheet — its own lesson's with the one lesson
  * menu, somebody else's with one button; a row does not carry buttons — and is a plain row when there is nothing to do.
  */
-export function StaffLessonRow({ lesson, role, day, markOwn = false, clashes = NO_CLASHES, numbers = null, onPress, divider, inset }: StaffLessonRowProps) {
+export function StaffLessonRow({ lesson, role, now, day, saysDay = false, markOwn = false, clashes = NO_CLASHES, numbers = null, onPress, divider, inset }: StaffLessonRowProps) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.schedule.card;
   const time = formatInZone(lesson.startsAt, 'time', locale, zone) ?? '';
-  const duration = format(t.duration, { n: lesson.durationMinutes });
+  const until = lessonUntilText(lesson, now, locale, m.common.schedule.until, zone);
   const meta = staffLessonMeta(lesson, role, { ...t, leaderAssigned: m.planner.schedule.leaderAssigned, led: m.common.lesson });
   const badge = staffBadge(lesson, role);
   const state = staffRowState(lesson, role, markOwn);
@@ -102,7 +108,8 @@ export function StaffLessonRow({ lesson, role, day, markOwn = false, clashes = N
               {keepCount(missing)}
             </Text>,
           ]
-        : [keepTogether(missing)]),
+        : // Held whole it was torn inside a word where the seats leave it no line of its own (102 · R20).
+          [keepEnd(missing)]),
   ];
   const offers = staffRowAction(lesson, role) !== null;
   const running = state === 'statusActive';
@@ -110,7 +117,13 @@ export function StaffLessonRow({ lesson, role, day, markOwn = false, clashes = N
   const clash = clashes.length > 0 && !running ? (state ? m.planner.schedule.clashShort : capitalized(m.planner.schedule.clash)) : null;
   // In place of the grey sentence «Ведущий пока не назначен», which looked like one more name; the sentence is spoken.
   const unled = needsLeader(lesson, role) ? (state ? m.planner.schedule.needsLeader : capitalized(m.planner.schedule.needsLeader)) : null;
-  const states = [state ? badgeText(state) : null, clash, unled].flatMap((words) => (words ? [keepTogether(words)] : []));
+  // Whose the running one is, behind its state: «Идёт сейчас · вы ведёте».
+  const ownToo = staffRowOwn(lesson, role, markOwn) ? m.planner.schedule.ownShort : null;
+  // Each stands on a line of its own when it does not fit (`FactLine`); narrower than that it breaks between its words — glued, «Накладка по времени» was
+  // torn inside the last one on an iPad held upright (102 · R20).
+  const states = [state ? badgeText(state) : null, ownToo, clash, unled].filter((words) => words !== null);
+  /** What goes on now is green; beside another fact that one alone. */
+  const runningAlone = running && states.length === 1;
   const clockOf = (at: string | number) => formatInZone(at, 'time', locale, zone) ?? '';
   // With which lesson it is: the eye has it in the next row.
   const clashText =
@@ -124,7 +137,9 @@ export function StaffLessonRow({ lesson, role, day, markOwn = false, clashes = N
             })
             .join('; '),
         });
-  const label = [day, time, duration, lesson.title, meta.full, badge ? badgeText(badge) : null, missing, clashText].filter(Boolean).join(', ');
+  // Of his own lesson the ear always hears whose it is, whatever state it is in and wherever the row stands.
+  const ownSaid = isOwnScheduleLesson(lesson, role) && badge !== 'ownBadge' ? badgeText('ownBadge') : null;
+  const label = [day, time, until, lesson.title, meta.full, badge ? badgeText(badge) : null, ownSaid, missing, clashText].filter(Boolean).join(', ');
   const row = (
     <ListRow
       title={nameLines(staffRowName(lesson).name, { fits: SCHEDULE_NAME_LINE })}
@@ -137,9 +152,9 @@ export function StaffLessonRow({ lesson, role, day, markOwn = false, clashes = N
             {states.length > 0 ? (
               <FactLine
                 variant="smallStrong"
-                color={running && !unled ? 'greenText' : 'label'}
+                color={runningAlone ? 'greenText' : 'label'}
                 facts={states.map((words, index) =>
-                  running && unled && index === 0 ? (
+                  running && !runningAlone && index === 0 ? (
                     <Text key="running" variant="smallStrong" color="greenText">
                       {words}
                     </Text>
@@ -155,7 +170,7 @@ export function StaffLessonRow({ lesson, role, day, markOwn = false, clashes = N
           </View>
         ) : undefined
       }
-      left={<ScheduleRowTime day={day} time={time} duration={duration} />}
+      left={<ScheduleRowTime inList={day !== undefined} day={saysDay ? day : undefined} time={time} until={until} />}
       right={seats.right ? <SeatsFigure {...seats.right} testID={`staff-schedule-seats-${lesson.id}`} /> : undefined}
       onPress={offers ? () => onPress(lesson) : undefined}
       divider={divider}
@@ -187,7 +202,8 @@ function useBadgeText(): (key: StaffBadgeKey) => string {
 function OlderLessonRow({ lesson, now, divider, onPress }: { lesson: LessonListItem; now: number; divider: boolean; onPress: (lesson: LessonListItem) => void }) {
   const styles = useStyles();
   const { dict, m, locale, zone } = useI18n();
-  const view = lessonRowView(lesson, { now, past: true, locale, t: dict.planner, noNumbers: m.common.lesson.noNumbers, texts: m.common.lesson, zone });
+  const untilText = m.common.schedule.until;
+  const view = lessonRowView(lesson, { now, past: true, locale, t: dict.planner, noNumbers: m.common.lesson.noNumbers, texts: m.common.lesson, until: untilText, zone });
   // Its first fact is the date, which stands over the rows.
   const facts = factsOf(view.caption).slice(1);
   return (
@@ -198,7 +214,7 @@ function OlderLessonRow({ lesson, now, divider, onPress }: { lesson: LessonListI
       left={
         <ScheduleRowTime
           time={lesson.startsAt === null ? '' : (formatInZone(lesson.startsAt, 'time', locale, zone) ?? '')}
-          duration={format(dict.schedule.card.duration, { n: lesson.durationMinutes })}
+          until={lessonUntilText(lesson, now, locale, untilText, zone)}
         />
       }
       meta={view.meta ?? undefined}
@@ -216,12 +232,8 @@ const NO_CLASHES: readonly ScheduleLessonDto[] = [];
 type Clashes = ReadonlyMap<string, readonly ScheduleLessonDto[]>;
 
 export type StaffLessonListProps = {
-  /** Lessons that are not over, by time; some of them stand beside the picked day's (else `StaffNothingAhead`, or nothing). */
+  /** Lessons that are not over, by time, never none (`StaffNothingAhead`). */
   lessons: readonly ScheduleLessonDto[];
-  /** The day that is open in its panel: its lessons are one row of the list; null — none is. */
-  foldedKey: string | null;
-  /** Leads to that panel: on a phone it is above, out of sight. */
-  onShowDay?: () => void;
   role: StaffRole;
   clashes: Clashes;
   /** What is missing in a lesson (`useOwnNumbers`). */
@@ -240,58 +252,50 @@ export type StaffLessonListProps = {
 };
 
 /**
- * The lessons ahead: ONE card, the day in every row (owner 23.12.2026: no headings of days, no counts). A teacher's own lessons
+ * The lessons ahead: ONE card, the day at its first row (owner 23.12.2026: no headings of days, no counts; 102 · 6.1: once). A teacher's own lessons
  * and the others' are two titled parts of it, «Мои занятия» and «Можно вести», when both kinds are there; one kind alone — and
- * the developer, who has no lessons of his own — needs no title, unless one that nobody leads has come before its time (`staffListParts`). The picked day is one muted row in its place, «Пт, 1 янв. — под
- * календарём»: left out in silence, its lessons were taken for lost. The student's list is drawn the same way.
+ * the developer, who has no lessons of his own — needs no title, unless one that nobody leads has come before its time (`staffListParts`). The list leaves nothing out: the picked day stands in it too
+ * (102 · 1.9). The student's list is drawn the same way.
  */
-export function StaffLessonList({ lessons, foldedKey, onShowDay, role, clashes, numbersOf, onMore, loadingMore = false, moreFailure = null, onRetry, onOpenLesson, now }: StaffLessonListProps) {
+export function StaffLessonList({ lessons, role, clashes, numbersOf, onMore, loadingMore = false, moreFailure = null, onRetry, onOpenLesson, now }: StaffLessonListProps) {
   const styles = useStyles();
-  const theme = useTheme();
-  const { dict, m, locale, zone } = useI18n();
+  const { dict, locale, zone } = useI18n();
   const t = dict.schedule;
   // In a tablet panel the rows lie flat on its padding (no second indent); on the page they bring the card's.
   const inset = useRowInset();
-  const parts = staffListParts(lessons, role, t.sections, foldedKey, zone);
-  const last = parts.at(-1)?.rows.at(-1);
+  const parts = staffListParts(lessons, role, t.sections);
+  const last = parts.at(-1)?.lessons.at(-1);
   const dayOf = (startsAt: string) => lessonRowDay(startsAt, now, locale, t.calendar, zone);
   return (
     <View style={styles.section} testID="staff-schedule-upcoming">
       {/* The spoken name of the whole list: what the titles inside do not say. */}
       <ListCard accessibilityLabel={t.sections.upcoming}>
-        {parts.flatMap((part) => [
-          part.title ? (
-            <ListCardTitle key={part.key} testID={`staff-schedule-part-${part.key}`}>
-              {part.title}
-            </ListCardTitle>
-          ) : null,
-          ...part.rows.map((row) =>
-            row.kind === 'lesson' ? (
+        {parts.flatMap((part) => {
+          const says = dayOnce(part.lessons, (lesson) => zonedDayKey(lesson.startsAt, zone));
+          return [
+            part.title ? (
+              <ListCardTitle key={part.key} testID={`staff-schedule-part-${part.key}`}>
+                {part.title}
+              </ListCardTitle>
+            ) : null,
+            ...part.lessons.map((lesson, index) => (
               <StaffLessonRow
-                key={row.lesson.id}
-                lesson={row.lesson}
+                key={lesson.id}
+                lesson={lesson}
                 role={role}
-                day={dayOf(row.lesson.startsAt)}
-                clashes={clashes.get(row.lesson.id)}
-                numbers={numbersOf(row.lesson)}
+                now={now}
+                day={dayOf(lesson.startsAt)}
+                saysDay={says[index]}
+                clashes={clashes.get(lesson.id)}
+                numbers={numbersOf(lesson)}
                 onPress={onOpenLesson}
                 // The row over the second title keeps its hairline.
-                divider={row !== last}
+                divider={lesson !== last}
                 inset={inset}
               />
-            ) : (
-              <DayElsewhereRow
-                key={`${part.key}-day`}
-                text={format(theme.tablet ? m.common.schedule.dayBeside : m.common.schedule.dayAbove, { day: keepTogether(dayOf(row.startsAt)) })}
-                count={row.count}
-                onPress={onShowDay}
-                divider={row !== last}
-                inset={inset}
-                testID={`staff-schedule-day-elsewhere-${part.key}`}
-              />
-            ),
-          ),
-        ])}
+            )),
+          ];
+        })}
       </ListCard>
       {moreFailure ? (
         <PartFailure error={moreFailure.error} onRetry={onRetry} testID="staff-schedule-more-error" />
@@ -302,7 +306,7 @@ export function StaffLessonList({ lessons, foldedKey, onShowDay, role, clashes, 
   );
 }
 
-/** Nothing stands ahead besides the picked day: one line, never a hint (96 R22). */
+/** Nothing stands ahead: one line, never a hint (96 R22). */
 export function StaffNothingAhead({ text }: { text: string }) {
   const inset = useRowInset();
   return (
@@ -333,6 +337,8 @@ export type StaffDayPanelProps = {
   nearestKey: string | null;
   now: number;
   onJump: (dayKey: string) => void;
+  /** «Составить» of an empty day that is not over (102 · 4.3). */
+  onCompose: (dayKey: string) => void;
   /** «‹» and «›» beside the date: the day before and the day after. */
   onStep: (delta: -1 | 1) => void;
   onOpenLesson: (lesson: ScheduleLessonDto) => void;
@@ -347,6 +353,9 @@ export type StaffDayPanelProps = {
  * many lessons it has, for a teacher how much of them is his that day, that week and that month; then the lessons as rows. Today begins with what is
  * on now; what is over stands at its end, two and more behind the platform's one fold: by the evening five of them pushed the running one
  * under the edge of an iPad. A day that is over is shown whole.
+ *
+ * A day without a single lesson, today or later, offers to make one: «Составить», and the way to the nearest one is then words beside it (102 · 4.3;
+ * it narrows 99 O4). A day with others' lessons is not empty, one that has not come, or is over, offers nothing.
  *
  * Of a day before the teacher's calendar begins (`older`) only his own lessons are known, by what «Занятия» say of them: that is said under
  * them. A day without one says that of his lessons alone, a day out of sight — from when they are seen.
@@ -365,6 +374,7 @@ export function StaffDayPanel({
   nearestKey,
   now,
   onJump,
+  onCompose,
   onStep,
   onOpenLesson,
   onOpenOlder,
@@ -374,14 +384,18 @@ export function StaffDayPanel({
   const theme = useTheme();
   const { dict, m, locale, zone } = useI18n();
   const t = dict.schedule.calendar;
+  const todayKey = zonedDayKey(now, zone);
+  const dateOf = (key: string) => formatDayKey(key, yearMatters(dayKeyToDate(key), now) ? 'shortDate' : 'dayMonth', locale) ?? key;
   const olderRows = older?.kind === 'own' ? older.lessons : [];
+  const total = lessons.length + olderRows.length;
+  const composes = total === 0 && older === null && !loading && !failure && dayKey >= todayKey;
   const emptyText =
     older === null
       ? t.dayEmptyStaff
       : older.kind === 'own'
         ? m.planner.schedule.pastOwnNone
-        : format(m.common.schedule.reach, { date: keepTogether(formatDayKey(older.from, yearMatters(dayKeyToDate(older.from), now) ? 'shortDate' : 'dayMonth', locale) ?? older.from) });
-  const mixed = hasMixedLessons(lessons, role);
+        : format(m.common.schedule.reach, { date: keepTogether(dateOf(older.from)) });
+  const markOwn = saysOwn(lessons, role, total);
   // The fold belongs to the day: another day, and today picked again, begin folded.
   const [unfolded, setUnfolded] = useState<string | null>(null);
   const open = unfolded === dayKey;
@@ -389,14 +403,15 @@ export function StaffDayPanel({
   const foldRef = useRef<ViewInstance>(null);
   // Only the press that unfolds moves the page, not a row that gets another height later.
   const unfolding = useRef(false);
-  const { shown, folded } = dayPanelOrder(lessons, { today: dayKey === zonedDayKey(now, zone), role });
+  const { shown, folded } = dayPanelOrder(lessons, { today: dayKey === todayKey, role });
   const rowsOf = (rows: readonly ScheduleLessonDto[], more: boolean) =>
     rows.map((lesson, index) => (
       <StaffLessonRow
         key={lesson.id}
         lesson={lesson}
         role={role}
-        markOwn={mixed}
+        now={now}
+        markOwn={markOwn}
         clashes={clashes.get(lesson.id)}
         numbers={numbersOf(lesson)}
         onPress={onOpenLesson}
@@ -420,13 +435,35 @@ export function StaffDayPanel({
         <View accessible accessibilityRole="progressbar" accessibilityLabel={t.dayLoading} style={styles.loading} testID="staff-schedule-day-loading">
           <Spinner size={theme.sizes.icon.md} color="accentSolid" />
         </View>
-      ) : lessons.length + olderRows.length === 0 ? (
-        <View style={styles.empty}>
-          <Text variant="body" color="textMuted" testID="staff-schedule-day-empty">
-            {emptyText}
-          </Text>
-          {nearestKey ? <ScheduleDayJump dayKey={nearestKey} pickedKey={dayKey} now={now} onJump={onJump} testID="staff-schedule-day-jump" /> : null}
-        </View>
+      ) : total === 0 ? (
+        <EmptyState
+          variant="plain"
+          inset={theme.space.card}
+          title={emptyText}
+          action={
+            composes ? (
+              <View style={styles.ways}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  leftIcon="plus"
+                  label={m.planner.lessonsList.compose}
+                  accessibilityLabel={format(m.planner.schedule.composeOn, { date: dateOf(dayKey) })}
+                  onPress={() => onCompose(dayKey)}
+                  testID="staff-schedule-day-compose"
+                />
+                {nearestKey ? (
+                  <View style={styles.way}>
+                    <ScheduleDayJump quiet dayKey={nearestKey} pickedKey={dayKey} now={now} onJump={onJump} testID="staff-schedule-day-jump" />
+                  </View>
+                ) : null}
+              </View>
+            ) : nearestKey ? (
+              <ScheduleDayJump dayKey={nearestKey} pickedKey={dayKey} now={now} onJump={onJump} testID="staff-schedule-day-jump" />
+            ) : null
+          }
+          testID="staff-schedule-day-empty"
+        />
       ) : (
         <>
           {olderRows.map((lesson, index) => (
@@ -519,7 +556,9 @@ const useStyles = makeStyles((t) => ({
   section: { gap: t.space.sm },
   // As close to the date as a line of the head itself.
   ownTime: { paddingHorizontal: t.space.card, marginTop: t.space.xxxs - t.space.xs, paddingBottom: t.space.xs, gap: t.space.xxxs },
-  empty: { paddingHorizontal: t.space.card, gap: t.space.md },
+  // Under one another where both do not fit, and then each keeps its 44 to press: the words are as high as the button.
+  ways: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: t.space.lg, rowGap: t.space.xs },
+  way: { minHeight: t.sizes.control.sm, justifyContent: 'center', maxWidth: '100%' },
   fold: { paddingHorizontal: t.space.card },
   note: { paddingHorizontal: t.space.card, paddingTop: t.space.sm },
   loading: { minHeight: t.sizes.row, alignItems: 'center', justifyContent: 'center' },

@@ -353,15 +353,15 @@ describe('the pieces of a «Расписание»', () => {
     const { rntl, wrap } = harness();
     const { MonthCalendar } = require('@/components/month-calendar') as typeof import('@/components/month-calendar');
     const { lightTheme } = require('@/theme') as typeof import('@/theme');
-    const day = (key: string, more: object) => ({ key, day: Number(key.slice(8)), isToday: false, lessons: 0, ownLesson: false, ...more });
+    const day = (key: string, more: object) => ({ key, day: Number(key.slice(8)), isToday: false, lessons: 0, own: 0, ...more });
     const week = [
-      day('2026-12-21', { lessons: 1, ownLesson: true, past: true }),
+      day('2026-12-21', { lessons: 1, own: 1, past: true }),
       day('2026-12-22', { deadlines: 1, incomplete: true, past: true }),
       day('2026-12-23', { deadlines: 1, incomplete: false, past: true }),
       day('2026-12-24', { lessons: 1, past: true }),
       day('2026-12-25', { isToday: true, lessons: 1 }),
       day('2026-12-26', { deadlines: 2, incomplete: false }),
-      null,
+      day('2026-12-27', {}),
     ];
     const month = (selectedKey: string) => (
       <MonthCalendar

@@ -29,9 +29,9 @@ function dayKeyOf(iso: string): string {
   return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
 }
 
-/** Today in the calendar, and another day of the same month. */
+/** Today in the calendar — Monday, 16 November — and another day of this week: on a phone the month begins with it (102 · 4.10). */
 const today = () => dayKeyOf(new Date().toISOString());
-const otherDay = () => `${today().slice(0, 8)}${today().endsWith('-01') ? '02' : '01'}`;
+const otherDay = () => dayKeyOf(new Date(Date.now() + DAY).toISOString());
 
 /** The last «Выйти», «Отменить запись»: of a question, not the button it was asked from. */
 async function confirm(app: AppHandle, label: string): Promise<void> {
@@ -109,13 +109,13 @@ describe('the bell (Кирилл, Саша, Артём)', () => {
 describe('the month and its day (Полина, Кирилл, Саша, Артём)', () => {
   it('under another month no day hangs; back in its month it is there again', async () => {
     const app = await visit({ as: 'ilya@example.com', url: '/student/deadlines' });
-    const elsewhere = () => idsOf(app, 'schedule-list', /^schedule-day-elsewhere/).length;
+    const listed = () => idsOf(app, 'schedule-list', /^schedule-(lesson|deadline)-(les|hw)_[a-z_\d]+$/);
+    const before = listed();
     expect(hasTestId(app, 'schedule-day-panel')).toBe(true);
-    expect(elsewhere()).toBeGreaterThan(0);
     await tap(app, '#calendar-next');
     expect(hasTestId(app, 'schedule-day-panel')).toBe(false);
-    // Nothing is left out of the list then.
-    expect(elsewhere()).toBe(0);
+    // The list is whole in every case (102 · 1.9).
+    expect(listed()).toEqual(before);
     await tap(app, '#calendar-prev');
     expect(hasTestId(app, 'schedule-day-panel')).toBe(true);
     await tap(app, '#calendar-next');
@@ -222,7 +222,7 @@ describe('the window of a lesson before the press (Даша, Вера, Поли�
     expect(textIn(app, 'schedule-lesson-sheet')).toContain('Твоё занятие · прошло');
   });
 
-  it('two requests for one hour are told apart; before the second it says which lesson «Занятие» opens', async () => {
+  it('two requests for one hour are told apart; before the second it says that he will choose', async () => {
     const app = await visit({ as: 'timur@example.com', url: '/student/deadlines' });
     const rows = app.mock.studentStudy.getSchedule();
     await app.advance(1_500);
@@ -234,11 +234,11 @@ describe('the window of a lesson before the press (Даша, Вера, Поли�
     await tap(app, 'button:Закрыть');
     await wait(app, 1_000, 'closed');
     await open(app, second.id);
-    expect(textIn(app, 'schedule-sheet-clash')).toMatch(/^Ты уже ждёшь ответа:[\s\S]+\.\nНа странице «Занятие» откроется то, что начинается в \d\d:\d\d\.$/);
+    expect(textIn(app, 'schedule-sheet-clash')).toMatch(/^Ты уже ждёшь ответа:[\s\S]+\.\nЕсли пустят, выберешь, какое открыть\.$/);
     await tap(app, '#schedule-sheet-request');
     await wait(app, 2_000, 'asked again');
     // … and goes on saying it while he waits: with the press the answer to «which of them» was gone (Даша, round 8).
-    expect(textIn(app, 'schedule-sheet-clash')).toMatch(/^В это же время у тебя есть ещё просьба:[\s\S]+\.\nНа странице «Занятие» откроется то, что начинается в \d\d:\d\d\.$/);
+    expect(textIn(app, 'schedule-sheet-clash')).toMatch(/^В это же время у тебя есть ещё просьба:[\s\S]+\.\nЕсли пустят, выберешь, какое открыть\.$/);
   });
 
   it('offers the reminder where one has signed up: asks the phone, then says it; refused for good it leads to the profile', async () => {

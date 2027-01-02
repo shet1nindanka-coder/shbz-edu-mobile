@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import { useWindowDimensions, type ScrollViewInstance, type ViewInstance } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -6,9 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme';
 import { BOTTOM_FADE, useDockInset, useFloatingInset, useWindowContentTop, widthForText } from '@/ui';
 
-import { DAY_HEAD_SHOWN, dayPanelScrollDelta, panelBand, type VisibleBand } from './logic';
+import { DAY_HEAD_SHOWN, dayPanelScrollDelta, heldScrollOffset, panelBand, type VisibleBand } from './logic';
 
-/** A picked day changes the panel's height: a layout that comes this soon after the press still moves the page. */
+/** A picked day changes the panel's height, a turned month the rows over it: a layout that comes this soon after the press still moves the page. */
 const SETTLE_MS = 400;
 
 export type DayPanelReveal = {
@@ -19,6 +19,12 @@ export type DayPanelReveal = {
   onDayPanelLayout: () => void;
   /** Call it when a day is chosen by a tap (or by «Ближайшее — …»), next to the state change. */
   reveal: () => void;
+  /**
+   * Call it in the press of ‹ or › of the DAY, right before the state change: the panel stays where it is on the screen, whatever happens to the rows of
+   * the month over it — a folded week that is unfolded, a month of six weeks after one of five — so the arrow is under the finger for the next press. The
+   * day and the month have to be state of the component that calls this hook.
+   */
+  hold: () => void;
 };
 
 /**
@@ -29,6 +35,9 @@ export type DayPanelReveal = {
  * when they are visible already, and nothing animates with «Уменьшить движение». `inPanel` — on a tablet the calendar stands in a
  * panel that scrolls itself: on an iPad on its side the month leaves the day two rows and a half, what counts there is what
  * the panel shows, not the window, and the day is shown whole (round 6).
+ *
+ * `hold` is the other way round: nothing is brought into view, and the page moves by as much as the panel was pushed, before a frame is drawn
+ * (102 · 4.10).
  */
 export function useDayPanelReveal({ inPanel = false }: { inPanel?: boolean } = {}): DayPanelReveal {
   const theme = useTheme();
@@ -42,6 +51,9 @@ export function useDayPanelReveal({ inPanel = false }: { inPanel?: boolean } = {
   const dayPanelRef = useRef<ViewInstance>(null);
   const waiting = useRef<ReturnType<typeof setTimeout> | null>(null);
   const frame = useRef<number | null>(null);
+  // Where the panel has to stay in the window; null — nothing is held.
+  const heldTop = useRef<number | null>(null);
+  const holding = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const top = contentTop + insets.top;
   const bottom = window.height - (dockInset > 0 ? dockInset : insets.bottom) - floatingInset;
@@ -70,7 +82,32 @@ export function useDayPanelReveal({ inPanel = false }: { inPanel?: boolean } = {
     waiting.current = null;
     frame.current = null;
   }, []);
-  useEffect(() => stopWaiting, [stopWaiting]);
+  const letGo = useCallback(() => {
+    if (holding.current !== null) clearTimeout(holding.current);
+    holding.current = null;
+    heldTop.current = null;
+  }, []);
+  useEffect(
+    () => () => {
+      stopWaiting();
+      letGo();
+    },
+    [stopWaiting, letGo],
+  );
+
+  const keepPlace = useCallback(() => {
+    const held = heldTop.current;
+    const scroll = scrollRef.current;
+    if (held === null || !scroll) return;
+    const scroller = topOf(scroll);
+    const content = topOf(scroll.getInnerViewRef());
+    const panel = topOf(dayPanelRef.current);
+    if (scroller === null || content === null || panel === null) return;
+    const offset = heldScrollOffset({ scroller, content, panel }, held);
+    if (offset !== null) scroll.scrollTo({ y: offset, animated: false });
+  }, []);
+  // In the very commit that draws the other month or day: a frame later the panel would be seen jumping there and back.
+  useLayoutEffect(keepPlace);
 
   const schedule = useCallback(() => {
     if (frame.current !== null) cancelAnimationFrame(frame.current);
@@ -85,16 +122,31 @@ export function useDayPanelReveal({ inPanel = false }: { inPanel?: boolean } = {
       scrollRef,
       dayPanelRef,
       reveal: () => {
+        letGo();
         stopWaiting();
         waiting.current = setTimeout(() => {
           waiting.current = null;
         }, SETTLE_MS);
         schedule();
       },
+      hold: () => {
+        stopWaiting();
+        // ‹ again before the last step has settled: what has to stay is where the finger went first, not where the page is on its way to.
+        const before = heldTop.current ?? topOf(dayPanelRef.current);
+        letGo();
+        heldTop.current = before;
+        holding.current = setTimeout(letGo, SETTLE_MS);
+      },
       onDayPanelLayout: () => {
         if (waiting.current !== null) schedule();
+        keepPlace();
       },
     }),
-    [schedule, stopWaiting],
+    [keepPlace, letGo, schedule, stopWaiting],
   );
+}
+
+/** Read at once, not through a callback: on the web that one answers after the commit it asks about. A test renderer has nodes without a size. */
+function topOf(node: ViewInstance | ScrollViewInstance | null): number | null {
+  return node?.getBoundingClientRect?.().top ?? null;
 }
